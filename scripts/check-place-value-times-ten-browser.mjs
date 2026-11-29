@@ -21,6 +21,10 @@
 // - the program's demonstration: "counted in" 0.1 -> 0.01 -> 0.001 breaks every tenth, then every row; 700 counted in
 //   70s deals every hundred into ten whole copies; played by the session with motion, one row at a time; then the
 //   practice opens fresh on its own problem;
+// - a put-together seen going together (owner review, 2026-11-29: "ten join into one" was a hard cut): played with
+//   motion, each row of ten tens (30 tens = ? hundreds), and each square of a hundred thousandths (0.5 counted in
+//   hundredths), is drawn over the chart while its parts fly toward the one they become, which then grows there;
+//   nothing of it is left once the motion ends, and with reduced motion the chart changes at once;
 import { chromium } from "playwright-core";
 import { build } from "esbuild";
 import { existsSync, mkdirSync } from "node:fs";
@@ -42,6 +46,9 @@ const lessons = {
   demoCount: timesTenLesson({ amount: "0.3", target: "0.001", beats: [animate("hundredths", 10), animate("thousandths", 1)] }),
   demoHalf: timesTenLesson({ amount: "0.3", target: "0.001", beats: [animate("hundredths", 10)] }),
   demoTimes: timesTenLesson({ amount: "700", target: "70", practice: [["4000", "400"]], beats: [animate("seventies", 70_000)] }),
+  // Put together: 30 tens = ? hundreds (rows of ten tens into hundreds); 0.5 counted in hundredths (squares into rows).
+  demoTogether: timesTenLesson({ amount: "300", target: "100", start: "10", beats: [animate("hundreds", 100_000)] }),
+  demoTogetherSquares: timesTenLesson({ amount: "0.5", target: "0.1", start: "0.001", beats: [animate("hundredths", 10)] }),
 };
 const events = Object.fromEntries(Object.entries(lessons).map(([name, authored]) => [name, normalizeAuthoringLesson(authored, timesTenHost(name))]));
 
@@ -291,6 +298,44 @@ try {
     `from the demonstration to a fresh practice on its own problem, at its own start unit: ${JSON.stringify([dealt.given, dealt.values, dealt.available, dealt.copies])}`);
   const counted = await playDemo("demoCount", "things", 1);
   check(inOrder(counted.seen, ["3,0,0", "2,1,0", "1,2,0", "0,3,0", "0,2,1", "0,1,2", "0,0,3"]), `0.3 counted in 0.01, then 0.001: one tenth, then one row, at a time: ${JSON.stringify(counted.seen)}`);
+  // A put-together, played with motion: the thing put together is drawn over the chart while its parts fly toward the
+  // one they become (to its left), which then grows there; nothing of it stays; reduced motion changes at once.
+  const together = (name, reducedMotion) => page.evaluate(async ({ events, name, reducedMotion }) => {
+    document.querySelector("#board").replaceChildren();
+    localStorage.clear();
+    const session = new window.BrowserLessonSession(events, new window.LocalPlaybackStore(), name, { reducedMotion });
+    const mounted = window.mountInfiniteBoard(document.querySelector("#board"));
+    const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+    const animating = () => session.currentOperation?.action?.op === "lesson.variable.animate";
+    for (let i = 0; i < 400 && !animating(); i += 1) session.advance();
+    mounted.view.render(session.projection.board);
+    const calls = [];
+    const original = Element.prototype.animate;
+    Element.prototype.animate = function (keyframes, options) {
+      if (this.closest(".place-value-times-ten")) calls.push({ gathering: Boolean(this.closest(".place-value-times-ten-gathering")), part: this.matches(".place-value-times-ten-disk, .place-value-times-ten-dot"), joined: this.matches("[data-i]"), to: String(keyframes.at(-1)?.transform ?? "") });
+      return original.call(this, keyframes, options);
+    };
+    try {
+      for (let i = 0; i < 400 && session.projection.status !== "completed"; i += 1) session.advance();
+      mounted.view.render(session.projection.board);
+      await wait(60);
+      const during = document.querySelectorAll(".place-value-times-ten-overlay .place-value-times-ten-gathering").length;
+      const tappable = document.querySelectorAll(".place-value-times-ten-gathering [data-i], .place-value-times-ten-gathering[data-oll-tap], .place-value-times-ten-gathering [data-oll-tap]").length;
+      for (let t = 0; t < 80 && document.getAnimations().some((animation) => animation.playState === "running"); t += 1) await wait(100);
+      await wait(100);
+      const pieces = calls.filter((call) => call.gathering && call.part);
+      return { during, tappable, pieces: pieces.length, leftward: pieces.filter((call) => /translate\(-/.test(call.to)).length, joined: calls.filter((call) => call.joined).length,
+        left: document.querySelectorAll(".place-value-times-ten-gathering").length, things: [...document.querySelectorAll(".place-value-times-ten-things")].map((layer) => [...layer.children].filter((child) => child.matches("[data-i]")).length).join(",") };
+    } finally { Element.prototype.animate = original; }
+  }, { events: events[name], name, reducedMotion });
+  for (const [name, rows, parts, end] of [["demoTogether", 3, 10, "3,0"], ["demoTogetherSquares", 5, 100, "0,5,0"]]) {
+    const seen = await together(name, false);
+    check(seen.during === 1 && seen.tappable === 0, `${name}: while it goes together, the thing put together is drawn over the chart, nothing on it tappable: ${JSON.stringify(seen)}`);
+    check(seen.pieces === rows * parts && seen.leftward === seen.pieces && seen.joined === rows, `${name}: each of its ${rows} moves flies its ${parts} parts toward the one they become, which grows there: ${JSON.stringify(seen)}`);
+    check(seen.left === 0 && seen.things === end, `${name}: nothing of it is left once the motion ends, the chart put together: ${JSON.stringify(seen)}`);
+    const still = await together(name, true);
+    check(still.during === 0 && still.pieces === 0 && still.joined === 0 && still.things === end, `${name}: with reduced motion the chart changes at once: ${JSON.stringify(still)}`);
+  }
   await open(page, "demoHalf");
   now = await read(page);
   check(now.columns[-2].rows === 3 && now.columns[-1].disks === 0 && now.values.counted_in === 10, `counted in 0.01 at rest: every tenth a row of ten hundredths: ${JSON.stringify([now.columns, now.values.counted_in])}`);
@@ -352,4 +397,4 @@ if (failures.length) {
   console.error(`place-value times-ten browser checks failed:\n- ${failures.join("\n- ")}`);
   process.exit(1);
 }
-console.log("place-value times-ten browser checks passed: 5 ones = ? hundredths by real clicks (a one into a row of ten on its own row, a row into a square of a hundred), the line naming every kind that can be tapped in one place, a refusal on the target said as a fact, the task ended by the completing tap with no done, the card's answer row; 4,000 is ? times 400 with ten numbered copies each dealt a hundred per thousand, a copy's fact beside it, the smaller number's fact, the row of two blanks; 1,000,000 is ? times 100,000 (a stated digit-1 times pair) in its narrowest copies column; Chinese put-together questions; the demonstration played with motion (0.3 counted in 0.01 then 0.001, 700 counted in 70s), one row at a time, then a fresh practice; the largest cards fit 1,024 px and keep their height");
+console.log("place-value times-ten browser checks passed: 5 ones = ? hundredths by real clicks (a one into a row of ten on its own row, a row into a square of a hundred), the line naming every kind that can be tapped in one place, a refusal on the target said as a fact, the task ended by the completing tap with no done, the card's answer row; 4,000 is ? times 400 with ten numbered copies each dealt a hundred per thousand, a copy's fact beside it, the smaller number's fact, the row of two blanks; 1,000,000 is ? times 100,000 (a stated digit-1 times pair) in its narrowest copies column; Chinese put-together questions; the demonstration played with motion (0.3 counted in 0.01 then 0.001, 700 counted in 70s), one row at a time, then a fresh practice; a put-together's ten (a row of ten tens, a square of a hundred) seen flying into the one they become, nothing left after, none with reduced motion; the largest cards fit 1,024 px and keep their height");
