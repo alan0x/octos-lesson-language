@@ -81,3 +81,13 @@ interface CoachSubjectPlugin {
 - **octos-learn**：Studio 面板调用通用层构建器，并把已保存录制中的旧部件名映射到构建器的部件名；学生课程包清单增加 `oll` 声明；播放器启动时注册插件。
 - **octos-course-library**：校验器使用合成后的执行能力表。
 - 三个仓库使用同一个 OLL 版本（2026-11-09 已提交把 Coach 和课程库对齐到 `350d5e0` 的 PR：learning-coach #39、octos-course-library #10）。
+
+## 修订 1（2026-11-28）：Jev 组件判断题
+
+产品负责人 2026-11-28 决定：每个课程问题由 Jev 选组件。通用层因此除了学科说明，再放每个组件的一句说明（Jev 组件判断题中的一个选项）。
+
+- **谁拥有说明**：每个插件拥有自己组件的说明，按 Coach 配方 ID 列出：`MATH_COMPONENT_LINES`、`PHYSICS_COMPONENT_LINES`、`SHARED_COMPONENT_LINES`。`plugin-subjects` 按 Coach 的顺序（`COMPONENT_IDS`，所有试用配方都打开时的 `OFFERED_RECIPES`）拼成 `COMPONENT_LINES`。
+- **问题**：`componentQuestion(language)` 是一道 `choice` 题，在宿主的准入请求里叫 `component`：26 句说明加 `none`（没有合适的组件）。题目和 2026-11-28 的 Jev 试测逐字相同（`handoff-math-expressiveness/runs/cross/jev-components/PROBE-2026-11-28.md`：三组共 256 个回答，需要的组件都在前 3 名里；p50 240 毫秒）。测试锁定这道题序列化后的摘要，改一句说明就要重新试测。
+- **语言**：说明对中文课也用英文。试测用的就是英文说明加中文请求（单一需要第 1 名 39/41，前 2 名 41/41）；译成中文是没有测过的另一道题。
+- **谁用**：Octos Learn 在一次准入请求里同时问这道题，把回答的概率原样作为 `component_scores` 交给 Coach；没有回答时说明原因（`component_scores_unavailable`），这节课只写板书（产品负责人，2026-11-28）。Coach 的评测问同一道题。规则在 Coach（learning-coach #213：`none` 第一就不给组件，否则给前 3 个）。
+- **版本**：和学科说明一样只是编写元数据，课程、能力和插件清单的版本都不变。

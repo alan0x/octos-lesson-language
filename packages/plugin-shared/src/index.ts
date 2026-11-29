@@ -12,6 +12,15 @@ export const SHARED_PLUGIN_MANIFEST = {
   ollCore: ">=0.10.0",
 } as const;
 
+/**
+ * The shared plugin's choices in the Jev component question (decision 0012 revision 1), by Coach recipe ID:
+ * one line per component, opening with what the learner sees. English for every lesson language: the probe
+ * measured Chinese requests with these English lines (2026-11-28). plugin-subjects puts them in Coach's order.
+ */
+export const SHARED_COMPONENT_LINES: Readonly<Record<string, string>> = {
+  process_diagram: "A static flowchart of 2 to 8 ordered steps or stages, with no numbers or motion: the steps of a procedure, the stages of a cycle, or a sequence of events or ideas.",
+};
+
 export interface BuiltRecipe {
   actions: AuthoringAction[];
   whole: string;

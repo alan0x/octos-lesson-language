@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Added
+
+- **The Jev component question** (decision 0012 revision 1; owner, 2026-11-28: Jev picks the components for each lesson question). `plugin-subjects` builds it: `componentQuestion(language)` is one `choice` question, asked as `component` (`COMPONENT_QUESTION_NAME`) in the host's admission request, over the 26 component lines plus `none` (`COMPONENT_NONE_LINE`). Hosts send its probabilities to Coach as `component_scores`, and Coach's evaluation asks the same question, so both use one definition.
+  - **Lines.** Each plugin owns the lines of its components, keyed by Coach recipe ID: `MATH_COMPONENT_LINES` (23), `PHYSICS_COMPONENT_LINES` (`spring_and_mass`, `constant_speed_motion`) and `SHARED_COMPONENT_LINES` (`process_diagram`). `COMPONENT_IDS` puts them in Coach's order (`OFFERED_RECIPES` with every trial on), and `COMPONENT_LINES` is the assembled map.
+  - **Exactly the probe's question.** The instructions, the lines, their order and `none` are those of the Jev probe of 2026-11-28 (every needed component in the top 3 on 256 of 256 answers; p50 240 ms). A test pins the question's serialized digest, so an edited line fails until it is measured again.
+  - **English for every language.** The lines stay English for Chinese lessons too: the probe measured Chinese requests with English lines (single-need top 1: 39 of 41; top 2: 41 of 41).
+  - **Versions.** Authoring metadata only, like the subject lines: no lesson, feature or plugin manifest version changes.
+
 ### Changed
 
 - **A lesson's demonstration on a tap card plays one action at a time, at its own pace** (math plugin 0.11.1; lessons still require 0.11.0; 0026 revision 2; owner, 2026-11-27: "the learner barely has time to see what's happening before the next step begins"). Before, a card drew every action of a demonstration back to back at tap speed (3,000 − 1,468 broke from the thousands down to the ones and took away in about 4 s), while one sentence of about 15 s narrated it, and then the card sat still.
