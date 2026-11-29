@@ -300,7 +300,7 @@ try {
   check(inOrder(counted.seen, ["3,0,0", "2,1,0", "1,2,0", "0,3,0", "0,2,1", "0,1,2", "0,0,3"]), `0.3 counted in 0.01, then 0.001: one tenth, then one row, at a time: ${JSON.stringify(counted.seen)}`);
   // A put-together, played with motion: the thing put together is drawn over the chart while its parts fly toward the
   // one they become (to its left), which then grows there; nothing of it stays; reduced motion changes at once.
-  const together = (name, reducedMotion) => page.evaluate(async ({ events, name, reducedMotion }) => {
+  const together = (name, reducedMotion, end) => page.evaluate(async ({ events, name, reducedMotion, end }) => {
     document.querySelector("#board").replaceChildren();
     localStorage.clear();
     const session = new window.BrowserLessonSession(events, new window.LocalPlaybackStore(), name, { reducedMotion });
@@ -321,19 +321,21 @@ try {
       await wait(60);
       const during = document.querySelectorAll(".place-value-times-ten-overlay .place-value-times-ten-gathering").length;
       const tappable = document.querySelectorAll(".place-value-times-ten-gathering [data-i], .place-value-times-ten-gathering[data-oll-tap], .place-value-times-ten-gathering [data-oll-tap]").length;
-      for (let t = 0; t < 80 && document.getAnimations().some((animation) => animation.playState === "running"); t += 1) await wait(100);
+      // Every move played (the chart put together) and nothing running: a poll between two moves must not end it.
+      const things = () => [...document.querySelectorAll(".place-value-times-ten-things")].map((layer) => [...layer.children].filter((child) => child.matches("[data-i]")).length).join(",");
+      for (let t = 0; t < 100 && (things() !== end || document.getAnimations().some((animation) => animation.playState === "running")); t += 1) await wait(100);
       await wait(100);
       const pieces = calls.filter((call) => call.gathering && call.part);
       return { during, tappable, pieces: pieces.length, leftward: pieces.filter((call) => /translate\(-/.test(call.to)).length, joined: calls.filter((call) => call.joined).length,
-        left: document.querySelectorAll(".place-value-times-ten-gathering").length, things: [...document.querySelectorAll(".place-value-times-ten-things")].map((layer) => [...layer.children].filter((child) => child.matches("[data-i]")).length).join(",") };
+        left: document.querySelectorAll(".place-value-times-ten-gathering").length, things: things() };
     } finally { Element.prototype.animate = original; }
-  }, { events: events[name], name, reducedMotion });
+  }, { events: events[name], name, reducedMotion, end });
   for (const [name, rows, parts, end] of [["demoTogether", 3, 10, "3,0"], ["demoTogetherSquares", 5, 100, "0,5,0"]]) {
-    const seen = await together(name, false);
+    const seen = await together(name, false, end);
     check(seen.during === 1 && seen.tappable === 0, `${name}: while it goes together, the thing put together is drawn over the chart, nothing on it tappable: ${JSON.stringify(seen)}`);
     check(seen.pieces === rows * parts && seen.leftward === seen.pieces && seen.joined === rows, `${name}: each of its ${rows} moves flies its ${parts} parts toward the one they become, which grows there: ${JSON.stringify(seen)}`);
     check(seen.left === 0 && seen.things === end, `${name}: nothing of it is left once the motion ends, the chart put together: ${JSON.stringify(seen)}`);
-    const still = await together(name, true);
+    const still = await together(name, true, end);
     check(still.during === 0 && still.pieces === 0 && still.joined === 0 && still.things === end, `${name}: with reduced motion the chart changes at once: ${JSON.stringify(still)}`);
   }
   await open(page, "demoHalf");

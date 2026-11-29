@@ -332,7 +332,8 @@ function animateMove(view: View, before: Map<string, { x: number; y: number }>, 
     return;
   }
   // A put-together, the break played backwards: the ten parts fly in, one after another, to where the one they
-  // become sits, their outline fading as they go; then that one grows there. It fits a tap's move (MOVE_MS).
+  // become sits, each fading out as it arrives (so none pile up over it), their outline fading as they go; then that
+  // one grows there. It fits a tap's move (MOVE_MS).
   const at = centre(node);
   if (!at || !canAnimate(node)) return;
   const parts = gathering ? [...gathering.querySelectorAll(".place-value-times-ten-disk, .place-value-times-ten-dot")] : [];
@@ -344,7 +345,7 @@ function animateMove(view: View, before: Map<string, { x: number; y: number }>, 
     for (const shape of outline) shape.animate([{ opacity: 1 }, { opacity: 0 }], { duration: t(gathered), easing: "ease-in", fill: "forwards" });
     const motions = parts.map((part, k) => {
       const here = centre(part);
-      return here ? part.animate([{ transform: "none", opacity: 1 }, { transform: `translate(${round(at.x - here.x)}px, ${round(at.y - here.y)}px) scale(.6)`, opacity: 0.2 }], { duration: t(GATHER_MS), delay: t(delay(k, parts.length)), easing: "cubic-bezier(.7,0,.7,.3)", fill: "forwards" }) : undefined;
+      return here ? part.animate([{ transform: "none", opacity: 1 }, { transform: `translate(${round(at.x - here.x)}px, ${round(at.y - here.y)}px) scale(.6)`, opacity: 0 }], { duration: t(GATHER_MS), delay: t(delay(k, parts.length)), easing: "cubic-bezier(.7,0,.7,.3)", fill: "forwards" }) : undefined;
     }).filter((motion): motion is Animation => motion !== undefined);
     const done = () => gathering.remove();
     const end = motions.at(-1);
