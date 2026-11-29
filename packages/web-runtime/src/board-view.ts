@@ -2254,10 +2254,11 @@ export class InfiniteBoardView {
     const animatedTargets = operation?.action?.animation
       ? variableAnimationFocusTargets(board, operation.action.animation.variable)
       : [];
+    // A host that renders the Beat's end first (a skip) frames them there.
     const declaredFocusTargets = cameraFocusTargets(
       operation,
       board.focus,
-      this.lastAttentionTargets,
+      afterAnimation.length ? afterAnimation : this.lastAttentionTargets,
     );
     const animationTargets = focusTargetsInRegion(board, animatedTargets, this.activeRegionId);
     const beatTargets = focusTargetsInRegion(board, this.beatTargets, this.activeRegionId);

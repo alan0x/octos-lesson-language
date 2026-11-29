@@ -16,7 +16,7 @@ const insets = { top: 92, right: 28, bottom: 120, left: 28 };
 const card: Rect = { x: 0, y: 0, width: 900, height: 600 };
 
 interface Harness {
-  view: CameraState & { lastAttentionTargets: string[] };
+  view: CameraState & { lastAttentionTargets: string[]; resize(): void };
   play(operation: PlaybackOperation): CameraState;
 }
 
@@ -40,6 +40,7 @@ function harness(note: Rect, floor: number, ceiling: number): Harness {
     lastAttentionTargets: [], beatTargets: ["note"], stepContextTargets: [],
     layout, board,
     gesture: { isActive: () => false },
+    cameraAuthority: { layoutReframeAllowed: true },
     resolveFocusRects: (ids: string[]) => ids.flatMap((id) => (rects[id] ? [rects[id]!] : [])),
     resumeAutomaticCamera: () => true,
     transform() {},
@@ -87,10 +88,17 @@ test("a card animating beside a note that does not fit with it stays in view; th
     const during = play(animate);
     assert.ok(fullyInView(card, during), `${label}: the card is fully in view while it animates`);
     assert.ok(!fullyInView(note, during), `${label}: the note does not fit beside it`);
-    assert.deepEqual(view.lastAttentionTargets, ["card"], `${label}: a resize meanwhile keeps the card`);
+    view.resize();
+    assert.ok(fullyInView(card, view), `${label}: a resize meanwhile keeps the card in view`);
+    assert.ok(!fullyInView(note, view), `${label}: and does not compose the note back in`);
     const after = play(phaseEnd);
     assert.ok(fullyInView(note, after), `${label}: the note is framed once the animation has ended`);
     assert.deepEqual(play(beatEnd), after, `${label}: the Beat's end keeps that frame`);
+    // A host that skips to the Beat's end renders it right after the animation.
+    const skipped = harness(note, floor!, ceiling!);
+    skipped.play(writeNote);
+    skipped.play(animate);
+    assert.ok(fullyInView(note, skipped.play(beatEnd)), `${label}: a skip to the Beat's end frames the note`);
   }
 });
 
