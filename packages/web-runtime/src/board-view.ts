@@ -262,6 +262,8 @@ function insideViewport(rects: Rect[], camera: CameraState, viewport: { width: n
 const BEAT_CONTEXT_MIN_SCALE_SHARE = .8;
 /** A Beat's composed frame at or above this scale is readable on any host. */
 const CONTEXT_READABLE_SCALE = .55;
+/** Margin a narrowed frame keeps around the cards it keeps, inside the viewport's insets. */
+const NARROWED_FRAME_MARGIN = 16;
 /** Earlier cards of the Step join only if the frame stays nearly as close. */
 const STEP_CONTEXT_MIN_SCALE_SHARE = .92;
 
@@ -2296,7 +2298,9 @@ export class InfiniteBoardView {
       const animationOwn = shared.length ? shared : animationTargets;
       const viewport = this.viewport.getBoundingClientRect();
       const rectsOf = (ids: string[]) => this.resolveFocusRects(focusTargetsInRegion(board, ids, this.activeRegionId), board, layout);
-      const usual = this.planTeachingFrame(requestedFocusTargets, rectsOf(requestedFocusTargets), board).camera;
+      // While the card animates, the frame is about the animation, so the usual frame is the one a small item
+      // gets on its own (the Step's card does not join it), as it was before.
+      const usual = this.planTeachingFrame(requestedFocusTargets, rectsOf(requestedFocusTargets), board, this.beatTargets, false).camera;
       const alone = this.planTeachingFrame(animationTargets, rectsOf(animationTargets), board, animationOwn).camera;
       const cut = animationTargets.some((id) => {
         const rects = rectsOf([id]);
@@ -3576,6 +3580,47 @@ export class InfiniteBoardView {
     return result;
   }
   /**
+   * The Step's current card (the last teaching visual it wrote before this Beat), for a request about small items
+   * only (notes, formulas), when the composed frame has no teaching visual and that card can join it readably:
+   * the composed framing keeps both at a readable scale, or, at a readable host floor, both fit whole at the
+   * floor in the frame a narrowed request keeps (`towardLeftContext`).
+   */
+  private stepCardContext(targetIds: string[], composed: Rect[], board: SemanticBoardState, own: string[]): Rect[] {
+    const layout = this.layout;
+    if (!layout || !targetIds.length) return [];
+    const visual = (id: string) => PRIMARY_TEACHING_VISUAL_KINDS.has(String(board.nodes[id]?.kind ?? ""));
+    if (!targetIds.every((id) => board.nodes[id] && !visual(id))) return [];
+    const at = (id: string) => layout.nodes[id];
+    const same = (a: Rect, b: Rect | undefined) => Boolean(b && a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height);
+    // A teaching visual already in the frame (one the Beat names, or one the Step wrote) is the frame's card.
+    const inFrame = (id: string) => visual(id) && composed.some((rect) => same(rect, at(id)));
+    if ([...own, ...this.stepContextTargets].some(inFrame)) return [];
+    const card = focusTargetsInRegion(board, this.stepContextTargets, this.activeRegionId)
+      .filter((id) => !targetIds.includes(id) && visual(id)).at(-1);
+    const cardRects = card ? this.resolveFocusRects([card], board, layout) : [];
+    if (!cardRects.length) return [];
+    const candidate = [...composed, ...cardRects];
+    const viewport = this.viewport.getBoundingClientRect();
+    const scale = planFocusCamera(candidate, { panX: this.panX, panY: this.panY, scale: this.scale }, viewport, "relationship",
+      this.viewportInsets, this.automaticCameraMinimumScale, this.automaticCameraMaximumScale).scale;
+    const floor = this.automaticCameraMinimumScale;
+    const readable = Math.max(floor, CONTEXT_READABLE_SCALE);
+    return scale >= readable || (floor >= CONTEXT_READABLE_SCALE && scale < floor && this.fitsWholeAt(candidate, floor)) ? cardRects : [];
+  }
+  /**
+   * Whether the rects fit whole, together, in the viewport less its insets and the margin a narrowed frame keeps
+   * (`towardLeftContext`), at `scale`.
+   */
+  private fitsWholeAt(rects: Rect[], scale: number): boolean {
+    const viewport = this.viewport.getBoundingClientRect();
+    const insets = this.viewportInsets;
+    const inset = (value: number | undefined) => (Number.isFinite(value) ? Math.max(0, value!) : 0);
+    const scene = unionRects(rects);
+    const width = viewport.width - inset(insets.left) - inset(insets.right) - 2 * NARROWED_FRAME_MARGIN;
+    const height = viewport.height - inset(insets.top) - inset(insets.bottom) - 2 * NARROWED_FRAME_MARGIN;
+    return scene.width * scale <= width + .5 && scene.height * scale <= height + .5;
+  }
+  /**
    * Keeps an automatic teaching frame at or above the host's readability
    * floor. When related cards cannot all fit at that floor, the earliest are
    * left beside the frame so the newest stay readable. Without a host floor
@@ -3607,7 +3652,7 @@ export class InfiniteBoardView {
    */
   private towardLeftContext(camera: CameraState, kept: Rect[], all: Rect[], viewport: DOMRect): CameraState {
     const keptRect = unionRects(kept); const allRect = unionRects(all);
-    const margin = 16; const insets = this.viewportInsets;
+    const margin = NARROWED_FRAME_MARGIN; const insets = this.viewportInsets;
     const left = (insets.left ?? 0) + margin; const right = viewport.width - (insets.right ?? 0) - margin;
     const top = (insets.top ?? 0) + margin; const bottom = viewport.height - (insets.bottom ?? 0) - margin;
     const toward = (pan: number, low: number, high: number, start: number, end: number, keptStart: number, keptEnd: number) => {
@@ -3641,13 +3686,26 @@ export class InfiniteBoardView {
     this.scale = camera.scale;
     this.transform();
   }
-  /** The camera a teaching request would leave on screen (the current one when it is held), without moving it. */
-  private planTeachingFrame(targetIds: string[], requestedRects: Rect[], board: SemanticBoardState, ownTargets = this.beatTargets): {
+  /**
+   * The camera a teaching request would leave on screen (the current one when it is held), without moving it.
+   * A frame about a small item that would cut off the Step's current card keeps that card in view beside it
+   * while both stay readable (owner, 2026-11-29: a note zoomed alone to the ceiling, the card cut off and half the
+   * screen empty); otherwise the frame is unchanged.
+   */
+  private planTeachingFrame(targetIds: string[], requestedRects: Rect[], board: SemanticBoardState, ownTargets = this.beatTargets, withStepCard = true): {
+    camera: CameraState; scene: Rect; held: boolean; withinFrame: boolean;
+  } {
+    const composed = this.withTeachingContext(targetIds, requestedRects, board, ownTargets);
+    const usual = this.planComposedFrame(targetIds, composed, board, ownTargets);
+    const card = withStepCard ? this.stepCardContext(targetIds, composed, board, ownTargets) : [];
+    if (!card.length || insideViewport(card, usual.camera, this.viewport.getBoundingClientRect(), this.viewportInsets)) return usual;
+    return this.planComposedFrame(targetIds, [...composed, ...card], board, ownTargets);
+  }
+  private planComposedFrame(targetIds: string[], composed: Rect[], board: SemanticBoardState, ownTargets: string[]): {
     camera: CameraState; scene: Rect; held: boolean; withinFrame: boolean;
   } {
     const viewport = this.viewport.getBoundingClientRect();
     const current = { panX: this.panX, panY: this.panY, scale: this.scale };
-    const composed = this.withTeachingContext(targetIds, requestedRects, board, ownTargets);
     // The Beat's own cards, without the controls attached under them: a shared slider is context.
     const layout = this.layout;
     const own = layout ? focusTargetsInRegion(board, ownTargets, this.activeRegionId)
