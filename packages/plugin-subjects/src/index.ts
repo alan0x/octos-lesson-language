@@ -2,10 +2,12 @@
  * Every subject plugin's manifest and Jev subject line, by plugin ID. Hosts
  * build the Jev subject question from the plugins a lesson generator reports
  * as installed (P2); the shared plugin has no subject line because it is
- * always included.
+ * always included. The Jev component question is assembled here too, from
+ * the component lines each plugin owns (decision 0012 revision 1).
  */
-import { MATH_PLUGIN_MANIFEST, MATH_SUBJECT_DESCRIPTION } from "../../plugin-math/src/index.js";
-import { PHYSICS_PLUGIN_MANIFEST, PHYSICS_SUBJECT_DESCRIPTION } from "../../plugin-physics/src/index.js";
+import { MATH_COMPONENT_LINES, MATH_PLUGIN_MANIFEST, MATH_SUBJECT_DESCRIPTION } from "../../plugin-math/src/index.js";
+import { PHYSICS_COMPONENT_LINES, PHYSICS_PLUGIN_MANIFEST, PHYSICS_SUBJECT_DESCRIPTION } from "../../plugin-physics/src/index.js";
+import { SHARED_COMPONENT_LINES } from "../../plugin-shared/src/index.js";
 import { CHEMISTRY_PLUGIN_MANIFEST, CHEMISTRY_SUBJECT_DESCRIPTION } from "../../plugin-chemistry/src/index.js";
 import { BIOLOGY_PLUGIN_MANIFEST, BIOLOGY_SUBJECT_DESCRIPTION } from "../../plugin-biology/src/index.js";
 import { EARTH_SPACE_PLUGIN_MANIFEST, EARTH_SPACE_SUBJECT_DESCRIPTION } from "../../plugin-earth-space/src/index.js";
@@ -82,3 +84,77 @@ export function selectSubjectPlugins(
   const second = ranked.slice(1).find(([id]) => pluginIds.includes(id) && id !== "none" && id !== "unclear");
   return { plugins: second && second[1] >= thresholds.second ? [top[0], second[0]] : [top[0]], confidence: top[1] };
 }
+
+/**
+ * The components in the Jev component question, by Coach recipe ID, in Coach's
+ * order (`OFFERED_RECIPES` with every trial recipe on, Coach f4935df). The Jev
+ * probe of 2026-11-28 asked them in this order; each plugin owns its lines.
+ */
+export const COMPONENT_IDS = [
+  "function_plot",
+  "unit_circle_projection",
+  "circle_polygon_bounds",
+  "circle_and_arc",
+  "spring_and_mass",
+  "function_surface_with_section",
+  "implicit_surface_with_section",
+  "coordinate_circle",
+  "rectangle_unit_square_array",
+  "geometric_rearrangement",
+  "circle_area_rearrangement",
+  "process_diagram",
+  "number_line",
+  "number_line_compare",
+  "number_line_solution",
+  "number_line_rounding",
+  "number_line_steps",
+  "solid_3d",
+  "base_ten_trade",
+  "place_value_chart",
+  "constant_speed_motion",
+  "fraction_model",
+  "place_value_trade",
+  "make_ten",
+  "place_value_times_ten",
+  "place_value_compare",
+] as const;
+
+const PLUGIN_COMPONENT_LINES: Readonly<Record<string, string>> = {
+  ...MATH_COMPONENT_LINES,
+  ...PHYSICS_COMPONENT_LINES,
+  ...SHARED_COMPONENT_LINES,
+};
+
+/** Each component's line, by Coach recipe ID, in `COMPONENT_IDS` order. */
+export const COMPONENT_LINES: Readonly<Record<string, string>> = Object.fromEntries(
+  COMPONENT_IDS.map((id) => {
+    const line = PLUGIN_COMPONENT_LINES[id];
+    if (!line) throw new Error(`no plugin has a component line for ${id}`);
+    return [id, line];
+  }),
+);
+
+/** The `none` choice: no component fits, so the lesson is written on the board. */
+export const COMPONENT_NONE_LINE =
+  "No interactive component fits this request: it needs a plain explanation, or a picture none of the other choices draws.";
+
+/**
+ * The Jev component question (decision 0012 revision 1; owner, 2026-11-28),
+ * asked as `component` in the host's admission request: one choice over the
+ * component lines plus `none`. The lines and instructions stay English for
+ * every lesson language, because the probe measured Chinese requests with
+ * English lines (Chinese single-need top 1: 39 of 41; top 2: 41 of 41).
+ * Translating them would be a question the probe never measured.
+ * Hosts send the answer's probabilities to Coach as they come.
+ */
+export function componentQuestion(language: string) {
+  void language;
+  return {
+    type: "choice" as const,
+    instructions: "Which interactive component best helps teach this request? Choose none when no component fits.",
+    criteria: { ...COMPONENT_LINES, none: COMPONENT_NONE_LINE } as Record<string, string>,
+  };
+}
+
+/** The name of the component question in a Jev request. */
+export const COMPONENT_QUESTION_NAME = "component";

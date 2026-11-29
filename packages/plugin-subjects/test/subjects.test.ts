@@ -1,6 +1,20 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { SUBJECT_PLUGINS, selectSubjectPlugins, subjectDescription, subjectQuestion } from "../src/index.js";
+import { createHash } from "node:crypto";
+import { MATH_COMPONENT_LINES } from "../../plugin-math/src/index.js";
+import { PHYSICS_COMPONENT_LINES } from "../../plugin-physics/src/index.js";
+import { SHARED_COMPONENT_LINES } from "../../plugin-shared/src/index.js";
+import {
+  COMPONENT_IDS,
+  COMPONENT_LINES,
+  COMPONENT_NONE_LINE,
+  COMPONENT_QUESTION_NAME,
+  SUBJECT_PLUGINS,
+  componentQuestion,
+  selectSubjectPlugins,
+  subjectDescription,
+  subjectQuestion,
+} from "../src/index.js";
 
 test("the five subject plugins are listed in a fixed order with their subject lines", () => {
   assert.deepEqual(SUBJECT_PLUGINS.map((plugin) => plugin.manifest.id), ["math", "physics", "chemistry", "biology", "earth_space"]);
@@ -28,4 +42,43 @@ test("plugins are selected from Jev's probabilities with T1 0.6 and T2 0.05", ()
   assert.equal(selectSubjectPlugins({ unclear: 0.7, math: 0.2 }, installed), undefined);
   assert.equal(selectSubjectPlugins({ biology: 0.9 }, ["math", "physics", "shared"]), undefined);
   assert.equal(selectSubjectPlugins(undefined, installed), undefined);
+});
+
+test("the Jev component question is the 2026-11-28 probe's question, key for key and byte for byte", () => {
+  const question = componentQuestion("en-US");
+  assert.equal(COMPONENT_QUESTION_NAME, "component");
+  assert.deepEqual(Object.keys(question.criteria), [
+    "function_plot", "unit_circle_projection", "circle_polygon_bounds", "circle_and_arc", "spring_and_mass",
+    "function_surface_with_section", "implicit_surface_with_section", "coordinate_circle", "rectangle_unit_square_array",
+    "geometric_rearrangement", "circle_area_rearrangement", "process_diagram", "number_line", "number_line_compare",
+    "number_line_solution", "number_line_rounding", "number_line_steps", "solid_3d", "base_ten_trade", "place_value_chart",
+    "constant_speed_motion", "fraction_model", "place_value_trade", "make_ten", "place_value_times_ten", "place_value_compare",
+    "none",
+  ]);
+  assert.equal(question.type, "choice");
+  assert.equal(question.instructions, "Which interactive component best helps teach this request? Choose none when no component fits.");
+  assert.equal(question.criteria.none, "No interactive component fits this request: it needs a plain explanation, or a picture none of the other choices draws.");
+  assert.equal(COMPONENT_NONE_LINE, question.criteria.none);
+  // The probe's question object (raw/probe.mjs over lines.json), serialized: any edit to a line, the order, the
+  // instructions or `none` changes this digest, and the probe no longer measures what hosts ask.
+  const json = JSON.stringify(question);
+  assert.equal(json.length, 5495);
+  assert.equal(createHash("sha256").update(json).digest("hex"), "73e0b08e92d2f11ace631cf294cdb3725f88d412e5ee0360565865d1d485369d");
+});
+
+test("the component question is the same for every lesson language: the lines stay English", () => {
+  assert.deepEqual(componentQuestion("zh-CN"), componentQuestion("en-US"));
+  assert.deepEqual(componentQuestion("fr-FR"), componentQuestion("en-US"));
+});
+
+test("each component line is owned by exactly one plugin, and every owned line is asked", () => {
+  const owned = [MATH_COMPONENT_LINES, PHYSICS_COMPONENT_LINES, SHARED_COMPONENT_LINES].flatMap((lines) => Object.keys(lines));
+  assert.equal(new Set(owned).size, owned.length);
+  assert.deepEqual([...owned].sort(), [...COMPONENT_IDS].sort());
+  assert.deepEqual(Object.keys(PHYSICS_COMPONENT_LINES), ["spring_and_mass", "constant_speed_motion"]);
+  assert.deepEqual(Object.keys(SHARED_COMPONENT_LINES), ["process_diagram"]);
+  for (const id of COMPONENT_IDS) {
+    assert.ok(COMPONENT_LINES[id]!.length <= 200, `${id} line is at most 200 characters`);
+    assert.doesNotMatch(COMPONENT_LINES[id]!, /\bslider\b|\bbutton\b|\btap\b/i, `${id} line names no control`);
+  }
 });

@@ -18,6 +18,16 @@ export const PHYSICS_SUBJECT_DESCRIPTION = {
   "en-US": "Physics: motion and forces, energy, circuits, light, sound, buoyancy",
 } as const;
 
+/**
+ * The physics plugin's choices in the Jev component question (decision 0012 revision 1), by Coach recipe ID:
+ * one line per component, opening with what the learner sees. English for every lesson language: the probe
+ * measured Chinese requests with these English lines (2026-11-28). plugin-subjects puts them in Coach's order.
+ */
+export const PHYSICS_COMPONENT_LINES: Readonly<Record<string, string>> = {
+  spring_and_mass: "Physics: a mass oscillating on a spring about its rest position, with the restoring force and its position-over-time cosine curve; simple harmonic motion.",
+  constant_speed_motion: "An object moving along a straight track at a steady speed, beside its distance-time graph, a straight line through the origin: speed, distance and time, distance = speed x time.",
+};
+
 export interface BuiltRecipe {
   actions: AuthoringAction[];
   whole: string;
