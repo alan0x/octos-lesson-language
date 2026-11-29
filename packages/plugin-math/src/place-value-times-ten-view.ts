@@ -288,10 +288,28 @@ function fly(node: Element, from: { x: number; y: number }, to: { x: number; y: 
 }
 
 /**
- * Animates lineage i's move: a break flies out of the thing it came from; a put-together grows where its ten met.
+ * A copy of the thing lineage i is about to put together, taken before the chart redraws, so its parts can be seen
+ * gathering into the one they become (the thing itself is gone once the chart is drawn). Nothing on it is tappable
+ * or counted as a lineage; it is drawn over the chart and removed when its motion ends (owner review, 2026-11-29:
+ * "ten join into one" changed with a hard cut).
+ */
+function gatheringOf(view: View, i: number): SVGGElement | undefined {
+  const node = [...view.layers.values()].map((layer) => layer.querySelector(`[data-i="${i}"]`)).find(Boolean);
+  if (!node || !canAnimate(node)) return undefined;
+  const ghost = node.cloneNode(true) as SVGGElement;
+  for (const attribute of ["data-i", "data-size", "data-oll-tap", "tabindex", "role", "aria-label", "cursor"]) ghost.removeAttribute(attribute);
+  ghost.classList.remove("place-value-times-ten-live", "place-value-times-ten-ready");
+  ghost.classList.add("place-value-times-ten-gathering");
+  ghost.setAttribute("aria-hidden", "true");
+  return ghost;
+}
+
+/**
+ * Animates lineage i's move: a break flies out of the thing it came from; a put-together gathers its ten (the copy
+ * `gathering`, taken before the redraw) into where the one they become sits, and that one grows there.
  * With `pace` (a demonstration step's time) the whole move, its staggered starts included, is stretched to it.
  */
-function animateMove(view: View, before: Map<string, { x: number; y: number }>, i: number, state: PlaceValueTimesTenState, pace?: number): void {
+function animateMove(view: View, before: Map<string, { x: number; y: number }>, i: number, state: PlaceValueTimesTenState, pace?: number, gathering?: SVGGElement): void {
   const from = before.get(`i${i}`);
   if (!from) return;
   const p = state.problem;
@@ -305,12 +323,40 @@ function animateMove(view: View, before: Map<string, { x: number; y: number }>, 
   }
   const node = [...view.layers.values()].map((layer) => layer.querySelector(`[data-i="${i}"]`)).find(Boolean);
   if (!node) return;
-  const parts = [...node.querySelectorAll(".place-value-times-ten-disk, .place-value-times-ten-dot")];
-  const delay = (k: number) => Math.floor(k / 10) * 25 + (k % 10) * 30 / (parts.length > 10 ? 4 : 1);
-  const t = stretch(p.dir < 0 ? Math.max(0, ...parts.map((_, k) => delay(k))) + 560 : 800);
-  if (p.dir < 0) parts.forEach((part, k) => { const at = centre(part); if (at) fly(part, from, at, t(delay(k)), t(560)); });
-  else { const at = centre(node); if (at && canAnimate(node)) node.animate([{ transform: `translate(${round(from.x - at.x)}px, ${round(from.y - at.y)}px) scale(.3)`, opacity: 0 }, { transform: "none", opacity: 1 }], { duration: t(800), easing: "ease-in-out", fill: "backwards" }); }
+  const delay = (k: number, count: number) => Math.floor(k / 10) * 25 + (k % 10) * 30 / (count > 10 ? 4 : 1);
+  const last = (count: number) => Math.max(0, ...Array.from({ length: count }, (_, k) => delay(k, count)));
+  if (p.dir < 0) {
+    const parts = [...node.querySelectorAll(".place-value-times-ten-disk, .place-value-times-ten-dot")];
+    const t = stretch(last(parts.length) + 560);
+    parts.forEach((part, k) => { const at = centre(part); if (at) fly(part, from, at, t(delay(k, parts.length)), t(560)); });
+    return;
+  }
+  // A put-together, the break played backwards: the ten parts fly in, one after another, to where the one they
+  // become sits, each fading out as it arrives (so none pile up over it), their outline fading as they go; then that
+  // one grows there. It fits a tap's move (MOVE_MS).
+  const at = centre(node);
+  if (!at || !canAnimate(node)) return;
+  const parts = gathering ? [...gathering.querySelectorAll(".place-value-times-ten-disk, .place-value-times-ten-dot")] : [];
+  const gathered = parts.length ? last(parts.length) + GATHER_MS : 0;
+  const t = stretch(gathered + GROW_MS - GROW_OVERLAP_MS * (parts.length ? 1 : 0));
+  if (gathering && parts.length) {
+    view.overlay.append(gathering);
+    const outline = [...gathering.children].filter((child) => !parts.includes(child));
+    for (const shape of outline) shape.animate([{ opacity: 1 }, { opacity: 0 }], { duration: t(gathered), easing: "ease-in", fill: "forwards" });
+    const motions = parts.map((part, k) => {
+      const here = centre(part);
+      return here ? part.animate([{ transform: "none", opacity: 1 }, { transform: `translate(${round(at.x - here.x)}px, ${round(at.y - here.y)}px) scale(.6)`, opacity: 0 }], { duration: t(GATHER_MS), delay: t(delay(k, parts.length)), easing: "cubic-bezier(.7,0,.7,.3)", fill: "forwards" }) : undefined;
+    }).filter((motion): motion is Animation => motion !== undefined);
+    const done = () => gathering.remove();
+    const end = motions.at(-1);
+    if (end) { end.onfinish = done; end.oncancel = done; } else done();
+  }
+  const grow = parts.length ? gathered - GROW_OVERLAP_MS : 0;
+  const offset = parts.length ? "" : `translate(${round(from.x - at.x)}px, ${round(from.y - at.y)}px) `;
+  node.animate([{ transform: `${offset}scale(.3)`, opacity: 0 }, { transform: "none", opacity: 1 }], { duration: t(GROW_MS), delay: t(grow), easing: "ease-out", fill: "backwards" });
 }
+/** A put-together's natural times (ms): each part's flight in, the one's growth, and how much the two overlap. */
+const GATHER_MS = 300, GROW_MS = 210, GROW_OVERLAP_MS = 100;
 function centres(view: View): Map<string, { x: number; y: number }> {
   const out = new Map<string, { x: number; y: number }>();
   for (const layer of view.layers.values()) for (const node of layer.querySelectorAll("[data-i]")) { const at = centre(node); if (at) out.set(`i${(node as SVGElement).dataset.i}`, at); }
@@ -323,8 +369,11 @@ function play(view: View): void {
   const next = view.queue.shift();
   if (!next) return;
   const before = centres(view);
+  const motion = next.moved !== undefined && !reduced(view);
+  // A put-together's thing is copied before the redraw removes it, so its ten are seen going together.
+  const gathering = motion && next.state.problem.question === "count" && next.state.problem.dir > 0 ? gatheringOf(view, next.moved!) : undefined;
   draw(view, next.state);
-  if (next.moved !== undefined && !reduced(view)) { try { animateMove(view, before, next.moved, next.state, next.pace); } catch { /* drawing goes on */ } }
+  if (motion) { try { animateMove(view, before, next.moved!, next.state, next.pace, gathering); } catch { gathering?.remove(); /* drawing goes on */ } }
   if (!view.queue.length) return;
   view.timer = setTimeout(() => {
     view.timer = undefined;
