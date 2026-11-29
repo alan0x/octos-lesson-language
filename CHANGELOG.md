@@ -25,17 +25,31 @@
 
 - **A note or formula keeps the Step's card in view beside it while both stay readable** (web runtime; owner, 2026-11-29: in PT-14 at 1366 × 768 the note was framed alone at 1.1 after the animation, the trade card cut off and half the screen empty; a newly written note was framed the same way).
   - **The cause.** The teaching camera frames a small item at its own close-up scale, up to the host's ceiling (1.1 on Learn's desktop). A card the Step wrote earlier joins only if the frame keeps .92 of that scale (`STEP_CONTEXT_MIN_SCALE_SHARE`), so beside a small note at the ceiling it almost never joins. The note was centred alone; it sits at the end of its row, so the card was cut off on one side and the other side showed empty board. In PT-14 the card, its formula and the note fit whole at Learn's .9 floor on 1366 × 768 (1,111 × 485 px of 1,310 × 556), though the composed framing, which fills 85 % of the area inside 70 px margins, would put them at .66.
-  - **The rule.** A frame about small items only (notes, formulas: no teaching visual) that would cut off the Step's current card (the last teaching visual it wrote before this Beat) keeps that card beside them, when there is no teaching visual in the frame already and the card can be read there. That holds when the composed framing reads at .55 (`CONTEXT_READABLE_SCALE`) or the host's floor, whichever is higher. It also holds, at a host floor of .55 or more, when the card and the items fit whole at the floor in the frame a narrowed request keeps (16 px inside the insets). The camera then keeps the item and frames at the floor, centred on both (`readableRects`, `towardLeftContext`). When the card cannot be read beside it, the item is framed as before, centred.
-  - **What does not change.** Frames that already show the card whole, frames about teaching visuals, Steps without a card, and the frame while a card animates (decided as in #134, from the item's own frame) stay as they were.
+  - **The rule.** A frame about cards only (no group or connection) with no teaching visual in it (named, composed or a note's supporting visual) and that shows none of the Step's teaching cards whole keeps the Step's card that matters now beside the items. That card is the one animated in this Beat (playing, or just ended), else the last one written in this Beat, else the last one the Step wrote before it, in the active region. The frame with the card is planned and used only when it shows the card and the items whole, at .55 (`CONTEXT_READABLE_SCALE`) or the host's floor, whichever is higher, and cuts no card the frame without it shows whole. At the floor, the items are kept and the frame moves toward the card (`readableRects`, `towardLeftContext`). Otherwise the item is framed as before, centred.
+  - **Animations (#134).** While a card animates, the usual frame is planned the same way, and the plan is the frame applied. If the frame chosen without the Step's card showed a card whole that this choice would cut, the choice is that one. After the animation's own operation, a frame that shows the animated card and everything asked for whole is kept, also for Learn's request for the Beat's targets when the animation ends. It is not kept when the usual frame would show one of the Beat's own targets this frame does not. This replaces #134's extension of the framed scene.
+  - **What does not change.** Frames about teaching visuals, Steps without a card, and frames that already show a card of the Step whole.
   - **Tests.**
     - PT-14's layout at 1440 × 900, 1366 × 768 and 1280 × 800: the card, its formula and the note are whole at .9. Android's camera and no host floor: at .66.
-    - Further cases: a formula pointed at; the last visual as the Step's card; through PT-14's animation and after it.
-    - Cameras recorded on main stay the same for: a card that cannot be read beside the note (centred); 1920 × 1080; a second visual; no card in the Step; a card the note's frame already shows whole; a visual the Beat names; an animation.
-    - Against main on 6,000 random layouts (four screens, three host cameras, notes in the formula's column, below the card and far), every decision from the same state:
-      - Every change (2,829 note frames, 2,353 formula frames, 2,829 in the animation scenario) is one where main framed the item without the card whole, and the card and the item are now whole at or above the host floor.
-      - Where the pair cannot be read (2,027 notes, 1,043 formulas), the camera is as on main.
-      - Frames about cards and Steps without a card: 0 differences in 12,000.
-    - PT-14 itself in Chromium at Learn's desktop camera: the card and the note are whole through moment 3 at all four window sizes.
+    - The review of #136:
+      - a card animated in this Beat kept through the animation and Learn's request at its end, with the Step's last card elsewhere (three cameras, 1280, 1366 and 1920);
+      - a card the frame shows whole never cut for another;
+      - a card written in this Beat before an older one;
+      - the animated card before a written one;
+      - an earlier Beat's animation not counted;
+      - the frame with the card only when whole at the floor (600 px card joins at .9; 640 and 700 do not);
+      - the active region only;
+      - a frame naming a visual, or with a note's supporting visual, unchanged;
+      - the plan applied while a card animates;
+      - a resize, the host's request, and a frame cutting a formula.
+    - Cameras recorded on main stay the same where the card cannot be read beside the note (centred), on 1920 × 1080, for a second visual, without a card in the Step, and where the note's frame already shows a card.
+    - Against main on 54,000 random runs with multi-card Steps and regions (four screens, three host cameras, laid out without overlaps, two seeds), each from the same state:
+      - a card main showed whole is now cut: 0;
+      - frames about cards only and Steps without a card: 0 changes in 12,000;
+      - with a note or formula, every change adds a teaching card main cut, at or above .55 and the floor, and keeps the items (4,868 notes, 4,167 formulas, 1,742 cards written in the Beat, 6,022 with two cards);
+      - during animations, changes either add a card (15,558), show the same cards differently (875), or add the note beside the animated card (2,076);
+      - on Learn's request at an animation's end, 17 frames keep the animated card where main re-planned to the note and its formula.
+    - The reviewer's five scenarios on three cameras at 1280, 1366 and 1920: no card main showed whole is cut.
+    - PT-14 in Chromium at Learn's desktop camera: the card and the note are whole through moment 3 at all four window sizes.
   - **Versions.** Camera only: no schema, feature, player or plugin version changes.
 
 - **A card that animates stays in view; the note its Beat writes is framed after the animation** (web runtime; owner, 2026-11-29: in PT-14, section 1, moment 3, the camera moved to the note written as the trade card's `finished` animated from 1 to 2, and the card was cut off; 9 of 86 lessons of the latest run had such a moment). While a variable animation plays, the teaching camera frames the animated visuals with the current Beat's other targets when that stays readable, and otherwise keeps the Beat's targets. When the frame it then chose cut off an animated card, the card went partly or wholly off screen while it animated.

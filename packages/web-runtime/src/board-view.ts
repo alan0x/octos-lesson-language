@@ -37,7 +37,6 @@ import {
   HOLD_CENTER_SHARE_NEW,
   holdsTeachingFrame,
   planFocusCamera,
-  shownWholeInFrame,
   unionRects,
   viewportToBoardPoint,
   type AttentionMode,
@@ -262,8 +261,6 @@ function insideViewport(rects: Rect[], camera: CameraState, viewport: { width: n
 const BEAT_CONTEXT_MIN_SCALE_SHARE = .8;
 /** A Beat's composed frame at or above this scale is readable on any host. */
 const CONTEXT_READABLE_SCALE = .55;
-/** Margin a narrowed frame keeps around the cards it keeps, inside the viewport's insets. */
-const NARROWED_FRAME_MARGIN = 16;
 /** Earlier cards of the Step join only if the frame stays nearly as close. */
 const STEP_CONTEXT_MIN_SCALE_SHARE = .92;
 
@@ -1971,6 +1968,10 @@ export class InfiniteBoardView {
   private stepContextTargets: string[] = [];
   /** The Beat's targets an animation left out of frame, framed once it has ended. */
   private afterAnimation?: { beatId: string; boardId: string; targets: string[] };
+  /** Whether the operation that starts an animation is being framed. */
+  private framingAnimation = false;
+  /** The visuals an animation of the current Beat moves (playing, or just ended). */
+  private lastAnimation?: { beatId: string; boardId: string; targets: string[] };
   /** What a playing animation's own frame is about, for the operation that plays it. */
   private animationFrameOwn?: { operationId: string; own: string[] };
   private activeRegionId?: string;
@@ -2254,6 +2255,14 @@ export class InfiniteBoardView {
    * an animation left out of frame once that animation has ended.
    */
   private frameTeachingOperation(board: SemanticBoardState, layout: BoardLayout, operation: PlaybackOperation | undefined): void {
+    this.framingAnimation = Boolean(operation?.action?.animation);
+    try {
+      this.frameOperation(board, layout, operation);
+    } finally {
+      this.framingAnimation = false;
+    }
+  }
+  private frameOperation(board: SemanticBoardState, layout: BoardLayout, operation: PlaybackOperation | undefined): void {
     // The player gives the operation after an animation (whichever it is: the
     // phase's end, or the narration's end under external narration) only once
     // the animation has ended, so the Beat's targets it left out are framed
@@ -2292,20 +2301,26 @@ export class InfiniteBoardView {
     // Beat's other targets wait for the animation's end (owner, 2026-11-29: PT-14, a card cut off while it
     // animated beside a new note). Otherwise the frame is the usual one.
     const plays = animation !== undefined && board.variables?.[animation.variable]?.value !== animation.to;
+    if (plays && animationTargets.length && operation?.beat_id) this.lastAnimation = { beatId: operation.beat_id, boardId: board.board_id, targets: animationTargets };
     const outside = beatTargets.filter((id) => !animationTargets.includes(id));
     if (plays && animationTargets.length && outside.length) {
       const shared = animationTargets.filter((id) => beatTargets.includes(id));
       const animationOwn = shared.length ? shared : animationTargets;
       const viewport = this.viewport.getBoundingClientRect();
       const rectsOf = (ids: string[]) => this.resolveFocusRects(focusTargetsInRegion(board, ids, this.activeRegionId), board, layout);
-      // While the card animates, the frame is about the animation, so the usual frame is the one a small item
-      // gets on its own (the Step's card does not join it), as it was before.
-      const usual = this.planTeachingFrame(requestedFocusTargets, rectsOf(requestedFocusTargets), board, this.beatTargets, false).camera;
       const alone = this.planTeachingFrame(animationTargets, rectsOf(animationTargets), board, animationOwn).camera;
-      const cut = animationTargets.some((id) => {
+      const cutBy = (camera: CameraState) => animationTargets.some((id) => {
         const rects = rectsOf([id]);
-        return insideViewport(rects, alone, viewport, this.viewportInsets) && !insideViewport(rects, usual, viewport, this.viewportInsets);
+        return insideViewport(rects, alone, viewport, this.viewportInsets) && !insideViewport(rects, camera, viewport, this.viewportInsets);
       });
+      // The usual frame keeps the Step's card beside a small item (`planTeachingFrame`), unless the frame chosen
+      // without it showed a card whole that this choice would cut: then the choice is that one. (When the frame
+      // without the card keeps the animated card whole, the usual frame is that frame: the Step's card shown whole
+      // is never left for another.)
+      const usual = this.planTeachingFrame(requestedFocusTargets, rectsOf(requestedFocusTargets), board).camera;
+      const plain = this.planTeachingFrame(requestedFocusTargets, rectsOf(requestedFocusTargets), board, this.beatTargets, false).camera;
+      let cut = cutBy(usual);
+      if (this.cutsShownCard(board, cutBy(plain) ? alone : plain, cut ? alone : usual)) cut = cutBy(plain);
       if (cut) {
         requestedFocusTargets = animationTargets;
         own = animationOwn;
@@ -2317,15 +2332,9 @@ export class InfiniteBoardView {
     if (focusRects.length && this.resumeAutomaticCamera()) {
       this.requestTeachingFocus(focusTargets, focusRects, board, own);
       if (own && operation?.operation_id) this.animationFrameOwn = { operationId: operation.operation_id, own };
-      // Left-out targets the animation's frame shows whole belong to that frame: nothing waits for them, and a
-      // host's request for them when the animation ends keeps the frame. (A request a gesture holds back has
-      // framed nothing yet: the gesture cleared the framed scene.)
-      const leftOutRects = deferred.length ? this.resolveFocusRects(deferred, board, layout) : [];
-      if (leftOutRects.length && this.lastFramedScene
-        && shownWholeInFrame(leftOutRects, { panX: this.panX, panY: this.panY, scale: this.scale }, this.viewport.getBoundingClientRect(), this.viewportInsets)) {
-        this.lastFramedScene = unionRects([this.lastFramedScene, ...leftOutRects]);
-      }
-      else if (deferred.length && operation?.beat_id) this.afterAnimation = { beatId: operation.beat_id, boardId: board.board_id, targets: deferred };
+      // Left-out targets the animation's frame already shows whole stay in it when they are asked for: a frame
+      // showing the animated card and what is asked for is kept (`planTeachingFrame`).
+      if (deferred.length && operation?.beat_id) this.afterAnimation = { beatId: operation.beat_id, boardId: board.board_id, targets: deferred };
     }
     else if (writesOrPoints) {
       const activeTarget = operation?.action?.op === "board.create" ? operation.action.node?.id : operation?.action?.target;
@@ -3580,45 +3589,33 @@ export class InfiniteBoardView {
     return result;
   }
   /**
-   * The Step's current card (the last teaching visual it wrote before this Beat), for a request about small items
-   * only (notes, formulas), when the composed frame has no teaching visual and that card can join it readably:
-   * the composed framing keeps both at a readable scale, or, at a readable host floor, both fit whole at the
-   * floor in the frame a narrowed request keeps (`towardLeftContext`).
+   * The Step's card that matters now, for a frame about small items only (notes, formulas), when that frame would
+   * show none of the Step's teaching cards whole and has no teaching visual in it (a supporting visual makes it a
+   * frame about a visual). In order: the card animated in this Beat (playing, or just ended), the last card
+   * written in this Beat, the last card the Step wrote before it; only in the active region.
    */
-  private stepCardContext(targetIds: string[], composed: Rect[], board: SemanticBoardState, own: string[]): Rect[] {
-    const layout = this.layout;
-    if (!layout || !targetIds.length) return [];
-    const visual = (id: string) => PRIMARY_TEACHING_VISUAL_KINDS.has(String(board.nodes[id]?.kind ?? ""));
-    if (!targetIds.every((id) => board.nodes[id] && !visual(id))) return [];
-    const at = (id: string) => layout.nodes[id];
-    const same = (a: Rect, b: Rect | undefined) => Boolean(b && a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height);
-    // A teaching visual already in the frame (one the Beat names, or one the Step wrote) is the frame's card.
-    const inFrame = (id: string) => visual(id) && composed.some((rect) => same(rect, at(id)));
-    if ([...own, ...this.stepContextTargets].some(inFrame)) return [];
-    const card = focusTargetsInRegion(board, this.stepContextTargets, this.activeRegionId)
-      .filter((id) => !targetIds.includes(id) && visual(id)).at(-1);
-    const cardRects = card ? this.resolveFocusRects([card], board, layout) : [];
-    if (!cardRects.length) return [];
-    const candidate = [...composed, ...cardRects];
-    const viewport = this.viewport.getBoundingClientRect();
-    const scale = planFocusCamera(candidate, { panX: this.panX, panY: this.panY, scale: this.scale }, viewport, "relationship",
-      this.viewportInsets, this.automaticCameraMinimumScale, this.automaticCameraMaximumScale).scale;
-    const floor = this.automaticCameraMinimumScale;
-    const readable = Math.max(floor, CONTEXT_READABLE_SCALE);
-    return scale >= readable || (floor >= CONTEXT_READABLE_SCALE && scale < floor && this.fitsWholeAt(candidate, floor)) ? cardRects : [];
+  /** The teaching visuals an animation of the current Beat moves (playing, or just ended), in the active region. */
+  private animatedCards(board: SemanticBoardState): string[] {
+    const animation = this.lastAnimation;
+    if (!animation || animation.beatId !== this.operation?.beat_id || animation.boardId !== board.board_id) return [];
+    return focusTargetsInRegion(board, animation.targets, this.activeRegionId)
+      .filter((id) => PRIMARY_TEACHING_VISUAL_KINDS.has(String(board.nodes[id]?.kind ?? "")));
   }
-  /**
-   * Whether the rects fit whole, together, in the viewport less its insets and the margin a narrowed frame keeps
-   * (`towardLeftContext`), at `scale`.
-   */
-  private fitsWholeAt(rects: Rect[], scale: number): boolean {
+  private stepCardFor(targetIds: string[], composed: Rect[], board: SemanticBoardState, usual: CameraState): string | undefined {
+    const layout = this.layout;
+    if (!layout || !targetIds.length) return undefined;
+    const visual = (id: string) => PRIMARY_TEACHING_VISUAL_KINDS.has(String(board.nodes[id]?.kind ?? ""));
+    // Cards only (not groups or connections); a named visual is in the frame, so the check below covers it.
+    if (!targetIds.every((id) => board.nodes[id])) return undefined;
+    const same = (a: Rect, b: Rect | undefined) => Boolean(b && a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height);
+    if (Object.keys(board.nodes).some((id) => visual(id) && composed.some((rect) => same(rect, layout.nodes[id])))) return undefined;
+    const cards = (ids: string[]) => focusTargetsInRegion(board, ids, this.activeRegionId).filter((id) => board.nodes[id] && visual(id));
+    const animated = this.animatedCards(board), written = cards(this.beatTargets), earlier = cards(this.stepContextTargets);
     const viewport = this.viewport.getBoundingClientRect();
-    const insets = this.viewportInsets;
-    const inset = (value: number | undefined) => (Number.isFinite(value) ? Math.max(0, value!) : 0);
-    const scene = unionRects(rects);
-    const width = viewport.width - inset(insets.left) - inset(insets.right) - 2 * NARROWED_FRAME_MARGIN;
-    const height = viewport.height - inset(insets.top) - inset(insets.bottom) - 2 * NARROWED_FRAME_MARGIN;
-    return scene.width * scale <= width + .5 && scene.height * scale <= height + .5;
+    const shown = (id: string) => insideViewport(this.resolveFocusRects([id], board, layout), usual, viewport, this.viewportInsets);
+    // A card of the Step the usual frame shows whole is never cut to show another.
+    if ([...animated, ...written, ...earlier].some(shown)) return undefined;
+    return animated[0] ?? written.at(-1) ?? earlier.at(-1);
   }
   /**
    * Keeps an automatic teaching frame at or above the host's readability
@@ -3652,7 +3649,7 @@ export class InfiniteBoardView {
    */
   private towardLeftContext(camera: CameraState, kept: Rect[], all: Rect[], viewport: DOMRect): CameraState {
     const keptRect = unionRects(kept); const allRect = unionRects(all);
-    const margin = NARROWED_FRAME_MARGIN; const insets = this.viewportInsets;
+    const margin = 16; const insets = this.viewportInsets;
     const left = (insets.left ?? 0) + margin; const right = viewport.width - (insets.right ?? 0) - margin;
     const top = (insets.top ?? 0) + margin; const bottom = viewport.height - (insets.bottom ?? 0) - margin;
     const toward = (pan: number, low: number, high: number, start: number, end: number, keptStart: number, keptEnd: number) => {
@@ -3688,18 +3685,50 @@ export class InfiniteBoardView {
   }
   /**
    * The camera a teaching request would leave on screen (the current one when it is held), without moving it.
-   * A frame about a small item that would cut off the Step's current card keeps that card in view beside it
-   * while both stay readable (owner, 2026-11-29: a note zoomed alone to the ceiling, the card cut off and half the
-   * screen empty); otherwise the frame is unchanged.
+   * A frame about small items that would show none of the Step's teaching cards whole keeps the card that
+   * matters now (`stepCardFor`) beside them, when that frame shows the card and the items whole at a readable
+   * scale (owner, 2026-11-29: a note zoomed alone to the ceiling, the card cut off and half the screen empty).
+   * Otherwise the frame is unchanged. The frame planned here is the one applied.
    */
   private planTeachingFrame(targetIds: string[], requestedRects: Rect[], board: SemanticBoardState, ownTargets = this.beatTargets, withStepCard = true): {
     camera: CameraState; scene: Rect; held: boolean; withinFrame: boolean;
   } {
+    // After the animation's own operation, a frame that shows the card animated in this Beat whole and everything
+    // asked for is kept (as when Learn asks for the Beat's targets at the animation's end), unless the usual frame
+    // would show one of the Beat's own targets this frame does not.
+    const current = { panX: this.panX, panY: this.panY, scale: this.scale };
+    const viewport = this.viewport.getBoundingClientRect();
+    const layout = this.layout;
     const composed = this.withTeachingContext(targetIds, requestedRects, board, ownTargets);
     const usual = this.planComposedFrame(targetIds, composed, board, ownTargets);
-    const card = withStepCard ? this.stepCardContext(targetIds, composed, board, ownTargets) : [];
-    if (!card.length || insideViewport(card, usual.camera, this.viewport.getBoundingClientRect(), this.viewportInsets)) return usual;
-    return this.planComposedFrame(targetIds, [...composed, ...card], board, ownTargets);
+    const animated = this.framingAnimation || !withStepCard || !layout ? [] : this.animatedCards(board);
+    if (animated.length && insideViewport([...this.resolveFocusRects(animated, board, layout!), ...requestedRects], current, viewport, this.viewportInsets)) {
+      const whole = (id: string, camera: CameraState) => insideViewport(this.resolveFocusRects([id], board, layout!), camera, viewport, this.viewportInsets);
+      const gains = focusTargetsInRegion(board, ownTargets, this.activeRegionId).some((id) => whole(id, usual.camera) && !whole(id, current));
+      if (!gains) return { camera: current, scene: unionRects(requestedRects), held: true, withinFrame: true };
+    }
+    const cardId = withStepCard ? this.stepCardFor(targetIds, composed, board, usual.camera) : undefined;
+    const card = cardId && this.layout ? this.resolveFocusRects([cardId], board, this.layout) : [];
+    if (!card.length) return usual;
+    // The frame with the card is used only when it shows the card and the items whole at a readable scale. The
+    // card is context there: when not everything fits at the floor, the items are kept and the frame moves
+    // toward the card.
+    const joined = this.planComposedFrame(targetIds, [...composed, ...card], board, ownTargets.filter((id) => id !== cardId));
+    const readable = Math.max(this.automaticCameraMinimumScale, CONTEXT_READABLE_SCALE);
+    return joined.camera.scale >= readable - .000_001
+      && insideViewport([...card, ...requestedRects], joined.camera, viewport, this.viewportInsets)
+      && !this.cutsShownCard(board, usual.camera, joined.camera) ? joined : usual;
+  }
+  /** Whether `next` cuts a card (of any kind or region) that `before` shows whole. */
+  private cutsShownCard(board: SemanticBoardState, before: CameraState, next: CameraState): boolean {
+    const layout = this.layout;
+    if (!layout) return false;
+    const viewport = this.viewport.getBoundingClientRect();
+    return Object.keys(board.nodes)
+      .some((id) => {
+        const rects = this.resolveFocusRects([id], board, layout);
+        return rects.length > 0 && insideViewport(rects, before, viewport, this.viewportInsets) && !insideViewport(rects, next, viewport, this.viewportInsets);
+      });
   }
   private planComposedFrame(targetIds: string[], composed: Rect[], board: SemanticBoardState, ownTargets: string[]): {
     camera: CameraState; scene: Rect; held: boolean; withinFrame: boolean;
