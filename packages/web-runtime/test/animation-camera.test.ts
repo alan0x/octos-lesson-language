@@ -16,12 +16,12 @@ const insets = { top: 92, right: 28, bottom: 120, left: 28 };
 const card: Rect = { x: 0, y: 0, width: 900, height: 600 };
 
 interface Harness {
-  view: CameraState & { lastAttentionTargets: string[]; resize(): void };
+  view: CameraState & { lastAttentionTargets: string[]; resize(): void; focusTargets(targetIds: string[]): void };
   play(operation: PlaybackOperation): CameraState;
 }
 
-function harness(note: Rect, floor: number, ceiling: number): Harness {
-  const rects: Record<string, Rect> = { card, note };
+function harness(note: Rect, floor: number, ceiling: number, cardRect: Rect = card): Harness {
+  const rects: Record<string, Rect> = { card: cardRect, note };
   const board = {
     board_id: "b",
     nodes: {
@@ -102,15 +102,21 @@ test("a card animating beside a note that does not fit with it stays in view; th
   }
 });
 
-test("a note already fully in view when the animation ends is not framed again", () => {
-  // The card's own frame may show the note too (PT-14 at 1440 x 900): the camera then stays.
-  const note = { x: 2400, y: 0, width: 400, height: 220 };
-  const { view, play } = harness(note, .9, 1.1);
-  play(writeNote);
-  play(animate);
-  Object.assign(view, { panX: 100, panY: 300, scale: .6 });
-  assert.ok(fullyInView(card, view) && fullyInView(note, view));
-  assert.deepEqual(play(phaseEnd), { panX: 100, panY: 300, scale: .6 });
+test("a note the card's own frame already shows whole belongs to that frame", () => {
+  // PT-14 at 1440 x 900: the card's frame shows the note too, though they do not fit together at the floor.
+  // A tall card framed at .9 under Learn's desktop floor, and a note just below it: together about .87.
+  const tall: Rect = { x: 0, y: 0, width: 900, height: 800 };
+  const note: Rect = { x: 0, y: 810, width: 600, height: 30 };
+  for (const host of [false, true]) {
+    const { view, play } = harness(note, .9, 1.1, tall);
+    play(writeNote);
+    const during = play(animate);
+    assert.ok(fullyInView(tall, during) && fullyInView(note, during), "the card's frame shows the note whole");
+    // Learn's host asks for the Beat's targets when the animation ends (host-camera-policy.ts).
+    if (host) view.focusTargets(["note"]);
+    assert.deepEqual(play(phaseEnd), during, `the frame stays when the animation ends${host ? ", also for the host's request" : ""}`);
+    assert.deepEqual(play(beatEnd), during);
+  }
 });
 
 test("a card and a note that fit together are framed together while it animates, as before", () => {

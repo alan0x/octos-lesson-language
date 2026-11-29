@@ -37,6 +37,7 @@ import {
   HOLD_CENTER_SHARE_NEW,
   holdsTeachingFrame,
   planFocusCamera,
+  shownWholeInFrame,
   unionRects,
   viewportToBoardPoint,
   type AttentionMode,
@@ -2248,11 +2249,9 @@ export class InfiniteBoardView {
   private frameTeachingOperation(board: SemanticBoardState, layout: BoardLayout, operation: PlaybackOperation | undefined): void {
     // The player gives the next operation only after an animation has ended,
     // so the Beat's targets it left out are framed now, unless this operation
-    // frames something of its own or they are already fully in view.
-    const leftOut = this.afterAnimation?.beatId === operation?.beat_id ? this.afterAnimation?.targets ?? [] : [];
+    // frames something of its own.
+    const afterAnimation = this.afterAnimation?.beatId === operation?.beat_id ? this.afterAnimation?.targets ?? [] : [];
     this.afterAnimation = undefined;
-    const afterAnimation = leftOut.some((id) => !this.fullyInView(this.resolveFocusRects(
-      focusTargetsInRegion(board, [id], this.activeRegionId), board, layout))) ? leftOut : [];
     const animatedTargets = operation?.action?.animation
       ? variableAnimationFocusTargets(board, operation.action.animation.variable)
       : [];
@@ -2280,7 +2279,14 @@ export class InfiniteBoardView {
     const deferred = animationFrame ? beatTargets.filter((id) => !animationFrame.includes(id)) : [];
     if (focusRects.length && this.resumeAutomaticCamera()) {
       this.requestTeachingFocus(focusTargets, focusRects, board, animationFrame);
-      if (deferred.length && operation?.beat_id) this.afterAnimation = { beatId: operation.beat_id, targets: deferred };
+      // Left-out targets the animation's frame shows whole belong to that frame: nothing waits for them, and a
+      // host's request for them when the animation ends keeps the frame.
+      const leftOutRects = deferred.length ? this.resolveFocusRects(deferred, board, layout) : [];
+      if (leftOutRects.length && !this.pendingCameraFocus && this.lastFramedScene
+        && shownWholeInFrame(leftOutRects, { panX: this.panX, panY: this.panY, scale: this.scale }, this.viewport.getBoundingClientRect(), this.viewportInsets)) {
+        this.lastFramedScene = unionRects([this.lastFramedScene, ...leftOutRects]);
+      }
+      else if (deferred.length && operation?.beat_id) this.afterAnimation = { beatId: operation.beat_id, targets: deferred };
     }
     else if (writesOrPoints && !isEndedEmphasis(operation?.action)) {
       const activeTarget = operation?.action?.op === "board.create" ? operation.action.node?.id : operation?.action?.target;
@@ -3463,17 +3469,6 @@ export class InfiniteBoardView {
    * and replayed when the last pointer lifts. The manual-navigation flag is
    * re-asserted meanwhile so gesture transforms stay transition-free.
    */
-  /** Whether the rects lie inside the viewport less its insets at the teaching camera's current target. */
-  private fullyInView(rects: Rect[]): boolean {
-    if (!rects.length) return true;
-    const viewport = this.viewport.getBoundingClientRect();
-    const inset = (value: number | undefined) => (Number.isFinite(value) ? Math.max(0, value!) : 0);
-    const { top, right, bottom, left } = this.viewportInsets;
-    return rects.every((rect) => this.panX + rect.x * this.scale >= inset(left) - .5
-      && this.panY + rect.y * this.scale >= inset(top) - .5
-      && this.panX + (rect.x + rect.width) * this.scale <= viewport.width - inset(right) + .5
-      && this.panY + (rect.y + rect.height) * this.scale <= viewport.height - inset(bottom) + .5);
-  }
   private readableTogether(targetIds: string[], board: SemanticBoardState, layout: BoardLayout): boolean {
     const rects = this.resolveFocusRects(targetIds, board, layout);
     if (!rects.length) return false;
