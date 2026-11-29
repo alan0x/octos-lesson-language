@@ -391,6 +391,18 @@ export const HOLD_CENTER_SHARE_FRAMED = Number.POSITIVE_INFINITY;
 /** Off-centre share tolerated for a scene that adds content to the frame. */
 export const HOLD_CENTER_SHARE_NEW = .05;
 
+/** Whether `targets` are shown whole at `current`, inside the safe viewport as a held teaching frame needs them. */
+export function shownWholeInFrame(
+  targets: Rect[],
+  current: CameraState,
+  viewport: ViewportSize,
+  insets: ViewportInsets = {},
+): boolean {
+  if (!targets.length) return false;
+  const margin = Math.min(configuredFocusMargin(insets), REVEAL_MARGIN) / 2;
+  return visibleAt(unionRects(targets), current, viewport, margin, insets);
+}
+
 /**
  * Whether `current` is an acceptable stand-in for `planned` when framing
  * `targets`: every target is fully inside the safe viewport, the scale is
@@ -413,8 +425,7 @@ export function holdsTeachingFrame(
   // pointing at a card inside a readable frame keeps that frame.
   if (ratio < 1 / HOLD_SCALE_RATIO && current.scale < readableScale) return false;
   const scene = unionRects(targets);
-  const margin = Math.min(configuredFocusMargin(insets), REVEAL_MARGIN) / 2;
-  if (!visibleAt(scene, current, viewport, margin, insets)) return false;
+  if (!shownWholeInFrame(targets, current, viewport, insets)) return false;
   const safe = safeViewport(viewport, insets, configuredFocusMargin(insets), scene);
   const centerX = current.panX + (scene.x + scene.width / 2) * current.scale;
   const centerY = current.panY + (scene.y + scene.height / 2) * current.scale;
