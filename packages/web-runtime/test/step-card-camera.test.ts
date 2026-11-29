@@ -34,15 +34,16 @@ interface Scenario {
   supporting?: Record<string, string[]>;
 }
 
-function harness({ rects, screen: [width, height], floor, ceiling, beat = ["note"], step = ["card", "math"], regions, active, supporting = {} }: Scenario) {
-  const viewport = { x: 0, y: 0, left: 0, top: 0, width, height, right: width, bottom: height } as DOMRect;
+function harness({ rects, screen: [startWidth, startHeight], floor, ceiling, beat = ["note"], step = ["card", "math"], regions, active, supporting = {} }: Scenario) {
+  let width = startWidth, height = startHeight;
+  const viewport = () => ({ x: 0, y: 0, left: 0, top: 0, width, height, right: width, bottom: height }) as DOMRect;
   const gesture = { active: false };
   const nodes = Object.fromEntries(Object.keys(rects).map((id) => [id, { id, kind: KIND[id], ...(regions?.[id] ? { region_id: regions[id] } : {}),
     content: id === "card" || id === "A" ? { bindings: [{ target: "finished", expression: "finished" }] } : {} }]));
   const board = { board_id: "b", nodes, groups: {}, connections: {}, focus: [], variables: { finished: { value: 1 } } } as unknown as SemanticBoardState;
   const layout = { nodes: rects, groups: {}, connections: {}, bounds: { x: 0, y: 0, width: 6000, height: 3000 } } as unknown as BoardLayout;
   const view = Object.assign(Object.create(InfiniteBoardView.prototype), {
-    viewport: { getBoundingClientRect: () => viewport, classList: { add() {}, remove() {} } },
+    viewport: { getBoundingClientRect: viewport, classList: { add() {}, remove() {} } },
     viewportInsets: insets, automaticCameraMinimumScale: floor, automaticCameraMaximumScale: ceiling,
     panX: 0, panY: 0, scale: 1, lastAttentionTargets: [], beatTargets: beat, stepContextTargets: step,
     layout, board, gesture: { isActive: () => gesture.active },
@@ -58,7 +59,11 @@ function harness({ rects, screen: [width, height], floor, ceiling, beat = ["note
       view.frameTeachingOperation(board, layout, operation);
       return camera();
     },
-    resize() { (view as unknown as { resize(): void }).resize(); return camera(); },
+    resize(screen?: [number, number]) {
+      if (screen) [width, height] = screen;
+      (view as unknown as { resize(): void }).resize();
+      return camera();
+    },
     /** A touch gesture holds requests back; when it ends the last one is replayed. */
     gesture(active: boolean) { gesture.active = active; if (!active) view.replayPendingCameraFocus(); return camera(); },
     /** Learn's request for the Beat's targets when an animation ends (host-camera-policy.ts). */
@@ -341,4 +346,19 @@ test("the Step's card never joins at the cost of a card the frame showed whole",
   g.gesture(true);
   g.play(animate);
   assert.deepEqual(rounded(g.gesture(false)), { panX: 98, panY: 199.853, scale: .9559 }, "replayed as planned");
+});
+
+test("a new window size after the animation re-plans the frame, centred as on main (review of #136)", () => {
+  // PT-14 on Learn's desktop camera: the note written, the card animated, the phase ended, then the window grows.
+  for (const screen of [[1280, 800], [1366, 768]] as Array<[number, number]>) {
+    const h = harness({ rects: pt, screen, ...learnDesktop });
+    h.play(write("note"));
+    h.play(animate);
+    h.play(phaseEnd);
+    const grown = h.resize([1920, 1080]);
+    const left = grown.panX + pt.card!.x * grown.scale, right = grown.panX + (pt.note!.x + pt.note!.width) * grown.scale;
+    assert.equal(grown.scale, 1.1, `${screen.join(" x ")}: main's scale`);
+    assert.deepEqual([Math.round(left), Math.round(right)], [281, 1639], `${screen.join(" x ")}: the content centred at x 281 to 1639`);
+    assert.ok(h.whole("card", grown) && h.whole("note", grown));
+  }
 });

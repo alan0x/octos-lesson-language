@@ -1970,6 +1970,8 @@ export class InfiniteBoardView {
   private afterAnimation?: { beatId: string; boardId: string; targets: string[] };
   /** Whether the operation that starts an animation is being framed. */
   private framingAnimation = false;
+  /** Whether the frame is being re-planned for a new viewport size or insets. */
+  private reframingForLayout = false;
   /** The visuals an animation of the current Beat moves (playing, or just ended). */
   private lastAnimation?: { beatId: string; boardId: string; targets: string[] };
   /** What a playing animation's own frame is about, for the operation that plays it. */
@@ -2873,6 +2875,17 @@ export class InfiniteBoardView {
       this.render(this.renderedSemanticBoard, this.renderedOperation);
     }
     if (!this.layout || !this.board || !this.cameraAuthority.layoutReframeAllowed) return;
+    // A new size or new insets re-plan the frame: the frame held after an animation is not kept.
+    this.reframingForLayout = true;
+    try {
+      this.reframeForLayout();
+    } finally {
+      this.reframingForLayout = false;
+    }
+  }
+
+  private reframeForLayout(): void {
+    if (!this.layout || !this.board) return;
     const operationFocus = focusTargetsInRegion(
       this.board,
       this.operation?.action?.focus?.targets ?? [],
@@ -3695,13 +3708,13 @@ export class InfiniteBoardView {
   } {
     // After the animation's own operation, a frame that shows the card animated in this Beat whole and everything
     // asked for is kept (as when Learn asks for the Beat's targets at the animation's end), unless the usual frame
-    // would show one of the Beat's own targets this frame does not.
+    // would show one of the Beat's own targets this frame does not. A new viewport size re-plans it.
     const current = { panX: this.panX, panY: this.panY, scale: this.scale };
     const viewport = this.viewport.getBoundingClientRect();
     const layout = this.layout;
     const composed = this.withTeachingContext(targetIds, requestedRects, board, ownTargets);
     const usual = this.planComposedFrame(targetIds, composed, board, ownTargets);
-    const animated = this.framingAnimation || !withStepCard || !layout ? [] : this.animatedCards(board);
+    const animated = this.framingAnimation || this.reframingForLayout || !withStepCard || !layout ? [] : this.animatedCards(board);
     if (animated.length && insideViewport([...this.resolveFocusRects(animated, board, layout!), ...requestedRects], current, viewport, this.viewportInsets)) {
       const whole = (id: string, camera: CameraState) => insideViewport(this.resolveFocusRects([id], board, layout!), camera, viewport, this.viewportInsets);
       const gains = focusTargetsInRegion(board, ownTargets, this.activeRegionId).some((id) => whole(id, usual.camera) && !whole(id, current));
