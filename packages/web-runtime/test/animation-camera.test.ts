@@ -98,7 +98,9 @@ const far: Rect = { x: 2400, y: 0, width: 400, height: 220 };
 const farther: Rect = { x: 4400, y: 0, width: 400, height: 220 };
 
 test("a card animating beside a note that does not fit with it stays in view; the note is framed after the animation", () => {
-  for (const note of [far, farther]) for (const [floor, ceiling] of [[.18, 1.3], [.55, .8], [.9, 1.1]] as const) {
+  // The note at about .62 is readable beside the card below Learn's desktop floor (see the next test).
+  const cases = [[far, .9, 1.1], [farther, .18, 1.3], [farther, .55, .8], [farther, .9, 1.1]] as const;
+  for (const [note, floor, ceiling] of cases) {
     const label = `note at x ${note.x}, floor ${floor}`;
     const scenario = { rects: { card, note }, floor, ceiling };
     const h = harness(scenario);
@@ -126,6 +128,18 @@ test("a card animating beside a note that does not fit with it stays in view; th
   }
 });
 
+test("a note readable beside the animating card (at .55, or the host's floor when higher) is framed with it", () => {
+  // The Step's card that matters now is the one animating (owner, 2026-11-29).
+  for (const [floor, ceiling] of [[.18, 1.3], [.55, .8]] as const) {
+    const h = harness({ rects: { card, note: far }, floor, ceiling });
+    h.play(writeNote);
+    const during = h.play(animate);
+    assert.ok(h.whole("card", during) && h.whole("note", during), `floor ${floor}: both whole while it animates`);
+    assert.ok(during.scale >= .55 - 1e-9, `floor ${floor}: at .55 or more`);
+    assert.deepEqual(h.play(phaseEnd), during, `floor ${floor}: nothing waits for the animation's end`);
+  }
+});
+
 test("what waits for the animation's end belongs to that Beat, board and region", () => {
   const scenario = { rects: { card, note: far }, floor: .9, ceiling: 1.1 };
   const beat = harness(scenario);
@@ -148,8 +162,9 @@ test("what waits for the animation's end belongs to that Beat, board and region"
 });
 
 test("a request held back by a gesture keeps the animation's frame when it is replayed", () => {
-  // Android's floor, where the note would otherwise be composed back in at about .62.
-  const h = harness({ rects: { card, note: far }, floor: .55, ceiling: .8 });
+  // A layout where the note, composed back in, would take the frame from the card.
+  const tall: Rect = { x: 0, y: 0, width: 919, height: 678 };
+  const h = harness({ rects: { card: tall, note: { x: 2073, y: 65, width: 312, height: 308 } }, floor: .9, ceiling: 1.1 });
   const written = h.play(writeNote);
   h.gesture(true);
   assert.deepEqual(h.play(animate), written, "the camera waits for the gesture");
