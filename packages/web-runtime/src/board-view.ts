@@ -2248,9 +2248,11 @@ export class InfiniteBoardView {
   private frameTeachingOperation(board: SemanticBoardState, layout: BoardLayout, operation: PlaybackOperation | undefined): void {
     // The player gives the next operation only after an animation has ended,
     // so the Beat's targets it left out are framed now, unless this operation
-    // frames something of its own.
-    const afterAnimation = this.afterAnimation?.beatId === operation?.beat_id ? this.afterAnimation?.targets ?? [] : [];
+    // frames something of its own or they are already fully in view.
+    const leftOut = this.afterAnimation?.beatId === operation?.beat_id ? this.afterAnimation?.targets ?? [] : [];
     this.afterAnimation = undefined;
+    const afterAnimation = leftOut.some((id) => !this.fullyInView(this.resolveFocusRects(
+      focusTargetsInRegion(board, [id], this.activeRegionId), board, layout))) ? leftOut : [];
     const animatedTargets = operation?.action?.animation
       ? variableAnimationFocusTargets(board, operation.action.animation.variable)
       : [];
@@ -3461,6 +3463,17 @@ export class InfiniteBoardView {
    * and replayed when the last pointer lifts. The manual-navigation flag is
    * re-asserted meanwhile so gesture transforms stay transition-free.
    */
+  /** Whether the rects lie inside the viewport less its insets at the teaching camera's current target. */
+  private fullyInView(rects: Rect[]): boolean {
+    if (!rects.length) return true;
+    const viewport = this.viewport.getBoundingClientRect();
+    const inset = (value: number | undefined) => (Number.isFinite(value) ? Math.max(0, value!) : 0);
+    const { top, right, bottom, left } = this.viewportInsets;
+    return rects.every((rect) => this.panX + rect.x * this.scale >= inset(left) - .5
+      && this.panY + rect.y * this.scale >= inset(top) - .5
+      && this.panX + (rect.x + rect.width) * this.scale <= viewport.width - inset(right) + .5
+      && this.panY + (rect.y + rect.height) * this.scale <= viewport.height - inset(bottom) + .5);
+  }
   private readableTogether(targetIds: string[], board: SemanticBoardState, layout: BoardLayout): boolean {
     const rects = this.resolveFocusRects(targetIds, board, layout);
     if (!rects.length) return false;
@@ -3473,7 +3486,8 @@ export class InfiniteBoardView {
       this.automaticCameraMinimumScale,
       this.automaticCameraMaximumScale,
     );
-    return camera.scale >= Math.max(ANIMATION_CONTEXT_MIN_SCALE, this.automaticCameraMinimumScale);
+    // At the floor itself, as `readableRects` keeps a frame (a row laid out for the reading scale fits it exactly).
+    return camera.scale >= Math.max(ANIMATION_CONTEXT_MIN_SCALE, this.automaticCameraMinimumScale) - .000_001;
   }
 
   private requestTeachingFocus(targetIds: string[], rects: Rect[], board: SemanticBoardState, own?: string[]): void {

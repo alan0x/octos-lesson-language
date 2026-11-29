@@ -102,6 +102,17 @@ test("a card animating beside a note that does not fit with it stays in view; th
   }
 });
 
+test("a note already fully in view when the animation ends is not framed again", () => {
+  // The card's own frame may show the note too (PT-14 at 1440 x 900): the camera then stays.
+  const note = { x: 2400, y: 0, width: 400, height: 220 };
+  const { view, play } = harness(note, .9, 1.1);
+  play(writeNote);
+  play(animate);
+  Object.assign(view, { panX: 100, panY: 300, scale: .6 });
+  assert.ok(fullyInView(card, view) && fullyInView(note, view));
+  assert.deepEqual(play(phaseEnd), { panX: 100, panY: 300, scale: .6 });
+});
+
 test("a card and a note that fit together are framed together while it animates, as before", () => {
   // Cameras recorded on main before this change.
   const cases = [
