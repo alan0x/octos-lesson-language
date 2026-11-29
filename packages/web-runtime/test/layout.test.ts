@@ -1165,11 +1165,11 @@ test("planned visual capacity reserves the second slot before the card exists", 
   assert.ok(after.nodes.v2!.x > after.nodes.v1!.x && after.nodes.v2!.y === after.nodes.v1!.y, "second visual fills the reserved slot beside the first");
 });
 
-test("animation camera frames the Beat target with the animated visuals only when readable", async () => {
+test("animation camera frames the Beat target with the animated visuals only when readable, else the animated visuals", async () => {
   const { animationFocusTargets } = await import("../src/board-view.js");
   assert.deepEqual(animationFocusTargets(["circle", "cos"], ["circle"], () => false), ["circle", "cos"], "a Beat target among the animated visuals changes nothing");
   assert.deepEqual(animationFocusTargets(["circle", "cos"], ["compare"], () => true), ["circle", "cos", "compare"], "frame both when readable");
-  assert.deepEqual(animationFocusTargets(["circle", "cos"], ["compare"], () => false), ["compare"], "otherwise keep the Beat target");
+  assert.deepEqual(animationFocusTargets(["circle", "cos"], ["compare"], () => false), ["circle", "cos"], "otherwise the animated visuals stay in view; the Beat target waits for the animation's end");
   assert.deepEqual(animationFocusTargets(["circle", "cos"], [], () => false), ["circle", "cos"], "without a Beat target follow the animation");
 });
 

@@ -232,9 +232,12 @@ export function variableAnimationFocusTargets(
 
 /**
  * Chooses what the camera frames while a variable animation plays. The
- * animated visuals normally win, but when the current Beat's own targets (what
- * the narration and pointer are about) are not among them, the camera frames
- * both when that stays readable, and otherwise keeps the Beat's targets.
+ * animated visuals win. When the current Beat's own targets (what the
+ * narration and pointer are about) are not among them, the camera frames both
+ * when that stays readable; otherwise the animated visuals stay fully in view
+ * while they play, and the Beat's other targets are framed when the animation
+ * has ended (owner, 2026-11-29: a card cut off while it animates beside a new
+ * note).
  */
 export function animationFocusTargets(
   animatedTargets: string[],
@@ -245,7 +248,7 @@ export function animationFocusTargets(
   if (!animatedTargets.length) return [...beatTargets];
   if (!outside.length) return [...animatedTargets];
   const union = [...animatedTargets, ...outside];
-  return readableTogether(union) ? union : [...beatTargets];
+  return readableTogether(union) ? union : [...animatedTargets];
 }
 
 /** The Beat's own targets join a narrower request only if the frame keeps this share of its scale. */
@@ -258,7 +261,10 @@ const STEP_CONTEXT_MIN_SCALE_SHARE = .92;
 /** A supporting visual joins a note's frame only if the frame keeps this share of its scale. */
 const SUPPORTING_VISUAL_MIN_SCALE_SHARE = .85;
 
-/** Lowest camera scale at which an animation is framed together with the Beat target. */
+/**
+ * Lowest camera scale at which an animation is framed together with the Beat target. A host's higher
+ * readability floor raises it: a frame below the floor would be narrowed to one of them.
+ */
 export const ANIMATION_CONTEXT_MIN_SCALE = .75;
 
 const PRIMARY_TEACHING_VISUAL_KINDS = new Set<string>([
@@ -1957,10 +1963,12 @@ export class InfiniteBoardView {
   private lastAttentionTargets: string[] = [];
   private beatTargets: string[] = [];
   private stepContextTargets: string[] = [];
+  /** The Beat's targets an animation left out of frame, framed once it has ended. */
+  private afterAnimation?: { beatId: string; targets: string[] };
   private activeRegionId?: string;
   private readonly gesture = new BoardGestureRecognizer();
   /** Latest teaching-camera request deferred while a touch gesture owns the camera. */
-  private pendingCameraFocus?: { targetIds: string[]; rects: Rect[]; board: SemanticBoardState };
+  private pendingCameraFocus?: { targetIds: string[]; rects: Rect[]; board: SemanticBoardState; own?: string[] };
   /** Space-pan override: space+left drag pans in any tool mode. */
   private spacePanHeld = false;
   private spacePanPointerId?: number;
@@ -2163,7 +2171,7 @@ export class InfiniteBoardView {
     }
     const stableAnchor = !teachingCameraChanged && this.board?.board_id === board?.board_id
       ? this.captureReflowAnchor(board) : undefined;
-    if (this.board?.board_id !== board?.board_id) { this.lastAttentionTargets = []; this.lastFramedScene = undefined; this.numberLineWindows.clear(); }
+    if (this.board?.board_id !== board?.board_id) { this.lastAttentionTargets = []; this.afterAnimation = undefined; this.lastFramedScene = undefined; this.numberLineWindows.clear(); }
     this.board = board ?? undefined;
     this.operation = operation;
     this.pointer.hidden = true;
@@ -2229,6 +2237,20 @@ export class InfiniteBoardView {
         }
       }
     }
+    if (teachingCameraChanged) this.frameTeachingOperation(board, layout, operation);
+  }
+
+  /**
+   * Frames what a new playback operation is about: its declared focus, an
+   * animation's visuals, a card it writes or points at, or the Beat's targets
+   * an animation left out of frame once that animation has ended.
+   */
+  private frameTeachingOperation(board: SemanticBoardState, layout: BoardLayout, operation: PlaybackOperation | undefined): void {
+    // The player gives the next operation only after an animation has ended,
+    // so the Beat's targets it left out are framed now, unless this operation
+    // frames something of its own.
+    const afterAnimation = this.afterAnimation?.beatId === operation?.beat_id ? this.afterAnimation?.targets ?? [] : [];
+    this.afterAnimation = undefined;
     const animatedTargets = operation?.action?.animation
       ? variableAnimationFocusTargets(board, operation.action.animation.variable)
       : [];
@@ -2237,21 +2259,27 @@ export class InfiniteBoardView {
       board.focus,
       this.lastAttentionTargets,
     );
+    const animationTargets = focusTargetsInRegion(board, animatedTargets, this.activeRegionId);
+    const beatTargets = focusTargetsInRegion(board, this.beatTargets, this.activeRegionId);
+    const writesOrPoints = ["board.create", "board.revise", "board.emphasize", "teacher.point"].includes(operation?.action?.op ?? "");
     const requestedFocusTargets = animatedTargets.length
       ? animationFocusTargets(
-          focusTargetsInRegion(board, animatedTargets, this.activeRegionId),
-          focusTargetsInRegion(board, this.beatTargets, this.activeRegionId),
+          animationTargets,
+          beatTargets,
           (targets) => this.readableTogether(targets, board, layout),
         )
-      : declaredFocusTargets;
+      : declaredFocusTargets.length || writesOrPoints ? declaredFocusTargets : afterAnimation;
     const focusTargets = focusTargetsInRegion(board, requestedFocusTargets, this.activeRegionId);
     const focusRects = this.resolveFocusRects(focusTargets, board, layout);
-    if (teachingCameraChanged && focusRects.length && this.resumeAutomaticCamera()) {
-      this.requestTeachingFocus(focusTargets, focusRects, board);
+    // While it plays, an animation's frame is about what it frames: the Beat's
+    // targets it left out are neither composed in nor kept over its visuals.
+    const animationFrame = animatedTargets.length && animationTargets.length ? focusTargets : undefined;
+    const deferred = animationFrame ? beatTargets.filter((id) => !animationFrame.includes(id)) : [];
+    if (focusRects.length && this.resumeAutomaticCamera()) {
+      this.requestTeachingFocus(focusTargets, focusRects, board, animationFrame);
+      if (deferred.length && operation?.beat_id) this.afterAnimation = { beatId: operation.beat_id, targets: deferred };
     }
-    else if (teachingCameraChanged
-      && ["board.create", "board.revise", "board.emphasize", "teacher.point"].includes(operation?.action?.op ?? "")
-      && !isEndedEmphasis(operation?.action)) {
+    else if (writesOrPoints && !isEndedEmphasis(operation?.action)) {
       const activeTarget = operation?.action?.op === "board.create" ? operation.action.node?.id : operation?.action?.target;
       const activeId = operation?.action?.op === "board.create"
         ? operation.action.node?.id
@@ -2668,6 +2696,7 @@ export class InfiniteBoardView {
     if (regionId === this.activeRegionId) return;
     this.activeRegionId = regionId;
     this.lastAttentionTargets = [];
+    this.afterAnimation = undefined;
     this.lastFramedScene = undefined;
   }
 
@@ -2818,7 +2847,8 @@ export class InfiniteBoardView {
     const priorTargets = focusTargetsInRegion(this.board, this.lastAttentionTargets, this.activeRegionId);
     const priorRects = this.resolveFocusRects(priorTargets, this.board, this.layout);
     if (priorRects.length) {
-      this.focusRects(priorTargets, priorRects, this.board);
+      // While an animation plays beside Beat targets it left out, its visuals stay the frame's own.
+      this.focusRects(priorTargets, priorRects, this.board, this.afterAnimation ? priorTargets : undefined);
       return;
     }
     const boardFocus = focusTargetsInRegion(this.board, this.board.focus, this.activeRegionId);
@@ -3442,32 +3472,33 @@ export class InfiniteBoardView {
       this.automaticCameraMinimumScale,
       this.automaticCameraMaximumScale,
     );
-    return camera.scale >= ANIMATION_CONTEXT_MIN_SCALE;
+    return camera.scale >= Math.max(ANIMATION_CONTEXT_MIN_SCALE, this.automaticCameraMinimumScale);
   }
 
-  private requestTeachingFocus(targetIds: string[], rects: Rect[], board: SemanticBoardState): void {
+  private requestTeachingFocus(targetIds: string[], rects: Rect[], board: SemanticBoardState, own?: string[]): void {
     if (this.gesture.isActive()) {
-      this.pendingCameraFocus = { targetIds, rects, board };
+      this.pendingCameraFocus = { targetIds, rects, board, ...(own ? { own } : {}) };
       this.beginManualNavigation();
       return;
     }
     this.pendingCameraFocus = undefined;
-    this.focusRects(targetIds, rects, board);
+    this.focusRects(targetIds, rects, board, own);
   }
   private replayPendingCameraFocus(): void {
     const pending = this.pendingCameraFocus;
     this.pendingCameraFocus = undefined;
     if (!pending) return;
-    if (this.resumeAutomaticCamera()) this.focusRects(pending.targetIds, pending.rects, pending.board);
+    if (this.resumeAutomaticCamera()) this.focusRects(pending.targetIds, pending.rects, pending.board, pending.own);
   }
   /**
    * Adds the current Beat's own targets, then cards the Step wrote earlier,
    * to an automatic request while the frame stays readable. Pointing at a
    * diagram therefore keeps the formula being explained beside it instead of
    * sliding it off screen, and every request inside one Beat composes the
-   * same scene.
+   * same scene. `own` replaces the Beat's targets when the request is about
+   * something else of its own (a playing animation's frame).
    */
-  private withTeachingContext(targetIds: string[], rects: Rect[], board: SemanticBoardState): Rect[] {
+  private withTeachingContext(targetIds: string[], rects: Rect[], board: SemanticBoardState, own = this.beatTargets): Rect[] {
     const layout = this.layout;
     if (!layout || !rects.length) return rects;
     const viewport = this.viewport.getBoundingClientRect();
@@ -3491,7 +3522,7 @@ export class InfiniteBoardView {
       return scale >= plan(current) * share || (allowReadable && scale >= readable) ? candidate : current;
     };
     const known = new Set(targetIds);
-    const beat = focusTargetsInRegion(board, this.beatTargets, this.activeRegionId).filter((id) => !known.has(id));
+    const beat = focusTargetsInRegion(board, own, this.activeRegionId).filter((id) => !known.has(id));
     beat.forEach((id) => known.add(id));
     let result = beat.length ? extend(rects, beat, BEAT_CONTEXT_MIN_SCALE_SHARE, true) : rects;
     const step = focusTargetsInRegion(board, this.stepContextTargets, this.activeRegionId)
@@ -3545,14 +3576,18 @@ export class InfiniteBoardView {
       panY: toward(camera.panY, top, bottom, allRect.y, allRect.y + allRect.height, keptRect.y, keptRect.y + keptRect.height),
     };
   }
-  private focusRects(targetIds: string[], requestedRects: Rect[], board: SemanticBoardState): void {
+  /**
+   * `ownTargets` (default: the Beat's targets) are what the frame is about: they
+   * are composed in and kept longest when not everything fits.
+   */
+  private focusRects(targetIds: string[], requestedRects: Rect[], board: SemanticBoardState, ownTargets = this.beatTargets): void {
     if (targetIds.length) this.lastAttentionTargets = [...targetIds];
     const viewport = this.viewport.getBoundingClientRect();
     const current = { panX: this.panX, panY: this.panY, scale: this.scale };
-    const composed = this.withTeachingContext(targetIds, requestedRects, board);
+    const composed = this.withTeachingContext(targetIds, requestedRects, board, ownTargets);
     // The Beat's own cards, without the controls attached under them: a shared slider is context.
     const layout = this.layout;
-    const own = layout ? focusTargetsInRegion(board, this.beatTargets, this.activeRegionId)
+    const own = layout ? focusTargetsInRegion(board, ownTargets, this.activeRegionId)
       .flatMap((id) => { const rect = targetRect(board, layout, id); return rect ? [rect] : []; }) : [];
     const rects = this.readableRects(composed, current, viewport, own);
     const narrowed = rects.length < composed.length;
