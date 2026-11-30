@@ -75,13 +75,7 @@ class FigureError extends Error {
 }
 
 type Source = "coordinates" | "polar" | "image";
-/**
- * A point: its alias and its position as formulas. `sweep` is a circle the point can reach anywhere on while a lesson
- * number turns it (a point at an angle that moves, or the image of one), so a plain frame holds every place it goes,
- * not only where it is at a number's ends and start.
- */
-interface Resolved { alias: string; source: Source; x: string; y: string; constant: boolean; sweep?: Sweep }
-interface Sweep { x: string; y: string; r: string }
+interface Resolved { alias: string; source: Source; x: string; y: string; constant: boolean }
 
 export function buildFigure(input: FigureInput): BuiltFigure {
   if (!FIGURE_FRAMES.includes(input.frame)) throw new FigureError("frame", `must be one of ${FIGURE_FRAMES.join(", ")}`);
@@ -134,7 +128,6 @@ export function buildFigure(input: FigureInput): BuiltFigure {
     if (typeof point.name !== "string" || !point.name.trim() || point.name.length > 24) throw new FigureError(`${path}.name`, "a name of 1 to 24 characters");
     if (resolved.has(point.name)) throw new FigureError(`${path}.name`, `'${point.name}' is written twice`);
     let x: string, y: string, source: Source;
-    let sweep: Sweep | undefined;
     let interaction: Record<string, unknown> | undefined;
     if ("x" in point) {
       source = "coordinates";
@@ -148,7 +141,6 @@ export function buildFigure(input: FigureInput): BuiltFigure {
       const angle = value(point.angle, `${path}.angle`);
       x = `${from.x}+${distance}*cos(${radians(angle)})`;
       y = `${from.y}+${distance}*sin(${radians(angle)})`;
-      if (!isConstant(angle)) sweep = { x: from.x, y: from.y, r: `abs${distance}` };
       // The learner turns this point about `from` when its angle is a lesson number itself (the player's turn control
       // sets the number to the pointer's angle, so nothing may be added to it).
       if (typeof point.angle === "string" && names.includes(point.angle.trim())) {
@@ -170,13 +162,11 @@ export function buildFigure(input: FigureInput): BuiltFigure {
         const [dx, dy] = [value(by[0]!, `${path}.move.slide[0]`), value(by[1]!, `${path}.move.slide[1]`)];
         x = `${of.x}+${dx}`;
         y = `${of.y}+${dy}`;
-        if (of.sweep) sweep = { x: `${of.sweep.x}+${dx}`, y: `${of.sweep.y}+${dy}`, r: of.sweep.r };
       } else if ("turn" in move) {
         const c = fixed(String(move.about), `${path}.move.about`);
         const t = radians(value(move.turn as FigureValue, `${path}.move.turn`));
         x = `(${c.x})+(${of.x}-(${c.x}))*cos${t}-(${of.y}-(${c.y}))*sin${t}`;
         y = `(${c.y})+(${of.x}-(${c.x}))*sin${t}+(${of.y}-(${c.y}))*cos${t}`;
-        if (!isConstant(t)) sweep = { x: `(${c.x})`, y: `(${c.y})`, r: `sqrt((${of.x}-(${c.x}))^2+(${of.y}-(${c.y}))^2)` };
       } else if ("reflect" in move) {
         const across = move.reflect as string[];
         if (!Array.isArray(across) || across.length !== 2) throw new FigureError(`${path}.move.reflect`, "a reflection is across the line through two points");
@@ -194,7 +184,6 @@ export function buildFigure(input: FigureInput): BuiltFigure {
         const k = value(move.scale as FigureValue, `${path}.move.scale`);
         x = `(${c.x})+${k}*(${of.x}-(${c.x}))`;
         y = `(${c.y})+${k}*(${of.y}-(${c.y}))`;
-        if (of.sweep) sweep = { x: `(${c.x})+${k}*(${of.sweep.x}-(${c.x}))`, y: `(${c.y})+${k}*(${of.sweep.y}-(${c.y}))`, r: `abs${k}*${of.sweep.r}` };
       } else {
         throw new FigureError(`${path}.move`, "a slide, turn, reflect or scale");
       }
@@ -202,7 +191,7 @@ export function buildFigure(input: FigureInput): BuiltFigure {
       throw new FigureError(path, "a point is given by x and y, by from, distance and angle, or by image_of and move");
     }
     const alias = `point-${index + 1}`;
-    const entry: Resolved = { alias, source, x, y, constant: isConstant(x) && isConstant(y), ...(sweep ? { sweep } : {}) };
+    const entry: Resolved = { alias, source, x, y, constant: isConstant(x) && isConstant(y) };
     resolved.set(point.name, entry);
     geometryPoints.push({
       as: alias,
@@ -263,7 +252,7 @@ export function buildFigure(input: FigureInput): BuiltFigure {
   });
   const sampleCombos = combinations(numbers);
   /** Each circle's and arc's centre and radius formula, for a plain figure's frame. */
-  const reaches: Array<{ center: Resolved; radius: string }> = [];
+  const reaches: Reach[] = [];
   const geometryCircles = circles.map((circle, index) => {
     const path = `circles[${index}]`;
     const alias = `circle-${index + 1}`;
@@ -296,12 +285,13 @@ export function buildFigure(input: FigureInput): BuiltFigure {
       if (!(evaluateMathExpression(radius, combo) > 0)) throw new FigureError(`${path}.radius`, "must stay above 0 over the lesson numbers' ranges");
     }
     const center = pointByName(arc.center, `${path}.center`);
-    reaches.push({ center, radius });
+    const [start, end] = [radians(value(arc.from, `${path}.from`)), radians(value(arc.to, `${path}.to`))];
+    reaches.push({ center, radius, start, end });
     return {
       as: alias, center: center.alias,
       radius: round12(bind(`${alias}.radius`, radius, `${path}.radius`)),
-      start_angle: round12(bind(`${alias}.start_angle`, radians(value(arc.from, `${path}.from`)), `${path}.from`)),
-      end_angle: round12(bind(`${alias}.end_angle`, radians(value(arc.to, `${path}.to`)), `${path}.to`)),
+      start_angle: round12(bind(`${alias}.start_angle`, start, `${path}.from`)),
+      end_angle: round12(bind(`${alias}.end_angle`, end, `${path}.to`)),
       ...(arc.label ? { label: arc.label } : {}),
       ...appears(arc.appears, `${path}.appears`),
     };
@@ -321,7 +311,7 @@ export function buildFigure(input: FigureInput): BuiltFigure {
   });
   if (bindings.length > 64) throw new FigureError("points", "the figure moves too many parts");
 
-  const axes = input.frame === "plain" ? plainAxes(resolved, reaches, sampleCombos)
+  const axes = input.frame === "plain" ? plainAxes(resolved, reaches, frameCombos(numbers))
     : planeAxes(input.x, input.y);
   const geometry: Record<string, unknown> = {
     ...(input.title ? { title: input.title } : {}),
@@ -365,6 +355,24 @@ function round12(value: number): number {
 }
 
 /** Each lesson number at its minimum, start and maximum, in every combination (at most 3^4 = 81). */
+/**
+ * Where a plain frame looks: every number at its minimum, start and maximum in every combination, and each number in
+ * turn at 48 even steps across its range with the others at those three values. A point that turns, or a formula that
+ * curves, reaches its far places between a number's ends (review of #137); the frame's 15% margin covers what falls
+ * between two steps.
+ */
+function frameCombos(numbers: readonly FigureLessonNumber[]): Array<Record<string, number>> {
+  const combos = combinations(numbers);
+  numbers.forEach((number, index) => {
+    const others = combinations(numbers.filter((_, other) => other !== index));
+    for (let step = 0; step <= 48; step += 1) {
+      const value = number.min + (number.max - number.min) * step / 48;
+      for (const rest of others) combos.push({ ...rest, [number.name]: value });
+    }
+  });
+  return combos;
+}
+
 function combinations(numbers: readonly FigureLessonNumber[]): Array<Record<string, number>> {
   let combos: Array<Record<string, number>> = [{}];
   for (const number of numbers) {
@@ -387,9 +395,12 @@ function planeAxes(x: FigureAxis | undefined, y: FigureAxis | undefined): Record
 }
 
 /** A plain figure's frame: every place its points, circles and arcs reach over the lesson numbers' ranges, with room. */
+/** A circle (no angles) or an arc (its start and end, in radians) that a plain frame must hold. */
+interface Reach { center: Resolved; radius: string; start?: string; end?: string }
+
 function plainAxes(
   resolved: Map<string, Resolved>,
-  reaches: ReadonlyArray<{ center: Resolved; radius: string }>,
+  reaches: readonly Reach[],
   combos: ReadonlyArray<Record<string, number>>,
 ): Record<string, unknown> {
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
@@ -398,14 +409,16 @@ function plainAxes(
     minY = Math.min(minY, y - reach); maxY = Math.max(maxY, y + reach);
   };
   for (const combo of combos) {
-    for (const point of resolved.values()) {
-      take(evaluateMathExpression(point.x, combo), evaluateMathExpression(point.y, combo));
-      if (point.sweep) take(evaluateMathExpression(point.sweep.x, combo), evaluateMathExpression(point.sweep.y, combo), evaluateMathExpression(point.sweep.r, combo));
-    }
-    for (const { center, radius } of reaches) {
-      const r = evaluateMathExpression(radius, combo);
-      take(evaluateMathExpression(center.x, combo), evaluateMathExpression(center.y, combo), r);
-      if (center.sweep) take(evaluateMathExpression(center.sweep.x, combo), evaluateMathExpression(center.sweep.y, combo), evaluateMathExpression(center.sweep.r, combo) + r);
+    for (const point of resolved.values()) take(evaluateMathExpression(point.x, combo), evaluateMathExpression(point.y, combo));
+    for (const { center, radius, start, end } of reaches) {
+      const [x, y, r] = [center.x, center.y, radius].map((expression) => evaluateMathExpression(expression, combo)) as [number, number, number];
+      if (start === undefined || end === undefined) { take(x, y, r); continue; }
+      // An arc reaches only the points along it (a compass mark is not its whole circle).
+      const [from, to] = [evaluateMathExpression(start, combo), evaluateMathExpression(end, combo)];
+      for (let step = 0; step <= 32; step += 1) {
+        const angle = from + (to - from) * step / 32;
+        take(x + r * Math.cos(angle), y + r * Math.sin(angle));
+      }
     }
   }
   const span = Math.max(maxX - minX, maxY - minY, 1);

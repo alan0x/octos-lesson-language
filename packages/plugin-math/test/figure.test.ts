@@ -196,6 +196,8 @@ test("a plain figure's frame holds a turning point wherever the slider puts it, 
     points: [{ name: "O", x: 0, y: 0 }, { name: "A", x: 2, y: 0 }, { name: "B", image_of: "A", move: { turn: "n1", about: "O" } }] }), "a turned image");
   assert.ok(inside({ frame: "plain", numbers: [{ name: "n1", initial: 0, min: 0, max: 360 }],
     points: [{ name: "O", x: 0, y: 0 }, { name: "P", from: "O", distance: 2, angle: "n1" }, { name: "Q", image_of: "P", move: { slide: [5, 1] } }, { name: "R", image_of: "P", move: { scale: -1.5, about: "O" } }] }), "a slid and a scaled image of a turning point");
+  assert.ok(inside({ frame: "plain", numbers: [{ name: "n1", initial: 0, min: 0, max: 180 }],
+    points: [{ name: "O", x: 0, y: 0 }, { name: "P", x: "3*cos(n1*pi/180)", y: "3*sin(n1*pi/180)" }] }), "a point by coordinates whose formula curves");
   for (const example of FIGURE_EXAMPLES.filter((each) => each.figure.frame === "plain")) assert.ok(inside(example.figure), example.id);
 });
 
