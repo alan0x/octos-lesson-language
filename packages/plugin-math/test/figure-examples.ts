@@ -12,6 +12,8 @@ export interface FigureExample {
   prompt: string;
   /** What the learner can move, in words, for the test page. */
   moves: string;
+  /** Each lesson number's name on its slider. */
+  labels?: Record<string, string>;
   /** Values the lesson animates its numbers to, in order (the test page's "play" steps). */
   steps: Array<Record<string, number>>;
   figure: Omit<FigureInput, "as" | "role" | "place">;
@@ -21,7 +23,7 @@ const step = (n1: number) => ({ name: "n1", initial: 0, min: 0, max: n1 } satisf
 
 export const FIGURE_EXAMPLES: FigureExample[] = [
   {
-    id: "fig-1-map-walk-en", language: "en-US", kind: "coordinate plane (5.G.A.2)",
+    id: "fig-1-map-walk-en", labels: { n1: "step" }, language: "en-US", kind: "coordinate plane (5.G.A.2)",
     prompt: "On a town map grid the school is at (2, 5) and the pool is at (7, 1). Walking only along the grid lines, how many blocks right and how many blocks down is it from the school to the pool?",
     moves: "The two legs of the walk appear one at a time.",
     steps: [{ n1: 1 }, { n1: 2 }],
@@ -36,7 +38,7 @@ export const FIGURE_EXAMPLES: FigureExample[] = [
     },
   },
   {
-    id: "fig-2-reflect-points-zh", language: "zh-CN", kind: "coordinate plane (6.NS.C.6b, C.8)",
+    id: "fig-2-reflect-points-zh", labels: { n1: "P 的横坐标", n2: "P 的纵坐标" }, language: "zh-CN", kind: "coordinate plane (6.NS.C.6b, C.8)",
     prompt: "点 (−3, 2) 和点 (3, 2) 关于哪条坐标轴对称？这两个点相距多远？",
     moves: "Two sliders move P; its mirror image P′ follows across the y-axis.",
     steps: [{ n1: -1 }, { n2: -2 }, { n1: -3, n2: 2 }],
@@ -68,7 +70,7 @@ export const FIGURE_EXAMPLES: FigureExample[] = [
     },
   },
   {
-    id: "fig-4-straight-angle-en", language: "en-US", kind: "angles (4.MD.C.7)",
+    id: "fig-4-straight-angle-en", labels: { n1: "angle BOC" }, language: "en-US", kind: "angles (4.MD.C.7)",
     prompt: "Two angles sit side by side and together make a straight line. One of them is 65 degrees. What is the other one, and why?",
     moves: "Drag C round O (or its slider): both sizes change and still make 180°.",
     steps: [{ n1: 40 }, { n1: 120 }, { n1: 65 }],
@@ -81,7 +83,7 @@ export const FIGURE_EXAMPLES: FigureExample[] = [
     },
   },
   {
-    id: "fig-5-parallel-lines-zh", language: "zh-CN", kind: "angles (8.G.A.5)",
+    id: "fig-5-parallel-lines-zh", labels: { n1: "截线的角度" }, language: "zh-CN", kind: "angles (8.G.A.5)",
     prompt: "两条平行线被第三条直线所截，为什么同位角相等？内错角呢？",
     moves: "Drag Q (or the slider): the crossing line turns, and the marked angles stay equal.",
     steps: [{ n1: 45 }, { n1: 120 }, { n1: 70 }],
@@ -103,7 +105,7 @@ export const FIGURE_EXAMPLES: FigureExample[] = [
     },
   },
   {
-    id: "fig-6-rotate-triangle-en", language: "en-US", kind: "moves (8.G.A.3)",
+    id: "fig-6-rotate-triangle-en", labels: { n1: "turn" }, language: "en-US", kind: "moves (8.G.A.3)",
     prompt: "Turn the triangle with corners (1, 1), (4, 1) and (1, 3) a quarter turn counterclockwise about the origin. Where does each corner land, and what rule do the coordinates follow?",
     moves: "A slider turns the image from 0° to 90° about O.",
     steps: [{ n1: 45 }, { n1: 90 }],
@@ -120,7 +122,7 @@ export const FIGURE_EXAMPLES: FigureExample[] = [
     },
   },
   {
-    id: "fig-7-perpendicular-bisector-zh", language: "zh-CN", kind: "constructions (HSG.CO.D.12)",
+    id: "fig-7-perpendicular-bisector-zh", labels: { n1: "步骤" }, language: "zh-CN", kind: "constructions (HSG.CO.D.12)",
     prompt: "怎样只用圆规和直尺作出一条线段的垂直平分线？为什么这样作出来的线是对的？",
     moves: "The construction appears step by step.",
     steps: [{ n1: 1 }, { n1: 2 }, { n1: 3 }, { n1: 4 }],
@@ -147,7 +149,7 @@ export const FIGURE_EXAMPLES: FigureExample[] = [
     },
   },
   {
-    id: "fig-8-inscribed-angle-en", language: "en-US", kind: "circle (HSG.C.A.2)",
+    id: "fig-8-inscribed-angle-en", labels: { n1: "where P is" }, language: "en-US", kind: "circle (HSG.C.A.2)",
     prompt: "A central angle and an inscribed angle stand on the same arc of a circle. Why is the inscribed angle always half of the central angle, wherever its vertex sits on the circle?",
     moves: "Drag P round the circle (or its slider): the inscribed angle stays half the central one.",
     steps: [{ n1: 50 }, { n1: 130 }, { n1: 90 }],
@@ -167,6 +169,23 @@ export const FIGURE_EXAMPLES: FigureExample[] = [
   },
 ];
 
+/** Cases the browser check adds to the page (not example questions): what the examples leave out. */
+export const FIGURE_CHECK_CASES: FigureExample[] = [
+  {
+    id: "check-grid-appears", labels: { n1: "step" }, language: "en-US", kind: "check: a plain grid; a polygon and a circle that appear",
+    prompt: "(Browser check only.) A grid with no numbers or axes; a square and a circle appear at step 1.",
+    moves: "One step.",
+    steps: [{ n1: 1 }],
+    figure: {
+      title: "Grid", frame: "grid", x: { min: 0, max: 6 }, y: { min: 0, max: 4 },
+      numbers: [step(1)],
+      points: [{ name: "A", x: 1, y: 1 }, { name: "B", x: 3, y: 1 }, { name: "C", x: 3, y: 3 }, { name: "D", x: 1, y: 3 }, { name: "O", x: 5, y: 2 }],
+      polygons: [{ corners: ["A", "B", "C", "D"], appears: { number: "n1", from: 1 } }],
+      circles: [{ center: "O", radius: 0.8, appears: { number: "n1", from: 1 } }],
+    },
+  },
+];
+
 export const figurePlace = { relation: "new_region" } as const;
 
 export function buildExample(example: FigureExample): BuiltFigure {
@@ -177,7 +196,7 @@ export function buildExample(example: FigureExample): BuiltFigure {
 export function exampleLesson(example: FigureExample): AuthoringLesson {
   const built = buildExample(example);
   const variables = (example.figure.numbers ?? []).map((number) => ({
-    as: number.name, initial: number.initial, min: number.min, max: number.max, label: number.name,
+    as: number.name, initial: number.initial, min: number.min, max: number.max, label: example.labels?.[number.name] ?? number.name,
     ...(built.degree_numbers.includes(number.name) ? { unit: "°" } : {}),
     control: { kind: "slider", step: 1 },
   }));

@@ -7,6 +7,7 @@
 //   lines staying equal, the inscribed angle staying half the central one, the bisector's equal lengths;
 // - rays and lines are drawn past their points; the turned triangle lands on (−1, 1), (−1, 4), (−3, 1);
 // - dragging a turnable point sets its lesson number and the sizes follow.
+// The page also carries the check's own case: a plain grid, and a polygon and a circle that appear.
 // Screenshots go to OLL_FIGURE_SCREENSHOTS when it is set. Grid numbering is reported, not checked (decision 0030).
 import { chromium } from "playwright-core";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
@@ -15,7 +16,7 @@ import { join } from "node:path";
 import { figureTestPage } from "./figure-test-page.mjs";
 
 const file = join(tmpdir(), `oll-figure-test-page-${process.pid}.html`);
-writeFileSync(file, await figureTestPage());
+writeFileSync(file, await figureTestPage({ checks: true }));
 const executablePath = process.env.OLL_CHROME_PATH ?? ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome", "/usr/bin/chromium"].find((path) => existsSync(path));
 const browser = await chromium.launch({ headless: true, ...(executablePath ? { executablePath } : {}) });
 const shots = process.env.OLL_FIGURE_SCREENSHOTS;
@@ -28,7 +29,7 @@ try {
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto(`file://${file}`);
-  await page.waitForFunction(() => window.figures && Object.keys(window.figures).length === 8);
+  await page.waitForFunction(() => window.figures && Object.keys(window.figures).length === 9);
   await page.waitForFunction(() => [...document.querySelectorAll(".example")].every((card) => card.dataset.framed === "true"), null, { timeout: 10000 }).catch(() => {});
 
   const state = (id) => page.evaluate((id) => {
@@ -50,6 +51,8 @@ try {
       extended: [...svg.querySelectorAll(".geometry-segment[data-extend]")].map((line) => line.dataset.extend),
       segments: svg.querySelectorAll(".geometry-segment").length,
       arcs: svg.querySelectorAll(".geometry-arc").length,
+      polygons: svg.querySelectorAll(".geometry-polygon").length,
+      circles: svg.querySelectorAll(".geometry-circle").length,
       dots: svg.querySelectorAll(".geometry-point").length,
       controls: svg.querySelectorAll(".geometry-control-point").length,
       points: Object.fromEntries(node.content.points.map((point) => [point.label ?? short(point.id), [Math.round(point.x * 1e6) / 1e6, Math.round(point.y * 1e6) / 1e6]])),
@@ -105,6 +108,13 @@ try {
   // 8. The inscribed angle is half the central one wherever P is.
   const circle = await walk("fig-8-inscribed-angle-en");
   for (const each of circle) check(JSON.stringify(each.sizes) === JSON.stringify(["120°", "60°"]), `n1 = ${each.variables.n1}: ${each.sizes}`);
+
+  // A plain grid: lines, no numbers, no axes, no axis names; a polygon and a circle appear at their step.
+  const grid = await walk("check-grid-appears");
+  check(grid[0].grid.vertical >= 7 && grid[0].grid.horizontal >= 5 && grid[0].axes === 0 && grid[0].numbers.length === 0 && !grid[0].labels.includes("x") && !grid[0].labels.includes("y"),
+    `a plain grid: ${JSON.stringify(grid[0])}`);
+  const shapes = (each) => [each.polygons, each.circles];
+  check(JSON.stringify(grid.map(shapes)) === JSON.stringify([[0, 0], [1, 1]]), `the square and the circle appear at step 1: ${JSON.stringify(grid.map(shapes))}`);
 
   // Dragging P round the circle sets n1 to its angle, and the sizes follow.
   await page.evaluate(() => window.figures["fig-8-inscribed-angle-en"].start());

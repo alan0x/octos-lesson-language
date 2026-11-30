@@ -10,18 +10,18 @@
  * Every length and angle shown is computed by the player from the figure as it stands, never written here.
  *
  * Limits keep every figure inside the kind's caps: at most 12 points, 8 circles and arcs and 16 other parts (64
- * bindings: 2 per moving point, at most 3 per circle or arc), formulas of at most 40 characters, and derived points
+ * bindings: 2 per moving point, at most 3 per circle or arc), formulas of at most 32 characters, and derived points
  * one step from points given by coordinates (a slide or a scale may also take a point at a distance and angle), so
  * no written formula passes the 256 characters a binding allows.
  */
 import type { AuthoringAction, Placement } from "../../core/src/index.js";
 import { compileMathExpression, evaluateMathExpression, referencedMathVariables } from "../../core/src/math-expression.js";
 
-export const FIGURE_LIMITS = { points: 12, circles_and_arcs: 8, other_parts: 16, formula_length: 40, numbers: 4 } as const;
+export const FIGURE_LIMITS = { points: 12, circles_and_arcs: 8, other_parts: 16, formula_length: 32, numbers: 4 } as const;
 export const FIGURE_FRAMES = ["coordinates", "grid", "plain"] as const;
 export type FigureFrame = typeof FIGURE_FRAMES[number];
 
-/** A number, or a formula in the lesson numbers (at most 40 characters). */
+/** A number, or a formula in the lesson numbers (at most 32 characters). */
 export type FigureValue = number | string;
 export interface FigureLessonNumber { name: string; initial: number; min: number; max: number }
 /** The part is shown once the lesson number reaches `from`. */
@@ -99,7 +99,7 @@ export function buildFigure(input: FigureInput): BuiltFigure {
   const value = (raw: FigureValue, path: string): string => {
     if (typeof raw === "number") {
       if (!Number.isFinite(raw)) throw new FigureError(path, "must be a finite number");
-      return `(${raw})`;
+      return `(${numeral(raw)})`;
     }
     if (typeof raw !== "string" || !raw.trim()) throw new FigureError(path, "must be a number or a formula");
     if (raw.length > FIGURE_LIMITS.formula_length) throw new FigureError(path, `a formula has at most ${FIGURE_LIMITS.formula_length} characters`);
@@ -116,10 +116,10 @@ export function buildFigure(input: FigureInput): BuiltFigure {
     if (!found) throw new FigureError(path, `point '${String(name)}' is not written before it is used`);
     return found;
   };
-  const fixed = (name: string, path: string): { x: number; y: number } => {
+  const fixed = (name: string, path: string): { x: string; y: string } => {
     const point = pointByName(name, path);
     if (point.source !== "coordinates" || !point.constant) throw new FigureError(path, `'${name}' must be a fixed point given by numbers`);
-    return { x: evaluateMathExpression(point.x, {}), y: evaluateMathExpression(point.y, {}) };
+    return { x: numeral(evaluateMathExpression(point.x, {})), y: numeral(evaluateMathExpression(point.y, {})) };
   };
   const degreeNumbers = new Set<string>();
   const geometryPoints: Array<Record<string, unknown>> = [];
@@ -171,9 +171,10 @@ export function buildFigure(input: FigureInput): BuiltFigure {
         if (!Array.isArray(across) || across.length !== 2) throw new FigureError(`${path}.move.reflect`, "a reflection is across the line through two points");
         const a = fixed(across[0]!, `${path}.move.reflect[0]`);
         const b = fixed(across[1]!, `${path}.move.reflect[1]`);
-        const length = Math.hypot(b.x - a.x, b.y - a.y);
+        const [ax, ay, bx, by] = [a.x, a.y, b.x, b.y].map(Number) as [number, number, number, number];
+        const length = Math.hypot(bx - ax, by - ay);
         if (!(length > 0)) throw new FigureError(`${path}.move.reflect`, "the two points must differ");
-        const ux = round12((b.x - a.x) / length), uy = round12((b.y - a.y) / length);
+        const ux = numeral((bx - ax) / length), uy = numeral((by - ay) / length);
         const along = `((${of.x}-(${a.x}))*(${ux})+(${of.y}-(${a.y}))*(${uy}))`;
         x = `2*((${a.x})+${along}*(${ux}))-${of.x}`;
         y = `2*((${a.y})+${along}*(${uy}))-${of.y}`;
@@ -335,6 +336,15 @@ export function buildFigure(input: FigureInput): BuiltFigure {
     parts,
     degree_numbers: [...degreeNumbers],
   };
+}
+
+/**
+ * A number as written into a formula: 10 significant digits, so a numeral is at most 18 characters
+ * ("-0.000001234567891"). Formula lengths are bounded with this (see the caps test).
+ */
+export function numeral(value: number): string {
+  const written = Number(value.toPrecision(10));
+  return String(Object.is(written, -0) ? 0 : written);
 }
 
 function round12(value: number): number {

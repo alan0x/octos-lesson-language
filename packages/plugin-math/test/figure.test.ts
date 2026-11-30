@@ -9,6 +9,7 @@ import {
 } from "../../core/src/index.js";
 import { evaluateMathExpression } from "../../core/src/math-expression.js";
 import { FIGURE_LIMITS, MATH_BUILDERS, buildFigure, type FigureInput, type FigurePoint } from "../src/index.js";
+import { numeral } from "../src/figure-builder.js";
 import { FIGURE_EXAMPLES, buildExample, exampleLesson, figurePlace } from "./figure-examples.js";
 
 const host = (lessonId: string) => ({ lessonId, boardId: "b", baseRevision: 0, regionIntent: "new_topic" as const });
@@ -115,8 +116,11 @@ test("no figure within the limits passes the kind's caps: 64 bindings, 256 chara
   assert.equal(formula("n1").length, FIGURE_LIMITS.formula_length);
   const numbers = plainNumbers(4);
   // Every allowed derivation, each with the longest formulas, and every circle and arc moving in all three fields.
+  // Fixed points at the widest numeral a formula can carry (10 significant digits; numeral() in the builder).
+  const wide = -0.000001234567891;
+  assert.equal(numeral(wide).length, 18);
   const points: FigurePoint[] = [
-    { name: "fixed", x: 0, y: 0 }, { name: "m", x: 1, y: 1 },
+    { name: "fixed", x: wide, y: wide }, { name: "m", x: -wide * 3, y: wide * 7 },
     { name: "C", x: formula("n1"), y: formula("n2") },
     { name: "Q", from: "C", distance: formula("n3"), angle: formula("n4") },
     { name: "turned", image_of: "C", move: { turn: formula("n1"), about: "fixed" } },
@@ -136,6 +140,7 @@ test("no figure within the limits passes the kind's caps: 64 bindings, 256 chara
   assert.ok(bindings.length <= 64, `${bindings.length} bindings`);
   const longest = Math.max(...bindings.map((binding) => binding.expression.length));
   assert.ok(longest <= 256, `longest formula ${longest}`);
+  console.log(`# longest formula in the widest figure: ${longest} characters`);
   // And the lesson around it validates with the kind's own checks.
   const lesson = {
     dsl: "octos.lesson", version: "0.1", profile: "authoring",
@@ -152,7 +157,7 @@ test("the written figure's rules", () => {
   fails({ points: [{ name: "A", x: 0, y: 0 }, { name: "B", from: "A", distance: 1, angle: 0 }, { name: "C", from: "B", distance: 1, angle: 0 }] }, /measured from a point given by coordinates/);
   fails({ points: [{ name: "O", x: 0, y: 0 }, { name: "B", from: "O", distance: 1, angle: 0 }, { name: "C", image_of: "B", move: { turn: 30, about: "O" } }] }, /turned or reflected point is the image of a point given by coordinates/);
   fails({ points: [{ name: "O", x: "n1", y: 0 }, { name: "A", x: 1, y: 1 }, { name: "C", image_of: "A", move: { turn: 30, about: "O" } }] }, /fixed point given by numbers/);
-  fails({ points: [{ name: "A", x: `n1+${"1".repeat(40)}`, y: 0 }] }, /at most 40 characters/);
+  fails({ points: [{ name: "A", x: `n1+${"1".repeat(30)}`, y: 0 }] }, /at most 32 characters/);
   fails({ points: [{ name: "A", x: "q+1", y: 0 }] }, /figure points\[0\]\.x/);
   fails({ points: [{ name: "A", x: 0, y: 0 }, { name: "A", x: 1, y: 0 }] }, /written twice/);
   fails({ points: [{ name: "A", x: 0, y: 0 }, { name: "B", x: 1, y: 0 }], segments: [{ from: "A", to: "B", kind: "ray", show_length: true }] }, /no length/);

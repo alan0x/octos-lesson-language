@@ -9,12 +9,13 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { normalizeAuthoringLesson } from "../dist/packages/core/src/index.js";
-import { FIGURE_EXAMPLES, exampleLesson } from "../dist/packages/plugin-math/test/figure-examples.js";
+import { FIGURE_CHECK_CASES, FIGURE_EXAMPLES, exampleLesson } from "../dist/packages/plugin-math/test/figure-examples.js";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
-export async function figureTestPage() {
-  const examples = FIGURE_EXAMPLES.map((example) => ({
+/** `checks`: also the browser check's own cases, after the examples. */
+export async function figureTestPage({ checks = false } = {}) {
+  const examples = [...FIGURE_EXAMPLES, ...(checks ? FIGURE_CHECK_CASES : [])].map((example) => ({
     id: example.id, language: example.language, kind: example.kind, prompt: example.prompt, moves: example.moves, steps: example.steps.length,
     events: normalizeAuthoringLesson(exampleLesson(example), { lessonId: example.id, boardId: example.id, baseRevision: 0, regionIntent: "new_topic" }),
   }));
@@ -127,6 +128,7 @@ export async function figureTestPage() {
 <body>
 <h1>Figure instrument: the 8 example questions</h1>
 <p class="lede">Each card is one example question, its prompt word for word, and the figure a lesson on it would draw. The figure is built by the math plugin's figure builder (decision 0030) and played by the lesson player. Sliders and turnable points are live. "Next step" plays the lesson's next change. Every length and angle written on a figure is computed by the player.</p>
+<p class="lede"><b>Known points (decision 0030).</b> The grid numbers' spacing is set by the player from the card's size: in the first figure x is numbered every 2 and y every 1, with a line at every unit both ways. Two angles side by side are each rounded to one decimal place, so while dragging (not by slider steps) their sum can show 0.1 off 180°. An angle's size sits on its bisector and can sit close to a point's name.</p>
 <main></main>
 <script type="application/json" id="examples">${JSON.stringify(examples).replaceAll("<", "\\u003c")}</script>
 <script type="module">${js.replaceAll("</script", "<\\/script")}</script>
