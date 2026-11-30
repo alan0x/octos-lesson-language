@@ -354,7 +354,6 @@ function round12(value: number): number {
   return Object.is(rounded, -0) ? 0 : rounded;
 }
 
-/** Each lesson number at its minimum, start and maximum, in every combination (at most 3^4 = 81). */
 /**
  * Where a plain frame looks: every number at its minimum, start and maximum in every combination, and each number in
  * turn at 48 even steps across its range with the others at those three values. A point that turns, or a formula that
@@ -373,6 +372,7 @@ function frameCombos(numbers: readonly FigureLessonNumber[]): Array<Record<strin
   return combos;
 }
 
+/** Each lesson number at its minimum, start and maximum, in every combination (at most 3^4 = 81). */
 function combinations(numbers: readonly FigureLessonNumber[]): Array<Record<string, number>> {
   let combos: Array<Record<string, number>> = [{}];
   for (const number of numbers) {
@@ -394,10 +394,10 @@ function planeAxes(x: FigureAxis | undefined, y: FigureAxis | undefined): Record
   };
 }
 
-/** A plain figure's frame: every place its points, circles and arcs reach over the lesson numbers' ranges, with room. */
 /** A circle (no angles) or an arc (its start and end, in radians) that a plain frame must hold. */
 interface Reach { center: Resolved; radius: string; start?: string; end?: string }
 
+/** A plain figure's frame: every place its points, circles and arcs reach over the lesson numbers' ranges, with room. */
 function plainAxes(
   resolved: Map<string, Resolved>,
   reaches: readonly Reach[],
