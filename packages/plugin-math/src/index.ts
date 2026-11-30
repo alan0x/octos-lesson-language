@@ -349,6 +349,13 @@ export {
   type RearrangementConstruction, type RearrangementRecipe, type RigidPose,
 } from "./rearrangement.js";
 import { buildCircleAndArc, buildCircleAreaRearrangement, buildCoordinateCircle, buildGeometricRearrangement, buildUnitSquareArray } from "./geometry.js";
+// The figure: points, segments, rays, lines, polygons, circles, arcs and angle marks from typed values (decision 0030).
+export {
+  FIGURE_FRAMES, FIGURE_LIMITS, buildFigure,
+  type BuiltFigure, type FigureAngle, type FigureAppears, type FigureArc, type FigureAxis, type FigureCircle, type FigureFrame,
+  type FigureInput, type FigureLessonNumber, type FigureMove, type FigurePoint, type FigurePolygon, type FigureSegment, type FigureValue,
+} from "./figure-builder.js";
+import { buildFigure } from "./figure-builder.js";
 
 export {
   SURFACE_SCENE_CAMERA, buildCubeWithSection, buildFunctionSurface, buildImplicitSurface,
@@ -419,6 +426,7 @@ export const MATH_BUILDERS = {
   make_ten: buildMakeTen,
   place_value_times_ten: buildPlaceValueTimesTen,
   place_value_compare: buildPlaceValueCompare,
+  figure: buildFigure,
   circle_and_arc: buildCircleAndArc,
   coordinate_circle: buildCoordinateCircle,
   rectangle_unit_square_array: buildUnitSquareArray,

@@ -1,0 +1,391 @@
+/**
+ * The figure (decision 0030): one instrument for points, segments, rays, lines, polygons, circles, arcs and angle
+ * marks, on a numbered coordinate plane, a plain grid or a plain page. The author (the model, or Studio) writes the
+ * figure as typed values: points by coordinates, by a distance and an angle from another point, or as the image of
+ * another point under a slide, a turn, a reflection or a scale. A coordinate, a distance, an angle or a factor is a
+ * number or a formula in the lesson numbers. Angles are in degrees, counter-clockwise from the right.
+ *
+ * The builder writes a `geometry` card: derived points become formulas in the lesson numbers (a binding cannot read
+ * another binding), degrees become radians, and a plain figure's frame is fitted to every place its points reach.
+ * Every length and angle shown is computed by the player from the figure as it stands, never written here.
+ *
+ * Limits keep every figure inside the kind's caps: at most 12 points, 8 circles and arcs and 16 other parts (64
+ * bindings: 2 per moving point, at most 3 per circle or arc), formulas of at most 40 characters, and derived points
+ * one step from points given by coordinates (a slide or a scale may also take a point at a distance and angle), so
+ * no written formula passes the 256 characters a binding allows.
+ */
+import type { AuthoringAction, Placement } from "../../core/src/index.js";
+import { compileMathExpression, evaluateMathExpression, referencedMathVariables } from "../../core/src/math-expression.js";
+
+export const FIGURE_LIMITS = { points: 12, circles_and_arcs: 8, other_parts: 16, formula_length: 40, numbers: 4 } as const;
+export const FIGURE_FRAMES = ["coordinates", "grid", "plain"] as const;
+export type FigureFrame = typeof FIGURE_FRAMES[number];
+
+/** A number, or a formula in the lesson numbers (at most 40 characters). */
+export type FigureValue = number | string;
+export interface FigureLessonNumber { name: string; initial: number; min: number; max: number }
+/** The part is shown once the lesson number reaches `from`. */
+export interface FigureAppears { number: string; from: number }
+interface PointCommon { name: string; label?: string; hidden?: boolean; appears?: FigureAppears }
+export type FigurePoint =
+  | (PointCommon & { x: FigureValue; y: FigureValue })
+  | (PointCommon & { from: string; distance: FigureValue; angle: FigureValue })
+  | (PointCommon & { image_of: string; move: FigureMove });
+export type FigureMove =
+  | { slide: [FigureValue, FigureValue] }
+  | { turn: FigureValue; about: string }
+  | { reflect: [string, string] }
+  | { scale: FigureValue; about: string };
+export interface FigureSegment { from: string; to: string; kind?: "segment" | "ray" | "line"; dashed?: boolean; show_length?: boolean; label?: string; appears?: FigureAppears }
+export interface FigurePolygon { corners: string[]; label?: string; appears?: FigureAppears }
+export interface FigureCircle { center: string; radius?: FigureValue; through?: string; label?: string; appears?: FigureAppears }
+export interface FigureArc { center: string; radius: FigureValue; from: FigureValue; to: FigureValue; label?: string; appears?: FigureAppears }
+export interface FigureAngle { at: string; from: string; to: string; show: "mark" | "size"; label?: string; appears?: FigureAppears }
+export interface FigureAxis { min: number; max: number; label?: string }
+
+export interface FigureInput {
+  as: string;
+  role: string;
+  place: Placement | Record<string, unknown>;
+  title?: string;
+  frame: FigureFrame;
+  /** The plane's ranges, for a coordinate plane or a grid. A plain figure is fitted to its points. */
+  x?: FigureAxis;
+  y?: FigureAxis;
+  length_unit?: string;
+  numbers?: FigureLessonNumber[];
+  points: FigurePoint[];
+  segments?: FigureSegment[];
+  polygons?: FigurePolygon[];
+  circles?: FigureCircle[];
+  arcs?: FigureArc[];
+  angles?: FigureAngle[];
+}
+
+export interface BuiltFigure {
+  actions: AuthoringAction[];
+  whole: string;
+  parts: Record<string, string>;
+  /** Lesson numbers the learner turns by dragging a point: declare them in degrees (unit "°"). */
+  degree_numbers: string[];
+}
+
+class FigureError extends Error {
+  constructor(path: string, message: string) { super(`figure ${path}: ${message}`); this.name = "FigureError"; }
+}
+
+type Source = "coordinates" | "polar" | "image";
+interface Resolved { alias: string; source: Source; x: string; y: string; constant: boolean }
+
+export function buildFigure(input: FigureInput): BuiltFigure {
+  if (!FIGURE_FRAMES.includes(input.frame)) throw new FigureError("frame", `must be one of ${FIGURE_FRAMES.join(", ")}`);
+  const numbers = input.numbers ?? [];
+  if (numbers.length > FIGURE_LIMITS.numbers) throw new FigureError("numbers", `at most ${FIGURE_LIMITS.numbers}`);
+  const names = numbers.map((number) => number.name);
+  for (const number of numbers) {
+    if (!(number.min <= number.initial && number.initial <= number.max)) throw new FigureError(`numbers.${number.name}`, "initial must lie in min..max");
+  }
+  const points = input.points ?? [];
+  const segments = input.segments ?? [];
+  const polygons = input.polygons ?? [];
+  const circles = input.circles ?? [];
+  const arcs = input.arcs ?? [];
+  const angles = input.angles ?? [];
+  if (points.length < 1 || points.length > FIGURE_LIMITS.points) throw new FigureError("points", `1 to ${FIGURE_LIMITS.points} points`);
+  if (circles.length + arcs.length > FIGURE_LIMITS.circles_and_arcs) throw new FigureError("circles", `at most ${FIGURE_LIMITS.circles_and_arcs} circles and arcs`);
+  if (segments.length + polygons.length + angles.length > FIGURE_LIMITS.other_parts) throw new FigureError("segments", `at most ${FIGURE_LIMITS.other_parts} segments, polygons and angle marks`);
+
+  /** A value as an expression: a number in brackets, or a checked formula in brackets. */
+  const value = (raw: FigureValue, path: string): string => {
+    if (typeof raw === "number") {
+      if (!Number.isFinite(raw)) throw new FigureError(path, "must be a finite number");
+      return `(${raw})`;
+    }
+    if (typeof raw !== "string" || !raw.trim()) throw new FigureError(path, "must be a number or a formula");
+    if (raw.length > FIGURE_LIMITS.formula_length) throw new FigureError(path, `a formula has at most ${FIGURE_LIMITS.formula_length} characters`);
+    try { compileMathExpression(raw, names); } catch (error) { throw new FigureError(path, (error as Error).message); }
+    return `(${raw.trim()})`;
+  };
+  const radians = (degrees: string) => `(${degrees}*pi/180)`;
+  const isConstant = (expression: string) => referencedMathVariables(expression, names).length === 0;
+
+  // Points, in order: a derived point refers to a point written before it.
+  const resolved = new Map<string, Resolved>();
+  const pointByName = (name: unknown, path: string): Resolved => {
+    const found = typeof name === "string" ? resolved.get(name) : undefined;
+    if (!found) throw new FigureError(path, `point '${String(name)}' is not written before it is used`);
+    return found;
+  };
+  const fixed = (name: string, path: string): { x: number; y: number } => {
+    const point = pointByName(name, path);
+    if (point.source !== "coordinates" || !point.constant) throw new FigureError(path, `'${name}' must be a fixed point given by numbers`);
+    return { x: evaluateMathExpression(point.x, {}), y: evaluateMathExpression(point.y, {}) };
+  };
+  const degreeNumbers = new Set<string>();
+  const geometryPoints: Array<Record<string, unknown>> = [];
+  points.forEach((point, index) => {
+    const path = `points[${index}]`;
+    if (typeof point.name !== "string" || !point.name.trim() || point.name.length > 24) throw new FigureError(`${path}.name`, "a name of 1 to 24 characters");
+    if (resolved.has(point.name)) throw new FigureError(`${path}.name`, `'${point.name}' is written twice`);
+    let x: string, y: string, source: Source;
+    let interaction: Record<string, unknown> | undefined;
+    if ("x" in point) {
+      source = "coordinates";
+      x = value(point.x, `${path}.x`);
+      y = value(point.y, `${path}.y`);
+    } else if ("from" in point) {
+      source = "polar";
+      const from = pointByName(point.from, `${path}.from`);
+      if (from.source !== "coordinates") throw new FigureError(`${path}.from`, "a point at a distance and angle is measured from a point given by coordinates");
+      const distance = value(point.distance, `${path}.distance`);
+      const angle = value(point.angle, `${path}.angle`);
+      x = `${from.x}+${distance}*cos(${radians(angle)})`;
+      y = `${from.y}+${distance}*sin(${radians(angle)})`;
+      // The learner turns this point about `from` when its angle is a lesson number itself (the player's turn control
+      // sets the number to the pointer's angle, so nothing may be added to it).
+      if (typeof point.angle === "string" && names.includes(point.angle.trim())) {
+        interaction = { kind: "angle_control", variable: point.angle.trim(), center: from.alias };
+        degreeNumbers.add(point.angle.trim());
+      }
+    } else if ("image_of" in point) {
+      source = "image";
+      const of = pointByName(point.image_of, `${path}.image_of`);
+      const move = point.move as Record<string, unknown>;
+      if ("slide" in move || "scale" in move) {
+        if (of.source === "image") throw new FigureError(`${path}.image_of`, "an image is of a point given by coordinates, or by a distance and angle");
+      } else if (of.source !== "coordinates") {
+        throw new FigureError(`${path}.image_of`, "a turned or reflected point is the image of a point given by coordinates");
+      }
+      if ("slide" in move) {
+        const by = move.slide as FigureValue[];
+        if (!Array.isArray(by) || by.length !== 2) throw new FigureError(`${path}.move.slide`, "a slide is [right, up]");
+        x = `${of.x}+${value(by[0]!, `${path}.move.slide[0]`)}`;
+        y = `${of.y}+${value(by[1]!, `${path}.move.slide[1]`)}`;
+      } else if ("turn" in move) {
+        const c = fixed(String(move.about), `${path}.move.about`);
+        const t = radians(value(move.turn as FigureValue, `${path}.move.turn`));
+        x = `(${c.x})+(${of.x}-(${c.x}))*cos${t}-(${of.y}-(${c.y}))*sin${t}`;
+        y = `(${c.y})+(${of.x}-(${c.x}))*sin${t}+(${of.y}-(${c.y}))*cos${t}`;
+      } else if ("reflect" in move) {
+        const across = move.reflect as string[];
+        if (!Array.isArray(across) || across.length !== 2) throw new FigureError(`${path}.move.reflect`, "a reflection is across the line through two points");
+        const a = fixed(across[0]!, `${path}.move.reflect[0]`);
+        const b = fixed(across[1]!, `${path}.move.reflect[1]`);
+        const length = Math.hypot(b.x - a.x, b.y - a.y);
+        if (!(length > 0)) throw new FigureError(`${path}.move.reflect`, "the two points must differ");
+        const ux = round12((b.x - a.x) / length), uy = round12((b.y - a.y) / length);
+        const along = `((${of.x}-(${a.x}))*(${ux})+(${of.y}-(${a.y}))*(${uy}))`;
+        x = `2*((${a.x})+${along}*(${ux}))-${of.x}`;
+        y = `2*((${a.y})+${along}*(${uy}))-${of.y}`;
+      } else if ("scale" in move) {
+        const c = fixed(String(move.about), `${path}.move.about`);
+        const k = value(move.scale as FigureValue, `${path}.move.scale`);
+        x = `(${c.x})+${k}*(${of.x}-(${c.x}))`;
+        y = `(${c.y})+${k}*(${of.y}-(${c.y}))`;
+      } else {
+        throw new FigureError(`${path}.move`, "a slide, turn, reflect or scale");
+      }
+    } else {
+      throw new FigureError(path, "a point is given by x and y, by from, distance and angle, or by image_of and move");
+    }
+    const alias = `point-${index + 1}`;
+    const entry: Resolved = { alias, source, x, y, constant: isConstant(x) && isConstant(y) };
+    resolved.set(point.name, entry);
+    geometryPoints.push({
+      as: alias,
+      x: 0, y: 0, // replaced below at the lesson numbers' starting values
+      ...(point.hidden ? { visible: false } : { label: point.label ?? point.name }),
+      ...appears(point.appears, `${path}.appears`),
+      ...(interaction ? { interaction } : {}),
+    });
+  });
+
+  function appears(raw: FigureAppears | undefined, path: string): Record<string, unknown> {
+    if (raw === undefined) return {};
+    if (!names.includes(raw.number)) throw new FigureError(`${path}.number`, `'${raw.number}' is not a lesson number`);
+    if (!Number.isFinite(raw.from)) throw new FigureError(`${path}.from`, "must be a number");
+    return { appears_from: { variable: raw.number, value: raw.from } };
+  }
+
+  const bindings: Array<Record<string, unknown>> = [];
+  const initial = Object.fromEntries(numbers.map((number) => [number.name, number.initial]));
+  const bind = (target: string, expression: string, path: string): number => {
+    if (expression.length > 256) throw new FigureError(path, "the formula is too long once written out");
+    const start = evaluateMathExpression(expression, initial);
+    if (!isConstant(expression)) bindings.push({ target, expression });
+    return start;
+  };
+  for (const [index, point] of points.entries()) {
+    const entry = resolved.get(point.name)!;
+    geometryPoints[index]!.x = round12(bind(`${entry.alias}.x`, entry.x, `points[${index}].x`));
+    geometryPoints[index]!.y = round12(bind(`${entry.alias}.y`, entry.y, `points[${index}].y`));
+  }
+
+  const geometrySegments = segments.map((segment, index) => {
+    const path = `segments[${index}]`;
+    const kind = segment.kind ?? "segment";
+    if (!["segment", "ray", "line"].includes(kind)) throw new FigureError(`${path}.kind`, "segment, ray or line");
+    if (segment.show_length && kind !== "segment") throw new FigureError(`${path}.show_length`, "a ray or a line has no length");
+    const from = pointByName(segment.from, `${path}.from`).alias;
+    const to = pointByName(segment.to, `${path}.to`).alias;
+    if (from === to) throw new FigureError(path, "two different points");
+    return {
+      as: `segment-${index + 1}`, from, to, style: segment.dashed ? "dashed" : "solid",
+      ...(kind === "segment" ? {} : { extend: kind }),
+      ...(segment.show_length ? { show_length: true } : {}),
+      ...(segment.label ? { label: segment.label } : {}),
+      ...appears(segment.appears, `${path}.appears`),
+    };
+  });
+  const geometryPolygons = polygons.map((polygon, index) => {
+    const path = `polygons[${index}]`;
+    if (!Array.isArray(polygon.corners) || new Set(polygon.corners).size < 3 || new Set(polygon.corners).size !== polygon.corners.length) {
+      throw new FigureError(`${path}.corners`, "three or more different points");
+    }
+    return {
+      as: `polygon-${index + 1}`, points: polygon.corners.map((corner, corner_index) => pointByName(corner, `${path}.corners[${corner_index}]`).alias),
+      ...(polygon.label ? { label: polygon.label } : {}),
+      ...appears(polygon.appears, `${path}.appears`),
+    };
+  });
+  const sampleCombos = combinations(numbers);
+  /** Each circle's and arc's centre and radius formula, for a plain figure's frame. */
+  const reaches: Array<{ center: Resolved; radius: string }> = [];
+  const geometryCircles = circles.map((circle, index) => {
+    const path = `circles[${index}]`;
+    const alias = `circle-${index + 1}`;
+    const center = pointByName(circle.center, `${path}.center`);
+    let radius: string;
+    if (circle.through !== undefined && circle.radius === undefined) {
+      const through = pointByName(circle.through, `${path}.through`);
+      if (center.source !== "coordinates" || through.source !== "coordinates") throw new FigureError(`${path}.through`, "a circle through a point needs its centre and that point given by coordinates");
+      radius = `sqrt((${through.x}-${center.x})^2+(${through.y}-${center.y})^2)`;
+    } else if (circle.radius !== undefined && circle.through === undefined) {
+      radius = value(circle.radius, `${path}.radius`);
+    } else {
+      throw new FigureError(path, "a circle has a radius or a point it passes through, not both");
+    }
+    for (const combo of sampleCombos) {
+      if (!(evaluateMathExpression(radius, combo) > 0)) throw new FigureError(`${path}.radius`, "must stay above 0 over the lesson numbers' ranges");
+    }
+    reaches.push({ center, radius });
+    return {
+      as: alias, center: center.alias, radius: round12(bind(`${alias}.radius`, radius, `${path}.radius`)),
+      ...(circle.label ? { label: circle.label } : {}),
+      ...appears(circle.appears, `${path}.appears`),
+    };
+  });
+  const geometryArcs = arcs.map((arc, index) => {
+    const path = `arcs[${index}]`;
+    const alias = `arc-${index + 1}`;
+    const radius = value(arc.radius, `${path}.radius`);
+    for (const combo of sampleCombos) {
+      if (!(evaluateMathExpression(radius, combo) > 0)) throw new FigureError(`${path}.radius`, "must stay above 0 over the lesson numbers' ranges");
+    }
+    const center = pointByName(arc.center, `${path}.center`);
+    reaches.push({ center, radius });
+    return {
+      as: alias, center: center.alias,
+      radius: round12(bind(`${alias}.radius`, radius, `${path}.radius`)),
+      start_angle: round12(bind(`${alias}.start_angle`, radians(value(arc.from, `${path}.from`)), `${path}.from`)),
+      end_angle: round12(bind(`${alias}.end_angle`, radians(value(arc.to, `${path}.to`)), `${path}.to`)),
+      ...(arc.label ? { label: arc.label } : {}),
+      ...appears(arc.appears, `${path}.appears`),
+    };
+  });
+  const geometryAngles = angles.map((angle, index) => {
+    const path = `angles[${index}]`;
+    if (angle.show !== "mark" && angle.show !== "size") throw new FigureError(`${path}.show`, "mark or size");
+    const at = pointByName(angle.at, `${path}.at`).alias;
+    const from = pointByName(angle.from, `${path}.from`).alias;
+    const to = pointByName(angle.to, `${path}.to`).alias;
+    if (new Set([at, from, to]).size < 3) throw new FigureError(path, "three different points");
+    return {
+      as: `angle-${index + 1}`, at, from, to, show: angle.show,
+      ...(angle.label ? { label: angle.label } : {}),
+      ...appears(angle.appears, `${path}.appears`),
+    };
+  });
+  if (bindings.length > 64) throw new FigureError("points", "the figure moves too many parts");
+
+  const axes = input.frame === "plain" ? plainAxes(resolved, reaches, sampleCombos)
+    : planeAxes(input.x, input.y);
+  const geometry: Record<string, unknown> = {
+    ...(input.title ? { title: input.title } : {}),
+    ...(input.frame === "coordinates" ? {} : { frame: input.frame }),
+    ...(input.length_unit ? { length_unit: input.length_unit } : {}),
+    axes,
+    points: geometryPoints,
+    ...(geometryPolygons.length ? { polygons: geometryPolygons } : {}),
+    ...(geometryCircles.length ? { circles: geometryCircles } : {}),
+    ...(geometrySegments.length ? { segments: geometrySegments } : {}),
+    ...(geometryArcs.length ? { arcs: geometryArcs } : {}),
+    ...(geometryAngles.length ? { angle_marks: geometryAngles } : {}),
+    ...(bindings.length ? { bindings } : {}),
+  };
+  const base = input.as;
+  const parts: Record<string, string> = { whole: base };
+  for (const point of points) parts[`point:${point.name}`] = `${base}#${resolved.get(point.name)!.alias}`;
+  for (const [field, items] of [["segment", geometrySegments], ["polygon", geometryPolygons], ["circle", geometryCircles], ["arc", geometryArcs], ["angle", geometryAngles]] as const) {
+    items.forEach((item, index) => { parts[`${field}:${index + 1}`] = `${base}#${item.as}`; });
+  }
+  return {
+    actions: [{ do: "write", as: base, kind: "geometry", role: input.role, content: geometry, place: input.place } as AuthoringAction],
+    whole: base,
+    parts,
+    degree_numbers: [...degreeNumbers],
+  };
+}
+
+function round12(value: number): number {
+  const rounded = Number(value.toFixed(12));
+  return Object.is(rounded, -0) ? 0 : rounded;
+}
+
+/** Each lesson number at its minimum, start and maximum, in every combination (at most 3^4 = 81). */
+function combinations(numbers: readonly FigureLessonNumber[]): Array<Record<string, number>> {
+  let combos: Array<Record<string, number>> = [{}];
+  for (const number of numbers) {
+    combos = combos.flatMap((combo) => [...new Set([number.min, number.initial, number.max])].map((value) => ({ ...combo, [number.name]: value })));
+  }
+  return combos;
+}
+
+function planeAxes(x: FigureAxis | undefined, y: FigureAxis | undefined): Record<string, unknown> {
+  for (const [name, axis] of [["x", x], ["y", y]] as const) {
+    if (!axis || !Number.isFinite(axis.min) || !Number.isFinite(axis.max) || !(axis.max > axis.min)) {
+      throw new FigureError(name, "a coordinate plane or a grid needs its range, with max above min");
+    }
+  }
+  return {
+    x: { min: x!.min, max: x!.max, ...(x!.label ? { label: x!.label } : {}) },
+    y: { min: y!.min, max: y!.max, ...(y!.label ? { label: y!.label } : {}) },
+    equal_scale: true,
+  };
+}
+
+/** A plain figure's frame: every place its points, circles and arcs reach over the lesson numbers' ranges, with room. */
+function plainAxes(
+  resolved: Map<string, Resolved>,
+  reaches: ReadonlyArray<{ center: Resolved; radius: string }>,
+  combos: ReadonlyArray<Record<string, number>>,
+): Record<string, unknown> {
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  const take = (x: number, y: number, reach = 0) => {
+    minX = Math.min(minX, x - reach); maxX = Math.max(maxX, x + reach);
+    minY = Math.min(minY, y - reach); maxY = Math.max(maxY, y + reach);
+  };
+  for (const combo of combos) {
+    for (const point of resolved.values()) take(evaluateMathExpression(point.x, combo), evaluateMathExpression(point.y, combo));
+    for (const { center, radius } of reaches) {
+      take(evaluateMathExpression(center.x, combo), evaluateMathExpression(center.y, combo), evaluateMathExpression(radius, combo));
+    }
+  }
+  const span = Math.max(maxX - minX, maxY - minY, 1);
+  const pad = span * .15;
+  return {
+    x: { min: round12(minX - pad), max: round12(maxX + pad) },
+    y: { min: round12(minY - pad), max: round12(maxY + pad) },
+    equal_scale: true,
+  };
+}

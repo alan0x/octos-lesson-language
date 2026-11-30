@@ -1098,7 +1098,7 @@ function validateContentFragments(content: JsonObject, path: string): string[] {
 
 function collectAddressableContent(content: JsonObject, path = "/content"): string[] {
   const result = validateContentFragments(content, path);
-  for (const field of ["curves", "points", "guides", "regions", "elements", "edges", "polygons", "regular_polygons", "circles", "segments", "arcs", "objects", "sections", "highlights", "selections", "jumps", "intervals", "fractions", "places"]) {
+  for (const field of ["curves", "points", "guides", "regions", "elements", "edges", "polygons", "regular_polygons", "circles", "segments", "arcs", "angle_marks", "objects", "sections", "highlights", "selections", "jumps", "intervals", "fractions", "places"]) {
     if (!content?.[field]) continue;
     for (const [index, item] of content[field].entries()) {
       if (item?.as) result.push(item.as);
@@ -1476,6 +1476,30 @@ function validateGeometryContent(
   if (content.axes.equal_scale !== true) {
     fail("OLL_INVALID_OPERATION_PAYLOAD", `${path}/content/axes/equal_scale`, "Geometry requires equal_scale=true");
   }
+  // Decision 0030: a plain grid or a plain page, so a numbered grid never gives away a length the lesson asks for.
+  if (content.frame !== undefined && !GEOMETRY_FRAMES.includes(content.frame)) {
+    fail("OLL_INVALID_OPERATION_PAYLOAD", `${path}/content/frame`, `Geometry frame must be one of ${GEOMETRY_FRAMES.join(", ")}`);
+  }
+  if (content.length_unit !== undefined && (typeof content.length_unit !== "string" || content.length_unit.length > 16)) {
+    fail("OLL_INVALID_OPERATION_PAYLOAD", `${path}/content/length_unit`, "A length unit is a string of at most 16 characters");
+  }
+  // Decision 0030: a part appears once a lesson number reaches a value (a construction step by step).
+  for (const field of GEOMETRY_PART_FIELDS) {
+    if (!Array.isArray(content[field])) continue;
+    content[field].forEach((item: JsonObject, index: number) => {
+      if (item?.appears_from === undefined) return;
+      const appearsPath = `${path}/content/${field}/${index}/appears_from`;
+      requireObject(item.appears_from, appearsPath);
+      if (Object.keys(item.appears_from).some((key) => key !== "variable" && key !== "value")) {
+        fail("OLL_INVALID_OPERATION_PAYLOAD", appearsPath, "appears_from has only variable and value");
+      }
+      requireVariableAlias(item.appears_from.variable, `${appearsPath}/variable`);
+      if (!variables.has(item.appears_from.variable)) {
+        fail("OLL_REFERENCE_NOT_FOUND", `${appearsPath}/variable`, `Lesson variable '${item.appears_from.variable}' is not defined`);
+      }
+      requireFiniteNumber(item.appears_from.value, `${appearsPath}/value`);
+    });
+  }
 
   requireArray(content.points, `${path}/content/points`);
   const pointAliases = new Set<string>();
@@ -1573,9 +1597,41 @@ function validateGeometryContent(
         requireFiniteNumber(item.start_angle, `${itemPath}/start_angle`);
         requireFiniteNumber(item.end_angle, `${itemPath}/end_angle`);
       }
+      if (field === "segments") {
+        if (item.extend !== undefined && item.extend !== "ray" && item.extend !== "line") {
+          fail("OLL_INVALID_OPERATION_PAYLOAD", `${itemPath}/extend`, "A segment extends as a ray or a line");
+        }
+        if (item.show_length !== undefined && item.show_length !== true) {
+          fail("OLL_INVALID_OPERATION_PAYLOAD", `${itemPath}/show_length`, "show_length must be true");
+        }
+        if (item.show_length === true && item.extend !== undefined) {
+          fail("OLL_INVALID_OPERATION_PAYLOAD", `${itemPath}/show_length`, "A ray or a line has no length to show");
+        }
+      }
+    });
+  }
+  // Decision 0030: an angle mark at a point between two others; the player computes its size.
+  if (content.angle_marks !== undefined) {
+    requireArray(content.angle_marks, `${path}/content/angle_marks`);
+    if (content.angle_marks.length > 16) fail("OLL_INVALID_OPERATION_PAYLOAD", `${path}/content/angle_marks`, "At most 16 angle marks");
+    content.angle_marks.forEach((mark: unknown, index: number) => {
+      const markPath = `${path}/content/angle_marks/${index}`;
+      requireObject(mark, markPath);
+      requireAlias(mark.as, `${markPath}/as`);
+      for (const reference of ["at", "from", "to"]) requirePointReference(mark[reference], `${markPath}/${reference}`);
+      if (new Set([mark.at, mark.from, mark.to]).size < 3) {
+        fail("OLL_INVALID_OPERATION_PAYLOAD", markPath, "An angle mark needs three different points");
+      }
+      if (mark.show !== "mark" && mark.show !== "size") fail("OLL_INVALID_OPERATION_PAYLOAD", `${markPath}/show`, "An angle mark shows a mark or its size");
+      if (mark.label !== undefined) requireString(mark.label, `${markPath}/label`);
     });
   }
 }
+
+/** Decision 0030: what a geometry card draws behind its figure; absent is the numbered coordinate plane. */
+export const GEOMETRY_FRAMES: readonly string[] = ["coordinates", "grid", "plain"];
+/** Geometry parts that may appear from a lesson number's value on (decision 0030). */
+export const GEOMETRY_PART_FIELDS = ["points", "polygons", "circles", "segments", "arcs", "angle_marks"] as const;
 
 function validateScene3dContent(
   action: WriteAction,
@@ -2652,7 +2708,7 @@ function stableId(host: NormalizationHost, type: string, alias: string): string 
 
 function normalizeAddressableContent(_host: NormalizationHost, nodeId: string, content: JsonObject): JsonObject {
   const clone = structuredClone(content);
-  for (const field of ["fragments", "curves", "points", "guides", "regions", "elements", "edges", "polygons", "regular_polygons", "circles", "segments", "arcs", "objects", "sections", "highlights", "selections", "jumps", "intervals", "fractions", "places"]) {
+  for (const field of ["fragments", "curves", "points", "guides", "regions", "elements", "edges", "polygons", "regular_polygons", "circles", "segments", "arcs", "angle_marks", "objects", "sections", "highlights", "selections", "jumps", "intervals", "fractions", "places"]) {
     if (!Array.isArray(clone?.[field])) continue;
     clone[field] = clone[field].map((item) => {
       if (!item.as) return item;
@@ -2671,6 +2727,9 @@ function normalizeAddressableContent(_host: NormalizationHost, nodeId: string, c
       }
       if (field === "arcs") {
         normalized.center = `${nodeId}:fragment:${item.center}`;
+      }
+      if (field === "angle_marks") {
+        for (const reference of ["at", "from", "to"]) normalized[reference] = `${nodeId}:fragment:${item[reference]}`;
       }
       // A number-line jump starts at a point of the same card, or at a value.
       if (field === "jumps" && typeof item.from === "string" && numberLineValue(item.from) === undefined) {
@@ -3097,6 +3156,15 @@ export function formatBoundNumericLabel(value: number, format: { precision: numb
 
 export function evaluateContentBindings(content: JsonObject, variables: Record<string, number>): JsonObject {
   const evaluated = structuredClone(content);
+  // Decision 0030: a geometry part shown from a lesson number's value on is hidden below it.
+  for (const field of GEOMETRY_PART_FIELDS) {
+    for (const item of Array.isArray(evaluated[field]) ? evaluated[field] : []) {
+      if (!item || typeof item !== "object" || item.appears_from === undefined) continue;
+      const value = variables[item.appears_from.variable];
+      if (Number.isFinite(value) && value >= Number(item.appears_from.value) - 1e-9) delete item.appears_hidden;
+      else item.appears_hidden = true;
+    }
+  }
   // Content is re-evaluated in place, so clear any earlier "undefined" mark.
   for (const binding of Array.isArray(evaluated.bindings) ? evaluated.bindings : []) {
     if (binding.hide_when_undefined === true) delete bindingTarget(evaluated, binding.target).record.binding_undefined;

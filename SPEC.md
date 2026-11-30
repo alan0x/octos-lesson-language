@@ -678,6 +678,16 @@ Reducer 在创建节点时用当前变量值计算全部 binding。当前 Author
 
 `angle_control` 表示学生绕 `center` 拖动这个点。Runtime 根据目标变量的 `unit` 写回角度：`度`、`角度`、`°`、`degree`、`deg` 使用度数；`弧度`、`radian`、`rad` 以及未声明单位时使用弧度。写回仍通过与滑杆相同的变量入口完成。点的位置由 `content.bindings` 表达；`interaction` 只说明学生操作如何反向修改变量，不保存第二份变量状态，也不允许执行模型提供的 JavaScript。
 
+**图形的五个补充（决定 0030，播放器 0.21.0）。** 没写这些字段的 geometry 卡片和以前完全一样。
+
+- `frame`：`coordinates`（默认，带数字和坐标轴的坐标平面）、`grid`（只有格线，没有数字和坐标轴）、`plain`（什么都不画）。能力 `geometry:frame`。
+- `appears_from: {variable, value}`：写在点、多边形、圆、线段、弧、角标记上。课的数到了 `value` 才显示，比它小就隐藏。它不是绑定，不占 64 个绑定。能力 `geometry:appears-from`。
+- `angle_marks: [{as, at, from, to, show, label?}]`：在 `at` 点、`from` 和 `to` 两条边之间画角标记，总是较小的那个角（不超过 180°），和点的先后无关。`show: "size"` 写出播放器算的度数（一位小数，如 37.5°）；`label` 写在度数前（「∠1 = 70°」）。四舍五入后正好 90° 时画成直角符号。能力 `geometry:angle-marks`。
+- 线段的 `show_length: true`：写出播放器按两端现在的位置算的长度（最多两位小数），后面加卡片的 `length_unit`。能力 `geometry:segment-lengths`。
+- 线段的 `extend`：`ray` 从 `from` 经过 `to` 一直画到图的边，`line` 两头都画到边。射线和直线不能 `show_length`。能力 `geometry:extended-segments`。
+
+图上写出的长度和角度都由播放器从图形本身算出，作者不写数值。
+
 ### 9.2 `board.revise`
 
 显式修改已有节点。

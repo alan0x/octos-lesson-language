@@ -73,7 +73,7 @@ function addressableItem(
 ): { field: string; item: Record<string, unknown> } | undefined {
   for (const field of [
     "fragments", "curves", "points", "guides", "regions", "elements", "edges",
-    "polygons", "regular_polygons", "circles", "segments", "arcs", "objects", "sections", "highlights",
+    "polygons", "regular_polygons", "circles", "segments", "arcs", "angle_marks", "objects", "sections", "highlights",
   ]) {
     const values = content[field];
     if (!Array.isArray(values)) continue;
@@ -142,7 +142,7 @@ export function describeBoardTarget(
     return {
       kind: `geometry-${suffix}` as BoardTargetKind,
       label,
-      value: compactValue(item, ["x", "y", "points", "from", "to", "center", "radius", "sides", "relation", "rotation", "start_angle", "end_angle"]),
+      value: compactValue(item, ["x", "y", "points", "from", "to", "at", "center", "radius", "sides", "relation", "rotation", "start_angle", "end_angle"]),
     };
   }
   if (nodeKind === "diagram") {
