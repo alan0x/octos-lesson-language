@@ -168,6 +168,37 @@ test("the written figure's rules", () => {
   fails({ points: Array.from({ length: 13 }, (_, index) => ({ name: `p${index}`, x: index, y: 0 })) }, /1 to 12 points/);
 });
 
+test("a plain figure's frame holds a turning point wherever the slider puts it, not only at the slider's ends (review of #137)", () => {
+  // The review's case: example 4 starting at 10° (range 10..170): C passes the top at 90°, which min, start and max miss.
+  const inside = (figure: Omit<FigureInput, "as" | "role" | "place">) => {
+    const card = written(build(figure));
+    const numbers = figure.numbers ?? [];
+    let worst = 0;
+    // Each number swept densely on its own, the others at their start.
+    for (const number of numbers) {
+      for (let step = 0; step <= 200; step += 1) {
+        const values = { ...Object.fromEntries(numbers.map((each) => [each.name, each.initial])), [number.name]: number.min + (number.max - number.min) * step / 200 };
+        for (const binding of card.bindings ?? []) {
+          const [alias, field] = String(binding.target).split(".");
+          if (!alias!.startsWith("point-") || (field !== "x" && field !== "y")) continue;
+          const at = evaluateMathExpression(binding.expression, values);
+          const axis = card.axes[field];
+          worst = Math.max(worst, axis.min - at, at - axis.max);
+        }
+      }
+    }
+    return worst <= 1e-9;
+  };
+  const straight = FIGURE_EXAMPLES.find((example) => example.id === "fig-4-straight-angle-en")!.figure;
+  assert.ok(inside({ ...straight, numbers: [{ name: "n1", initial: 10, min: 10, max: 170 }] }), "C at 90° is inside the frame");
+  assert.ok(inside({ frame: "plain", numbers: [{ name: "n1", initial: 0, min: 0, max: 180 }], points: [{ name: "O", x: 0, y: 0 }, { name: "P", from: "O", distance: 3, angle: "n1" }] }));
+  assert.ok(inside({ frame: "plain", numbers: [{ name: "n1", initial: 0, min: 0, max: 360 }],
+    points: [{ name: "O", x: 0, y: 0 }, { name: "A", x: 2, y: 0 }, { name: "B", image_of: "A", move: { turn: "n1", about: "O" } }] }), "a turned image");
+  assert.ok(inside({ frame: "plain", numbers: [{ name: "n1", initial: 0, min: 0, max: 360 }],
+    points: [{ name: "O", x: 0, y: 0 }, { name: "P", from: "O", distance: 2, angle: "n1" }, { name: "Q", image_of: "P", move: { slide: [5, 1] } }, { name: "R", image_of: "P", move: { scale: -1.5, about: "O" } }] }), "a slid and a scaled image of a turning point");
+  for (const example of FIGURE_EXAMPLES.filter((each) => each.figure.frame === "plain")) assert.ok(inside(example.figure), example.id);
+});
+
 test("a plain figure's frame holds every place its points and circles reach over the lesson numbers' ranges", () => {
   const built = build({
     frame: "plain", numbers: [{ name: "n1", initial: 0, min: -5, max: 5 }],

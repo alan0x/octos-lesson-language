@@ -75,7 +75,13 @@ class FigureError extends Error {
 }
 
 type Source = "coordinates" | "polar" | "image";
-interface Resolved { alias: string; source: Source; x: string; y: string; constant: boolean }
+/**
+ * A point: its alias and its position as formulas. `sweep` is a circle the point can reach anywhere on while a lesson
+ * number turns it (a point at an angle that moves, or the image of one), so a plain frame holds every place it goes,
+ * not only where it is at a number's ends and start.
+ */
+interface Resolved { alias: string; source: Source; x: string; y: string; constant: boolean; sweep?: Sweep }
+interface Sweep { x: string; y: string; r: string }
 
 export function buildFigure(input: FigureInput): BuiltFigure {
   if (!FIGURE_FRAMES.includes(input.frame)) throw new FigureError("frame", `must be one of ${FIGURE_FRAMES.join(", ")}`);
@@ -128,6 +134,7 @@ export function buildFigure(input: FigureInput): BuiltFigure {
     if (typeof point.name !== "string" || !point.name.trim() || point.name.length > 24) throw new FigureError(`${path}.name`, "a name of 1 to 24 characters");
     if (resolved.has(point.name)) throw new FigureError(`${path}.name`, `'${point.name}' is written twice`);
     let x: string, y: string, source: Source;
+    let sweep: Sweep | undefined;
     let interaction: Record<string, unknown> | undefined;
     if ("x" in point) {
       source = "coordinates";
@@ -141,6 +148,7 @@ export function buildFigure(input: FigureInput): BuiltFigure {
       const angle = value(point.angle, `${path}.angle`);
       x = `${from.x}+${distance}*cos(${radians(angle)})`;
       y = `${from.y}+${distance}*sin(${radians(angle)})`;
+      if (!isConstant(angle)) sweep = { x: from.x, y: from.y, r: `abs${distance}` };
       // The learner turns this point about `from` when its angle is a lesson number itself (the player's turn control
       // sets the number to the pointer's angle, so nothing may be added to it).
       if (typeof point.angle === "string" && names.includes(point.angle.trim())) {
@@ -159,13 +167,16 @@ export function buildFigure(input: FigureInput): BuiltFigure {
       if ("slide" in move) {
         const by = move.slide as FigureValue[];
         if (!Array.isArray(by) || by.length !== 2) throw new FigureError(`${path}.move.slide`, "a slide is [right, up]");
-        x = `${of.x}+${value(by[0]!, `${path}.move.slide[0]`)}`;
-        y = `${of.y}+${value(by[1]!, `${path}.move.slide[1]`)}`;
+        const [dx, dy] = [value(by[0]!, `${path}.move.slide[0]`), value(by[1]!, `${path}.move.slide[1]`)];
+        x = `${of.x}+${dx}`;
+        y = `${of.y}+${dy}`;
+        if (of.sweep) sweep = { x: `${of.sweep.x}+${dx}`, y: `${of.sweep.y}+${dy}`, r: of.sweep.r };
       } else if ("turn" in move) {
         const c = fixed(String(move.about), `${path}.move.about`);
         const t = radians(value(move.turn as FigureValue, `${path}.move.turn`));
         x = `(${c.x})+(${of.x}-(${c.x}))*cos${t}-(${of.y}-(${c.y}))*sin${t}`;
         y = `(${c.y})+(${of.x}-(${c.x}))*sin${t}+(${of.y}-(${c.y}))*cos${t}`;
+        if (!isConstant(t)) sweep = { x: `(${c.x})`, y: `(${c.y})`, r: `sqrt((${of.x}-(${c.x}))^2+(${of.y}-(${c.y}))^2)` };
       } else if ("reflect" in move) {
         const across = move.reflect as string[];
         if (!Array.isArray(across) || across.length !== 2) throw new FigureError(`${path}.move.reflect`, "a reflection is across the line through two points");
@@ -183,6 +194,7 @@ export function buildFigure(input: FigureInput): BuiltFigure {
         const k = value(move.scale as FigureValue, `${path}.move.scale`);
         x = `(${c.x})+${k}*(${of.x}-(${c.x}))`;
         y = `(${c.y})+${k}*(${of.y}-(${c.y}))`;
+        if (of.sweep) sweep = { x: `(${c.x})+${k}*(${of.sweep.x}-(${c.x}))`, y: `(${c.y})+${k}*(${of.sweep.y}-(${c.y}))`, r: `abs${k}*${of.sweep.r}` };
       } else {
         throw new FigureError(`${path}.move`, "a slide, turn, reflect or scale");
       }
@@ -190,7 +202,7 @@ export function buildFigure(input: FigureInput): BuiltFigure {
       throw new FigureError(path, "a point is given by x and y, by from, distance and angle, or by image_of and move");
     }
     const alias = `point-${index + 1}`;
-    const entry: Resolved = { alias, source, x, y, constant: isConstant(x) && isConstant(y) };
+    const entry: Resolved = { alias, source, x, y, constant: isConstant(x) && isConstant(y), ...(sweep ? { sweep } : {}) };
     resolved.set(point.name, entry);
     geometryPoints.push({
       as: alias,
@@ -386,9 +398,14 @@ function plainAxes(
     minY = Math.min(minY, y - reach); maxY = Math.max(maxY, y + reach);
   };
   for (const combo of combos) {
-    for (const point of resolved.values()) take(evaluateMathExpression(point.x, combo), evaluateMathExpression(point.y, combo));
+    for (const point of resolved.values()) {
+      take(evaluateMathExpression(point.x, combo), evaluateMathExpression(point.y, combo));
+      if (point.sweep) take(evaluateMathExpression(point.sweep.x, combo), evaluateMathExpression(point.sweep.y, combo), evaluateMathExpression(point.sweep.r, combo));
+    }
     for (const { center, radius } of reaches) {
-      take(evaluateMathExpression(center.x, combo), evaluateMathExpression(center.y, combo), evaluateMathExpression(radius, combo));
+      const r = evaluateMathExpression(radius, combo);
+      take(evaluateMathExpression(center.x, combo), evaluateMathExpression(center.y, combo), r);
+      if (center.sweep) take(evaluateMathExpression(center.sweep.x, combo), evaluateMathExpression(center.sweep.y, combo), evaluateMathExpression(center.sweep.r, combo) + r);
     }
   }
   const span = Math.max(maxX - minX, maxY - minY, 1);
