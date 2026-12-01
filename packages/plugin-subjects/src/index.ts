@@ -117,6 +117,8 @@ export const COMPONENT_IDS = [
   "make_ten",
   "place_value_times_ten",
   "place_value_compare",
+  // The figure (decision 0030), a Coach trial: last, so the earlier lines keep their order.
+  "figure",
 ] as const;
 
 const PLUGIN_COMPONENT_LINES: Readonly<Record<string, string>> = {
