@@ -88,7 +88,8 @@ export function selectSubjectPlugins(
 /**
  * The components in the Jev component question, by Coach recipe ID, in Coach's
  * order (`OFFERED_RECIPES` with every trial recipe on, Coach f4935df). The Jev
- * probe of 2026-11-28 asked them in this order; each plugin owns its lines.
+ * probe of 2026-11-28 asked the first 26 in this order; the figure's (decision
+ * 0030) follows them, measured against it on 2026-12-01. Each plugin owns its lines.
  */
 export const COMPONENT_IDS = [
   "function_plot",

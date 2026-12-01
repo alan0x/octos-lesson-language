@@ -61,9 +61,9 @@ test("the Jev component question is the 2026-11-28 probe's question plus the fig
   assert.equal(COMPONENT_NONE_LINE, question.criteria.none);
   // The probe's question object (raw/probe.mjs over lines.json), serialized: any edit to a line, the order, the
   // instructions or `none` changes this digest, and the probe no longer measures what hosts ask. The 2026-11-28 probe's
-  // was 5495 characters (sha256 73e0b08e…369d). The figure's line (decision 0030) adds one choice, which changes Jev's
-  // scores for every lesson: this question is measured against that one on the probe's cases before hosts take it
-  // (Learn docs/INSTRUMENT_PLAN.md, section 7 step 3).
+  // was 5495 characters (sha256 73e0b08e…369d; regenerated from its lines.json). This one adds the figure's line
+  // (decision 0030), measured against that question on the probe's 47 confirm cases on 2026-12-01 (Learn
+  // docs/INSTRUMENT_PLAN.md section 7 step 3; evidence in the handoff folder's jev-components/figure-line-2026-12-01).
   const json = JSON.stringify(question);
   assert.equal(json.length, 5702);
   assert.equal(createHash("sha256").update(json).digest("hex"), "63cfe12768451d12092b6b0b50fc523557c7bbb3f853dbac6aaef71c10899769");
