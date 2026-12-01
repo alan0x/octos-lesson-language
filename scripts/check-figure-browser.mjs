@@ -1,0 +1,158 @@
+// Browser checks for decision 0030 (the figure), on the test page itself (scripts/figure-test-page.mjs) with the
+// runtime's own stylesheet. Every example figure renders, and through each lesson step:
+// - the frame: a plain figure has no grid, no numbers and no axes; a numbered plane keeps them and has a line at every unit;
+// - parts appear with their step (the map's two legs, the construction's four steps);
+// - every length and angle written is the one the figure has: the walk's legs, the mirror distance, the ladder's sides
+//   and its right angle (a square), the two angles on a line summing to 180°, the three marked angles at two parallel
+//   lines staying equal, the inscribed angle staying half the central one, the bisector's equal lengths;
+// - rays and lines are drawn past their points; the turned triangle lands on (−1, 1), (−1, 4), (−3, 1);
+// - dragging a turnable point sets its lesson number and the sizes follow.
+// The page also carries the check's own case: a plain grid, and a polygon and a circle that appear.
+// Screenshots go to OLL_FIGURE_SCREENSHOTS when it is set. Grid numbering is reported, not checked (decision 0030).
+import { chromium } from "playwright-core";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { figureTestPage } from "./figure-test-page.mjs";
+
+const file = join(tmpdir(), `oll-figure-test-page-${process.pid}.html`);
+writeFileSync(file, await figureTestPage({ checks: true }));
+const executablePath = process.env.OLL_CHROME_PATH ?? ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome", "/usr/bin/chromium"].find((path) => existsSync(path));
+const browser = await chromium.launch({ headless: true, ...(executablePath ? { executablePath } : {}) });
+const shots = process.env.OLL_FIGURE_SCREENSHOTS;
+if (shots) mkdirSync(shots, { recursive: true });
+const failures = [];
+const notes = [];
+const check = (condition, message) => { if (!condition) failures.push(message); };
+try {
+  const page = await browser.newPage({ viewport: { width: 1400, height: 1000 } });
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto(`file://${file}`);
+  await page.waitForFunction(() => window.figures && Object.keys(window.figures).length === 9);
+  await page.waitForFunction(() => [...document.querySelectorAll(".example")].every((card) => card.dataset.framed === "true"), null, { timeout: 10000 }).catch(() => {});
+
+  const state = (id) => page.evaluate((id) => {
+    const card = document.getElementById(id);
+    const svg = card.querySelector("svg.geometry-preview");
+    const board = window.figures[id].session.projection.board;
+    const node = Object.values(board.nodes).find((each) => each.kind === "geometry");
+    const short = (value) => String(value).split(":").at(-1);
+    return {
+      variables: Object.fromEntries(Object.entries(board.variables ?? {}).map(([name, variable]) => [name, variable.value])),
+      grid: { vertical: svg.querySelectorAll('.geometry-grid[x1]').length && [...svg.querySelectorAll(".geometry-grid")].filter((line) => line.getAttribute("x1") === line.getAttribute("x2")).length,
+        horizontal: [...svg.querySelectorAll(".geometry-grid")].filter((line) => line.getAttribute("y1") === line.getAttribute("y2")).length },
+      axes: svg.querySelectorAll(".geometry-axis").length,
+      numbers: [...svg.querySelectorAll(".geometry-label")].map((label) => label.textContent).filter((text) => /^[−-]?\d+$/.test(text)),
+      labels: [...svg.querySelectorAll(".geometry-label")].map((label) => label.textContent),
+      lengths: [...svg.querySelectorAll('.geometry-measure[data-measure="length"]')].map((label) => label.textContent),
+      angles: [...svg.querySelectorAll(".geometry-angle-mark")].map((mark) => ({ id: short(mark.dataset.id), degrees: Number(mark.dataset.degrees), square: mark.classList.contains("geometry-angle-square") })),
+      sizes: [...svg.querySelectorAll('.geometry-measure[data-measure="angle"]')].map((label) => label.textContent),
+      extended: [...svg.querySelectorAll(".geometry-segment[data-extend]")].map((line) => line.dataset.extend),
+      segments: svg.querySelectorAll(".geometry-segment").length,
+      arcs: svg.querySelectorAll(".geometry-arc").length,
+      polygons: svg.querySelectorAll(".geometry-polygon").length,
+      circles: svg.querySelectorAll(".geometry-circle").length,
+      dots: svg.querySelectorAll(".geometry-point").length,
+      controls: svg.querySelectorAll(".geometry-control-point").length,
+      points: Object.fromEntries(node.content.points.map((point) => [point.label ?? short(point.id), [Math.round(point.x * 1e6) / 1e6, Math.round(point.y * 1e6) / 1e6]])),
+    };
+  }, id);
+  const next = async (id) => { await page.evaluate((id) => window.figures[id].next(), id); await page.waitForTimeout(50); return state(id); };
+  const walk = async (id) => { const seen = [await state(id)]; for (let step = 0; step < 6; step += 1) { const before = await page.evaluate((id) => window.figures[id].step, id); const after = await next(id); if (await page.evaluate((id) => window.figures[id].step, id) === before) break; seen.push(after); } return seen; };
+  const degreesOf = (text) => Number(String(text).replace(/^.* = /u, "").replace("°", ""));
+
+  // 1. The map walk: a numbered plane; the legs appear one at a time with their lengths in blocks.
+  const map = await walk("fig-1-map-walk-en");
+  check(map.length === 3, `the map has two steps: ${map.length - 1}`);
+  check(map[0].axes === 2 && map[0].numbers.length > 4, `a numbered plane keeps its axes and numbers: ${JSON.stringify(map[0].numbers)}`);
+  check(map[0].grid.vertical >= 9 && map[0].grid.horizontal >= 7, `a grid line at every unit (0..8 by 0..6): ${JSON.stringify(map[0].grid)}`);
+  check(JSON.stringify(map.map((each) => each.lengths)) === JSON.stringify([[], ["5 blocks"], ["5 blocks", "4 blocks"]]), `the legs appear with their lengths: ${JSON.stringify(map.map((each) => each.lengths))}`);
+  const xNumbers = map[0].numbers.slice(0, map[0].numbers.indexOf("0", 1));
+  notes.push(`map grid numbers: x ${xNumbers.join(" ")} / y ${map[0].numbers.slice(xNumbers.length).join(" ")}`);
+
+  // 2. The mirror image across the y-axis follows P; the distance is computed.
+  const mirror = await walk("fig-2-reflect-points-zh");
+  check(mirror[0].lengths[0] === "6" && JSON.stringify(mirror[0].points["P′"]) === "[3,2]", `P(−3, 2) and P′(3, 2), 6 apart: ${JSON.stringify(mirror[0])}`);
+  check(mirror[1].lengths[0] === "2" && JSON.stringify(mirror[1].points["P′"]) === "[1,2]", `P moves to (−1, 2): P′ (1, 2), 2 apart: ${JSON.stringify(mirror[1].points)} ${mirror[1].lengths}`);
+  check(mirror.every((each) => each.points["P′"][0] === -each.points.P[0] && each.points["P′"][1] === each.points.P[1]), "P′ is P's mirror image at every step");
+
+  // 3. The ladder: a plain page, the asked side "?", the sides computed, the right angle a square.
+  const [ladder] = await walk("fig-3-ladder-zh");
+  check(ladder.grid.vertical === 0 && ladder.grid.horizontal === 0 && ladder.axes === 0 && ladder.numbers.length === 0, `a plain page: no grid, no axes, no numbers: ${JSON.stringify(ladder)}`);
+  check(JSON.stringify(ladder.lengths) === JSON.stringify(["3 米", "5 米"]) && ladder.labels.includes("?"), `the ladder's sides: ${JSON.stringify(ladder.labels)}`);
+  check(ladder.angles.length === 1 && ladder.angles[0].square && ladder.angles[0].degrees === 90, `a square at the wall's foot: ${JSON.stringify(ladder.angles)}`);
+
+  // 4. Two angles on a straight line: their sizes sum to 180° at every step; a line and a ray.
+  const line = await walk("fig-4-straight-angle-en");
+  check(JSON.stringify(line[0].extended.sort()) === JSON.stringify(["line", "ray"]), `a line and a ray: ${line[0].extended}`);
+  for (const each of line) check(each.sizes.length === 2 && each.sizes.map(degreesOf).reduce((a, b) => a + b, 0) === 180 && degreesOf(each.sizes[0]) === each.variables.n1, `n1 = ${each.variables.n1}: ${each.sizes}`);
+  check(line[0].controls === 1, "C is turned by drag");
+
+  // 5. Parallel lines: the three marked angles are equal at every step.
+  const parallel = await walk("fig-5-parallel-lines-zh");
+  for (const each of parallel) check(each.sizes.length === 3 && new Set(each.sizes.map(degreesOf)).size === 1 && degreesOf(each.sizes[0]) === each.variables.n1, `n1 = ${each.variables.n1}: ${each.sizes}`);
+
+  // 6. The quarter turn lands where it should.
+  const turn = await walk("fig-6-rotate-triangle-en");
+  const turned = turn.at(-1).points;
+  check(turn.at(-1).variables.n1 === 90 && JSON.stringify([turned["A′"], turned["B′"], turned["C′"]]) === JSON.stringify([[-1, 1], [-1, 4], [-3, 1]]), `A′(−1, 1), B′(−1, 4), C′(−3, 1): ${JSON.stringify(turned)}`);
+
+  // 7. The construction appears step by step; the bisector's lengths are equal; a square at M.
+  const build = await walk("fig-7-perpendicular-bisector-zh");
+  check(JSON.stringify(build.map((each) => [each.arcs, each.dots, each.segments])) === JSON.stringify([[0, 2, 1], [1, 2, 1], [2, 4, 1], [2, 5, 2], [2, 5, 4]]),
+    `arcs, points and segments per step: ${JSON.stringify(build.map((each) => [each.arcs, each.dots, each.segments]))}`);
+  const done = build.at(-1);
+  check(JSON.stringify(done.lengths) === JSON.stringify(["4 厘米", "4 厘米"]) && done.angles.some((angle) => angle.square), `equal lengths and a right angle at the end: ${JSON.stringify(done)}`);
+
+  // 8. The inscribed angle is half the central one wherever P is.
+  const circle = await walk("fig-8-inscribed-angle-en");
+  for (const each of circle) check(JSON.stringify(each.sizes) === JSON.stringify(["120°", "60°"]), `n1 = ${each.variables.n1}: ${each.sizes}`);
+
+  // A plain grid: lines, no numbers, no axes, no axis names; a polygon and a circle appear at their step.
+  const grid = await walk("check-grid-appears");
+  check(grid[0].grid.vertical >= 7 && grid[0].grid.horizontal >= 5 && grid[0].axes === 0 && grid[0].numbers.length === 0 && !grid[0].labels.includes("x") && !grid[0].labels.includes("y"),
+    `a plain grid: ${JSON.stringify(grid[0])}`);
+  const shapes = (each) => [each.polygons, each.circles];
+  check(JSON.stringify(grid.map(shapes)) === JSON.stringify([[0, 0], [1, 1]]), `the square and the circle appear at step 1: ${JSON.stringify(grid.map(shapes))}`);
+
+  // Dragging P round the circle sets n1 to its angle, and the sizes follow.
+  await page.evaluate(() => window.figures["fig-8-inscribed-angle-en"].start());
+  await page.waitForTimeout(1200);
+  const control = await page.$("#fig-8-inscribed-angle-en .geometry-control-point");
+  await page.evaluate(() => document.getElementById("fig-8-inscribed-angle-en").scrollIntoView({ block: "center" }));
+  const target = await page.evaluate(() => {
+    const dot = document.querySelector("#fig-8-inscribed-angle-en .geometry-control-point");
+    const svg = dot.closest("svg");
+    const box = svg.getBoundingClientRect(), view = svg.viewBox.baseVal;
+    const toScreen = (x, y) => ({ x: box.left + x / view.width * box.width, y: box.top + y / view.height * box.height });
+    const center = toScreen(Number(dot.dataset.angleCenterX), Number(dot.dataset.angleCenterY));
+    const at = toScreen(Number(dot.getAttribute("cx")), Number(dot.getAttribute("cy")));
+    const radius = Math.hypot(at.x - center.x, at.y - center.y);
+    const angle = 130 * Math.PI / 180;
+    return { from: at, to: { x: center.x + radius * Math.cos(angle), y: center.y - radius * Math.sin(angle) } };
+  });
+  check(Boolean(control), "P is drawn as a turnable point");
+  await page.mouse.move(target.from.x, target.from.y);
+  await page.mouse.down();
+  await page.mouse.move(target.to.x, target.to.y, { steps: 8 });
+  await page.mouse.up();
+  await page.waitForTimeout(100);
+  const dragged = await state("fig-8-inscribed-angle-en");
+  check(Math.abs(dragged.variables.n1 - 130) < 2 && JSON.stringify(dragged.sizes) === JSON.stringify(["120°", "60°"]), `dragged to about 130°: n1 = ${dragged.variables.n1}, ${dragged.sizes}`);
+
+  if (shots) {
+    await page.evaluate(() => { for (const figure of Object.values(window.figures)) figure.start(); });
+    await page.waitForTimeout(1400);
+    for (const id of await page.evaluate(() => Object.keys(window.figures))) await (await page.$(`#${id}`)).screenshot({ path: `${shots}/${id}.png` });
+  }
+  check(errors.length === 0, `page errors: ${errors.join("; ")}`);
+} finally {
+  await browser.close();
+}
+for (const note of notes) console.log(`note: ${note}`);
+if (failures.length) {
+  console.error(failures.map((failure) => `FAIL ${failure}`).join("\n"));
+  process.exit(1);
+}
+console.log("figure browser checks passed: 8 example figures render; plain and numbered frames; parts appear with their steps; lengths and angles computed (sums of 180°, equal parallel angles, half the central angle, a square at 90°); rays and lines; a quarter turn; a dragged point sets its number");

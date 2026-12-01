@@ -1109,6 +1109,103 @@ export function geometryArcPath(
 }
 
 function appendGeometryLabel(svg: SVGSVGElement, value: unknown, x: number, y: number, anchor = "start"): void {
+  appendGeometryLabelElement(svg, value, x, y, anchor);
+}
+
+/** Decision 0030: one rule for every number the player computes on a figure. */
+export function formatGeometryLength(value: number): string {
+  const rounded = Number(value.toFixed(2));
+  return String(Object.is(rounded, -0) ? 0 : rounded);
+}
+
+/** An angle's size in degrees, to one decimal place (37.5°); the square mark is drawn from this rounded value. */
+export function roundedAngleDegrees(radians: number): number {
+  return Number((Math.abs(radians) * 180 / Math.PI).toFixed(1));
+}
+
+function measureLabel(label: unknown, measure: string): string {
+  return label === undefined || label === "" ? measure : `${text(label)} = ${measure}`;
+}
+
+/** Where a segment is drawn: as written, or run on to the frame's edge as a ray (past `to`) or a line (both ways). */
+export function extendedSegmentEnds(
+  from: { x: number; y: number },
+  to: { x: number; y: number },
+  extend: unknown,
+  viewport: Pick<GeometryViewport, "xRange" | "yRange">,
+): { start: { x: number; y: number }; end: { x: number; y: number } } {
+  const length = Math.hypot(to.x - from.x, to.y - from.y);
+  if ((extend !== "ray" && extend !== "line") || !(length > 0)) return { start: from, end: to };
+  // Far enough to leave the frame from any point inside it.
+  const reach = 2 * ((viewport.xRange.max - viewport.xRange.min) + (viewport.yRange.max - viewport.yRange.min))
+    + Math.hypot(from.x, from.y);
+  const dx = (to.x - from.x) / length;
+  const dy = (to.y - from.y) / length;
+  return {
+    start: extend === "line" ? { x: from.x - dx * reach, y: from.y - dy * reach } : from,
+    end: { x: from.x + dx * reach, y: from.y + dy * reach },
+  };
+}
+
+/** The smaller angle at `at` from the ray to `from` to the ray to `to` (radians, signed counter-clockwise). */
+export function angleMarkSweep(
+  at: { x: number; y: number },
+  from: { x: number; y: number },
+  to: { x: number; y: number },
+): { start: number; sweep: number } | undefined {
+  if (Math.hypot(from.x - at.x, from.y - at.y) === 0 || Math.hypot(to.x - at.x, to.y - at.y) === 0) return undefined;
+  const start = Math.atan2(from.y - at.y, from.x - at.x);
+  let sweep = Math.atan2(to.y - at.y, to.x - at.x) - start;
+  while (sweep > Math.PI) sweep -= 2 * Math.PI;
+  while (sweep <= -Math.PI) sweep += 2 * Math.PI;
+  return { start, sweep };
+}
+
+const ANGLE_MARK_PX = 20;
+
+function drawAngleMark(
+  svg: SVGSVGElement,
+  viewport: GeometryViewport,
+  node: Record<string, any>,
+  mark: Record<string, any>,
+  at: { x: number; y: number },
+  from: { x: number; y: number },
+  to: { x: number; y: number },
+  clipId: string,
+): void {
+  const angle = angleMarkSweep(at, from, to);
+  if (!angle) return;
+  const degrees = roundedAngleDegrees(angle.sweep);
+  const radius = ANGLE_MARK_PX / viewport.scale;
+  let element: SVGElement;
+  if (degrees === 90) {
+    // A right angle is a square, drawn only when the angle is 90° as shown.
+    const side = radius * .62;
+    const u = { x: Math.cos(angle.start), y: Math.sin(angle.start) };
+    const v = { x: Math.cos(angle.start + angle.sweep), y: Math.sin(angle.start + angle.sweep) };
+    const corner = (a: number, b: number) => `${viewport.mapX(at.x + (u.x * a + v.x * b) * side)},${viewport.mapY(at.y + (u.y * a + v.y * b) * side)}`;
+    element = document.createElementNS(SVG_NS, "polyline");
+    element.setAttribute("points", [corner(1, 0), corner(1, 1), corner(0, 1)].join(" "));
+    element.classList.add("geometry-angle-mark", "geometry-angle-square");
+  } else {
+    element = document.createElementNS(SVG_NS, "path");
+    element.setAttribute("d", geometryArcPath(viewport, at, radius, angle.start, angle.start + angle.sweep));
+    element.classList.add("geometry-angle-mark");
+  }
+  element.setAttribute("clip-path", `url(#${clipId})`);
+  element.dataset.id = text(mark.id);
+  element.dataset.degrees = String(degrees);
+  applyEmphasisClass(element, latestEmphasis(node, text(mark.id)));
+  svg.append(element);
+  const shown = mark.show === "size" ? measureLabel(mark.label, `${degrees}°`) : mark.label;
+  if (!shown) return;
+  const middle = angle.start + angle.sweep / 2;
+  const labelRadius = radius + 12 / viewport.scale;
+  const label = appendGeometryLabelElement(svg, shown, viewport.mapX(at.x + Math.cos(middle) * labelRadius), viewport.mapY(at.y + Math.sin(middle) * labelRadius) + 3, "middle");
+  if (mark.show === "size") { label.classList.add("geometry-measure"); label.dataset.measure = "angle"; label.dataset.for = text(mark.id); }
+}
+
+function appendGeometryLabelElement(svg: SVGSVGElement, value: unknown, x: number, y: number, anchor = "start"): SVGTextElement {
   const label = document.createElementNS(SVG_NS, "text");
   label.setAttribute("x", String(x));
   label.setAttribute("y", String(y));
@@ -1116,6 +1213,7 @@ function appendGeometryLabel(svg: SVGSVGElement, value: unknown, x: number, y: n
   label.classList.add("geometry-label");
   label.textContent = text(value);
   svg.append(label);
+  return label;
 }
 
 function drawGeometry(parent: HTMLElement, node: Record<string, any>, width = 404, height = 280): void {
@@ -1149,6 +1247,9 @@ function drawGeometry(parent: HTMLElement, node: Record<string, any>, width = 40
     previousStep: previousTickSteps?.y,
   });
   geometryTickSteps.set(parent, { x: xTicks.step, y: yTicks.step });
+  // Decision 0030: "grid" draws the grid lines only (no numbers, no axes); "plain" draws no frame at all.
+  const frame = content.frame === "grid" || content.frame === "plain" ? content.frame : "coordinates";
+  if (frame !== "plain") {
   for (const value of xTicks.minor) {
     const x = viewport.mapX(value);
     appendPlotLine(svg, "geometry-grid geometry-grid-minor", x, viewport.top, x, viewport.bottom);
@@ -1160,13 +1261,15 @@ function drawGeometry(parent: HTMLElement, node: Record<string, any>, width = 40
   for (const value of xTicks.major) {
     const x = viewport.mapX(value);
     appendPlotLine(svg, "geometry-grid", x, viewport.top, x, viewport.bottom);
-    appendGeometryLabel(svg, xTicks.format(value), x, height - 4, "middle");
+    if (frame === "coordinates") appendGeometryLabel(svg, xTicks.format(value), x, height - 4, "middle");
   }
   for (const value of yTicks.major) {
     const y = viewport.mapY(value);
     appendPlotLine(svg, "geometry-grid", viewport.left, y, viewport.right, y);
-    appendGeometryLabel(svg, yTicks.format(value), viewport.left - 5, y + 3, "end");
+    if (frame === "coordinates") appendGeometryLabel(svg, yTicks.format(value), viewport.left - 5, y + 3, "end");
   }
+  }
+  if (frame === "coordinates") {
   const zeroY = zeroAxisPosition(viewport.yRange, viewport.mapY);
   const zeroX = zeroAxisPosition(viewport.xRange, viewport.mapX);
   if (zeroY !== undefined) appendPlotLine(svg, "geometry-axis", viewport.left, zeroY, viewport.right, zeroY);
@@ -1175,6 +1278,7 @@ function drawGeometry(parent: HTMLElement, node: Record<string, any>, width = 40
   const yAxisX = zeroX ?? viewport.left;
   appendGeometryLabel(svg, content.axes?.x?.label ?? "x", viewport.right - 2, xAxisY - 5, "end");
   appendGeometryLabel(svg, content.axes?.y?.label ?? "y", yAxisX + 5, viewport.top + 10);
+  }
 
   const points = new Map<string, Record<string, any>>();
   for (const point of Array.isArray(content.points) ? content.points : []) {
@@ -1185,6 +1289,7 @@ function drawGeometry(parent: HTMLElement, node: Record<string, any>, width = 40
 
   let externalLabelIndex = 0;
   for (const polygon of Array.isArray(content.polygons) ? content.polygons : []) {
+    if (polygon.appears_hidden === true) continue;
     const vertices = Array.isArray(polygon.points)
       ? polygon.points.map((point: unknown) => points.get(text(point))).filter(Boolean)
       : [];
@@ -1244,6 +1349,7 @@ function drawGeometry(parent: HTMLElement, node: Record<string, any>, width = 40
     if (polygon.show_measurements) measurements.push({ label: polygon.label || polygon.relation, tone: polygon.tone || "primary", sides: shape.sides, perimeter: shape.perimeter, ratio: shape.perimeterOverDiameter });
   }
   for (const circle of Array.isArray(content.circles) ? content.circles : []) {
+    if (circle.appears_hidden === true) continue;
     const center = points.get(text(circle.center));
     const radius = Number(circle.radius);
     if (!center || !Number.isFinite(radius) || radius < 0) continue;
@@ -1264,18 +1370,38 @@ function drawGeometry(parent: HTMLElement, node: Record<string, any>, width = 40
   }
 
   for (const segment of Array.isArray(content.segments) ? content.segments : []) {
+    if (segment.appears_hidden === true) continue;
     const from = points.get(text(segment.from));
     const to = points.get(text(segment.to));
     if (!from || !to) continue;
-    const line = appendPlotLine(svg, "geometry-segment", viewport.mapX(from.x), viewport.mapY(from.y), viewport.mapX(to.x), viewport.mapY(to.y));
+    // Decision 0030: a ray runs on past `to`, a line past both ends, to the frame's edge (the clip cuts them there).
+    const ends = extendedSegmentEnds(from as { x: number; y: number }, to as { x: number; y: number }, segment.extend, viewport);
+    const line = appendPlotLine(svg, "geometry-segment", viewport.mapX(ends.start.x), viewport.mapY(ends.start.y), viewport.mapX(ends.end.x), viewport.mapY(ends.end.y));
     line.setAttribute("clip-path", `url(#${clipId})`);
     line.classList.add(`geometry-segment-${text(segment.style || "solid")}`);
+    if (segment.extend) line.dataset.extend = text(segment.extend);
     line.dataset.id = text(segment.id);
     applyEmphasisClass(line, latestEmphasis(node, text(segment.id)));
-    if (segment.label) appendGeometryLabel(svg, segment.label, (viewport.mapX(from.x) + viewport.mapX(to.x)) / 2 + 5, (viewport.mapY(from.y) + viewport.mapY(to.y)) / 2 - 6);
+    // Decision 0030: a shown length is the segment's own, computed here from where its ends are now.
+    const length = segment.show_length === true ? Math.hypot(to.x - from.x, to.y - from.y) : undefined;
+    const segmentLabel = length === undefined ? segment.label : measureLabel(segment.label, `${formatGeometryLength(length)}${content.length_unit ? ` ${text(content.length_unit)}` : ""}`);
+    if (segmentLabel) {
+      const labelElement = appendGeometryLabelElement(svg, segmentLabel, (viewport.mapX(from.x) + viewport.mapX(to.x)) / 2 + 5, (viewport.mapY(from.y) + viewport.mapY(to.y)) / 2 - 6);
+      if (length !== undefined) { labelElement.classList.add("geometry-measure"); labelElement.dataset.measure = "length"; labelElement.dataset.for = text(segment.id); }
+    }
+  }
+
+  for (const mark of Array.isArray(content.angle_marks) ? content.angle_marks : []) {
+    if (mark.appears_hidden === true) continue;
+    const at = points.get(text(mark.at));
+    const from = points.get(text(mark.from));
+    const to = points.get(text(mark.to));
+    if (!at || !from || !to) continue;
+    drawAngleMark(svg, viewport, node, mark, at as { x: number; y: number }, from as { x: number; y: number }, to as { x: number; y: number }, clipId);
   }
 
   for (const arc of Array.isArray(content.arcs) ? content.arcs : []) {
+    if (arc.appears_hidden === true) continue;
     const center = points.get(text(arc.center));
     const radius = Number(arc.radius);
     const startAngle = Number(arc.start_angle);
@@ -1306,7 +1432,7 @@ function drawGeometry(parent: HTMLElement, node: Record<string, any>, width = 40
     return leftIsControl - rightIsControl;
   });
   for (const point of orderedPoints) {
-    if (point.visible === false || point.binding_undefined === true) continue;
+    if (point.visible === false || point.binding_undefined === true || point.appears_hidden === true) continue;
     const x = viewport.mapX(point.x);
     const y = viewport.mapY(point.y);
     const dot = document.createElementNS(SVG_NS, "circle");

@@ -85,7 +85,7 @@ test("the registry entry: judgements and signs by place index, every field card-
   assert.equal(cardHowTo(PLACE_VALUE_COMPARE_KIND, content), placeValueCompareHowTo(content));
   assert.equal(MATH_BUILDERS.place_value_compare, buildPlaceValueCompare);
   // A stated digit-1 times pair (0028 revision 4) moved the manifest on since; a compare lesson still needs only math 0.12.0.
-  assert.equal(MATH_PLUGIN_MANIFEST.version, "0.12.2");
+  assert.equal(MATH_PLUGIN_MANIFEST.version, "0.13.0");
   assert.equal(PLACE_VALUE_COMPARE_PLUGIN_VERSION, "0.12.0");
 });
 
@@ -129,7 +129,7 @@ test("a lesson with the card: schema, validation, normalization, execution requi
     const practice = setLessonVariables(board, task(lesson).start.values);
     assert.equal(practice.nodes[node.id]!.content.a, task(lesson).start.values.a);
   }
-  assert.equal(OLL_PLAYER_EXECUTION_VERSION, "0.20.0");
+  assert.equal(OLL_PLAYER_EXECUTION_VERSION, "0.21.0");
   // A lesson of fewer than 16 variables: 5, or 7 with the written decimals bound.
   assert.deepEqual([whole().lesson.variables!.length, equal().lesson.variables!.length], [5, 7]);
 });

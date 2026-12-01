@@ -20,7 +20,7 @@ import { PLACE_VALUE_COMPARE_FEATURE, PLACE_VALUE_COMPARE_KIND, PLACE_VALUE_COMP
 import type { CanonicalEvent } from "./types.js";
 
 /** Executable feature versions, independent of the npm prerelease label. */
-export const OLL_PLAYER_EXECUTION_VERSION = "0.20.0";
+export const OLL_PLAYER_EXECUTION_VERSION = "0.21.0";
 export const OLL_EXECUTION_FEATURES: Readonly<Record<string, string>> = Object.freeze({
   "canonical:0.1": "0.1.0",
   ...Object.fromEntries(OLL_NODE_KINDS.map(kind => [`node:${kind}`, "0.1.0"])),
@@ -60,6 +60,14 @@ export const OLL_EXECUTION_FEATURES: Readonly<Record<string, string>> = Object.f
   // Decision 0029: the player draws and plays the place-value compare card (its demonstration by "compared", its
   // judgements and its sign, its task ending on the true sign); a lesson that only demonstrates it needs that player too.
   "card:place_value_compare": "0.20.0",
+  // Decision 0030, the figure: an older player would draw the numbered grid a plain figure leaves out (giving away a
+  // length the lesson asks for), every step of a construction at once, no angle or length it computes, and a ray or
+  // a line as a segment.
+  "geometry:frame": "0.21.0",
+  "geometry:appears-from": "0.21.0",
+  "geometry:angle-marks": "0.21.0",
+  "geometry:segment-lengths": "0.21.0",
+  "geometry:extended-segments": "0.21.0",
   // Decision 0025: a card-level field bound by its bare name (the chart's number); an older player cannot place it.
   "value-bindings:card-field": "0.16.0",
   // Decision 0023 amendment 1: a row of blanks answered in one go; an older player has no such question.
@@ -278,6 +286,16 @@ export function deriveExecutionRequirements(events: readonly CanonicalEvent[], o
     if (!value) return;
     for (const extension of extensions) extension.detect?.(value, kind, (feature) => add(feature, path), lesson);
     if (Array.isArray(value.regular_polygons) && value.regular_polygons.length) add("geometry:regular-polygons", path);
+    if (kind === "geometry") {
+      const parts = (field: string) => Array.isArray(value[field]) ? value[field] as Array<Record<string, unknown>> : [];
+      if (value.frame !== undefined && value.frame !== "coordinates") add("geometry:frame", `${path}/frame`);
+      if (["points", "polygons", "circles", "segments", "arcs", "angle_marks"].some((field) => parts(field).some((item) => item.appears_from !== undefined))) {
+        add("geometry:appears-from", path);
+      }
+      if (parts("angle_marks").length) add("geometry:angle-marks", `${path}/angle_marks`);
+      if (parts("segments").some((segment) => segment.show_length === true)) add("geometry:segment-lengths", `${path}/segments`);
+      if (parts("segments").some((segment) => segment.extend !== undefined)) add("geometry:extended-segments", `${path}/segments`);
+    }
     if (Array.isArray(value.highlights) && value.highlights.some((highlight) => (highlight as { shown?: unknown }).shown === "when_emphasized")) add("scene3d:latent-highlights", path);
     if (Array.isArray(value.objects) && value.objects.some((object) => object.face_targets === true)) add("scene3d:face-targets", path);
     // Written or revised: a caption the player draws (decision 0019); an older player left it out.
