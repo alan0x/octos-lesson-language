@@ -150,8 +150,8 @@ export const FIGURE_EXAMPLES: FigureExample[] = [
   },
   {
     id: "fig-8-inscribed-angle-en", labels: { n1: "where P is" }, language: "en-US", kind: "circle (HSG.C.A.2)",
-    prompt: "A central angle and an inscribed angle stand on the same arc of a circle. Why is the inscribed angle always half of the central angle, wherever its vertex sits on the circle?",
-    moves: "Drag P round the circle (or its slider): the inscribed angle stays half the central one.",
+    prompt: "A central angle and an inscribed angle stand on the same arc of a circle. Why is the inscribed angle always half of the central angle, wherever its vertex sits on the far side of the circle?",
+    moves: "Drag P along the far side of the circle (or its slider): the inscribed angle stays half the central one.",
     steps: [{ n1: 50 }, { n1: 130 }, { n1: 90 }],
     figure: {
       title: "Central and inscribed angles", frame: "plain",
