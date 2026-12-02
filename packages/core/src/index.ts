@@ -9,7 +9,7 @@ import {
 } from "./math-expression.js";
 import { NUMERIC_ROW_LIMITS, isSimplestFraction, numericRowBlankCompletion, parseNumericAnswer } from "./numeric-answer.js";
 import { solidFaceKeys, solidFaceTarget } from "./solid-face-targets.js";
-import { evaluateGeometryConstructions } from "./geometry-constructions.js";
+import { clearGeometryConstructionMarks, evaluateGeometryConstructions } from "./geometry-constructions.js";
 import { NUMBER_LINE_KIND, numberLineValue, planNumberLineTicks, validateNumberLineContent, type NumberLineContent } from "../../plugin-math/src/number-line.js";
 import { FRACTION_MODEL_KIND, FRACTION_MODEL_PART_FIELDS, validateFractionModelContent } from "../../plugin-math/src/fraction-model.js";
 import {
@@ -1649,7 +1649,7 @@ function validateGeometryConstructions(content: JsonObject, path: string): void 
   const bindings = (Array.isArray(content.bindings) ? content.bindings : []) as unknown[];
   const asBinding = (binding: unknown): JsonObject | undefined =>
     binding !== null && typeof binding === "object" && !Array.isArray(binding) ? binding as JsonObject : undefined;
-  const bound = new Set(bindings.flatMap((binding) => { const record = asBinding(binding); return record ? [String(record.target)] : []; }));
+  const bound = new Set(bindings.flatMap((binding) => { const record = asBinding(binding); return record && typeof record.target === "string" ? [record.target] : []; }));
   const earlier = new Set<string>();
   // The player places a crossing, so no drag turns about one: its centre would move with the number the drag sets, and
   // vanish where the crossing has none (review of #140, round 2).
@@ -3293,8 +3293,18 @@ export function evaluateContentBindings(content: JsonObject, variables: Record<s
   for (const binding of Array.isArray(evaluated.bindings) ? evaluated.bindings : []) {
     if (binding.hide_when_undefined === true) delete bindingTarget(evaluated, binding.target).record.binding_undefined;
   }
+  clearGeometryConstructionMarks(evaluated);
   for (const binding of Array.isArray(evaluated.bindings) ? evaluated.bindings : []) {
     const { record, property } = bindingTarget(evaluated, binding.target);
+    // A crossing's radius with no value here (5/abs(n1-1) at 1) leaves the crossing with no place, hidden as two circles
+    // apart are, instead of failing the slider's move (Codex review of #140).
+    if (property === "first_radius" || property === "second_radius") {
+      let value: number | undefined;
+      try { value = evaluateMathExpression(binding.expression, variables); } catch { value = undefined; }
+      if (value === undefined || !Number.isFinite(value) || value <= 0) record.binding_undefined = true;
+      else record[property] = value;
+      continue;
+    }
     if (binding.hide_when_undefined === true) {
       // A point with no defined position (e.g. the intersection of two
       // parallel lines) is hidden instead of failing the lesson.

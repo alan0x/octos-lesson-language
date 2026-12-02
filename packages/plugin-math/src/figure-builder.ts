@@ -223,6 +223,12 @@ export function buildFigure(input: FigureInput): BuiltFigure {
     throw new FigureError(at, "a crossing of two circles or of two lines");
   };
   /**
+   * Each number swept over its range in 96 steps, at a joint grid of the others' values (their starts and 9, 5 or 3
+   * evenly spaced values for 2, 3 or 4 numbers): where two numbers moved together reach what neither does alone (Codex
+   * review of #140: an arc that flips only with both sliders at 1). Used for constructions that read moving parts.
+   */
+  const jointSweeps = sweeps(numbers, 96, (others) => gridCombinations(others, [1, 1, 9, 5, 3][numbers.length] ?? 3));
+  /**
    * An arc through two points runs the short way from the first to the second, so it would jump to the other side of its
    * centre where the points pass half a circle apart: refused wherever a lesson number's range takes them there (review
    * of Coach #230: B turning past 180° from A flipped the arc from above O to below it). Each number is swept over its
@@ -234,18 +240,16 @@ export function buildFigure(input: FigureInput): BuiltFigure {
       if (!c || !a || !b) return undefined;
       return ((Math.atan2(b[1] - c[1], b[0] - c[0]) - Math.atan2(a[1] - c[1], a[0] - c[0])) * 180 / Math.PI + 540) % 360 - 180;
     };
-    numbers.forEach((number, index) => {
-      for (const rest of combinations(numbers.filter((_, other) => other !== index))) {
-        let before: number | undefined;
-        for (let step = 0; step <= 96; step += 1) {
-          const turn = turnAt({ ...rest, [number.name]: number.min + (number.max - number.min) * step / 96 });
-          if (turn !== undefined && before !== undefined && Math.abs(turn - before) > 180) {
-            throw new FigureError(at, `the two points pass half a circle apart as ${number.name} moves, where the arc would jump to the centre's other side: keep them less than 180° apart over its range`);
-          }
-          before = turn;
+    for (const sweep of jointSweeps) {
+      let before: number | undefined;
+      for (const value of sweep.values) {
+        const turn = turnAt({ ...sweep.rest, [sweep.name]: value });
+        if (turn !== undefined && before !== undefined && Math.abs(turn - before) > 180) {
+          throw new FigureError(at, `the two points pass half a circle apart as ${sweep.name} moves, where the arc would jump to the centre's other side: keep them less than 180° apart over the numbers' ranges`);
         }
+        before = turn;
       }
-    });
+    }
   };
   /**
    * Amendment 1: an arc through one or two points, as a compass draws it. The radius is the first point's distance from
@@ -259,8 +263,10 @@ export function buildFigure(input: FigureInput): BuiltFigure {
     const through = arc.through.map((name, k) => pointByName(name, `${path}.through[${k}]`));
     if (through.includes(center)) throw new FigureError(`${path}.through`, "a point the arc passes through is not its center");
     if (through.length === 2 && through[0] === through[1]) throw new FigureError(`${path}.through`, "two different points");
-    // The two points stay the same distance from the center wherever they have a place.
-    for (const combo of [initial, ...sampleCombos]) {
+    // The two points stay the same distance from the center wherever they have a place: every combination of the numbers'
+    // values the sweeps reach when anything moves (Codex review of #140: B off the arc between the numbers' ends).
+    const moving = [center, ...through].some((point) => !point.constant);
+    for (const combo of [initial, ...(moving ? jointSweeps.flatMap((sweep) => sweep.values.map((value) => ({ ...sweep.rest, [sweep.name]: value }))) : sampleCombos)]) {
       const [c, a, b] = [placeAt(center, combo), placeAt(through[0]!, combo), through[1] ? placeAt(through[1], combo) : undefined];
       if (!c || !a) continue;
       const radius = Math.hypot(a[0] - c[0], a[1] - c[1]);
@@ -269,7 +275,7 @@ export function buildFigure(input: FigureInput): BuiltFigure {
         throw new FigureError(`${path}.through`, "the two points are not the same distance from the center");
       }
     }
-    if ([center, ...through].some((point) => !point.constant)) {
+    if (moving) {
       if (through.length === 2) holdsItsSide(center, through as [Resolved, Resolved], `${path}.through`);
       const starts = [center, ...through].map((point) => placeAt(point, initial));
       const sweep = starts.every(Boolean) ? geometryArcThrough(starts[0]!, starts.slice(1) as Place[]) : undefined;
@@ -566,8 +572,35 @@ export function buildFigure(input: FigureInput): BuiltFigure {
     }),
     ...reaches.flatMap((reach) => (all || reach.about.every((point) => heldAt(point, combo)) ? reach.at(combo) : [])),
   ];
+  /**
+   * Where a crossing of lines starts or stops being held between two of a sweep's samples, its place at the 15° boundary
+   * itself, found by bisection: it is the farthest the frame holds it, which a window narrower than a sample's step
+   * would miss (Codex review of #140: lines meeting at 16.7° for a moment of a 0..48 slider, cut off at x = 3.33).
+   */
+  const boundaryPlaces = (): Place[] => {
+    const crossings = [...resolved.values()].filter((point) => point.construction && "lines" in point.construction);
+    if (crossings.length === 0) return [];
+    const found: Place[] = [];
+    for (const sweep of sweeps(numbers, 48, (others) => combinations(others))) {
+      const at = (value: number) => ({ ...sweep.rest, [sweep.name]: value });
+      for (let step = 1; step < sweep.values.length; step += 1) {
+        for (const point of crossings) {
+          let [low, high] = [sweep.values[step - 1]!, sweep.values[step]!];
+          const heldLow = heldAt(point, at(low));
+          if (heldLow === heldAt(point, at(high))) continue;
+          for (let round = 0; round < 40; round += 1) {
+            const middle = (low + high) / 2;
+            if (heldAt(point, at(middle)) === heldLow) low = middle; else high = middle;
+          }
+          const place = placeAt(point, at(heldLow ? low : high));
+          if (place) found.push(place);
+        }
+      }
+    }
+    return found;
+  };
   const axes = input.frame === "plain"
-    ? plainAxes([...frameCombos(numbers).flatMap((combo) => placesAt(combo)), ...placesAt(initial, true)], input.keep_axes)
+    ? plainAxes([...frameCombos(numbers).flatMap((combo) => placesAt(combo)), ...placesAt(initial, true), ...boundaryPlaces()], input.keep_axes)
     : planeAxes(input.x, input.y);
   const geometry: Record<string, unknown> = {
     ...(input.title ? { title: input.title } : {}),
@@ -625,6 +658,26 @@ function frameCombos(numbers: readonly FigureLessonNumber[]): Array<Record<strin
       for (const rest of others) combos.push({ ...rest, [number.name]: value });
     }
   });
+  return combos;
+}
+
+/** Each number in turn over its range in `steps` steps, the others at each of `rest(others)`'s combinations. */
+function sweeps(
+  numbers: readonly FigureLessonNumber[], steps: number, rest: (others: readonly FigureLessonNumber[]) => Array<Record<string, number>>,
+): Array<{ name: string; rest: Record<string, number>; values: number[] }> {
+  return numbers.flatMap((number, index) => rest(numbers.filter((_, other) => other !== index)).map((others) => ({
+    name: number.name, rest: others,
+    values: Array.from({ length: steps + 1 }, (_unused, step) => number.min + (number.max - number.min) * step / steps),
+  })));
+}
+
+/** Each number at its start and at `count` evenly spaced values over its range, in every combination. */
+function gridCombinations(numbers: readonly FigureLessonNumber[], count: number): Array<Record<string, number>> {
+  let combos: Array<Record<string, number>> = [{}];
+  for (const number of numbers) {
+    const values = [number.initial, ...Array.from({ length: count }, (_unused, step) => number.min + (number.max - number.min) * step / Math.max(1, count - 1))];
+    combos = combos.flatMap((combo) => values.map((value) => ({ ...combo, [number.name]: value })));
+  }
   return combos;
 }
 

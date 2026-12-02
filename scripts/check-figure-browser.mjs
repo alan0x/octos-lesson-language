@@ -137,6 +137,7 @@ try {
 
   // A compass whose opening is a slider: |AC| = |BC| = the opening; under half of AB the arcs do not meet.
   const compass = await walk("check-compass-opening");
+  check(JSON.stringify(compass.map((each) => each.variables.n1)) === JSON.stringify([4, 5, 2, 4]), `the compass opens 4, 5, 2, 4: ${compass.map((each) => each.variables.n1)}`);
   for (const each of compass) {
     const n1 = each.variables.n1;
     if (n1 < 3) {
@@ -150,6 +151,7 @@ try {
 
   // An arc through a point that turns: its radius stays 4 and its end follows B, 12° past it.
   const through = await walk("check-arc-through-moving");
+  check(JSON.stringify(through.map((each) => each.variables.n1)) === JSON.stringify([40, 70, 20]), `B turns 40, 70, 20: ${through.map((each) => each.variables.n1)}`);
   for (const each of through) {
     const n1 = each.variables.n1;
     check(JSON.stringify(each.arcSweeps) === JSON.stringify([[4, -12, 2 * n1 + 12]]) && each.arcPaths.length === 1, `n1 = ${n1}: the arc runs from −12° to ${2 * n1 + 12}°: ${JSON.stringify(each.arcSweeps)}`);

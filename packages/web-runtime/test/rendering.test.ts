@@ -270,6 +270,11 @@ test("an arrow inside an environment, braces or \\left … \\right stays in its 
   // Review of #140: <=> is an equivalence, not an implication arrow with a stray <.
   const equivalence = "x^2 = 4 <=> x = 2 \\text{ or } x = -2 \\text{ for every real number x here}";
   assert.deepEqual(mathDisplayLines(equivalence), [equivalence]);
+  // Codex review of #140: an arrow in a command's optional argument stays in it; an interval's bracket is plain text.
+  const labelled = "a \\xrightarrow[p \\implies q]{a+b+c+d+e+f+g+h+i+j+k+l+m+n} b \\text{ for the labelled arrow here}";
+  assert.deepEqual(mathDisplayLines(labelled), [labelled]);
+  assert.deepEqual(mathDisplayLines("x \\in [0, 1) \\implies x^2 \\in [0, 1) \\text{ since squaring keeps the order there}"),
+    ["x \\in [0, 1)", "\\Rightarrow x^2 \\in [0, 1) \\text{ since squaring keeps the order there}"]);
 });
 
 test("single-line math scales down to the available card width", () => {

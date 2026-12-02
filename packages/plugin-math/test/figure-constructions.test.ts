@@ -8,6 +8,7 @@ import {
   setLessonVariables, validateAuthoringLesson, type AuthoringLesson, type SemanticBoardState,
 } from "../../core/src/index.js";
 import { buildFigure, type FigureInput } from "../src/index.js";
+import { evaluateGeometryConstructions, geometryCirclesCrossing, geometryLinesCrossing } from "../../core/src/geometry-constructions.js";
 import { figurePlace } from "./figure-examples.js";
 
 const host = { lessonId: "constructions", boardId: "b", baseRevision: 0, regionIntent: "new_topic" as const };
@@ -195,6 +196,11 @@ test("the geometry kind checks a construction as written: points before it, noth
   refused((content) => { content.points[5].interaction = { kind: "angle_control", variable: "n1", center: "point-7" }; }, /not turn about a crossing/u);
   assert.throws(() => validateAuthoringLesson(document((content) => { content.bindings.unshift(null); })),
     (error: { code?: string }) => typeof error.code === "string" && error.code.startsWith("OLL_"));
+  // Codex: a target that is not text is refused as OLL's own error too.
+  assert.throws(() => validateAuthoringLesson(document((content) => { content.bindings.unshift({ target: { toString: null }, expression: "1" }); })),
+    (error: { code?: string }) => typeof error.code === "string" && error.code.startsWith("OLL_"));
+  // Codex: the authoring schema refuses a crossing of nothing.
+  assert.throws(() => assertAuthoringSchema(document((content) => { content.points[6].crossing = {}; })));
 });
 
 test("review of #140: a plain frame holds a crossing wherever its lines meet at 15° or more, not where they turn nearly parallel", () => {
@@ -265,4 +271,47 @@ test("review of Coach #230: an arc through two points is refused where a lesson 
     points: [{ name: "A", x: -3, y: 0 }, { name: "B", x: 3, y: 0 }, { name: "C", crossing: { circles: [{ center: "A", radius: "n1" }, { center: "B", radius: "n1" }], side: "left" } }],
     circles: [{ center: "A", through: "C" }],
   }), /not a crossing/u);
+});
+
+test("Codex review of #140: arcs checked over the numbers together; a radius with no value hides; the frame reaches the 15° boundary; tolerances", () => {
+  // B leaves the arc's circle between the number's ends (at n1 = 1 it is at (0, 2), the arc's radius is 1).
+  assert.throws(() => build({
+    frame: "plain", numbers: [{ name: "n1", initial: 0, min: 0, max: 2 }],
+    points: [{ name: "O", x: 0, y: 0 }, { name: "A", x: 1, y: 0 }, { name: "B", x: 0, y: "1+n1*(2-n1)" }],
+    arcs: [{ center: "O", through: ["A", "B"] }],
+  }), /not the same distance from the center/u);
+  // B passes half a circle from A only with both sliders at 1.
+  assert.throws(() => build({
+    frame: "plain", numbers: [{ name: "n1", initial: 0, min: 0, max: 2 }, { name: "n2", initial: 0, min: 0, max: 2 }],
+    points: [{ name: "O", x: 0, y: 0 }, { name: "A", x: 4, y: 0 }, { name: "B", from: "O", distance: 4, angle: "170+20*n1*(2-n1)*n2*(2-n2)" }],
+    arcs: [{ center: "O", through: ["A", "B"] }],
+  }), /pass half a circle apart/u);
+
+  // A radius with no value at n1 = 1 hides the crossing there, and the slider's move does not fail.
+  const compass = played({
+    frame: "plain", numbers: [{ name: "n1", initial: 0, min: 0, max: 5 }],
+    points: [{ name: "A", x: 0, y: 0 }, { name: "B", x: 1, y: 0 }, { name: "C", crossing: { circles: [{ center: "A", radius: "5/abs(n1-1)" }, { center: "B", radius: "5/abs(n1-1)" }], side: "left" } }],
+  }, { initial: 0, min: 0, max: 5 });
+  compass.set(1);
+  assert.equal(compass.point("C").binding_undefined, true);
+  compass.set(2);
+  assert.equal(compass.point("C").binding_undefined, undefined);
+  close(compass.point("C").x, 0.5, "C at n1 = 2");
+
+  // Lines meeting at 15° or more only for a moment of a 0..48 slider: the frame holds the crossing at the boundary, x = cot 15°.
+  const axes = written({
+    frame: "plain", numbers: [{ name: "n1", initial: 1, min: 0, max: 48 }],
+    points: [{ name: "A", x: 0, y: 1 }, { name: "B", x: 1, y: 1 }, { name: "O", x: 0, y: 0 }, { name: "T", x: 0.01, y: "0.01*n1" },
+      { name: "H", crossing: { lines: [["A", "B"], ["O", "T"]] } }],
+  }).axes;
+  assert.ok(axes.x.max > 1 / Math.tan(15 * Math.PI / 180), `the frame holds H at the 15° boundary: ${JSON.stringify(axes)}`);
+
+  // A plot point's crossing (an axis label) is not a construction: it keeps its place.
+  const plot = { points: [{ id: "p", x: 1, y: 1, crossing: { label: "axis" } }] };
+  evaluateGeometryConstructions(plot);
+  assert.deepEqual(plot.points[0], { id: "p", x: 1, y: 1, crossing: { label: "axis" } });
+  // Tiny circles five times their radii apart do not meet; lines a fixed figure could draw meeting at 1e-10 still meet.
+  assert.equal(geometryCirclesCrossing([[0, 0], [0.00001, 0]], [0.000001, 0.000001], "left"), undefined);
+  const met = geometryLinesCrossing([[0, 0], [100, 0], [0, -1e-8], [100, 1e-8]])!;
+  close(met[0], 50, "the nearly parallel lines' crossing");
 });

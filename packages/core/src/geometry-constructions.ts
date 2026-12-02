@@ -12,7 +12,7 @@ type JsonObject = Record<string, any>;
 export function evaluateGeometryConstructions(content: JsonObject): void {
   const points = (Array.isArray(content.points) ? content.points : []) as JsonObject[];
   const arcs = (Array.isArray(content.arcs) ? content.arcs : []) as JsonObject[];
-  if (!points.some((point) => point?.crossing !== undefined) && !arcs.some((arc) => arc?.through !== undefined)) return;
+  if (!points.some(isGeometryCrossing) && !arcs.some(isArcThrough)) return;
   const byId = new Map<string, JsonObject>();
   for (const point of points) if (point && typeof point.id === "string") byId.set(point.id, point);
   const place = (id: unknown): [number, number] | undefined => {
@@ -22,7 +22,9 @@ export function evaluateGeometryConstructions(content: JsonObject): void {
     return Number.isFinite(x) && Number.isFinite(y) ? [x, y] : undefined;
   };
   for (const point of points) {
-    if (!point?.crossing || typeof point.crossing !== "object") continue;
+    if (!isGeometryCrossing(point)) continue;
+    // A radius binding with no value at these numbers has already left it with no place (evaluateContentBindings).
+    if (point.binding_undefined === true) continue;
     const crossing = point.crossing as JsonObject;
     const found = Array.isArray(crossing.lines)
       ? geometryLinesCrossing(crossing.lines.map(place))
@@ -37,7 +39,7 @@ export function evaluateGeometryConstructions(content: JsonObject): void {
     }
   }
   for (const arc of arcs) {
-    if (!Array.isArray(arc?.through)) continue;
+    if (!isArcThrough(arc)) continue;
     const center = place(arc.center);
     const through = arc.through.map(place);
     const sweep = center && through.every(Boolean) ? geometryArcThrough(center, through as Array<[number, number]>) : undefined;
@@ -50,6 +52,28 @@ export function evaluateGeometryConstructions(content: JsonObject): void {
   }
 }
 
+/**
+ * A geometry point that is a crossing: its `crossing` has lines or circles. A plot point's `crossing` (an axis label) is
+ * not one, and is left as it is (Codex review of #140).
+ */
+function isGeometryCrossing(point: unknown): point is JsonObject {
+  const crossing = (point as JsonObject | null)?.crossing;
+  return Boolean(crossing && typeof crossing === "object" && (Array.isArray(crossing.lines) || Array.isArray(crossing.circles)));
+}
+
+function isArcThrough(arc: unknown): arc is JsonObject {
+  return Array.isArray((arc as JsonObject | null)?.through);
+}
+
+/**
+ * Clears the "no place" marks of the constructions before the bindings are evaluated again, as a hidden-when-undefined
+ * binding's mark is: content is re-evaluated in place, and each pass decides afresh.
+ */
+export function clearGeometryConstructionMarks(content: JsonObject): void {
+  for (const point of Array.isArray(content.points) ? content.points : []) if (isGeometryCrossing(point)) delete point.binding_undefined;
+  for (const arc of Array.isArray(content.arcs) ? content.arcs : []) if (isArcThrough(arc)) delete arc.binding_undefined;
+}
+
 /** Where the line through the first two points meets the line through the last two; none when they are parallel. */
 export function geometryLinesCrossing(ends: ReadonlyArray<[number, number] | undefined>): [number, number] | undefined {
   if (ends.length !== 4 || ends.some((end) => end === undefined)) return undefined;
@@ -57,7 +81,9 @@ export function geometryLinesCrossing(ends: ReadonlyArray<[number, number] | und
   const [d1x, d1y, d2x, d2y] = [p2![0] - p1![0], p2![1] - p1![1], p4![0] - p3![0], p4![1] - p3![1]];
   const scale = Math.max(Math.hypot(d1x, d1y), 1e-300) * Math.max(Math.hypot(d2x, d2y), 1e-300);
   const det = d1x * d2y - d1y * d2x;
-  if (Math.hypot(d1x, d1y) < 1e-12 || Math.hypot(d2x, d2y) < 1e-12 || Math.abs(det) < 1e-9 * scale) return undefined;
+  // Parallel when the sine of the angle between them is below 1e-12: no rounding of a figure's numbers reaches it, and two
+  // lines a fixed figure could draw meeting (at 1e-10, Codex review of #140) still meet.
+  if (Math.hypot(d1x, d1y) < 1e-12 || Math.hypot(d2x, d2y) < 1e-12 || Math.abs(det) < 1e-12 * scale) return undefined;
   const t = ((p3![0] - p1![0]) * d2y - (p3![1] - p1![1]) * d2x) / det;
   return [p1![0] + t * d1x, p1![1] + t * d1y];
 }
@@ -74,7 +100,8 @@ export function geometryCirclesCrossing(centers: ReadonlyArray<[number, number] 
   if (!(d > 0) || !(r1 > 0) || !(r2 > 0)) return undefined;
   const a = (r1 * r1 - r2 * r2 + d * d) / (2 * d);
   const h2 = r1 * r1 - a * a;
-  if (h2 < -1e-9 * Math.max(1, r1 * r1)) return undefined;
+  // Touching within rounding, measured against the figure's own size: tiny circles apart do not meet (Codex review of #140).
+  if (h2 < -1e-9 * Math.max(r1 * r1, r2 * r2, d * d)) return undefined;
   const h = Math.sqrt(Math.max(0, h2));
   const [ux, uy] = [(c2x - c1x) / d, (c2y - c1y) / d];
   const sign = side === "right" ? -1 : 1;

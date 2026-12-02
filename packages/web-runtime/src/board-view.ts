@@ -407,6 +407,9 @@ const IMPLICATION_ARROWS = ["=>", "⟹", "⇒", "\\Rightarrow", "\\Longrightarro
 function topLevelImplicationParts(source: string): string[] {
   const parts: string[] = [];
   let depth = 0;
+  // A command's optional argument ([…] right after its name: \xrightarrow[p \implies q]{…}, \sqrt[3]{x}) holds its arrows
+  // too (Codex review of #140); a bracket anywhere else is the formula's own text (an interval [0, 1)).
+  let optional = 0;
   let start = 0;
   let index = 0;
   while (index < source.length) {
@@ -426,7 +429,12 @@ function topLevelImplicationParts(source: string): string[] {
     }
     if (command === "begin" || command === "left") { depth += 1; index += command.length + 1; continue; }
     if (command === "end" || command === "right") { depth = Math.max(0, depth - 1); index += command.length + 1; continue; }
-    if (command) { index += command.length + 1; continue; }
+    if (command) {
+      index += command.length + 1;
+      if (source[index] === "[") { depth += 1; optional += 1; index += 1; }
+      continue;
+    }
+    if (rest[0] === "]" && optional > 0) { depth = Math.max(0, depth - 1); optional -= 1; index += 1; continue; }
     // An escaped character (\{, \}, a \\ line break) is the formula's own text, never a brace.
     if (rest.startsWith("\\")) { index += 2; continue; }
     if (rest[0] === "{") depth += 1;
