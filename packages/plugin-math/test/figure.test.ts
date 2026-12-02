@@ -156,7 +156,7 @@ test("the written figure's rules", () => {
   const fails = (figure: Partial<FigureInput>, pattern: RegExp) => assert.throws(() => build({ ...base, points: [], ...figure } as any), pattern);
   fails({ points: [{ name: "A", x: 0, y: 0 }, { name: "B", from: "A", distance: 1, angle: 0 }, { name: "C", from: "B", distance: 1, angle: 0 }] }, /measured from a point given by coordinates/);
   fails({ points: [{ name: "O", x: 0, y: 0 }, { name: "B", from: "O", distance: 1, angle: 0 }, { name: "C", image_of: "B", move: { turn: 30, about: "O" } }] }, /turned or reflected point is the image of a point given by coordinates/);
-  fails({ points: [{ name: "O", x: "n1", y: 0 }, { name: "A", x: 1, y: 1 }, { name: "C", image_of: "A", move: { turn: 30, about: "O" } }] }, /fixed point given by numbers/);
+  fails({ points: [{ name: "O", x: "n1", y: 0 }, { name: "A", x: 1, y: 1 }, { name: "C", image_of: "A", move: { turn: 30, about: "O" } }] }, /fixed point: no lesson number moves it/);
   fails({ points: [{ name: "A", x: `n1+${"1".repeat(30)}`, y: 0 }] }, /at most 32 characters/);
   fails({ points: [{ name: "A", x: "q+1", y: 0 }] }, /figure points\[0\]\.x/);
   fails({ points: [{ name: "A", x: 0, y: 0 }, { name: "A", x: 1, y: 0 }] }, /written twice/);

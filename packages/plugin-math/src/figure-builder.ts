@@ -97,6 +97,14 @@ export function buildFigure(input: FigureInput): BuiltFigure {
   if (!FIGURE_FRAMES.includes(input.frame)) throw new FigureError("frame", `must be one of ${FIGURE_FRAMES.join(", ")}`);
   const numbers = input.numbers ?? [];
   if (numbers.length > FIGURE_LIMITS.numbers) throw new FigureError("numbers", `at most ${FIGURE_LIMITS.numbers}`);
+  if (input.keep_axes !== undefined) {
+    for (const axis of ["x", "y"] as const) {
+      const range = (input.keep_axes as Record<string, { min?: unknown; max?: unknown } | undefined>)[axis];
+      if (!range || !Number.isFinite(range.min) || !Number.isFinite(range.max) || !((range.max as number) > (range.min as number))) {
+        throw new FigureError(`keep_axes.${axis}`, "the frame on the board: min and max, finite, max above min");
+      }
+    }
+  }
   const names = numbers.map((number) => number.name);
   for (const number of numbers) {
     if (!(number.min <= number.initial && number.initial <= number.max)) throw new FigureError(`numbers.${number.name}`, "initial must lie in min..max");
@@ -134,7 +142,8 @@ export function buildFigure(input: FigureInput): BuiltFigure {
   };
   const fixed = (name: string, path: string): { x: string; y: string } => {
     const point = pointByName(name, path);
-    if (point.source !== "coordinates" || !point.constant) throw new FigureError(path, `'${name}' must be a fixed point given by numbers`);
+    // Any point no lesson number moves (round 2 of #139): its place is evaluated to numbers, so formulas stay short.
+    if (!point.constant) throw new FigureError(path, `'${name}' must be a fixed point: no lesson number moves it`);
     return { x: numeral(evaluateMathExpression(point.x, {})), y: numeral(evaluateMathExpression(point.y, {})) };
   };
   const degreeNumbers = new Set<string>();
@@ -153,7 +162,7 @@ export function buildFigure(input: FigureInput): BuiltFigure {
   /** Amendment 1: where two fixed circles, or two fixed lines, cross. */
   const crossingPoint = (crossing: FigureCrossing, at: string): [number, number] => {
     if (crossing?.circles !== undefined && crossing?.lines !== undefined) throw new FigureError(at, "a crossing of circles or of lines, not both");
-    if (crossing?.circles === undefined && crossing?.side !== undefined) throw new FigureError(`${at}.side`, "a side chooses between two circles' crossings");
+    if (crossing?.lines !== undefined && crossing?.side !== undefined) throw new FigureError(`${at}.side`, "a side chooses between two circles' crossings");
     if (crossing?.circles !== undefined) {
       if (!Array.isArray(crossing.circles) || crossing.circles.length !== 2) throw new FigureError(`${at}.circles`, "two circles, each a center and a radius");
       crossing.circles.forEach((circle, k) => {
@@ -521,10 +530,14 @@ function plainAxes(
   }
   const span = Math.max(maxX - minX, maxY - minY, 1);
   const pad = span * .15;
-  // A revision keeps the frame it was drawn with (review of #139): a side moves out only where the figure itself reaches
-  // past it, so the parts already on the board stay where they are unless the new ones need the room.
+  // A revision keeps the frame it was drawn with (review of #139): a side moves out only where a part needs the margin the
+  // frame was drawn with (15% of the first span, which the kept frame holds as 0.15/1.3 of its own), so the parts already
+  // on the board stay where they are, and a new part near an edge keeps the same room as the first ones (round 2).
+  const keptMargin = keep ? Math.max(keep.x.max - keep.x.min, keep.y.max - keep.y.min) * .15 / 1.3 : 0;
   const side = (reach: number, padded: number, kept: number | undefined, low: boolean) =>
-    kept === undefined ? padded : low ? (reach < kept ? Math.min(kept, padded) : kept) : (reach > kept ? Math.max(kept, padded) : kept);
+    kept === undefined ? padded
+      : low ? (reach - keptMargin < kept - 1e-9 ? reach - keptMargin : kept)
+        : (reach + keptMargin > kept + 1e-9 ? reach + keptMargin : kept);
   return {
     x: { min: round12(side(minX, minX - pad, keep?.x.min, true)), max: round12(side(maxX, maxX + pad, keep?.x.max, false)) },
     y: { min: round12(side(minY, minY - pad, keep?.y.min, true)), max: round12(side(maxY, maxY + pad, keep?.y.max, false)) },

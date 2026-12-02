@@ -691,7 +691,7 @@ Reducer 在创建节点时用当前变量值计算全部 binding。`revise` 一�
 **修订 1（决定 0030 修订 1，播放器 0.22.0）。**
 
 - 点的 `show_coordinates: true`：播放器按点现在的位置在名字后写出坐标（一位小数，负号用 −，如 A′(−1, 1)）。能力 `geometry:point-coordinates`。
-- geometry 卡片的 `revise` 可以带 binding（见上）：修订换上整张图，连同它的 binding。能力 `geometry:revised-bindings`。修订里的部件名按位置给出，所以修订只在后面加部件，不在中间插入，已有的名字才指向原来的部件。
+- geometry 卡片的 `revise` 可以带 binding（见上）：修订换上整张图，连同它的 binding。能力 `geometry:revised-bindings`。修订里的部件名按位置给出，所以修订只在后面加部件，不在中间插入，已有的名字才指向原来的部件。作者重建一张白纸图来修订时，要把板上这张图的坐标范围交给构建器（`keep_axes`），已有的部件才不移动；新的部件需要地方时，那一边按原来的留白往外扩。
 
 ### 9.2 `board.revise`
 

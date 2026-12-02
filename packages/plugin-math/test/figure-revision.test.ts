@@ -130,12 +130,21 @@ test("review of #139: a revised plain figure keeps its frame, and crossings refu
   const grown = (outside.actions[0] as any).content.axes;
   assert.equal(grown.y.max, firstAxes.y.max);
   assert.ok(grown.y.min < -6);
+  // Round 2: a new part just inside the kept frame gets the same margin as the first parts, on its side only.
+  const nearEdge = buildFigure({ as: "f", role: "main_visual", place: figurePlace, ...base, points: [...base.points, { name: "E", x: firstAxes.x.max - 0.01, y: 0 }],
+    keep_axes: { x: firstAxes.x, y: firstAxes.y } });
+  const nearAxes = (nearEdge.actions[0] as any).content.axes;
+  assert.ok(nearAxes.x.max > firstAxes.x.max + 0.5, JSON.stringify(nearAxes));
+  assert.deepEqual([nearAxes.x.min, nearAxes.y.min, nearAxes.y.max], [firstAxes.x.min, firstAxes.y.min, firstAxes.y.max]);
+  assert.throws(() => buildFigure({ as: "f", role: "main_visual", place: figurePlace, ...base, keep_axes: { x: firstAxes.x } as any }), /keep_axes\.y/u);
+  assert.throws(() => buildFigure({ as: "f", role: "main_visual", place: figurePlace, ...base, keep_axes: { x: { min: 1, max: -1 }, y: firstAxes.y } }), /keep_axes\.x/u);
   const build = (crossing: any, extra: any[] = []) => () => buildFigure({ as: "f", role: "main_visual", place: figurePlace, frame: "plain",
     points: [{ name: "A", x: -3, y: 0 }, { name: "B", from: "A", distance: 6, angle: 0 }, ...extra, { name: "C", crossing }] });
   assert.throws(build({ circles: [{ center: "A", radius: 4 }, null] }), /circles\[1\]: a circle is a center and a radius/u);
   assert.throws(build({ lines: [["A", "A"], ["A", "B"]] }), /two different points/u);
   assert.throws(build({ circles: [{ center: "A", radius: 4 }, { center: "B", radius: 4 }], lines: [["A", "B"], ["A", "B"]] }), /not both/u);
   assert.throws(build({ lines: [["A", "B"], ["A", "B"]], side: "left" }), /side/u);
+  assert.throws(build({ side: "left" }), /two circles or of two lines/u);
   // B is fixed though given by a distance and an angle: a crossing of circles about it is computed.
   assert.doesNotThrow(build({ circles: [{ center: "A", radius: 4 }, { center: "B", radius: 4 }], side: "left" }));
 });
