@@ -404,11 +404,15 @@ const IMPLICATION_ARROWS = ["=>", "⟹", "⇒", "\\Rightarrow", "\\Longrightarro
  * environment (\begin{aligned} … \end{aligned}) or \left … \right belongs to that part, which a cut would leave
  * unclosed for KaTeX to show in red (the figure's paid run 2, FIG-07: an aligned proof with \implies on each line).
  */
+/** KaTeX's commands with an optional argument in brackets: \sqrt[3]{x}, and the labelled arrows (\xrightarrow[below]{above}). */
+const OPTIONAL_ARGUMENT_COMMANDS = /^(?:sqrt|x(?:[lL]eft|[rR]ight|hook|mapsto|twohead|longequal|tofrom)[A-Za-z]*)$/u;
+
 function topLevelImplicationParts(source: string): string[] {
   const parts: string[] = [];
   let depth = 0;
-  // A command's optional argument ([…] right after its name: \xrightarrow[p \implies q]{…}, \sqrt[3]{x}) holds its arrows
-  // too (Codex review of #140); a bracket anywhere else is the formula's own text (an interval [0, 1)).
+  // The optional argument of a command that takes one ([…] after \sqrt or a labelled arrow's name, spaces allowed:
+  // \xrightarrow [p \implies q]{…}) holds its arrows too (Codex review of #140); a bracket anywhere else, after \in
+  // included, is the formula's own text (an interval [0, 1)).
   let optional = 0;
   let start = 0;
   let index = 0;
@@ -431,7 +435,8 @@ function topLevelImplicationParts(source: string): string[] {
     if (command === "end" || command === "right") { depth = Math.max(0, depth - 1); index += command.length + 1; continue; }
     if (command) {
       index += command.length + 1;
-      if (source[index] === "[") { depth += 1; optional += 1; index += 1; }
+      const opening = /^\s*\[/u.exec(source.slice(index));
+      if (opening && OPTIONAL_ARGUMENT_COMMANDS.test(command)) { depth += 1; optional += 1; index += opening[0].length; }
       continue;
     }
     if (rest[0] === "]" && optional > 0) { depth = Math.max(0, depth - 1); optional -= 1; index += 1; continue; }

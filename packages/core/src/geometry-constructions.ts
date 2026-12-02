@@ -75,15 +75,16 @@ export function clearGeometryConstructionMarks(content: JsonObject): void {
 }
 
 /** Where the line through the first two points meets the line through the last two; none when they are parallel. */
-export function geometryLinesCrossing(ends: ReadonlyArray<[number, number] | undefined>): [number, number] | undefined {
+export function geometryLinesCrossing(ends: ReadonlyArray<[number, number] | undefined>, parallel = 1e-9): [number, number] | undefined {
   if (ends.length !== 4 || ends.some((end) => end === undefined)) return undefined;
   const [p1, p2, p3, p4] = ends as Array<[number, number]>;
   const [d1x, d1y, d2x, d2y] = [p2![0] - p1![0], p2![1] - p1![1], p4![0] - p3![0], p4![1] - p3![1]];
   const scale = Math.max(Math.hypot(d1x, d1y), 1e-300) * Math.max(Math.hypot(d2x, d2y), 1e-300);
   const det = d1x * d2y - d1y * d2x;
-  // Parallel when the sine of the angle between them is below 1e-12: no rounding of a figure's numbers reaches it, and two
-  // lines a fixed figure could draw meeting (at 1e-10, Codex review of #140) still meet.
-  if (Math.hypot(d1x, d1y) < 1e-12 || Math.hypot(d2x, d2y) < 1e-12 || Math.abs(det) < 1e-12 * scale) return undefined;
+  // Parallel when the sine of the angle between them is below `parallel`: 1e-9 for the player, above the rounding of a
+  // figure's written numbers (ten digits), so lines turned parallel never meet far off the board. The builder meets fixed
+  // lines to 1e-12, as before amendment 2 (Codex review of #140, and its confirmation).
+  if (Math.hypot(d1x, d1y) < 1e-12 || Math.hypot(d2x, d2y) < 1e-12 || Math.abs(det) < parallel * scale) return undefined;
   const t = ((p3![0] - p1![0]) * d2y - (p3![1] - p1![1]) * d2x) / det;
   return [p1![0] + t * d1x, p1![1] + t * d1y];
 }

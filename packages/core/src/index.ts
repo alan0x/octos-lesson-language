@@ -3298,10 +3298,14 @@ export function evaluateContentBindings(content: JsonObject, variables: Record<s
     const { record, property } = bindingTarget(evaluated, binding.target);
     // A crossing's radius with no value here (5/abs(n1-1) at 1) leaves the crossing with no place, hidden as two circles
     // apart are, instead of failing the slider's move (Codex review of #140).
+    // A formula that cannot be read still fails, as any binding's does (confirmation of the Codex review).
     if (property === "first_radius" || property === "second_radius") {
-      let value: number | undefined;
-      try { value = evaluateMathExpression(binding.expression, variables); } catch { value = undefined; }
-      if (value === undefined || !Number.isFinite(value) || value <= 0) record.binding_undefined = true;
+      let evaluate: ReturnType<typeof compileMathExpression>;
+      try { evaluate = compileMathExpression(binding.expression, Object.keys(variables)); } catch (error) {
+        fail("OLL_BINDING_EVALUATION_FAILED", "content.bindings.expression", error instanceof Error ? error.message : "binding evaluation failed");
+      }
+      const value = evaluate(variables);
+      if (!Number.isFinite(value) || value <= 0) record.binding_undefined = true;
       else record[property] = value;
       continue;
     }

@@ -9,6 +9,7 @@ import {
 } from "../../core/src/index.js";
 import { buildFigure, type FigureInput } from "../src/index.js";
 import { evaluateGeometryConstructions, geometryCirclesCrossing, geometryLinesCrossing } from "../../core/src/geometry-constructions.js";
+import { evaluateContentBindings } from "../../core/src/index.js";
 import { figurePlace } from "./figure-examples.js";
 
 const host = { lessonId: "constructions", boardId: "b", baseRevision: 0, regionIntent: "new_topic" as const };
@@ -201,6 +202,9 @@ test("the geometry kind checks a construction as written: points before it, noth
     (error: { code?: string }) => typeof error.code === "string" && error.code.startsWith("OLL_"));
   // Codex: the authoring schema refuses a crossing of nothing.
   assert.throws(() => assertAuthoringSchema(document((content) => { content.points[6].crossing = {}; })));
+  // Confirmation: nor a crossing of lines with a side, or of lines and circles.
+  assert.throws(() => assertAuthoringSchema(document((content) => { content.points[6].crossing = { lines: ["point-1", "point-2", "point-3", "point-4"], side: "left" }; })));
+  assert.throws(() => assertAuthoringSchema(document((content) => { content.points[6].crossing = { lines: ["point-1", "point-2", "point-3", "point-4"], circles: ["point-1", "point-2"], side: "left" }; })));
 });
 
 test("review of #140: a plain frame holds a crossing wherever its lines meet at 15° or more, not where they turn nearly parallel", () => {
@@ -305,13 +309,31 @@ test("Codex review of #140: arcs checked over the numbers together; a radius wit
       { name: "H", crossing: { lines: [["A", "B"], ["O", "T"]] } }],
   }).axes;
   assert.ok(axes.x.max > 1 / Math.tan(15 * Math.PI / 180), `the frame holds H at the 15° boundary: ${JSON.stringify(axes)}`);
+  // Confirmation: and what is drawn about it there, a circle of radius 2 about H.
+  const about = written({
+    frame: "plain", numbers: [{ name: "n1", initial: 1, min: 0, max: 48 }],
+    points: [{ name: "A", x: 0, y: 1 }, { name: "B", x: 1, y: 1 }, { name: "O", x: 0, y: 0 }, { name: "T", x: 0.01, y: "0.01*n1" },
+      { name: "H", crossing: { lines: [["A", "B"], ["O", "T"]] } }],
+    circles: [{ center: "H", radius: 2 }],
+  }).axes;
+  assert.ok(about.x.max > 1 / Math.tan(15 * Math.PI / 180) + 2, `the frame holds the circle about H: ${JSON.stringify(about)}`);
+  // Confirmation: a line turned parallel to one whose numbers were written to ten digits does not meet it far off the board.
+  assert.equal(geometryLinesCrossing([[3, 0], [4, 1.732050808], [0, 0], [2 * Math.cos(Math.PI / 3), 2 * Math.sin(Math.PI / 3)]]), undefined);
+  // Confirmation: a radius formula that cannot be read fails as any binding's does; one with no value hides.
+  const content = { points: [{ id: "a", x: 0, y: 0 }, { id: "b", x: 1, y: 0 },
+    { id: "c", x: 0.5, y: 1, crossing: { circles: ["a", "b"], side: "left" }, first_radius: 2, second_radius: 2 }],
+  bindings: [{ target: "c.first_radius", expression: "n9" }] };
+  assert.throws(() => evaluateContentBindings(content as any, { n1: 1 }), (error: { code?: string }) => error.code === "OLL_BINDING_EVALUATION_FAILED");
+  content.bindings[0]!.expression = "1/(n1-1)";
+  assert.equal((evaluateContentBindings(content as any, { n1: 1 }).points as any)[2].binding_undefined, true);
 
   // A plot point's crossing (an axis label) is not a construction: it keeps its place.
   const plot = { points: [{ id: "p", x: 1, y: 1, crossing: { label: "axis" } }] };
   evaluateGeometryConstructions(plot);
   assert.deepEqual(plot.points[0], { id: "p", x: 1, y: 1, crossing: { label: "axis" } });
-  // Tiny circles five times their radii apart do not meet; lines a fixed figure could draw meeting at 1e-10 still meet.
+  // Tiny circles five times their radii apart do not meet; fixed lines meeting at 1e-10 still meet where the builder meets
+  // them (to 1e-12), as before amendment 2.
   assert.equal(geometryCirclesCrossing([[0, 0], [0.00001, 0]], [0.000001, 0.000001], "left"), undefined);
-  const met = geometryLinesCrossing([[0, 0], [100, 0], [0, -1e-8], [100, 1e-8]])!;
+  const met = geometryLinesCrossing([[0, 0], [100, 0], [0, -1e-8], [100, 1e-8]], 1e-12)!;
   close(met[0], 50, "the nearly parallel lines' crossing");
 });

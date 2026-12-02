@@ -17,7 +17,7 @@
  * no written formula passes the 256 characters a binding allows.
  */
 import type { AuthoringAction, Placement } from "../../core/src/index.js";
-import { compileMathExpression, evaluateMathExpression, referencedMathVariables } from "../../core/src/math-expression.js";
+import { compileMathExpression, referencedMathVariables, type CompiledMathExpression } from "../../core/src/math-expression.js";
 import { geometryArcThrough, geometryCirclesCrossing, geometryLinesCrossing } from "../../core/src/geometry-constructions.js";
 
 export const FIGURE_LIMITS = { points: 12, circles_and_arcs: 8, other_parts: 16, formula_length: 32, numbers: 4 } as const;
@@ -216,7 +216,11 @@ export function buildFigure(input: FigureInput): BuiltFigure {
       });
       construction = { lines: ends };
       const moving = ends.some((end) => !end.constant);
-      const place = placeAt({ alias: "", source: "construction", x: "", y: "", constant: false, construction }, initial);
+      // Fixed lines meet unless parallel to within 1e-12, as before amendment 2: their numbers are the figure's own. Moving
+      // ones are met by the player, whose places carry the written numbers' rounding (Codex review of #140).
+      const place = moving
+        ? placeAt({ alias: "", source: "construction", x: "", y: "", constant: false, construction }, initial)
+        : geometryLinesCrossing(ends.map(fixedAt), 1e-12);
       if (!place) throw new FigureError(`${at}.lines`, moving ? "the two lines are parallel at the lesson numbers' starting values" : "the two lines are parallel");
       return moving ? { place, construction } : { place };
     }
@@ -229,22 +233,25 @@ export function buildFigure(input: FigureInput): BuiltFigure {
    */
   const jointSweeps = sweeps(numbers, 96, (others) => gridCombinations(others, [1, 1, 9, 5, 3][numbers.length] ?? 3));
   /**
-   * An arc through two points runs the short way from the first to the second, so it would jump to the other side of its
-   * centre where the points pass half a circle apart: refused wherever a lesson number's range takes them there (review
-   * of Coach #230: B turning past 180° from A flipped the arc from above O to below it). Each number is swept over its
-   * range, 96 steps, at each combination of the others' ends and starts.
+   * The checks of an arc through points whose centre or points move, in one walk over the joint sweeps: the two points
+   * stay the same distance from the centre wherever they have a place (Codex review of #140: B off the arc between the
+   * numbers' ends), and less than half a circle apart, since the arc runs the short way from the first to the second and
+   * would jump to the centre's other side there (review of Coach #230: B turning past 180° from A flipped the arc).
    */
-  const holdsItsSide = (center: Resolved, [first, second]: [Resolved, Resolved], at: string) => {
-    const turnAt = (combo: Record<string, number>): number | undefined => {
-      const [c, a, b] = [placeAt(center, combo), placeAt(first, combo), placeAt(second, combo)];
-      if (!c || !a || !b) return undefined;
-      return ((Math.atan2(b[1] - c[1], b[0] - c[0]) - Math.atan2(a[1] - c[1], a[0] - c[0])) * 180 / Math.PI + 540) % 360 - 180;
-    };
+  const holdsAsAnArc = (center: Resolved, through: Resolved[], at: string) => {
     for (const sweep of jointSweeps) {
       let before: number | undefined;
       for (const value of sweep.values) {
-        const turn = turnAt({ ...sweep.rest, [sweep.name]: value });
-        if (turn !== undefined && before !== undefined && Math.abs(turn - before) > 180) {
+        const combo = { ...sweep.rest, [sweep.name]: value };
+        const [c, a, b] = [placeAt(center, combo), placeAt(through[0]!, combo), through[1] ? placeAt(through[1], combo) : undefined];
+        if (!c || !a || (through[1] && !b)) { before = undefined; continue; }
+        if (!b) continue;
+        const radius = Math.hypot(a[0] - c[0], a[1] - c[1]);
+        if (Math.abs(Math.hypot(b[0] - c[0], b[1] - c[1]) - radius) > 1e-6 * Math.max(1, radius)) {
+          throw new FigureError(at, "the two points are not the same distance from the center");
+        }
+        const turn = ((Math.atan2(b[1] - c[1], b[0] - c[0]) - Math.atan2(a[1] - c[1], a[0] - c[0])) * 180 / Math.PI + 540) % 360 - 180;
+        if (before !== undefined && Math.abs(turn - before) > 180) {
           throw new FigureError(at, `the two points pass half a circle apart as ${sweep.name} moves, where the arc would jump to the centre's other side: keep them less than 180° apart over the numbers' ranges`);
         }
         before = turn;
@@ -263,10 +270,10 @@ export function buildFigure(input: FigureInput): BuiltFigure {
     const through = arc.through.map((name, k) => pointByName(name, `${path}.through[${k}]`));
     if (through.includes(center)) throw new FigureError(`${path}.through`, "a point the arc passes through is not its center");
     if (through.length === 2 && through[0] === through[1]) throw new FigureError(`${path}.through`, "two different points");
-    // The two points stay the same distance from the center wherever they have a place: every combination of the numbers'
-    // values the sweeps reach when anything moves (Codex review of #140: B off the arc between the numbers' ends).
+    // The two points stay the same distance from the center: checked here at the starts (and the samples when nothing
+    // moves), and over the joint sweeps by holdsAsAnArc when something does.
     const moving = [center, ...through].some((point) => !point.constant);
-    for (const combo of [initial, ...(moving ? jointSweeps.flatMap((sweep) => sweep.values.map((value) => ({ ...sweep.rest, [sweep.name]: value }))) : sampleCombos)]) {
+    for (const combo of [initial, ...(moving ? [] : sampleCombos)]) {
       const [c, a, b] = [placeAt(center, combo), placeAt(through[0]!, combo), through[1] ? placeAt(through[1], combo) : undefined];
       if (!c || !a) continue;
       const radius = Math.hypot(a[0] - c[0], a[1] - c[1]);
@@ -276,7 +283,7 @@ export function buildFigure(input: FigureInput): BuiltFigure {
       }
     }
     if (moving) {
-      if (through.length === 2) holdsItsSide(center, through as [Resolved, Resolved], `${path}.through`);
+      holdsAsAnArc(center, through, `${path}.through`);
       const starts = [center, ...through].map((point) => placeAt(point, initial));
       const sweep = starts.every(Boolean) ? geometryArcThrough(starts[0]!, starts.slice(1) as Place[]) : undefined;
       if (!sweep) throw new FigureError(`${path}.through`, "the points have no place at the lesson numbers' starting values");
@@ -592,8 +599,8 @@ export function buildFigure(input: FigureInput): BuiltFigure {
             const middle = (low + high) / 2;
             if (heldAt(point, at(middle)) === heldLow) low = middle; else high = middle;
           }
-          const place = placeAt(point, at(heldLow ? low : high));
-          if (place) found.push(place);
+          // Everything the frame holds there: the crossing, and what is drawn about it.
+          found.push(...placesAt(at(heldLow ? low : high)));
         }
       }
     }
@@ -679,6 +686,26 @@ function gridCombinations(numbers: readonly FigureLessonNumber[], count: number)
     combos = combos.flatMap((combo) => values.map((value) => ({ ...combo, [number.name]: value })));
   }
   return combos;
+}
+
+/**
+ * A formula's value at the lesson numbers' values, compiled once per formula and set of names: the checks of moving
+ * constructions evaluate the same formulas at thousands of values (Codex review of #140: five arcs through moving points
+ * took 2.2 s with a compile on every evaluation). Not finite fails, as `evaluateMathExpression` does.
+ */
+const COMPILED = new Map<string, CompiledMathExpression>();
+function evaluateMathExpression(expression: string, variables: Record<string, number>): number {
+  const names = Object.keys(variables).sort();
+  const key = `${expression}\u0000${names.join(",")}`;
+  let compiled = COMPILED.get(key);
+  if (!compiled) {
+    compiled = compileMathExpression(expression, names);
+    if (COMPILED.size > 4096) COMPILED.clear();
+    COMPILED.set(key, compiled);
+  }
+  const result = compiled(variables);
+  if (!Number.isFinite(result)) throw new Error("Expression result is not finite");
+  return result;
 }
 
 /** Each lesson number at its minimum, start and maximum, in every combination (at most 3^4 = 81). */

@@ -273,6 +273,10 @@ test("an arrow inside an environment, braces or \\left … \\right stays in its 
   // Codex review of #140: an arrow in a command's optional argument stays in it; an interval's bracket is plain text.
   const labelled = "a \\xrightarrow[p \\implies q]{a+b+c+d+e+f+g+h+i+j+k+l+m+n} b \\text{ for the labelled arrow here}";
   assert.deepEqual(mathDisplayLines(labelled), [labelled]);
+  const spaced = "a \\xrightarrow [p \\implies q]{a+b+c+d+e+f+g+h+i+j+k+l+m+n} b \\text{ for the labelled arrow here}";
+  assert.deepEqual(mathDisplayLines(spaced), [spaced]);
+  assert.deepEqual(mathDisplayLines("x\\in[0, 1) \\implies x^2 \\in[0, 1) \\text{ since squaring keeps the order there}"),
+    ["x\\in[0, 1)", "\\Rightarrow x^2 \\in[0, 1) \\text{ since squaring keeps the order there}"]);
   assert.deepEqual(mathDisplayLines("x \\in [0, 1) \\implies x^2 \\in [0, 1) \\text{ since squaring keeps the order there}"),
     ["x \\in [0, 1)", "\\Rightarrow x^2 \\in [0, 1) \\text{ since squaring keeps the order there}"]);
 });
