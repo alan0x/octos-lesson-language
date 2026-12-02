@@ -390,14 +390,48 @@ export function isPlainTextMathContent(content: Record<string, any>): boolean {
 }
 
 export function mathDisplayLines(source: string): string[] {
-  const parts = source
-    .split(/\s*(?:=>|⟹|⇒|\\Rightarrow|\\Longrightarrow|\\implies)\s*/)
-    .map((part) => part.trim())
-    .filter(Boolean);
+  const parts = topLevelImplicationParts(source).map((part) => part.trim()).filter(Boolean);
   if (parts.length < 2 || (parts.length === 2 && source.length < 52)) {
     return [source];
   }
   return [parts[0]!, ...parts.slice(1).map((part) => `\\Rightarrow ${part}`)];
+}
+
+const IMPLICATION_ARROWS = ["=>", "⟹", "⇒", "\\Rightarrow", "\\Longrightarrow", "\\implies"] as const;
+
+/**
+ * The formula cut at its implication arrows, only where the formula is at its top level: an arrow inside braces, an
+ * environment (\begin{aligned} … \end{aligned}) or \left … \right belongs to that part, which a cut would leave
+ * unclosed for KaTeX to show in red (the figure's paid run 2, FIG-07: an aligned proof with \implies on each line).
+ */
+function topLevelImplicationParts(source: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let start = 0;
+  let index = 0;
+  while (index < source.length) {
+    const rest = source.slice(index);
+    const command = /^\\([A-Za-z]+)/u.exec(rest)?.[1];
+    if (depth === 0) {
+      const arrow = IMPLICATION_ARROWS.find((each) => rest.startsWith(each) && !(each.startsWith("\\") && /^[A-Za-z]/u.test(rest.slice(each.length))));
+      if (arrow) {
+        parts.push(source.slice(start, index));
+        index += arrow.length;
+        start = index;
+        continue;
+      }
+    }
+    if (command === "begin" || command === "left") { depth += 1; index += command.length + 1; continue; }
+    if (command === "end" || command === "right") { depth = Math.max(0, depth - 1); index += command.length + 1; continue; }
+    if (command) { index += command.length + 1; continue; }
+    // An escaped character (\{, \}, a \\ line break) is the formula's own text, never a brace.
+    if (rest.startsWith("\\")) { index += 2; continue; }
+    if (rest[0] === "{") depth += 1;
+    else if (rest[0] === "}") depth = Math.max(0, depth - 1);
+    index += 1;
+  }
+  parts.push(source.slice(start));
+  return parts;
 }
 
 export function fitMathScale(contentWidth: number, availableWidth: number): number {
@@ -1291,6 +1325,8 @@ function drawGeometry(parent: HTMLElement, node: Record<string, any>, width = 40
   for (const point of Array.isArray(content.points) ? content.points : []) {
     const x = Number(point.x);
     const y = Number(point.y);
+    // A point with no place (two parallel lines' crossing, decision 0030 amendment 2) takes its parts with it.
+    if (point.binding_undefined === true) continue;
     if (point.id && Number.isFinite(x) && Number.isFinite(y)) points.set(text(point.id), { ...point, x, y });
   }
 
@@ -1408,7 +1444,7 @@ function drawGeometry(parent: HTMLElement, node: Record<string, any>, width = 40
   }
 
   for (const arc of Array.isArray(content.arcs) ? content.arcs : []) {
-    if (arc.appears_hidden === true) continue;
+    if (arc.appears_hidden === true || arc.binding_undefined === true) continue;
     const center = points.get(text(arc.center));
     const radius = Number(arc.radius);
     const startAngle = Number(arc.start_angle);

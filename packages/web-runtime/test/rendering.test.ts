@@ -253,6 +253,22 @@ test("long implication chains become readable display lines", () => {
   assert.deepEqual(mathDisplayLines("x+1=2"), ["x+1=2"]);
 });
 
+test("an arrow inside an environment, braces or \\left … \\right stays in its part (the figure's paid run 2, FIG-07)", () => {
+  // The model's aligned proof: each line begins with \implies inside the environment. Cut there, each piece was left
+  // unclosed and drawn in red.
+  const proof = "\\begin{aligned} &AC = BC, \\, AD = BD, \\, CD = CD \\\\ &\\implies \\Delta ACD \\cong \\Delta BCD (SSS) \\\\ &\\implies CD \\perp AB \\text{ 且 } CD \\text{ 平分 } AB \\end{aligned}";
+  assert.deepEqual(mathDisplayLines(proof), [proof]);
+  const braced = "\\text{if } \\left( a \\Rightarrow b \\right) \\text{ and } {p \\implies q} \\text{ hold, the two statements agree}";
+  assert.deepEqual(mathDisplayLines(braced), [braced]);
+  // Arrows at the top level are still cut, around an environment that holds its own.
+  assert.deepEqual(
+    mathDisplayLines("\\begin{cases} x+y=5 \\\\ x-y=1 \\end{cases} \\implies 2x=6 \\implies x=3, \\; y=2 \\text{ for the system}"),
+    ["\\begin{cases} x+y=5 \\\\ x-y=1 \\end{cases}", "\\Rightarrow 2x=6", "\\Rightarrow x=3, \\; y=2 \\text{ for the system}"],
+  );
+  // A command that only begins like an arrow is not one.
+  assert.deepEqual(mathDisplayLines("a \\Rightarrowtail b, with a longer explanation after it to pass the length"), ["a \\Rightarrowtail b, with a longer explanation after it to pass the length"]);
+});
+
 test("single-line math scales down to the available card width", () => {
   assert.equal(fitMathScale(800, 600), 0.75);
   assert.equal(fitMathScale(400, 600), 1);

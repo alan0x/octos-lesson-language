@@ -29,7 +29,7 @@ try {
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto(`file://${file}`);
-  await page.waitForFunction(() => window.figures && Object.keys(window.figures).length === 9);
+  await page.waitForFunction(() => window.figures && Object.keys(window.figures).length === 12);
   await page.waitForFunction(() => [...document.querySelectorAll(".example")].every((card) => card.dataset.framed === "true"), null, { timeout: 10000 }).catch(() => {});
 
   const state = (id) => page.evaluate((id) => {
@@ -56,6 +56,9 @@ try {
       dots: svg.querySelectorAll(".geometry-point").length,
       controls: svg.querySelectorAll(".geometry-control-point").length,
       points: Object.fromEntries(node.content.points.map((point) => [point.label ?? short(point.id), [Math.round(point.x * 1e6) / 1e6, Math.round(point.y * 1e6) / 1e6]])),
+      unplaced: node.content.points.filter((point) => point.binding_undefined === true).map((point) => point.label ?? short(point.id)),
+      arcPaths: [...svg.querySelectorAll(".geometry-arc")].map((path) => path.getAttribute("d")),
+      arcSweeps: (node.content.arcs ?? []).map((arc) => [arc.radius, arc.start_angle * 180 / Math.PI, arc.end_angle * 180 / Math.PI].map((value) => Math.round(value * 1e6) / 1e6)),
     };
   }, id);
   const next = async (id) => { await page.evaluate((id) => window.figures[id].next(), id); await page.waitForTimeout(50); return state(id); };
@@ -116,6 +119,43 @@ try {
   const shapes = (each) => [each.polygons, each.circles];
   check(JSON.stringify(grid.map(shapes)) === JSON.stringify([[0, 0], [1, 1]]), `the square and the circle appear at step 1: ${JSON.stringify(grid.map(shapes))}`);
 
+  // Amendment 2: a line turning across two parallels. P and Q follow it, the angles there stay equal to the slider's, and
+  // turned flat (parallel to both) P, Q and the line through them are hidden until the line turns back.
+  const turning = await walk("check-turning-crossings");
+  check(JSON.stringify(turning.map((each) => each.variables.n1)) === JSON.stringify([50, 120, 0, 70]), `the line turns 50, 120, 0, 70: ${turning.map((each) => each.variables.n1)}`);
+  for (const each of turning) {
+    const n1 = each.variables.n1;
+    if (n1 === 0) {
+      check(JSON.stringify(each.unplaced) === JSON.stringify(["P", "Q"]) && each.sizes.length === 0 && each.segments === 2 && each.dots === 4,
+        `turned flat: P and Q hidden with their line and angles: ${JSON.stringify({ unplaced: each.unplaced, sizes: each.sizes, segments: each.segments, dots: each.dots })}`);
+      continue;
+    }
+    const expected = 1 / Math.tan(n1 * Math.PI / 180);
+    check(Math.abs(each.points.P[0] - expected) < 1e-5 && Math.abs(each.points.Q[0] + expected) < 1e-5, `n1 = ${n1}: P and Q on the turned line: ${JSON.stringify([each.points.P, each.points.Q])}`);
+    check(each.sizes.length === 2 && each.sizes.every((size) => degreesOf(size) === n1) && each.segments === 3 && each.dots === 6, `n1 = ${n1}: both angles ${n1}°: ${each.sizes}, ${each.segments} lines, ${each.dots} points`);
+  }
+
+  // A compass whose opening is a slider: |AC| = |BC| = the opening; under half of AB the arcs do not meet.
+  const compass = await walk("check-compass-opening");
+  for (const each of compass) {
+    const n1 = each.variables.n1;
+    if (n1 < 3) {
+      check(JSON.stringify(each.unplaced) === JSON.stringify(["C", "D"]) && each.lengths.length === 0 && each.segments === 1 && each.arcs === 2,
+        `opening ${n1}: C and D hidden, AB and the two arcs drawn: ${JSON.stringify({ unplaced: each.unplaced, lengths: each.lengths, segments: each.segments, arcs: each.arcs })}`);
+      continue;
+    }
+    check(JSON.stringify(each.lengths) === JSON.stringify([String(n1), String(n1)]) && Math.abs(each.points.C[1] - Math.sqrt(n1 * n1 - 9)) < 1e-5 && each.unplaced.length === 0,
+      `opening ${n1}: AC = BC = ${n1}, C at height ${Math.sqrt(n1 * n1 - 9).toFixed(3)}: ${each.lengths} ${JSON.stringify(each.points.C)}`);
+  }
+
+  // An arc through a point that turns: its radius stays 4 and its end follows B, 12° past it.
+  const through = await walk("check-arc-through-moving");
+  for (const each of through) {
+    const n1 = each.variables.n1;
+    check(JSON.stringify(each.arcSweeps) === JSON.stringify([[4, -12, 2 * n1 + 12]]) && each.arcPaths.length === 1, `n1 = ${n1}: the arc runs from −12° to ${2 * n1 + 12}°: ${JSON.stringify(each.arcSweeps)}`);
+  }
+  check(new Set(through.map((each) => each.arcPaths[0])).size === through.length, "the drawn arc changes as B moves");
+
   // Dragging P round the circle sets n1 to its angle, and the sizes follow.
   await page.evaluate(() => window.figures["fig-8-inscribed-angle-en"].start());
   await page.waitForTimeout(1200);
@@ -155,4 +195,4 @@ if (failures.length) {
   console.error(failures.map((failure) => `FAIL ${failure}`).join("\n"));
   process.exit(1);
 }
-console.log("figure browser checks passed: 8 example figures render; plain and numbered frames; parts appear with their steps; lengths and angles computed (sums of 180°, equal parallel angles, half the central angle, a square at 90°); rays and lines; a quarter turn; a dragged point sets its number");
+console.log("figure browser checks passed: 8 example figures render; plain and numbered frames; parts appear with their steps; lengths and angles computed (sums of 180°, equal parallel angles, half the central angle, a square at 90°); rays and lines; a quarter turn; a dragged point sets its number; crossings and an arc through a point follow the slider, and a crossing with no place is hidden with its parts (amendment 2)");
