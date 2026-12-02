@@ -1645,7 +1645,8 @@ function validateGeometryContent(
  * never bound. A crossing of circles carries its radii (`first_radius`, `second_radius`), which may be bound.
  */
 function validateGeometryConstructions(content: JsonObject, path: string): void {
-  const bound = new Set(((Array.isArray(content.bindings) ? content.bindings : []) as JsonObject[]).map((binding) => String(binding.target)));
+  const bindings = (Array.isArray(content.bindings) ? content.bindings : []) as JsonObject[];
+  const bound = new Set(bindings.map((binding) => String(binding.target)));
   const earlier = new Set<string>();
   (content.points as JsonObject[]).forEach((point, index) => {
     const pointPath = `${path}/content/points/${index}`;
@@ -1682,8 +1683,16 @@ function validateGeometryConstructions(content: JsonObject, path: string): void 
         if (crossing.side !== "left" && crossing.side !== "right") fail("OLL_INVALID_OPERATION_PAYLOAD", `${crossingPath}/side`, "left or right of the line from the first center to the second");
         for (const radius of radii) {
           if (!(requireFiniteNumber(point[radius], `${pointPath}/${radius}`) > 0)) fail("OLL_INVALID_OPERATION_PAYLOAD", `${pointPath}/${radius}`, "A radius is above 0");
+          // A binding's label writes its value as the part's label: a radius is not the point's name (review of #140).
+          bindings.forEach((binding, bindingIndex) => {
+            if (binding.target === `${point.as}.${radius}` && binding.label !== undefined) {
+              fail("OLL_INVALID_BINDING", `${path}/content/bindings/${bindingIndex}/label`, "A crossing's radius is not written as its label");
+            }
+          });
         }
       }
+      // The player puts a crossing where its parts meet: a drag would set a number the crossing then leaves (review of #140).
+      if (point.interaction !== undefined) fail("OLL_INVALID_OPERATION_PAYLOAD", `${pointPath}/interaction`, "A crossing is placed by the player and is not dragged");
       for (const axis of ["x", "y"]) {
         if (bound.has(`${point.as}.${axis}`)) fail("OLL_INVALID_BINDING", `${pointPath}/${axis}`, "A crossing's place is computed by the player, never bound");
       }

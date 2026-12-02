@@ -267,6 +267,9 @@ test("an arrow inside an environment, braces or \\left … \\right stays in its 
   );
   // A command that only begins like an arrow is not one.
   assert.deepEqual(mathDisplayLines("a \\Rightarrowtail b, with a longer explanation after it to pass the length"), ["a \\Rightarrowtail b, with a longer explanation after it to pass the length"]);
+  // Review of #140: <=> is an equivalence, not an implication arrow with a stray <.
+  const equivalence = "x^2 = 4 <=> x = 2 \\text{ or } x = -2 \\text{ for every real number x here}";
+  assert.deepEqual(mathDisplayLines(equivalence), [equivalence]);
 });
 
 test("single-line math scales down to the available card width", () => {

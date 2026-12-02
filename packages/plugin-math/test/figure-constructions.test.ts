@@ -185,6 +185,28 @@ test("the geometry kind checks a construction as written: points before it, noth
     content.bindings.push({ target: "arc-1.radius", expression: "n1/10" });
   }, /never bound/u);
   refused((content) => { content.arcs = [{ as: "arc-1", center: "point-5", radius: 1, start_angle: 0, end_angle: 1, through: ["point-5"] }]; }, /not its center/u);
+  // Review of #140: a crossing is not dragged, and its radius is not written as its label.
+  refused((content) => { content.points[6].interaction = { kind: "angle_control", variable: "n1", center: "point-5" }; }, /not dragged/u);
+  refused((content) => {
+    content.points[6].crossing = { circles: ["point-1", "point-2"], side: "left" }; content.points[6].first_radius = 5; content.points[6].second_radius = 5;
+    content.bindings.push({ target: "point-7.first_radius", expression: "n1/10", label: { precision: 1 } });
+  }, /not written as its label/u);
+});
+
+test("review of #140: a plain frame holds a crossing near the rest of the figure, not where a line turned nearly parallel sends it", () => {
+  const axes = written(parallels).axes;
+  // The parallels run from −4 to 4. Turned to 3.125° (the frame's samples step 150/48) P would be at x = 18.3, which
+  // fitted a frame of ±23.8. Within a quarter of the figure's span of the rest, P and Q reach x = ±cot 12.5° = ±4.51.
+  assert.ok(axes.x.max < 6 && axes.x.min > -6, `the frame: ${JSON.stringify(axes)}`);
+  assert.ok(axes.x.max > 4.51 && axes.x.min < -4.51, `the frame still holds the crossings near the parallels: ${JSON.stringify(axes)}`);
+  // A crossing that stays near the rest is held at every value: a compass whose opening is a slider, without its arcs.
+  const compass = written({
+    frame: "plain", numbers: [{ name: "n1", initial: 4, min: 3, max: 6 }],
+    points: [{ name: "A", x: -3, y: 0 }, { name: "B", x: 3, y: 0 }, { name: "C", crossing: { circles: [{ center: "A", radius: "n1" }, { center: "B", radius: "n1" }], side: "left" } }],
+    segments: [{ from: "A", to: "C" }, { from: "B", to: "C" }],
+  }).axes;
+  // C rises to (0, √27) = (0, 5.196) at an opening of 6: the span is 6, and the frame holds C with its 15% room.
+  close(compass.y.max, Math.sqrt(27) + 6 * .15, "the frame's top holds C at the widest opening");
 });
 
 test("a later section adds the moving crossings by a revision (amendment 1): they follow the slider as written ones do", () => {

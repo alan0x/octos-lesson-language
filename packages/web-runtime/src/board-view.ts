@@ -413,7 +413,10 @@ function topLevelImplicationParts(source: string): string[] {
     const rest = source.slice(index);
     const command = /^\\([A-Za-z]+)/u.exec(rest)?.[1];
     if (depth === 0) {
-      const arrow = IMPLICATION_ARROWS.find((each) => rest.startsWith(each) && !(each.startsWith("\\") && /^[A-Za-z]/u.test(rest.slice(each.length))));
+      // A command arrow ends at its name (\Rightarrowtail is not one); => in <=> or ==> is not one either (review of #140).
+      const arrow = IMPLICATION_ARROWS.find((each) => rest.startsWith(each)
+        && !(each.startsWith("\\") && /^[A-Za-z]/u.test(rest.slice(each.length)))
+        && !(each === "=>" && /[<=]$/u.test(source.slice(0, index))));
       if (arrow) {
         parts.push(source.slice(start, index));
         index += arrow.length;
@@ -1325,8 +1328,9 @@ function drawGeometry(parent: HTMLElement, node: Record<string, any>, width = 40
   for (const point of Array.isArray(content.points) ? content.points : []) {
     const x = Number(point.x);
     const y = Number(point.y);
-    // A point with no place (two parallel lines' crossing, decision 0030 amendment 2) takes its parts with it.
-    if (point.binding_undefined === true) continue;
+    // A crossing with no place (two lines turned parallel, decision 0030 amendment 2) takes its parts with it. Any other
+    // point a binding leaves undefined hides only its dot, as before (review of #140: older lessons draw unchanged).
+    if (point.binding_undefined === true && point.crossing !== undefined) continue;
     if (point.id && Number.isFinite(x) && Number.isFinite(y)) points.set(text(point.id), { ...point, x, y });
   }
 
@@ -1444,7 +1448,7 @@ function drawGeometry(parent: HTMLElement, node: Record<string, any>, width = 40
   }
 
   for (const arc of Array.isArray(content.arcs) ? content.arcs : []) {
-    if (arc.appears_hidden === true || arc.binding_undefined === true) continue;
+    if (arc.appears_hidden === true || (arc.binding_undefined === true && arc.through !== undefined)) continue;
     const center = points.get(text(arc.center));
     const radius = Number(arc.radius);
     const startAngle = Number(arc.start_angle);

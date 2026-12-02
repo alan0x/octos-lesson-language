@@ -415,8 +415,18 @@ export function buildFigure(input: FigureInput): BuiltFigure {
       ...appears(polygon.appears, `${path}.appears`),
     };
   });
-  /** The places each circle and arc reaches at the lesson numbers' values, for a plain figure's frame. */
-  const reaches: Array<(combo: Record<string, number>) => Place[]> = [];
+  /**
+   * Whether a point can run off without bound as a lesson number moves (amendment 2): the crossing of two lines a number
+   * turns toward parallel, or a crossing read from one. A crossing of two circles stays on its circles.
+   */
+  const runsOff = (point: Resolved): boolean => point.construction !== undefined
+    && ("lines" in point.construction || point.construction.circles.some(runsOff));
+  /**
+   * The places each circle and arc reaches at the lesson numbers' values, for a plain figure's frame; `follows` when it
+   * is drawn about or through a point that runs off, which the frame holds only near the rest.
+   */
+  const reaches: Array<{ follows: boolean; at: (combo: Record<string, number>) => Place[] }> = [];
+  const follows = (...points: Resolved[]) => points.some(runsOff);
   const geometryCircles = circles.map((circle, index) => {
     const path = `circles[${index}]`;
     const alias = `circle-${index + 1}`;
@@ -434,12 +444,12 @@ export function buildFigure(input: FigureInput): BuiltFigure {
     for (const combo of sampleCombos) {
       if (!(evaluateMathExpression(radius, combo) > 0)) throw new FigureError(`${path}.radius`, "must stay above 0 over the lesson numbers' ranges");
     }
-    reaches.push((combo) => {
+    reaches.push({ follows: follows(center), at: (combo) => {
       const place = placeAt(center, combo);
       if (!place) return [];
       const reach = evaluateMathExpression(radius, combo);
       return [[place[0] - reach, place[1] - reach], [place[0] + reach, place[1] + reach]];
-    });
+    } });
     return {
       as: alias, center: center.alias, radius: round12(bind(`${alias}.radius`, radius, `${path}.radius`)),
       ...(circle.label ? { label: circle.label } : {}),
@@ -463,11 +473,11 @@ export function buildFigure(input: FigureInput): BuiltFigure {
         const places = [center, ...through.through].map((point) => placeAt(point, combo));
         return places.every(Boolean) ? geometryArcThrough(places[0]!, places.slice(1) as Place[]) : undefined;
       };
-      reaches.push((combo) => {
+      reaches.push({ follows: follows(center, ...through.through), at: (combo) => {
         const sweep = sweepAt(combo);
         const place = placeAt(center, combo);
         return sweep && place ? alongArc(place, ...sweep) : [];
-      });
+      } });
       return {
         as: alias, center: center.alias,
         radius: round12(through.sweep[0]), start_angle: round12(through.sweep[1]), end_angle: round12(through.sweep[2]),
@@ -481,12 +491,12 @@ export function buildFigure(input: FigureInput): BuiltFigure {
       if (!(evaluateMathExpression(radius, combo) > 0)) throw new FigureError(`${path}.radius`, "must stay above 0 over the lesson numbers' ranges");
     }
     const [start, end] = through ? [through.start, through.end] : [radians(value(arc.from as FigureValue, `${path}.from`)), radians(value(arc.to as FigureValue, `${path}.to`))];
-    reaches.push((combo) => {
+    reaches.push({ follows: follows(center), at: (combo) => {
       const place = placeAt(center, combo);
       if (!place) return [];
       // An arc reaches only the points along it (a compass mark is not its whole circle).
       return alongArc(place, evaluateMathExpression(radius, combo), evaluateMathExpression(start, combo), evaluateMathExpression(end, combo));
-    });
+    } });
     return {
       as: alias, center: center.alias,
       radius: round12(bind(`${alias}.radius`, radius, `${path}.radius`)),
@@ -511,11 +521,16 @@ export function buildFigure(input: FigureInput): BuiltFigure {
   });
   if (bindings.length > 64) throw new FigureError("points", "the figure moves too many parts");
 
-  const placesAt = (combo: Record<string, number>): Place[] => [
-    ...[...resolved.values()].flatMap((point) => { const place = placeAt(point, combo); return place ? [place] : []; }),
-    ...reaches.flatMap((reach) => reach(combo)),
-  ];
-  const axes = input.frame === "plain" ? plainAxes(placesAt, frameCombos(numbers), input.keep_axes) : planeAxes(input.x, input.y);
+  const placesAt = (combo: Record<string, number>): FramePlaces => {
+    const places: FramePlaces = { steady: [], follow: [] };
+    for (const point of resolved.values()) {
+      const place = placeAt(point, combo);
+      if (place) places[runsOff(point) ? "follow" : "steady"].push(place);
+    }
+    for (const reach of reaches) places[reach.follows ? "follow" : "steady"].push(...reach.at(combo));
+    return places;
+  };
+  const axes = input.frame === "plain" ? plainAxes(placesAt, frameCombos(numbers), initial, input.keep_axes) : planeAxes(input.x, input.y);
   const geometry: Record<string, unknown> = {
     ...(input.title ? { title: input.title } : {}),
     ...(input.frame === "coordinates" ? {} : { frame: input.frame }),
@@ -598,20 +613,41 @@ function planeAxes(x: FigureAxis | undefined, y: FigureAxis | undefined): Record
 }
 
 /**
- * A plain figure's frame: every place its points, circles and arcs reach over the lesson numbers' ranges, with room. A
- * crossing where it has no place (two lines turned parallel) reaches nowhere there (amendment 2).
+ * A frame's places at some values of the lesson numbers: `steady` ones, and (amendment 2) those that `follow` a crossing of
+ * lines a lesson number moves (the crossing itself, and what is drawn about or through it).
+ */
+interface FramePlaces { steady: Array<[number, number]>; follow: Array<[number, number]> }
+
+/** How far past the rest of a plain figure the frame follows a moving crossing of lines: a quarter of its span each way. */
+const FOLLOW_REACH = .25;
+
+/**
+ * A plain figure's frame: every place its points, circles and arcs reach over the lesson numbers' ranges, with room.
+ *
+ * Amendment 2: a crossing of lines a lesson number moves is held where the lesson starts, and elsewhere only while it
+ * stays within a quarter of the figure's span of the rest. Near where the lines turn parallel it runs off without bound
+ * (review of #140: a line turning across two parallels from 0° fitted a frame six times the parallels' width), so there
+ * it leaves the frame, as on paper, rather than shrinking the whole figure. A crossing of circles stays on its circles
+ * and is held everywhere. Where a crossing has no place it reaches nowhere.
  */
 function plainAxes(
-  placesAt: (combo: Record<string, number>) => Array<[number, number]>,
+  placesAt: (combo: Record<string, number>) => FramePlaces,
   combos: ReadonlyArray<Record<string, number>>,
+  initial: Record<string, number>,
   keep?: FigureInput["keep_axes"],
 ): Record<string, unknown> {
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-  for (const combo of combos) {
-    for (const [x, y] of placesAt(combo)) {
-      minX = Math.min(minX, x); maxX = Math.max(maxX, x);
-      minY = Math.min(minY, y); maxY = Math.max(maxY, y);
-    }
+  const hold = ([x, y]: [number, number]) => {
+    minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+    minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+  };
+  const seen = combos.map(placesAt);
+  for (const places of seen) places.steady.forEach(hold);
+  placesAt(initial).follow.forEach(hold);
+  const room = Math.max(maxX - minX, maxY - minY, 1) * FOLLOW_REACH;
+  const [lowX, highX, lowY, highY] = [minX - room, maxX + room, minY - room, maxY + room];
+  for (const places of seen) {
+    for (const place of places.follow) if (place[0] >= lowX && place[0] <= highX && place[1] >= lowY && place[1] <= highY) hold(place);
   }
   const span = Math.max(maxX - minX, maxY - minY, 1);
   const pad = span * .15;
