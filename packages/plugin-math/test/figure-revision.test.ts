@@ -41,7 +41,7 @@ function lesson(revisionContent: Record<string, unknown>, target = "f"): Authori
 const grownContent = () => (buildFigure({ as: "f", role: "main_visual", place: figurePlace, ...grown }).actions[0] as any).content;
 
 test("a figure revised by a later section keeps its bindings: the added parts move with the slider", () => {
-  assert.equal(OLL_PLAYER_EXECUTION_VERSION, "0.22.0");
+  assert.equal(OLL_PLAYER_EXECUTION_VERSION, "0.23.0");
   const revised = lesson(grownContent());
   assertAuthoringSchema(revised);
   validateAuthoringLesson(revised);
@@ -104,16 +104,17 @@ test("amendment 1: a construction's crossings and its compass arcs are computed,
   assert.ok(content.arcs[0].start_angle < -toC && content.arcs[0].end_angle > toC);
 });
 
-test("amendment 1: crossings and arcs through points refuse what cannot be drawn", () => {
+test("amendment 1: crossings and arcs through points refuse what cannot be drawn; a moving one is the player's (amendment 2)", () => {
   const build = (points: any[], arcs: any[] = []) => () => buildFigure({ as: "f", role: "main_visual", place: figurePlace, frame: "plain", points, arcs });
   const AB = [{ name: "A", x: -3, y: 0 }, { name: "B", x: 3, y: 0 }];
   assert.throws(build([...AB, { name: "C", crossing: { circles: [{ center: "A", radius: 2 }, { center: "B", radius: 2 }] } }]), /do not meet/u);
   assert.throws(build([...AB, { name: "C", crossing: { lines: [["A", "B"], ["A", "B"]] } }]), /parallel/u);
   assert.throws(build([...AB, { name: "P", x: 0, y: 4 }], [{ center: "A", through: ["B", "P"] }]), /same distance/u);
   assert.throws(build([...AB], [{ center: "A", through: ["B"], radius: 6 }]), /computed/u);
-  // A crossing of a moving part is not computed here (fixed parts only): the moving point is refused as a crossing's input.
-  assert.throws(() => buildFigure({ as: "f", role: "main_visual", place: figurePlace, frame: "plain", numbers: [{ name: "n1", initial: 0, min: -1, max: 1 }],
-    points: [{ name: "A", x: "n1", y: 0 }, { name: "B", x: 3, y: 0 }, { name: "P", x: 0, y: 2 }, { name: "Q", x: 1, y: 3 }, { name: "C", crossing: { lines: [["A", "B"], ["P", "Q"]] } }] }), /fixed point/u);
+  // Amendment 2: a crossing of a moving part is the player's (figure-constructions.test.ts).
+  const moving = buildFigure({ as: "f", role: "main_visual", place: figurePlace, frame: "plain", numbers: [{ name: "n1", initial: 0, min: -1, max: 1 }],
+    points: [{ name: "A", x: "n1", y: 0 }, { name: "B", x: 3, y: 0 }, { name: "P", x: 0, y: 2 }, { name: "Q", x: 1, y: 3 }, { name: "C", crossing: { lines: [["A", "B"], ["P", "Q"]] } }] });
+  assert.deepEqual((moving.actions[0] as any).content.points[4].crossing, { lines: ["point-1", "point-2", "point-3", "point-4"] });
 });
 
 test("review of #139: a revised plain figure keeps its frame, and crossings refuse malformed input by its path", () => {

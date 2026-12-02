@@ -651,7 +651,7 @@ Authoring `target` 使用同一节点内的 `fragmentAlias.property`。Normalize
 
 | 节点 | fragment | 数值属性 |
 | --- | --- | --- |
-| Geometry | point | `x`, `y` |
+| Geometry | point | `x`, `y`；交点的 `first_radius`、`second_radius`（修订 2） |
 | Geometry | circle | `radius` |
 | Geometry | arc | `radius`, `start_angle`, `end_angle` |
 | Plot | point | `x`, `y` |
@@ -692,6 +692,12 @@ Reducer 在创建节点时用当前变量值计算全部 binding。`revise` 一�
 
 - 点的 `show_coordinates: true`：播放器按点现在的位置在名字后写出坐标（一位小数，负号用 −，如 A′(−1, 1)）。能力 `geometry:point-coordinates`。
 - geometry 卡片的 `revise` 可以带 binding（见上）：修订换上整张图，连同它的 binding。能力 `geometry:revised-bindings`。修订里的部件名按位置给出，所以修订只在后面加部件，不在中间插入，已有的名字才指向原来的部件。作者重建一张白纸图来修订时，要把板上这张图的坐标范围交给构建器（`keep_axes`），已有的部件才不移动；新的部件需要地方时，那一边按原来的留白往外扩。
+
+**修订 2（决定 0030 修订 2，播放器 0.23.0）。** 作图跟着滑杆动。能力 `geometry:constructions`。
+
+- 点的 `crossing`：`{lines: [a, b, c, d]}` 是过 a、b 的直线和过 c、d 的直线的交点；`{circles: [a, b], side}` 是以 a、b 为圆心、半径为这个点的 `first_radius`、`second_radius` 的两个圆的交点，`side` 是 `left` 或 `right`（从第一个圆心看第二个圆心，`left` 是逆时针一侧）。`crossing` 只读它前面写的点。两个半径可以绑定；交点自己的 `x`、`y` 不能绑定。
+- 弧的 `through`：弧经过的一两个点。半径是到第一个点的距离，弧从一个点走短的那边到另一个点，两头各多 12°（只有一个点时两边各 25°）。半径和两端不能绑定。构建器在课的数会让两个点相隔半圈时拒绝这样的弧（短的那边会突然换到圆心另一侧）。
+- 每次变量更新，Reducer 在算完 binding 之后，按点的顺序算交点，再算经过点的弧（`evaluateGeometryConstructions`）。两条直线平行、两个圆不相交，或交点读的点没有位置时，交点没有位置（`binding_undefined: true`），经过它的弧也一样；播放器不画它们，也不画经过它们的线段、多边形、角和弧，直到变量让它们回来。别的点因 binding 没有值时仍只隐藏点本身，和以前一样。交点不能拖动（不写 `interaction`），也不能做别的点拖动时的转动中心；它的半径 binding 不写 `label`。
 
 ### 9.2 `board.revise`
 

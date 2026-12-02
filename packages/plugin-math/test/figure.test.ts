@@ -19,9 +19,9 @@ const build = (figure: Omit<FigureInput, "as" | "role" | "place">) => buildFigur
 const written = (built: { actions: unknown[] }) => (built.actions[0] as any).content as Record<string, any>;
 const plainNumbers = (count: number) => Array.from({ length: count }, (_, index) => ({ name: `n${index + 1}`, initial: 1, min: 1, max: 2 }));
 
-test("the builder is the math plugin's `figure` recipe; the player is at 0.22.0 (amendment 1)", () => {
+test("the builder is the math plugin's `figure` recipe; the player is at 0.23.0 (amendment 2)", () => {
   assert.equal(MATH_BUILDERS.figure, buildFigure);
-  assert.equal(OLL_PLAYER_EXECUTION_VERSION, "0.22.0");
+  assert.equal(OLL_PLAYER_EXECUTION_VERSION, "0.23.0");
 });
 
 test("every example question's figure builds into a lesson that validates, normalizes and plays its steps", () => {

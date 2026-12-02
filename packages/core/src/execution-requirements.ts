@@ -20,7 +20,7 @@ import { PLACE_VALUE_COMPARE_FEATURE, PLACE_VALUE_COMPARE_KIND, PLACE_VALUE_COMP
 import type { CanonicalEvent } from "./types.js";
 
 /** Executable feature versions, independent of the npm prerelease label. */
-export const OLL_PLAYER_EXECUTION_VERSION = "0.22.0";
+export const OLL_PLAYER_EXECUTION_VERSION = "0.23.0";
 export const OLL_EXECUTION_FEATURES: Readonly<Record<string, string>> = Object.freeze({
   "canonical:0.1": "0.1.0",
   ...Object.fromEntries(OLL_NODE_KINDS.map(kind => [`node:${kind}`, "0.1.0"])),
@@ -72,6 +72,9 @@ export const OLL_EXECUTION_FEATURES: Readonly<Record<string, string>> = Object.f
   // sliders); an older player refuses the revision's bindings. A point's coordinates written by the player as it moves.
   "geometry:revised-bindings": "0.22.0",
   "geometry:point-coordinates": "0.22.0",
+  // Decision 0030 amendment 2: a crossing and an arc through points that the player computes from the figure as it
+  // stands, so they follow the parts the lesson numbers move; an older player would leave them where they started.
+  "geometry:constructions": "0.23.0",
   // Decision 0025: a card-level field bound by its bare name (the chart's number); an older player cannot place it.
   "value-bindings:card-field": "0.16.0",
   // Decision 0023 amendment 1: a row of blanks answered in one go; an older player has no such question.
@@ -300,6 +303,9 @@ export function deriveExecutionRequirements(events: readonly CanonicalEvent[], o
       if (parts("segments").some((segment) => segment.show_length === true)) add("geometry:segment-lengths", `${path}/segments`);
       if (parts("segments").some((segment) => segment.extend !== undefined)) add("geometry:extended-segments", `${path}/segments`);
       if (parts("points").some((point) => point.show_coordinates === true)) add("geometry:point-coordinates", `${path}/points`);
+      if (parts("points").some((point) => point.crossing !== undefined) || parts("arcs").some((arc) => arc.through !== undefined)) {
+        add("geometry:constructions", path);
+      }
     }
     if (Array.isArray(value.highlights) && value.highlights.some((highlight) => (highlight as { shown?: unknown }).shown === "when_emphasized")) add("scene3d:latent-highlights", path);
     if (Array.isArray(value.objects) && value.objects.some((object) => object.face_targets === true)) add("scene3d:face-targets", path);

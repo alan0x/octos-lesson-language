@@ -184,6 +184,54 @@ export const FIGURE_CHECK_CASES: FigureExample[] = [
       circles: [{ center: "O", radius: 0.8, appears: { number: "n1", from: 1 } }],
     },
   },
+  // Amendment 2: constructions the player computes as the parts they read move.
+  {
+    id: "check-turning-crossings", labels: { n1: "turn" }, language: "en-US", kind: "check: crossings that move (amendment 2)",
+    prompt: "(Browser check only.) A line turning about M crosses two parallels at P and Q; the angles at P and Q stay equal; turned flat it meets neither.",
+    moves: "The line turns; P and Q follow it.",
+    steps: [{ n1: 120 }, { n1: 0 }, { n1: 70 }],
+    figure: {
+      title: "Turning line", frame: "plain",
+      numbers: [{ name: "n1", initial: 50, min: 0, max: 150 }],
+      points: [
+        { name: "A", x: -4, y: 1 }, { name: "B", x: 4, y: 1 }, { name: "C", x: -4, y: -1 }, { name: "D", x: 4, y: -1 },
+        { name: "M", x: 0, y: 0, hidden: true }, { name: "T", from: "M", distance: 3, angle: "n1", hidden: true },
+        { name: "P", crossing: { lines: [["A", "B"], ["M", "T"]] } }, { name: "Q", crossing: { lines: [["C", "D"], ["M", "T"]] } },
+      ],
+      segments: [{ from: "A", to: "B", kind: "line" }, { from: "C", to: "D", kind: "line" }, { from: "Q", to: "P", kind: "line" }],
+      angles: [{ at: "P", from: "B", to: "T", show: "size" }, { at: "Q", from: "D", to: "P", show: "size" }],
+    },
+  },
+  {
+    id: "check-compass-opening", labels: { n1: "opening" }, language: "en-US", kind: "check: a compass whose opening is a slider (amendment 2)",
+    prompt: "(Browser check only.) Arcs about A and B of the same radius cross at C and D; under half of AB they do not meet.",
+    moves: "The compass opens and closes; C and D follow it.",
+    steps: [{ n1: 5 }, { n1: 2 }, { n1: 4 }],
+    figure: {
+      title: "Compass", frame: "plain",
+      numbers: [{ name: "n1", initial: 4, min: 2, max: 5 }],
+      points: [
+        { name: "A", x: -3, y: 0 }, { name: "B", x: 3, y: 0 },
+        { name: "C", crossing: { circles: [{ center: "A", radius: "n1" }, { center: "B", radius: "n1" }], side: "left" } },
+        { name: "D", crossing: { circles: [{ center: "A", radius: "n1" }, { center: "B", radius: "n1" }], side: "right" } },
+      ],
+      arcs: [{ center: "A", radius: "n1", from: -70, to: 70 }, { center: "B", radius: "n1", from: 110, to: 250 }],
+      segments: [{ from: "A", to: "B" }, { from: "A", to: "C", show_length: true }, { from: "B", to: "C", show_length: true }, { from: "C", to: "D", kind: "line", dashed: true }],
+    },
+  },
+  {
+    id: "check-arc-through-moving", labels: { n1: "half the central angle" }, language: "en-US", kind: "check: an arc through a moving point (amendment 2)",
+    prompt: "(Browser check only.) An arc about O through A and B, where B turns round the circle: the arc follows B.",
+    moves: "B turns; the arc from A to B follows it.",
+    steps: [{ n1: 70 }, { n1: 20 }],
+    figure: {
+      title: "Arc through B", frame: "plain",
+      numbers: [{ name: "n1", initial: 40, min: 10, max: 80 }],
+      points: [{ name: "O", x: 0, y: 0 }, { name: "A", x: 4, y: 0 }, { name: "B", from: "O", distance: 4, angle: "2*n1" }],
+      segments: [{ from: "O", to: "A" }, { from: "O", to: "B" }],
+      arcs: [{ center: "O", through: ["A", "B"] }],
+    },
+  },
 ];
 
 export const figurePlace = { relation: "new_region" } as const;

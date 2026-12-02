@@ -390,14 +390,64 @@ export function isPlainTextMathContent(content: Record<string, any>): boolean {
 }
 
 export function mathDisplayLines(source: string): string[] {
-  const parts = source
-    .split(/\s*(?:=>|⟹|⇒|\\Rightarrow|\\Longrightarrow|\\implies)\s*/)
-    .map((part) => part.trim())
-    .filter(Boolean);
+  const parts = topLevelImplicationParts(source).map((part) => part.trim()).filter(Boolean);
   if (parts.length < 2 || (parts.length === 2 && source.length < 52)) {
     return [source];
   }
   return [parts[0]!, ...parts.slice(1).map((part) => `\\Rightarrow ${part}`)];
+}
+
+const IMPLICATION_ARROWS = ["=>", "⟹", "⇒", "\\Rightarrow", "\\Longrightarrow", "\\implies"] as const;
+
+/**
+ * The formula cut at its implication arrows, only where the formula is at its top level: an arrow inside braces, an
+ * environment (\begin{aligned} … \end{aligned}) or \left … \right belongs to that part, which a cut would leave
+ * unclosed for KaTeX to show in red (the figure's paid run 2, FIG-07: an aligned proof with \implies on each line).
+ */
+/** KaTeX's commands with an optional argument in brackets: \sqrt[3]{x}, and the labelled arrows (\xrightarrow[below]{above}). */
+const OPTIONAL_ARGUMENT_COMMANDS = /^(?:sqrt|x(?:[lL]eft|[rR]ight|hook|mapsto|twohead|longequal|tofrom)[A-Za-z]*)$/u;
+
+function topLevelImplicationParts(source: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  // The optional argument of a command that takes one ([…] after \sqrt or a labelled arrow's name, spaces allowed:
+  // \xrightarrow [p \implies q]{…}) holds its arrows too (Codex review of #140); a bracket anywhere else, after \in
+  // included, is the formula's own text (an interval [0, 1)).
+  let optional = 0;
+  let start = 0;
+  let index = 0;
+  while (index < source.length) {
+    const rest = source.slice(index);
+    const command = /^\\([A-Za-z]+)/u.exec(rest)?.[1];
+    if (depth === 0) {
+      // A command arrow ends at its name (\Rightarrowtail is not one); => in <=> or ==> is not one either (review of #140).
+      const arrow = IMPLICATION_ARROWS.find((each) => rest.startsWith(each)
+        && !(each.startsWith("\\") && /^[A-Za-z]/u.test(rest.slice(each.length)))
+        && !(each === "=>" && /[<=]$/u.test(source.slice(0, index))));
+      if (arrow) {
+        parts.push(source.slice(start, index));
+        index += arrow.length;
+        start = index;
+        continue;
+      }
+    }
+    if (command === "begin" || command === "left") { depth += 1; index += command.length + 1; continue; }
+    if (command === "end" || command === "right") { depth = Math.max(0, depth - 1); index += command.length + 1; continue; }
+    if (command) {
+      index += command.length + 1;
+      const opening = /^\s*\[/u.exec(source.slice(index));
+      if (opening && OPTIONAL_ARGUMENT_COMMANDS.test(command)) { depth += 1; optional += 1; index += opening[0].length; }
+      continue;
+    }
+    if (rest[0] === "]" && optional > 0) { depth = Math.max(0, depth - 1); optional -= 1; index += 1; continue; }
+    // An escaped character (\{, \}, a \\ line break) is the formula's own text, never a brace.
+    if (rest.startsWith("\\")) { index += 2; continue; }
+    if (rest[0] === "{") depth += 1;
+    else if (rest[0] === "}") depth = Math.max(0, depth - 1);
+    index += 1;
+  }
+  parts.push(source.slice(start));
+  return parts;
 }
 
 export function fitMathScale(contentWidth: number, availableWidth: number): number {
@@ -1291,6 +1341,9 @@ function drawGeometry(parent: HTMLElement, node: Record<string, any>, width = 40
   for (const point of Array.isArray(content.points) ? content.points : []) {
     const x = Number(point.x);
     const y = Number(point.y);
+    // A crossing with no place (two lines turned parallel, decision 0030 amendment 2) takes its parts with it. Any other
+    // point a binding leaves undefined hides only its dot, as before (review of #140: older lessons draw unchanged).
+    if (point.binding_undefined === true && point.crossing !== undefined) continue;
     if (point.id && Number.isFinite(x) && Number.isFinite(y)) points.set(text(point.id), { ...point, x, y });
   }
 
@@ -1408,7 +1461,7 @@ function drawGeometry(parent: HTMLElement, node: Record<string, any>, width = 40
   }
 
   for (const arc of Array.isArray(content.arcs) ? content.arcs : []) {
-    if (arc.appears_hidden === true) continue;
+    if (arc.appears_hidden === true || (arc.binding_undefined === true && arc.through !== undefined)) continue;
     const center = points.get(text(arc.center));
     const radius = Number(arc.radius);
     const startAngle = Number(arc.start_angle);
