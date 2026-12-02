@@ -1505,6 +1505,13 @@ function validateGeometryContent(
   const pointAliases = new Set<string>();
   content.points.forEach((point, index: number) => {
     const pointPath = `${path}/content/points/${index}`;
+    // Checked here, not only by the schema: a revision's content is not schema-checked (review of #139, rounds 1 and 2).
+    if (point && typeof point === "object") {
+      const record = point as JsonObject;
+      if (record.show_coordinates !== undefined && record.show_coordinates !== true) fail("OLL_INVALID_OPERATION_PAYLOAD", `${pointPath}/show_coordinates`, "show_coordinates must be true");
+      if (record.label !== undefined && typeof record.label !== "string") fail("OLL_INVALID_OPERATION_PAYLOAD", `${pointPath}/label`, "A point's label is text");
+      if (record.visible !== undefined && typeof record.visible !== "boolean") fail("OLL_INVALID_OPERATION_PAYLOAD", `${pointPath}/visible`, "A point's visible is true or false");
+    }
     requireObject(point, pointPath);
     requireAlias(point.as, `${pointPath}/as`);
     pointAliases.add(point.as);
@@ -2143,9 +2150,8 @@ function validateActionPayload(action: AuthoringAction, path: string): void {
   } else if (action.do === "revise") {
     requireString(action.target, `${path}/target`);
     requireObject(action.content, `${path}/content`);
-    if (action.content.bindings !== undefined) {
-      fail("OLL_INVALID_BINDING", `${path}/content/bindings`, "Authoring bindings must be declared when a geometry or plot node is created");
-    }
+    // A revised geometry card may carry bindings (decision 0030 amendment 1); every other kind's are refused where the
+    // target's kind is known.
     requireString(action.reason, `${path}/reason`);
   } else if (action.do === "emphasize") {
     requireString(action.target, `${path}/target`);
@@ -2277,6 +2283,18 @@ export function validateAuthoringLesson(document: AuthoringLesson, resourceConte
   // Number lines of this lesson, so a revision is checked by the same rules (decision 0013).
   const numberLineNodes = new Set<string>();
   const fractionModelNodes = new Set<string>();
+  // Geometry cards as written, so a revision is checked as the card it replaces (decision 0030 amendment 1).
+  const geometryWrites = new Map<string, WriteAction>();
+  /** A geometry point the learner turns by drag makes its variable's "geometry_point" control available. */
+  const registerGeometryPointControls = (action: WriteAction) => {
+    for (const point of Array.isArray(action.content.points) ? action.content.points : []) {
+      const interaction = point?.interaction;
+      if (interaction?.kind !== "angle_control" || typeof interaction.variable !== "string") continue;
+      const controls = availableStudentControls.get(interaction.variable) ?? new Set<string>();
+      controls.add("geometry_point");
+      availableStudentControls.set(interaction.variable, controls);
+    }
+  };
   /** Cards the learner (or a demonstration) taps, by alias, each with its kind and content as written. */
   const tapCards = new Map<string, LessonTapCard>();
   /** Cards shown by a demonstration field, wherever written, so a beat before the card is checked too. */
@@ -2462,14 +2480,9 @@ export function validateAuthoringLesson(document: AuthoringLesson, resourceConte
               zoom: camera.zoom as number,
             });
           }
-          if (action.kind === "geometry" && Array.isArray(action.content.points)) {
-            for (const point of action.content.points) {
-              const interaction = point?.interaction;
-              if (interaction?.kind !== "angle_control" || typeof interaction.variable !== "string") continue;
-              const controls = availableStudentControls.get(interaction.variable) ?? new Set<string>();
-              controls.add("geometry_point");
-              availableStudentControls.set(interaction.variable, controls);
-            }
+          if (action.kind === "geometry") {
+            geometryWrites.set(action.as, action);
+            registerGeometryPointControls(action);
           }
           validateValueBindings(action, actionPath, lessonVariables);
           if (tapCard?.demonstration) requirePlainCardBindings(tapCard, action.content, actionPath);
@@ -2556,6 +2569,17 @@ export function validateAuthoringLesson(document: AuthoringLesson, resourceConte
             fail("OLL_INVALID_REFERENCE", `${actionPath}/target`, "External board references are read-only");
           }
           requireVisible(action.target, `${actionPath}/target`);
+          const geometryWrite = geometryWrites.get(resolved.alias);
+          if (geometryWrite) {
+            // Decision 0030 amendment 1: a figure revised by a later section (parts added as the narration reaches them)
+            // carries its bindings, checked as when it was written, so its sliders keep driving every part.
+            const revised = { ...geometryWrite, content: action.content } as WriteAction;
+            validateGeometryContent(revised, actionPath, lessonVariables);
+            registerGeometryPointControls(revised);
+            validateValueBindings(revised, actionPath, lessonVariables);
+          } else if (action.content.bindings !== undefined) {
+            fail("OLL_INVALID_BINDING", `${actionPath}/content/bindings`, "Authoring bindings must be declared when a plot or other card is created; only a geometry card is revised with its bindings");
+          }
           if (inkNodes.has(resolved.alias)) {
             // Erasing and rewriting shows a newer snapshot of the same ink.
             validateInkResource({ do: "write", as: resolved.alias, kind: "ink", role: "ink", content: action.content, place: { relation: inkNodes.get(resolved.alias)! } } as WriteAction, actionPath, resourceContext);
