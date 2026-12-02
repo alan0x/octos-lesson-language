@@ -115,3 +115,27 @@ test("amendment 1: crossings and arcs through points refuse what cannot be drawn
   assert.throws(() => buildFigure({ as: "f", role: "main_visual", place: figurePlace, frame: "plain", numbers: [{ name: "n1", initial: 0, min: -1, max: 1 }],
     points: [{ name: "A", x: "n1", y: 0 }, { name: "B", x: 3, y: 0 }, { name: "P", x: 0, y: 2 }, { name: "Q", x: 1, y: 3 }, { name: "C", crossing: { lines: [["A", "B"], ["P", "Q"]] } }] }), /fixed point/u);
 });
+
+test("review of #139: a revised plain figure keeps its frame, and crossings refuse malformed input by its path", () => {
+  const first = buildFigure({ as: "f", role: "main_visual", place: figurePlace, ...base });
+  const firstAxes = (first.actions[0] as any).content.axes;
+  // The same figure with a point inside the old frame: the frame does not move.
+  const inside = buildFigure({ as: "f", role: "main_visual", place: figurePlace, ...base, points: [...base.points, { name: "E", x: 0.5, y: 0.5 }],
+    keep_axes: { x: firstAxes.x, y: firstAxes.y } });
+  assert.deepEqual([(inside.actions[0] as any).content.axes.x.min, (inside.actions[0] as any).content.axes.x.max, (inside.actions[0] as any).content.axes.y.min, (inside.actions[0] as any).content.axes.y.max],
+    [firstAxes.x.min, firstAxes.x.max, firstAxes.y.min, firstAxes.y.max]);
+  // A point past it grows the frame only on that side.
+  const outside = buildFigure({ as: "f", role: "main_visual", place: figurePlace, ...base, points: [...base.points, { name: "E", x: 0, y: -6 }],
+    keep_axes: { x: firstAxes.x, y: firstAxes.y } });
+  const grown = (outside.actions[0] as any).content.axes;
+  assert.equal(grown.y.max, firstAxes.y.max);
+  assert.ok(grown.y.min < -6);
+  const build = (crossing: any, extra: any[] = []) => () => buildFigure({ as: "f", role: "main_visual", place: figurePlace, frame: "plain",
+    points: [{ name: "A", x: -3, y: 0 }, { name: "B", from: "A", distance: 6, angle: 0 }, ...extra, { name: "C", crossing }] });
+  assert.throws(build({ circles: [{ center: "A", radius: 4 }, null] }), /circles\[1\]: a circle is a center and a radius/u);
+  assert.throws(build({ lines: [["A", "A"], ["A", "B"]] }), /two different points/u);
+  assert.throws(build({ circles: [{ center: "A", radius: 4 }, { center: "B", radius: 4 }], lines: [["A", "B"], ["A", "B"]] }), /not both/u);
+  assert.throws(build({ lines: [["A", "B"], ["A", "B"]], side: "left" }), /side/u);
+  // B is fixed though given by a distance and an angle: a crossing of circles about it is computed.
+  assert.doesNotThrow(build({ circles: [{ center: "A", radius: 4 }, { center: "B", radius: 4 }], side: "left" }));
+});

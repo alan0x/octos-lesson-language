@@ -43,7 +43,7 @@ test("a ray runs on past its second point and a line past both, beyond the frame
 
 test("amendment 1: a point's coordinates are written from where it is now, to one decimal place", async () => {
   const { formatGeometryCoordinates } = await import("../src/board-view.js");
-  assert.equal(formatGeometryCoordinates(-1.0000000001, 1), "(-1, 1)");
+  assert.equal(formatGeometryCoordinates(-1.0000000001, 1), "(\u22121, 1)");
   assert.equal(formatGeometryCoordinates(0.66, 1.34), "(0.7, 1.3)");
   assert.equal(formatGeometryCoordinates(-0.01, 4), "(0, 4)");
 });

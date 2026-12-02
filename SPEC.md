@@ -657,7 +657,7 @@ Authoring `target` 使用同一节点内的 `fragmentAlias.property`。Normalize
 | Plot | point | `x`, `y` |
 | Plot | guide | `value` |
 
-Reducer 在创建节点时用当前变量值计算全部 binding。当前 Authoring Profile 不允许 `revise` 新增或替换 binding；需要不同关系时应创建新的 Geometry/Plot 节点，直到修订合同被单独定义。变量更新必须从同一份变量映射重新计算所有含 binding 的节点；不得只更新当前可见节点。视觉插值不进入 Semantic BoardState。
+Reducer 在创建节点时用当前变量值计算全部 binding。`revise` 一般不新增或替换 binding；例外是 geometry 节点（决定 0030 修订 1，播放器 0.22.0，能力 `geometry:revised-bindings`）：修订带着整张图的 binding，按写入时一样检查，后面的节加上部件时滑杆仍带动每个部件。Plot 等其他节点需要不同关系时应创建新节点。变量更新必须从同一份变量映射重新计算所有含 binding 的节点；不得只更新当前可见节点。视觉插值不进入 Semantic BoardState。
 
 #### 学生直接拖动几何点
 
@@ -687,6 +687,11 @@ Reducer 在创建节点时用当前变量值计算全部 binding。当前 Author
 - 线段的 `extend`：`ray` 从 `from` 经过 `to` 一直画到图的边，`line` 两头都画到边。射线和直线不能 `show_length`。能力 `geometry:extended-segments`。
 
 图上写出的长度和角度都由播放器从图形本身算出，作者不写数值。
+
+**修订 1（决定 0030 修订 1，播放器 0.22.0）。**
+
+- 点的 `show_coordinates: true`：播放器按点现在的位置在名字后写出坐标（一位小数，负号用 −，如 A′(−1, 1)）。能力 `geometry:point-coordinates`。
+- geometry 卡片的 `revise` 可以带 binding（见上）：修订换上整张图，连同它的 binding。能力 `geometry:revised-bindings`。修订里的部件名按位置给出，所以修订只在后面加部件，不在中间插入，已有的名字才指向原来的部件。
 
 ### 9.2 `board.revise`
 

@@ -64,6 +64,11 @@ export interface FigureInput {
   x?: FigureAxis;
   y?: FigureAxis;
   length_unit?: string;
+  /**
+   * A revision's frame (amendment 1, review of #139): the axes the figure was drawn with. A plain figure keeps them and
+   * grows only where a new part reaches past them, so parts already on the board do not move.
+   */
+  keep_axes?: { x: { min: number; max: number }; y: { min: number; max: number } };
   numbers?: FigureLessonNumber[];
   points: FigurePoint[];
   segments?: FigureSegment[];
@@ -133,8 +138,12 @@ export function buildFigure(input: FigureInput): BuiltFigure {
     return { x: numeral(evaluateMathExpression(point.x, {})), y: numeral(evaluateMathExpression(point.y, {})) };
   };
   const degreeNumbers = new Set<string>();
-  /** A fixed point's coordinates as numbers. */
-  const fixedAt = (name: string, at: string): [number, number] => { const p = fixed(name, at); return [Number(p.x), Number(p.y)]; };
+  /** A fixed point's coordinates as numbers: any point no lesson number moves (review of #139: not only one given by x and y). */
+  const fixedAt = (name: string, at: string): [number, number] => {
+    const point = pointByName(name, at);
+    if (!point.constant) throw new FigureError(at, `'${name}' moves with a lesson number: a crossing or an arc through points is of fixed points`);
+    return [evaluateMathExpression(point.x, {}), evaluateMathExpression(point.y, {})];
+  };
   /** A number that no lesson number changes. */
   const constantValue = (raw: FigureValue, at: string): number => {
     const expression = value(raw, at);
@@ -143,8 +152,13 @@ export function buildFigure(input: FigureInput): BuiltFigure {
   };
   /** Amendment 1: where two fixed circles, or two fixed lines, cross. */
   const crossingPoint = (crossing: FigureCrossing, at: string): [number, number] => {
+    if (crossing?.circles !== undefined && crossing?.lines !== undefined) throw new FigureError(at, "a crossing of circles or of lines, not both");
+    if (crossing?.circles === undefined && crossing?.side !== undefined) throw new FigureError(`${at}.side`, "a side chooses between two circles' crossings");
     if (crossing?.circles !== undefined) {
       if (!Array.isArray(crossing.circles) || crossing.circles.length !== 2) throw new FigureError(`${at}.circles`, "two circles, each a center and a radius");
+      crossing.circles.forEach((circle, k) => {
+        if (!circle || typeof circle !== "object" || typeof circle.center !== "string" || circle.radius === undefined) throw new FigureError(`${at}.circles[${k}]`, "a circle is a center and a radius");
+      });
       const [[c1x, c1y], [c2x, c2y]] = crossing.circles.map((circle, k) => fixedAt(circle.center, `${at}.circles[${k}].center`));
       const [r1, r2] = crossing.circles.map((circle, k) => constantValue(circle.radius, `${at}.circles[${k}].radius`));
       const d = Math.hypot(c2x - c1x, c2y - c1y);
@@ -163,6 +177,9 @@ export function buildFigure(input: FigureInput): BuiltFigure {
         throw new FigureError(`${at}.lines`, "two lines, each through two points");
       }
       const [[p1, p2], [p3, p4]] = crossing.lines.map((line, k) => line.map((name, j) => fixedAt(name, `${at}.lines[${k}][${j}]`)));
+      [[p1, p2], [p3, p4]].forEach(([a, b], k) => {
+        if (Math.hypot(b![0] - a![0], b![1] - a![1]) < 1e-12) throw new FigureError(`${at}.lines[${k}]`, "a line is through two different points");
+      });
       const [d1x, d1y, d2x, d2y] = [p2![0] - p1![0], p2![1] - p1![1], p4![0] - p3![0], p4![1] - p3![1]];
       const det = d1x * d2y - d1y * d2x;
       if (Math.abs(det) < 1e-12) throw new FigureError(`${at}.lines`, "the two lines are parallel");
@@ -392,8 +409,7 @@ export function buildFigure(input: FigureInput): BuiltFigure {
   });
   if (bindings.length > 64) throw new FigureError("points", "the figure moves too many parts");
 
-  const axes = input.frame === "plain" ? plainAxes(resolved, reaches, frameCombos(numbers))
-    : planeAxes(input.x, input.y);
+  const axes = input.frame === "plain" ? plainAxes(resolved, reaches, frameCombos(numbers), input.keep_axes) : planeAxes(input.x, input.y);
   const geometry: Record<string, unknown> = {
     ...(input.title ? { title: input.title } : {}),
     ...(input.frame === "coordinates" ? {} : { frame: input.frame }),
@@ -483,6 +499,7 @@ function plainAxes(
   resolved: Map<string, Resolved>,
   reaches: readonly Reach[],
   combos: ReadonlyArray<Record<string, number>>,
+  keep?: FigureInput["keep_axes"],
 ): Record<string, unknown> {
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
   const take = (x: number, y: number, reach = 0) => {
@@ -504,9 +521,13 @@ function plainAxes(
   }
   const span = Math.max(maxX - minX, maxY - minY, 1);
   const pad = span * .15;
+  // A revision keeps the frame it was drawn with (review of #139): a side moves out only where the figure itself reaches
+  // past it, so the parts already on the board stay where they are unless the new ones need the room.
+  const side = (reach: number, padded: number, kept: number | undefined, low: boolean) =>
+    kept === undefined ? padded : low ? (reach < kept ? Math.min(kept, padded) : kept) : (reach > kept ? Math.max(kept, padded) : kept);
   return {
-    x: { min: round12(minX - pad), max: round12(maxX + pad) },
-    y: { min: round12(minY - pad), max: round12(maxY + pad) },
+    x: { min: round12(side(minX, minX - pad, keep?.x.min, true)), max: round12(side(maxX, maxX + pad, keep?.x.max, false)) },
+    y: { min: round12(side(minY, minY - pad, keep?.y.min, true)), max: round12(side(maxY, maxY + pad, keep?.y.max, false)) },
     equal_scale: true,
   };
 }

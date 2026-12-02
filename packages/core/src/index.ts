@@ -1505,6 +1505,10 @@ function validateGeometryContent(
   const pointAliases = new Set<string>();
   content.points.forEach((point, index: number) => {
     const pointPath = `${path}/content/points/${index}`;
+    // Checked here, not only by the schema: a revision's content is not schema-checked (review of #139).
+    if (point && typeof point === "object" && (point as JsonObject).show_coordinates !== undefined && (point as JsonObject).show_coordinates !== true) {
+      fail("OLL_INVALID_OPERATION_PAYLOAD", `${pointPath}/show_coordinates`, "show_coordinates must be true");
+    }
     requireObject(point, pointPath);
     requireAlias(point.as, `${pointPath}/as`);
     pointAliases.add(point.as);

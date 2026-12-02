@@ -1120,7 +1120,8 @@ export function formatGeometryLength(value: number): string {
 
 /** A point's coordinates as the player writes them, to one decimal place: (-1, 1), (0.7, 1.3). */
 export function formatGeometryCoordinates(x: number, y: number): string {
-  const one = (value: number) => { const rounded = Number(value.toFixed(1)); return String(Object.is(rounded, -0) ? 0 : rounded); };
+  // A true minus sign (U+2212), as decision 0030 amendment 1 writes A′(−1, 1).
+  const one = (value: number) => { const rounded = Number(value.toFixed(1)); return String(Object.is(rounded, -0) ? 0 : rounded).replace("-", "\u2212"); };
   return `(${one(x)}, ${one(y)})`;
 }
 
