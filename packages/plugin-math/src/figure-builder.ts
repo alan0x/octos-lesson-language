@@ -223,6 +223,31 @@ export function buildFigure(input: FigureInput): BuiltFigure {
     throw new FigureError(at, "a crossing of two circles or of two lines");
   };
   /**
+   * An arc through two points runs the short way from the first to the second, so it would jump to the other side of its
+   * centre where the points pass half a circle apart: refused wherever a lesson number's range takes them there (review
+   * of Coach #230: B turning past 180° from A flipped the arc from above O to below it). Each number is swept over its
+   * range, 96 steps, at each combination of the others' ends and starts.
+   */
+  const holdsItsSide = (center: Resolved, [first, second]: [Resolved, Resolved], at: string) => {
+    const turnAt = (combo: Record<string, number>): number | undefined => {
+      const [c, a, b] = [placeAt(center, combo), placeAt(first, combo), placeAt(second, combo)];
+      if (!c || !a || !b) return undefined;
+      return ((Math.atan2(b[1] - c[1], b[0] - c[0]) - Math.atan2(a[1] - c[1], a[0] - c[0])) * 180 / Math.PI + 540) % 360 - 180;
+    };
+    numbers.forEach((number, index) => {
+      for (const rest of combinations(numbers.filter((_, other) => other !== index))) {
+        let before: number | undefined;
+        for (let step = 0; step <= 96; step += 1) {
+          const turn = turnAt({ ...rest, [number.name]: number.min + (number.max - number.min) * step / 96 });
+          if (turn !== undefined && before !== undefined && Math.abs(turn - before) > 180) {
+            throw new FigureError(at, `the two points pass half a circle apart as ${number.name} moves, where the arc would jump to the centre's other side: keep them less than 180° apart over its range`);
+          }
+          before = turn;
+        }
+      }
+    });
+  };
+  /**
    * Amendment 1: an arc through one or two points, as a compass draws it. The radius is the first point's distance from
    * the center; the arc runs the short way from one point to the other, 12° past each, or 25° each side of one. Computed
    * here when no lesson number moves the points; otherwise by the player as they move (amendment 2).
@@ -245,6 +270,7 @@ export function buildFigure(input: FigureInput): BuiltFigure {
       }
     }
     if ([center, ...through].some((point) => !point.constant)) {
+      if (through.length === 2) holdsItsSide(center, through as [Resolved, Resolved], `${path}.through`);
       const starts = [center, ...through].map((point) => placeAt(point, initial));
       const sweep = starts.every(Boolean) ? geometryArcThrough(starts[0]!, starts.slice(1) as Place[]) : undefined;
       if (!sweep) throw new FigureError(`${path}.through`, "the points have no place at the lesson numbers' starting values");
@@ -443,7 +469,9 @@ export function buildFigure(input: FigureInput): BuiltFigure {
     let radius: string;
     if (circle.through !== undefined && circle.radius === undefined) {
       const through = pointByName(circle.through, `${path}.through`);
-      if (center.source !== "coordinates" || through.source !== "coordinates") throw new FigureError(`${path}.through`, "a circle through a point needs its centre and that point given by coordinates");
+      if (center.source !== "coordinates" || through.source !== "coordinates") {
+        throw new FigureError(`${path}.through`, "a circle through a point needs its centre and that point given by coordinates (not a crossing, a distance and angle, or an image)");
+      }
       radius = `sqrt((${through.x}-${center.x})^2+(${through.y}-${center.y})^2)`;
     } else if (circle.radius !== undefined && circle.through === undefined) {
       radius = value(circle.radius, `${path}.radius`);

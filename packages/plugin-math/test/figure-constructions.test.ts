@@ -248,3 +248,21 @@ test("a later section adds the moving crossings by a revision (amendment 1): the
   board = setLessonVariables(board, { n1: 0 });
   assert.equal((Object.values(board.nodes).find((node: any) => node.kind === "geometry") as any).content.points.find((point: any) => point.label === "P").binding_undefined, true);
 });
+
+test("review of Coach #230: an arc through two points is refused where a lesson number takes them half a circle apart", () => {
+  const arc = (max: number): Figure => ({
+    frame: "plain", numbers: [{ name: "n1", initial: 60, min: 10, max }],
+    points: [{ name: "O", x: 0, y: 0 }, { name: "A", x: 4, y: 0 }, { name: "B", from: "O", distance: 4, angle: "2*n1" }],
+    arcs: [{ center: "O", through: ["A", "B"] }],
+  });
+  // B at 2·n1 passes 180° from A at n1 = 90: the short way from A to B would turn from above O to below it.
+  assert.throws(() => build(arc(170)), /arcs\[0\]\.through: the two points pass half a circle apart as n1 moves/u);
+  // Up to 2·89 = 178° they stay on one side: the arc follows B the whole way.
+  assert.doesNotThrow(() => build(arc(89)));
+  // A circle through a crossing says why it is refused.
+  assert.throws(() => build({
+    frame: "plain", numbers: [{ name: "n1", initial: 4, min: 3.5, max: 6 }],
+    points: [{ name: "A", x: -3, y: 0 }, { name: "B", x: 3, y: 0 }, { name: "C", crossing: { circles: [{ center: "A", radius: "n1" }, { center: "B", radius: "n1" }], side: "left" } }],
+    circles: [{ center: "A", through: "C" }],
+  }), /not a crossing/u);
+});
