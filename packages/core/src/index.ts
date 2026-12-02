@@ -1645,9 +1645,15 @@ function validateGeometryContent(
  * never bound. A crossing of circles carries its radii (`first_radius`, `second_radius`), which may be bound.
  */
 function validateGeometryConstructions(content: JsonObject, path: string): void {
-  const bindings = (Array.isArray(content.bindings) ? content.bindings : []) as JsonObject[];
-  const bound = new Set(bindings.map((binding) => String(binding.target)));
+  // Each binding is checked as an object later (validateValueBindings); here one that is not is not read (review of #140).
+  const bindings = (Array.isArray(content.bindings) ? content.bindings : []) as unknown[];
+  const asBinding = (binding: unknown): JsonObject | undefined =>
+    binding !== null && typeof binding === "object" && !Array.isArray(binding) ? binding as JsonObject : undefined;
+  const bound = new Set(bindings.flatMap((binding) => { const record = asBinding(binding); return record ? [String(record.target)] : []; }));
   const earlier = new Set<string>();
+  // The player places a crossing, so no drag turns about one: its centre would move with the number the drag sets, and
+  // vanish where the crossing has none (review of #140, round 2).
+  const crossings = new Set(((content.points as JsonObject[]).filter((point) => point && typeof point === "object" && point.crossing !== undefined)).map((point) => point.as));
   (content.points as JsonObject[]).forEach((point, index) => {
     const pointPath = `${path}/content/points/${index}`;
     const reference = (value: unknown, referencePath: string) => {
@@ -1685,7 +1691,8 @@ function validateGeometryConstructions(content: JsonObject, path: string): void 
           if (!(requireFiniteNumber(point[radius], `${pointPath}/${radius}`) > 0)) fail("OLL_INVALID_OPERATION_PAYLOAD", `${pointPath}/${radius}`, "A radius is above 0");
           // A binding's label writes its value as the part's label: a radius is not the point's name (review of #140).
           bindings.forEach((binding, bindingIndex) => {
-            if (binding.target === `${point.as}.${radius}` && binding.label !== undefined) {
+            const record = asBinding(binding);
+            if (record && record.target === `${point.as}.${radius}` && record.label !== undefined) {
               fail("OLL_INVALID_BINDING", `${path}/content/bindings/${bindingIndex}/label`, "A crossing's radius is not written as its label");
             }
           });
@@ -1696,6 +1703,10 @@ function validateGeometryConstructions(content: JsonObject, path: string): void 
       for (const axis of ["x", "y"]) {
         if (bound.has(`${point.as}.${axis}`)) fail("OLL_INVALID_BINDING", `${pointPath}/${axis}`, "A crossing's place is computed by the player, never bound");
       }
+    }
+    const interaction = point.interaction as JsonObject | undefined;
+    if (interaction && typeof interaction === "object" && crossings.has(interaction.center)) {
+      fail("OLL_INVALID_OPERATION_PAYLOAD", `${pointPath}/interaction/center`, "A drag does not turn about a crossing: the player places it");
     }
     earlier.add(point.as as string);
   });

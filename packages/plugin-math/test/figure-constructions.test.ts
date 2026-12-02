@@ -191,14 +191,30 @@ test("the geometry kind checks a construction as written: points before it, noth
     content.points[6].crossing = { circles: ["point-1", "point-2"], side: "left" }; content.points[6].first_radius = 5; content.points[6].second_radius = 5;
     content.bindings.push({ target: "point-7.first_radius", expression: "n1/10", label: { precision: 1 } });
   }, /not written as its label/u);
+  // Round 2: no drag turns about a crossing; a binding that is not an object is refused as OLL's own error, not a crash.
+  refused((content) => { content.points[5].interaction = { kind: "angle_control", variable: "n1", center: "point-7" }; }, /not turn about a crossing/u);
+  assert.throws(() => validateAuthoringLesson(document((content) => { content.bindings.unshift(null); })),
+    (error: { code?: string }) => typeof error.code === "string" && error.code.startsWith("OLL_"));
 });
 
-test("review of #140: a plain frame holds a crossing near the rest of the figure, not where a line turned nearly parallel sends it", () => {
+test("review of #140: a plain frame holds a crossing wherever its lines meet at 15° or more, not where they turn nearly parallel", () => {
   const axes = written(parallels).axes;
   // The parallels run from −4 to 4. Turned to 3.125° (the frame's samples step 150/48) P would be at x = 18.3, which
-  // fitted a frame of ±23.8. Within a quarter of the figure's span of the rest, P and Q reach x = ±cot 12.5° = ±4.51.
-  assert.ok(axes.x.max < 6 && axes.x.min > -6, `the frame: ${JSON.stringify(axes)}`);
-  assert.ok(axes.x.max > 4.51 && axes.x.min < -4.51, `the frame still holds the crossings near the parallels: ${JSON.stringify(axes)}`);
+  // fitted a frame of ±23.8. From 15° on P and Q stay within x = ±cot 15° = ±3.73, inside the parallels: the frame is
+  // the parallels and T (y from −1 to 3), a span of 8, with its 15% room.
+  close(axes.x.max, 4 + 8 * .15, "the frame's right side");
+  close(axes.x.min, -4 - 8 * .15, "the frame's left side");
+  // Round 2: a crossing of lines that never turn near parallel is held at every value, however far it goes: the
+  // orthocentre-like H, where a vertical through C meets the line from A through E, reaches y = −10.67 at both ends.
+  const orthocentre = written({
+    frame: "plain", numbers: [{ name: "n1", initial: 2, min: -4, max: 8 }],
+    points: [
+      { name: "A", x: 0, y: 0 }, { name: "B", x: 4, y: 0 }, { name: "C", x: "n1", y: 3 }, { name: "D", x: "n1", y: 0 },
+      { name: "E", x: 0.3, y: "(4-n1)/10" }, { name: "H", crossing: { lines: [["C", "D"], ["A", "E"]] } },
+    ],
+    segments: [{ from: "A", to: "B" }, { from: "C", to: "D" }],
+  }).axes;
+  assert.ok(orthocentre.y.min < -10.67, `H is held at both ends of n1: ${JSON.stringify(orthocentre)}`);
   // A crossing that stays near the rest is held at every value: a compass whose opening is a slider, without its arcs.
   const compass = written({
     frame: "plain", numbers: [{ name: "n1", initial: 4, min: 3, max: 6 }],
