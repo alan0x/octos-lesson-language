@@ -40,3 +40,10 @@ test("a ray runs on past its second point and a line past both, beyond the frame
   assert.ok(line.start.x < -5 && line.start.y < -4 && line.end.x > 5);
   assert.deepEqual(extendedSegmentEnds(from, from, "line", viewport), { start: from, end: from }, "no direction, nothing extended");
 });
+
+test("amendment 1: a point's coordinates are written from where it is now, to one decimal place", async () => {
+  const { formatGeometryCoordinates } = await import("../src/board-view.js");
+  assert.equal(formatGeometryCoordinates(-1.0000000001, 1), "(-1, 1)");
+  assert.equal(formatGeometryCoordinates(0.66, 1.34), "(0.7, 1.3)");
+  assert.equal(formatGeometryCoordinates(-0.01, 4), "(0, 4)");
+});

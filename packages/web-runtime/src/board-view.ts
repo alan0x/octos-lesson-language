@@ -1118,6 +1118,12 @@ export function formatGeometryLength(value: number): string {
   return String(Object.is(rounded, -0) ? 0 : rounded);
 }
 
+/** A point's coordinates as the player writes them, to one decimal place: (-1, 1), (0.7, 1.3). */
+export function formatGeometryCoordinates(x: number, y: number): string {
+  const one = (value: number) => { const rounded = Number(value.toFixed(1)); return String(Object.is(rounded, -0) ? 0 : rounded); };
+  return `(${one(x)}, ${one(y)})`;
+}
+
 /** An angle's size in degrees, to one decimal place (37.5°); the square mark is drawn from this rounded value. */
 export function roundedAngleDegrees(radians: number): number {
   return Number((Math.abs(radians) * 180 / Math.PI).toFixed(1));
@@ -1455,7 +1461,12 @@ function drawGeometry(parent: HTMLElement, node: Record<string, any>, width = 40
     }
     applyEmphasisClass(dot, latestEmphasis(node, text(point.id)));
     svg.append(dot);
-    if (point.label) appendGeometryLabel(svg, point.label, x + 7, y - 7);
+    // Decision 0030 amendment 1: a point's coordinates are written by the player from where it is now, so they follow it.
+    const pointLabel = point.show_coordinates === true ? `${point.label ? text(point.label) : ""}${formatGeometryCoordinates(point.x, point.y)}` : point.label;
+    if (pointLabel) {
+      const labelElement = appendGeometryLabelElement(svg, pointLabel, x + 7, y - 7);
+      if (point.show_coordinates === true) { labelElement.classList.add("geometry-measure"); labelElement.dataset.measure = "coordinates"; labelElement.dataset.for = text(point.id); }
+    }
   }
   parent.append(svg);
   if (measurements.length) {

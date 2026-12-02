@@ -26,11 +26,21 @@ export type FigureValue = number | string;
 export interface FigureLessonNumber { name: string; initial: number; min: number; max: number }
 /** The part is shown once the lesson number reaches `from`. */
 export interface FigureAppears { number: string; from: number }
-interface PointCommon { name: string; label?: string; hidden?: boolean; appears?: FigureAppears }
+interface PointCommon { name: string; label?: string; hidden?: boolean; show_coordinates?: boolean; appears?: FigureAppears }
 export type FigurePoint =
   | (PointCommon & { x: FigureValue; y: FigureValue })
   | (PointCommon & { from: string; distance: FigureValue; angle: FigureValue })
-  | (PointCommon & { image_of: string; move: FigureMove });
+  | (PointCommon & { image_of: string; move: FigureMove })
+  | (PointCommon & { crossing: FigureCrossing });
+/**
+ * Where two fixed parts cross, computed here (amendment 1): two circles (compass marks), the point on the `side` of the
+ * line from the first centre to the second ("left" is counter-clockwise from it); or two lines, each through two points.
+ */
+export interface FigureCrossing {
+  circles?: [{ center: string; radius: FigureValue }, { center: string; radius: FigureValue }];
+  side?: "left" | "right";
+  lines?: [[string, string], [string, string]];
+}
 export type FigureMove =
   | { slide: [FigureValue, FigureValue] }
   | { turn: FigureValue; about: string }
@@ -39,7 +49,8 @@ export type FigureMove =
 export interface FigureSegment { from: string; to: string; kind?: "segment" | "ray" | "line"; dashed?: boolean; show_length?: boolean; label?: string; appears?: FigureAppears }
 export interface FigurePolygon { corners: string[]; label?: string; appears?: FigureAppears }
 export interface FigureCircle { center: string; radius?: FigureValue; through?: string; label?: string; appears?: FigureAppears }
-export interface FigureArc { center: string; radius: FigureValue; from: FigureValue; to: FigureValue; label?: string; appears?: FigureAppears }
+/** An arc by its radius and its ends in degrees, or (amendment 1) through one or two fixed points: the radius and the ends are computed. */
+export interface FigureArc { center: string; radius?: FigureValue; from?: FigureValue; to?: FigureValue; through?: string[]; label?: string; appears?: FigureAppears }
 export interface FigureAngle { at: string; from: string; to: string; show: "mark" | "size"; label?: string; appears?: FigureAppears }
 export interface FigureAxis { min: number; max: number; label?: string }
 
@@ -122,6 +133,69 @@ export function buildFigure(input: FigureInput): BuiltFigure {
     return { x: numeral(evaluateMathExpression(point.x, {})), y: numeral(evaluateMathExpression(point.y, {})) };
   };
   const degreeNumbers = new Set<string>();
+  /** A fixed point's coordinates as numbers. */
+  const fixedAt = (name: string, at: string): [number, number] => { const p = fixed(name, at); return [Number(p.x), Number(p.y)]; };
+  /** A number that no lesson number changes. */
+  const constantValue = (raw: FigureValue, at: string): number => {
+    const expression = value(raw, at);
+    if (!isConstant(expression)) throw new FigureError(at, "a crossing or an arc through points is of fixed parts: no lesson number here");
+    return evaluateMathExpression(expression, {});
+  };
+  /** Amendment 1: where two fixed circles, or two fixed lines, cross. */
+  const crossingPoint = (crossing: FigureCrossing, at: string): [number, number] => {
+    if (crossing?.circles !== undefined) {
+      if (!Array.isArray(crossing.circles) || crossing.circles.length !== 2) throw new FigureError(`${at}.circles`, "two circles, each a center and a radius");
+      const [[c1x, c1y], [c2x, c2y]] = crossing.circles.map((circle, k) => fixedAt(circle.center, `${at}.circles[${k}].center`));
+      const [r1, r2] = crossing.circles.map((circle, k) => constantValue(circle.radius, `${at}.circles[${k}].radius`));
+      const d = Math.hypot(c2x - c1x, c2y - c1y);
+      if (!(d > 0) || !(r1! > 0) || !(r2! > 0)) throw new FigureError(`${at}.circles`, "two circles with different centers and radii above 0");
+      const a = (r1! * r1! - r2! * r2! + d * d) / (2 * d);
+      const h2 = r1! * r1! - a * a;
+      if (h2 < -1e-9 * Math.max(1, r1! * r1!)) throw new FigureError(`${at}.circles`, "the two circles do not meet");
+      const h = Math.sqrt(Math.max(0, h2));
+      const [ux, uy] = [(c2x - c1x) / d, (c2y - c1y) / d];
+      const sign = crossing.side === "right" ? -1 : 1;
+      if (crossing.side !== undefined && crossing.side !== "left" && crossing.side !== "right") throw new FigureError(`${at}.side`, "left or right");
+      return [c1x + a * ux - sign * h * uy, c1y + a * uy + sign * h * ux];
+    }
+    if (crossing?.lines !== undefined) {
+      if (!Array.isArray(crossing.lines) || crossing.lines.length !== 2 || crossing.lines.some((line) => !Array.isArray(line) || line.length !== 2)) {
+        throw new FigureError(`${at}.lines`, "two lines, each through two points");
+      }
+      const [[p1, p2], [p3, p4]] = crossing.lines.map((line, k) => line.map((name, j) => fixedAt(name, `${at}.lines[${k}][${j}]`)));
+      const [d1x, d1y, d2x, d2y] = [p2![0] - p1![0], p2![1] - p1![1], p4![0] - p3![0], p4![1] - p3![1]];
+      const det = d1x * d2y - d1y * d2x;
+      if (Math.abs(det) < 1e-12) throw new FigureError(`${at}.lines`, "the two lines are parallel");
+      const t = ((p3![0] - p1![0]) * d2y - (p3![1] - p1![1]) * d2x) / det;
+      return [p1![0] + t * d1x, p1![1] + t * d1y];
+    }
+    throw new FigureError(at, "a crossing of two circles or of two lines");
+  };
+  /**
+   * Amendment 1: an arc through one or two fixed points, as a compass draws it. The radius is the first point's distance
+   * from the center; the arc runs the short way from one point to the other, 12° past each, or 25° each side of one.
+   */
+  const arcThrough = (arc: FigureArc, path: string): { radius: string; start: string; end: string } => {
+    if (!Array.isArray(arc.through) || arc.through.length < 1 || arc.through.length > 2) throw new FigureError(`${path}.through`, "one or two points the arc passes through");
+    if (arc.radius !== undefined || arc.from !== undefined || arc.to !== undefined) throw new FigureError(`${path}.through`, "an arc through points takes no radius, from or to: they are computed");
+    const [cx, cy] = fixedAt(arc.center, `${path}.center`);
+    const ends = arc.through.map((name, k) => fixedAt(name, `${path}.through[${k}]`));
+    const radius = Math.hypot(ends[0]![0] - cx, ends[0]![1] - cy);
+    if (!(radius > 0)) throw new FigureError(`${path}.through`, "a point the arc passes through is not its center");
+    if (ends[1] && Math.abs(Math.hypot(ends[1][0] - cx, ends[1][1] - cy) - radius) > 1e-6 * Math.max(1, radius)) {
+      throw new FigureError(`${path}.through`, "the two points are not the same distance from the center");
+    }
+    const angle = ([x, y]: [number, number]) => Math.atan2(y - cy, x - cx) * 180 / Math.PI;
+    let low: number, high: number;
+    if (ends[1]) {
+      const first = angle(ends[0]!);
+      const turn = ((angle(ends[1]) - first + 540) % 360) - 180;
+      [low, high] = turn >= 0 ? [first - 12, first + turn + 12] : [first + turn - 12, first + 12];
+    } else {
+      [low, high] = [angle(ends[0]!) - 25, angle(ends[0]!) + 25];
+    }
+    return { radius: `(${numeral(radius)})`, start: radians(`(${numeral(low)})`), end: radians(`(${numeral(high)})`) };
+  };
   const geometryPoints: Array<Record<string, unknown>> = [];
   points.forEach((point, index) => {
     const path = `points[${index}]`;
@@ -187,8 +261,13 @@ export function buildFigure(input: FigureInput): BuiltFigure {
       } else {
         throw new FigureError(`${path}.move`, "a slide, turn, reflect or scale");
       }
+    } else if ("crossing" in point) {
+      source = "coordinates";
+      const [px, py] = crossingPoint(point.crossing, `${path}.crossing`);
+      x = `(${numeral(px)})`;
+      y = `(${numeral(py)})`;
     } else {
-      throw new FigureError(path, "a point is given by x and y, by from, distance and angle, or by image_of and move");
+      throw new FigureError(path, "a point is given by x and y, by from, distance and angle, by image_of and move, or by crossing");
     }
     const alias = `point-${index + 1}`;
     const entry: Resolved = { alias, source, x, y, constant: isConstant(x) && isConstant(y) };
@@ -197,6 +276,7 @@ export function buildFigure(input: FigureInput): BuiltFigure {
       as: alias,
       x: 0, y: 0, // replaced below at the lesson numbers' starting values
       ...(point.hidden ? { visible: false } : { label: point.label ?? point.name }),
+      ...(point.show_coordinates === true && !point.hidden ? { show_coordinates: true } : {}),
       ...appears(point.appears, `${path}.appears`),
       ...(interaction ? { interaction } : {}),
     });
@@ -280,12 +360,13 @@ export function buildFigure(input: FigureInput): BuiltFigure {
   const geometryArcs = arcs.map((arc, index) => {
     const path = `arcs[${index}]`;
     const alias = `arc-${index + 1}`;
-    const radius = value(arc.radius, `${path}.radius`);
+    const center = pointByName(arc.center, `${path}.center`);
+    const through = arc.through === undefined ? undefined : arcThrough(arc, path);
+    const radius = through ? through.radius : value(arc.radius as FigureValue, `${path}.radius`);
     for (const combo of sampleCombos) {
       if (!(evaluateMathExpression(radius, combo) > 0)) throw new FigureError(`${path}.radius`, "must stay above 0 over the lesson numbers' ranges");
     }
-    const center = pointByName(arc.center, `${path}.center`);
-    const [start, end] = [radians(value(arc.from, `${path}.from`)), radians(value(arc.to, `${path}.to`))];
+    const [start, end] = through ? [through.start, through.end] : [radians(value(arc.from as FigureValue, `${path}.from`)), radians(value(arc.to as FigureValue, `${path}.to`))];
     reaches.push({ center, radius, start, end });
     return {
       as: alias, center: center.alias,
