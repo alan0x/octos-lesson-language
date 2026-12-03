@@ -1250,7 +1250,21 @@ const geometryBoxesOverlap = (a: GeometryLabelBox, b: GeometryLabelBox): boolean
   Math.min(a.right, b.right) - Math.max(a.left, b.left) > .5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > .5;
 
 /** Whether the stretch from (x1, y1) to (x2, y2) passes through the box. */
-function lineCrossesGeometryBox(line: readonly [number, number, number, number], box: GeometryLabelBox): boolean {
+/** The part of a line inside a box (Liang-Barsky), or undefined when none of it is. */
+function clipGeometryLine(line: readonly [number, number, number, number], box: GeometryLabelBox): [number, number, number, number] | undefined {
+  const [x1, y1, x2, y2] = line;
+  const dx = x2 - x1, dy = y2 - y1;
+  let enter = 0, leave = 1;
+  for (const [step, room] of [[-dx, x1 - box.left], [dx, box.right - x1], [-dy, y1 - box.top], [dy, box.bottom - y1]] as const) {
+    if (step === 0) { if (room < 0) return undefined; continue; }
+    const at = room / step;
+    if (step < 0) enter = Math.max(enter, at); else leave = Math.min(leave, at);
+    if (enter > leave) return undefined;
+  }
+  return [x1 + enter * dx, y1 + enter * dy, x1 + leave * dx, y1 + leave * dy];
+}
+
+function lineCrossesGeometryBox(line: GeometryLabelLine, box: GeometryLabelBox): boolean {
   const [x1, y1, x2, y2] = line;
   let enter = 0, leave = 1;
   for (const [delta, low, high] of [[x2 - x1, box.left - x1, box.right - x1], [y2 - y1, box.top - y1, box.bottom - y1]] as const) {
@@ -1263,12 +1277,16 @@ function lineCrossesGeometryBox(line: readonly [number, number, number, number],
   return true;
 }
 
+/** A drawn line a label keeps off, in pixels: x1, y1, x2, y2, and for a chord of a curve, that curve's number. */
+export type GeometryLabelLine = readonly [number, number, number, number, number?];
+
 /**
  * Which of a label's spots it is written at. The first is its usual one, and it keeps that whenever the label covers
  * nothing there and is not cut off by the picture's edge. Otherwise it takes a spot inside the picture that covers the fewest labels and points already drawn;
  * among equals, the one fewest lines run through, then the earliest. `previous` is the spot it had when the figure was
  * last drawn. `clearOfLines` (an angle's name or size, which sits between the angle's arms) also counts a line through
- * the label as a reason to leave a spot.
+ * the label as a reason to leave a spot. A line's fifth number, when it has one, names the curve it is a chord of (a
+ * circle's or an arc's outline): the chords of one curve count as one line.
  *
  * "Covers" is judged on estimated boxes, a little wider than the text and with room for a number's decimal places, so
  * a label within a few pixels of another may move although the two did not touch as drawn.
@@ -1278,7 +1296,7 @@ export function chooseGeometryLabelSpot(
   spots: readonly GeometryLabelSpot[],
   taken: readonly GeometryLabelBox[],
   frame: { width: number; height: number },
-  lines: ReadonlyArray<readonly [number, number, number, number]> = [],
+  lines: ReadonlyArray<GeometryLabelLine> = [],
   previous?: number,
   clearOfLines = false,
 ): number {
@@ -1288,7 +1306,8 @@ export function chooseGeometryLabelSpot(
   // A line counts when it passes within 2 px of the text: a label resting on a line reads as struck through.
   const crossedAt = (box: GeometryLabelBox) => {
     const near = { left: box.left - 2, right: box.right + 2, top: box.top - 2, bottom: box.bottom + 2 };
-    return lines.filter((line) => lineCrossesGeometryBox(line, near)).length;
+    const crossing = lines.filter((line) => lineCrossesGeometryBox(line, near));
+    return crossing.filter((line) => line[4] === undefined).length + new Set(crossing.flatMap((line) => (line[4] === undefined ? [] : [line[4]]))).size;
   };
   const free = (index: number) => covered[index] === 0 && (!clearOfLines || crossedAt(boxes[index]!) === 0);
   // A label that moved stays where it moved to while that spot is free: it does not hop back and forth as a slider moves.
@@ -1407,7 +1426,7 @@ function drawGeometry(parent: HTMLElement, node: Record<string, any>, width = 40
   // Every label and point drawn so far, as boxes, and every line: a label whose usual spot would cover one of them is
   // written at another of its spots (chooseGeometryLabelSpot).
   const taken: GeometryLabelBox[] = [];
-  const lines: Array<readonly [number, number, number, number]> = [];
+  const lines: GeometryLabelLine[] = [];
   const writeLabel: GeometryLabelWriter = (key, value, spots, room, clearOfLines) => {
     const shown = text(value);
     // A part with no id has no spot to remember: its key would be shared with every other such part.
@@ -1453,6 +1472,43 @@ function drawGeometry(parent: HTMLElement, node: Record<string, any>, width = 40
       const next = corners[(index + 1) % corners.length];
       lines.push([viewport.mapX(corner.x), viewport.mapY(corner.y), viewport.mapX(next.x), viewport.mapY(next.y)]);
     });
+  }
+  // A circle's or an arc's outline is a line too, as short chords of one curve: a size written across a circle reads
+  // as struck through just as on a segment (after paid run 5: the angle sizes moved off the segments onto the circle).
+  // Only what is drawn counts: the part inside the plot (the outline is clipped to it), and no arc of no length.
+  const plot = { left: viewport.left, right: viewport.right, top: viewport.top, bottom: viewport.bottom };
+  const drawnLine = (x1: number, y1: number, x2: number, y2: number, curve?: number) => {
+    const inside = clipGeometryLine([x1, y1, x2, y2], plot);
+    if (inside) lines.push(curve === undefined ? inside : [...inside, curve]);
+  };
+  let curves = 0;
+  const outline = (center: { x: number; y: number }, radius: number, start: number, end: number) => {
+    // As the arc's path is drawn: from start towards end, at most once round.
+    const sweep = Math.max(-2 * Math.PI, Math.min(2 * Math.PI, end - start));
+    if (Math.abs(sweep) < 1e-9) return;
+    const curve = curves += 1;
+    // Chords short enough to stay within half a pixel of the outline, whatever the radius (at most 2,048 a turn).
+    const pixels = radius * viewport.scale;
+    const step = Math.max(Math.PI / 1024, Math.min(Math.PI / 12, 2 * Math.acos(Math.max(0, 1 - .5 / pixels))));
+    const chords = Math.max(2, Math.ceil(Math.abs(sweep) / step));
+    const at = (index: number) => { const angle = start + sweep * index / chords; return [viewport.mapX(center.x + Math.cos(angle) * radius), viewport.mapY(center.y + Math.sin(angle) * radius)] as const; };
+    for (let index = 0, from = at(0); index < chords; index += 1) { const to = at(index + 1); drawnLine(from[0], from[1], to[0], to[1], curve); from = to; }
+  };
+  for (const circle of Array.isArray(content.circles) ? content.circles : []) {
+    if (circle.appears_hidden === true) continue;
+    const center = points.get(text(circle.center)), radius = Number(circle.radius);
+    if (!center || !Number.isFinite(radius) || radius <= 0) continue;
+    outline(center as { x: number; y: number }, radius, 0, 2 * Math.PI);
+  }
+  for (const arc of Array.isArray(content.arcs) ? content.arcs : []) {
+    if (arc.appears_hidden === true || (arc.binding_undefined === true && arc.through !== undefined)) continue;
+    const center = points.get(text(arc.center)), radius = Number(arc.radius), start = Number(arc.start_angle), end = Number(arc.end_angle);
+    if (!center || ![radius, start, end].every(Number.isFinite) || radius <= 0) continue;
+    outline(center as { x: number; y: number }, radius, start, end);
+    // A filled sector also draws its two radii.
+    if (arc.filled) for (const angle of [start, end]) {
+      drawnLine(viewport.mapX(center.x), viewport.mapY(center.y), viewport.mapX(center.x + Math.cos(angle) * radius), viewport.mapY(center.y + Math.sin(angle) * radius));
+    }
   }
 
   const previousTickSteps = geometryTickSteps.get(parent);
