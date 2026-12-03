@@ -20,8 +20,10 @@ export const MATH_PLUGIN_MANIFEST = {
   // player's geometry features (0.21.0), not this plugin. 0.14.0: the figure's crossings, arcs through points and
   // coordinates that follow a point (0030 amendment 1); its lessons require the player's 0.22.0 features. 0.15.0: a
   // crossing and an arc through points that follow the parts a lesson number moves, computed by the player (0030
-  // amendment 2); such lessons require the player's 0.23.0 `geometry:constructions`.
-  version: "0.15.0",
+  // amendment 2); such lessons require the player's 0.23.0 `geometry:constructions`. 0.16.0: a point given from another
+  // that lies on a line or a circle and keeps its distance or its angle (0030 amendment 3); one that moves requires the
+  // player's 0.24.0 `geometry:line-circle-crossing` where a line meets a circle.
+  version: "0.16.0",
   // Every subject plugin depends on the shared tools (decision 0012).
   depends: { shared: "0.1.0" },
   ollCore: ">=0.10.0",

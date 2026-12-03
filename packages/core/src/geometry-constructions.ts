@@ -1,4 +1,4 @@
-// Decision 0030 amendment 2: the figure's constructions, computed from the points as they stand. The player computes a
+// Decision 0030 amendments 2 and 3: the figure's constructions, computed from the points as they stand. The player computes a
 // crossing and an arc through points each time the lesson numbers change (`evaluateGeometryConstructions`, called from
 // `evaluateContentBindings`), and the figure builder uses the same functions for the places it fits a frame to.
 
@@ -7,7 +7,9 @@ type JsonObject = Record<string, any>;
 /**
  * Decision 0030 amendment 2: the figure's crossings and arcs through points, from the points as they now stand, in order.
  * Two parallel lines, two circles that do not meet, or a point that has no place leave the crossing with no place, and an
- * arc through it with none: they are hidden (`binding_undefined`) until the lesson numbers bring them back.
+ * arc through it with none: they are hidden (`binding_undefined`) until the lesson numbers bring them back. Amendment 3
+ * adds where a line meets a circle (its radius in `first_radius`): none where the line misses it, or, on a ray, where
+ * the crossing lies behind the ray's start.
  */
 export function evaluateGeometryConstructions(content: JsonObject): void {
   const points = (Array.isArray(content.points) ? content.points : []) as JsonObject[];
@@ -30,7 +32,9 @@ export function evaluateGeometryConstructions(content: JsonObject): void {
       ? geometryLinesCrossing(crossing.lines.map(place))
       : Array.isArray(crossing.circles)
         ? geometryCirclesCrossing(crossing.circles.map(place), [Number(point.first_radius), Number(point.second_radius)], crossing.side === "right" ? "right" : "left")
-        : undefined;
+        : Array.isArray(crossing.line)
+          ? geometryLineCircleCrossing(crossing.line.map(place), place(crossing.circle), Number(point.first_radius), crossing.side === "back" ? "back" : "forward", crossing.ray === true)
+          : undefined;
     if (found) {
       [point.x, point.y] = [roundGeometry(found[0]), roundGeometry(found[1])];
       delete point.binding_undefined;
@@ -58,7 +62,7 @@ export function evaluateGeometryConstructions(content: JsonObject): void {
  */
 function isGeometryCrossing(point: unknown): point is JsonObject {
   const crossing = (point as JsonObject | null)?.crossing;
-  return Boolean(crossing && typeof crossing === "object" && (Array.isArray(crossing.lines) || Array.isArray(crossing.circles)));
+  return Boolean(crossing && typeof crossing === "object" && (Array.isArray(crossing.lines) || Array.isArray(crossing.circles) || Array.isArray(crossing.line)));
 }
 
 function isArcThrough(arc: unknown): arc is JsonObject {
@@ -107,6 +111,35 @@ export function geometryCirclesCrossing(centers: ReadonlyArray<[number, number] 
   const [ux, uy] = [(c2x - c1x) / d, (c2y - c1y) / d];
   const sign = side === "right" ? -1 : 1;
   return [c1x + a * ux - sign * h * uy, c1y + a * uy + sign * h * ux];
+}
+
+/**
+ * Decision 0030 amendment 3: where the line through `ends` meets the circle of `radius` about `center`. Of its two
+ * crossings, "forward" is the one farther along the line from its first point toward its second, "back" the nearer one;
+ * a line that touches the circle meets it once, either way. With `ray`, the crossing must lie on the ray from the first
+ * point through the second, ahead of it, so an arm turned away from the circle meets nothing behind or at its vertex.
+ * None when the line misses the circle or a point has no place.
+ */
+export function geometryLineCircleCrossing(
+  ends: ReadonlyArray<[number, number] | undefined>, center: [number, number] | undefined, radius: number, side: "forward" | "back", ray = false,
+): [number, number] | undefined {
+  if (ends.length !== 2 || ends.some((end) => end === undefined) || !center || !(radius > 0)) return undefined;
+  const [[ax, ay], [bx, by]] = ends as Array<[number, number]>;
+  const [dx, dy] = [bx! - ax!, by! - ay!];
+  const length = Math.hypot(dx, dy);
+  if (!(length > 1e-12)) return undefined;
+  const [ux, uy] = [dx / length, dy / length];
+  // The foot of the perpendicular from the center, `along` from the first point; the crossings are either side of it.
+  const along = (center[0] - ax!) * ux + (center[1] - ay!) * uy;
+  const [fx, fy] = [ax! + along * ux - center[0], ay! + along * uy - center[1]];
+  const h2 = radius * radius - (fx * fx + fy * fy);
+  // Touching within rounding, measured against the figure's own size, as two circles are (Codex review of #140).
+  if (h2 < -1e-9 * Math.max(radius * radius, fx * fx + fy * fy)) return undefined;
+  const t = along + (side === "back" ? -1 : 1) * Math.sqrt(Math.max(0, h2));
+  // An arm meets the circle ahead of its vertex: where it reaches the circle only at the vertex (turned out of a circle
+  // the vertex lies on), the crossing is the vertex itself, and has no place.
+  if (ray && t <= 1e-9 * Math.max(1, radius, Math.abs(along))) return undefined;
+  return [ax! + t * ux, ay! + t * uy];
 }
 
 /**

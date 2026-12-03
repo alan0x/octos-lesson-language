@@ -6,7 +6,8 @@
 //   and its right angle (a square), the two angles on a line summing to 180°, the three marked angles at two parallel
 //   lines staying equal, the inscribed angle staying half the central one, the bisector's equal lengths;
 // - rays and lines are drawn past their points; the turned triangle lands on (−1, 1), (−1, 4), (−3, 1);
-// - dragging a turnable point sets its lesson number and the sizes follow.
+// - dragging a turnable point sets its lesson number and the sizes follow;
+// - amendment 3: a ladder keeps its length as its foot slides, and an angle whose arm ends on a circle shows the slider's angle.
 // The page also carries the check's own case: a plain grid, and a polygon and a circle that appear.
 // Screenshots go to OLL_FIGURE_SCREENSHOTS when it is set. Grid numbering is reported, not checked (decision 0030).
 import { chromium } from "playwright-core";
@@ -29,7 +30,7 @@ try {
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto(`file://${file}`);
-  await page.waitForFunction(() => window.figures && Object.keys(window.figures).length === 12);
+  await page.waitForFunction(() => window.figures && Object.keys(window.figures).length === 14);
   await page.waitForFunction(() => [...document.querySelectorAll(".example")].every((card) => card.dataset.framed === "true"), null, { timeout: 10000 }).catch(() => {});
 
   const state = (id) => page.evaluate((id) => {
@@ -158,6 +159,27 @@ try {
   }
   check(new Set(through.map((each) => each.arcPaths[0])).size === through.length, "the drawn arc changes as B moves");
 
+  // Amendment 3: the ladder keeps its length as its foot slides; its top stays on the wall.
+  const slid = await walk("check-ladder-keeps-length");
+  check(JSON.stringify(slid.map((each) => each.variables.n1)) === JSON.stringify([3, 4.5, 1]), `the foot at 3, 4.5, 1: ${slid.map((each) => each.variables.n1)}`);
+  for (const each of slid) {
+    const n1 = each.variables.n1;
+    check(JSON.stringify(each.lengths) === JSON.stringify(["5"]) && Math.abs(each.points.B[0]) < 1e-5 && Math.abs(each.points.B[1] - Math.sqrt(25 - n1 * n1)) < 1e-5,
+      `foot at ${n1}: the ladder is 5 and its top on the wall at ${Math.sqrt(25 - n1 * n1).toFixed(3)}: ${each.lengths} ${JSON.stringify(each.points.B)}`);
+  }
+  // An angle whose arm ends on the circle: the angle shown is the slider's; opened past where the arm leaves the circle at
+  // A (60°), P has no place and is hidden with the angle and the arm.
+  const opening = await walk("check-inscribed-on-circle");
+  check(JSON.stringify(opening.map((each) => each.variables.n1)) === JSON.stringify([35, 55, 70, 20]), `∠BAP 35, 55, 70, 20: ${opening.map((each) => each.variables.n1)}`);
+  for (const each of opening) {
+    const n1 = each.variables.n1;
+    if (n1 > 60) {
+      check(JSON.stringify(each.unplaced) === JSON.stringify(["P"]) && each.sizes.length === 0 && each.segments === 1, `∠BAP ${n1}: P hidden with its arm and angle: ${JSON.stringify({ unplaced: each.unplaced, sizes: each.sizes, segments: each.segments })}`);
+      continue;
+    }
+    check(each.sizes.length === 1 && degreesOf(each.sizes[0]) === n1 && Math.abs(Math.hypot(...each.points.P) - 4) < 1e-5, `∠BAP ${n1}: shown ${each.sizes}, P on the circle ${JSON.stringify(each.points.P)}`);
+  }
+
   // Dragging P round the circle sets n1 to its angle, and the sizes follow.
   await page.evaluate(() => window.figures["fig-8-inscribed-angle-en"].start());
   await page.waitForTimeout(1200);
@@ -197,4 +219,4 @@ if (failures.length) {
   console.error(failures.map((failure) => `FAIL ${failure}`).join("\n"));
   process.exit(1);
 }
-console.log("figure browser checks passed: 8 example figures render; plain and numbered frames; parts appear with their steps; lengths and angles computed (sums of 180°, equal parallel angles, half the central angle, a square at 90°); rays and lines; a quarter turn; a dragged point sets its number; crossings and an arc through a point follow the slider, and a crossing with no place is hidden with its parts (amendment 2)");
+console.log("figure browser checks passed: 8 example figures render; plain and numbered frames; parts appear with their steps; lengths and angles computed (sums of 180°, equal parallel angles, half the central angle, a square at 90°); rays and lines; a quarter turn; a dragged point sets its number; crossings and an arc through a point follow the slider, and a crossing with no place is hidden with its parts (amendment 2); a ladder keeps its length and an angle's arm ends on its circle (amendment 3)");
