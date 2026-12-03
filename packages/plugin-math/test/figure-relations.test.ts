@@ -356,3 +356,21 @@ test("review of #141: two circles about one centre, and an arm on a line through
   };
   assert.throws(() => build(through), /points\[2\]\.on_line: the line passes through 'V'/u);
 });
+
+test("Codex review of #141: a ladder that starts flat goes up the wall whatever the naming order; a negative distance from a ray is refused", () => {
+  for (const ends of [["L", "R"], ["R", "L"]] as const) {
+    const figure: Figure = {
+      frame: "plain", numbers: [{ name: "n1", initial: 5, min: 1, max: 5 }],
+      points: [{ name: "L", x: 0, y: 0 }, { name: "R", x: 0, y: 6 }, { name: "C", x: "n1", y: 0 }, { name: "P", from: "C", distance: 5, on_line: [...ends] }],
+      segments: [{ from: "C", to: "P" }],
+    };
+    const lessonPlay = played(figure, { initial: 5, min: 1, max: 5 });
+    lessonPlay.set(3);
+    close(lessonPlay.point("P").y, 4, `up the wall, named ${ends.join(", ")}`);
+  }
+  const negative: Figure = {
+    frame: "plain", numbers: [{ name: "n1", initial: 30, min: 20, max: 60 }],
+    points: [{ name: "A", x: 0, y: 0 }, { name: "B", x: 1, y: 0 }, { name: "P", from: "A", angle_from: "B", angle: "n1", distance: "45-n1" }],
+  };
+  assert.throws(() => build(negative), /the distance stays above 0/u);
+});

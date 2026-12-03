@@ -370,19 +370,31 @@ export function buildFigure(input: FigureInput): BuiltFigure {
    * nearer their middle; mirrored about it, the higher, then the one to the right.
    */
   const lineSide = (line: [Resolved, Resolved], center: Resolved, radius: string): "forward" | "back" => {
-    const [a, b, c] = [placeAt(line[0], initial), placeAt(line[1], initial), placeAt(center, initial)];
-    if (!a || !b || !c) return "forward";
-    const r = evaluateMathExpression(radius, initial);
+    // Where the line touches the circle at the starts (one place), the first moment the two crossings part decides
+    // (Codex review of #141: a ladder starting flat on the ground went up or down the wall by naming order).
+    const moments = [initial, ...sampleCombos, ...jointSweeps.flatMap((sweep) => sweep.values.map((at) => ({ ...sweep.rest, [sweep.name]: at })))];
+    for (const combo of moments) {
+      const side = lineSideAt(line, center, radius, combo);
+      if (side) return side;
+    }
+    return "forward";
+  };
+  /** `lineSide` at one moment; undefined where the line misses or touches the circle there. */
+  const lineSideAt = (line: [Resolved, Resolved], center: Resolved, radius: string, combo: Record<string, number>): "forward" | "back" | undefined => {
+    const [a, b, c] = [placeAt(line[0], combo), placeAt(line[1], combo), placeAt(center, combo)];
+    if (!a || !b || !c) return undefined;
+    const r = evaluateMathExpression(radius, combo);
     const [forward, back] = (["forward", "back"] as const).map((side) => geometryLineCircleCrossing([a, b], c, r, side));
-    if (!forward || !back) return "forward";
+    if (!forward || !back) return undefined;
     const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (!(length > 1e-12) || Math.hypot(forward[0] - back[0], forward[1] - back[1]) <= 1e-9 * Math.max(1, length, Math.abs(r))) return undefined;
     const along = (place: Place) => ((place[0] - a[0]) * (b[0] - a[0]) + (place[1] - a[1]) * (b[1] - a[1])) / length;
     const within = (place: Place) => along(place) >= -1e-9 * Math.max(1, length) && along(place) <= length * (1 + 1e-9);
     if (within(forward) !== within(back)) return within(forward) ? "forward" : "back";
     const [toForward, toBack] = [Math.abs(along(forward) - length / 2), Math.abs(along(back) - length / 2)];
     const scale = 1e-9 * Math.max(1, length, Math.abs(r));
     if (Math.abs(toForward - toBack) > scale) return toForward < toBack ? "forward" : "back";
-    // Mirrored about the middle (or one place, the line touching the circle): the higher, then the one to the right.
+    // Mirrored about the middle: the higher, then the one to the right.
     if (Math.abs(forward[1] - back[1]) > scale) return forward[1] > back[1] ? "forward" : "back";
     return forward[0] >= back[0] ? "forward" : "back";
   };
@@ -434,6 +446,11 @@ export function buildFigure(input: FigureInput): BuiltFigure {
     if (!lies) {
       // A distance and an angle: a polar formula. From a ray toward a fixed point, the ray's own direction is a number.
       if (!toward) return { source: "polar", x: `${from.x}+${distance}*cos(${radians(angle!)})`, y: `${from.y}+${distance}*sin(${radians(angle!)})` };
+      // Measured from a ray, the angle is the figure's own only on the arm's side of `from` (Codex review of #141: a
+      // distance turning negative put the point on the far side, where the mark shows 180° less the angle).
+      for (const combo of [...sampleCombos, ...jointSweeps.flatMap((sweep) => sweep.values.map((at) => ({ ...sweep.rest, [sweep.name]: at })))]) {
+        if (!(evaluateMathExpression(distance!, combo) > 0)) throw new FigureError(`${path}.distance`, "with angle_from, the distance stays above 0 over the lesson numbers' ranges: below 0 the point is on the other side, and the figure shows another angle");
+      }
       if (from.constant && toward.constant) {
         const [v, u] = [fixedAt(from), fixedAt(toward)];
         const base = numeral(Math.atan2(u[1] - v[1], u[0] - v[0]) * 180 / Math.PI);
