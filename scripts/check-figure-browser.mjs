@@ -262,7 +262,7 @@ try {
   // A right-angle square cut off by the plot's edge: its undrawn part does not move A's name; D's whole square moves D's.
   const atEdge = await walk("check-square-at-edge");
   check(atEdge[0].angles.filter((angle) => angle.square).length === 2, `two right-angle squares: ${JSON.stringify(atEdge[0].angles)}`);
-  check(!atEdge[0].moved.includes("A") && atEdge[0].moved.includes("D"), `A stays, D moves off its square: moved ${JSON.stringify(atEdge[0].moved)}`);
+  check(atEdge[0].labels.filter((name) => name === "A").length === 1 && !atEdge[0].moved.includes("A") && atEdge[0].moved.includes("D"), `A is written and stays above right, D moves off its square: labels ${JSON.stringify(atEdge[0].labels)}, moved ${JSON.stringify(atEdge[0].moved)}`);
 
   // Dragging P round the circle sets n1 to its angle, and the sizes follow.
   await page.evaluate(() => window.figures["fig-8-inscribed-angle-en"].start());

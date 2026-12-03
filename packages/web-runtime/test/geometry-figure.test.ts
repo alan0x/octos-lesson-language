@@ -177,6 +177,23 @@ test("a point's name never moves onto a label, takes the clear spot fewest lines
   assert.equal(moveGeometryLabelOffLines("A(3.0, 2.0)", "A(3, 2)", beyond, 0, [], frame, [yAxis], [], 9), 0, "a remembered spot the name no longer has");
 });
 
+test("only the drawn part of a line is counted for a point's name: lines are cut to the plot", async () => {
+  const { geometryDrawnLines, moveGeometryLabelOffLines } = await import("../src/board-view.js");
+  const plot = { left: 40, right: 360, top: 20, bottom: 260 };
+  // Inside, crossing the edge, wholly outside (above the plot), and a circle's chord that keeps its curve's number.
+  assert.deepEqual(geometryDrawnLines([[100, 50, 200, 50], [300, 100, 400, 100], [100, 5, 200, 5], [350, 30, 380, 30, 2]], plot),
+    [[100, 50, 200, 50], [300, 100, 360, 100], [350, 30, 360, 30, 2]]);
+  // A name at the plot's top (review of #146). The axis runs through its usual spot, and so does a line that lies above
+  // the plot and is not drawn; a drawn line runs through its other spot. Counted as written, the usual spot has two
+  // lines and the name would leave the axis for a spot with one; as drawn it is one each, so it stays.
+  const spots = [{ x: 187, y: 18, anchor: "start" as const }, { x: 173, y: 18, anchor: "end" as const }];
+  const frame = { width: 404, height: 280 }, yAxis = [200, 20, 200, 260] as const;
+  const written = [[190, 12, 260, 12], [100, 21, 172, 21]] as const;
+  assert.equal(moveGeometryLabelOffLines("A(−3, 2)", "A(−3, 2)", spots, 0, [], frame, [yAxis], written), 1);
+  assert.deepEqual(geometryDrawnLines(written, plot), [[100, 21, 172, 21]]);
+  assert.equal(moveGeometryLabelOffLines("A(−3, 2)", "A(−3, 2)", spots, 0, [], frame, [yAxis], geometryDrawnLines(written, plot)), 0);
+});
+
 test("a label's box follows its anchor, and a Chinese label is wider than a Latin one of the same length", async () => {
   const { geometryLabelBox, geometryLabelWidth } = await import("../src/board-view.js");
   const width = geometryLabelWidth("AB = 6");

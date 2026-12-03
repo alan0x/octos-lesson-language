@@ -1330,6 +1330,17 @@ export function chooseGeometryLabelSpot(
 }
 
 /**
+ * The lines as drawn: each cut to the plot (everything in a figure is clipped to it), without those of which nothing
+ * is inside. A chord keeps its curve's number.
+ */
+export function geometryDrawnLines(lines: ReadonlyArray<GeometryLabelLine>, plot: GeometryLabelBox): GeometryLabelLine[] {
+  return lines.flatMap((line): GeometryLabelLine[] => {
+    const inside = clipGeometryLine([line[0], line[1], line[2], line[3]], plot);
+    return inside ? [line[4] === undefined ? inside : [...inside, line[4]]] : [];
+  });
+}
+
+/**
  * Where a point's name goes when one of `keptOff` (the axes, the right-angle squares) runs through it at `placed`, the
  * spot it was given among the other labels. It moves only to a spot inside the picture that covers nothing in
  * `others` (every other label and point drawn, whichever was drawn first) and that none of `keptOff` runs through;
@@ -1498,6 +1509,8 @@ function drawGeometry(parent: HTMLElement, node: Record<string, any>, width = 40
   const writeLabel: GeometryLabelWriter = (key, value, spots, room, clearOfLines) => placeLabel(key, value, spots, room, clearOfLines).label;
   // The points' names as written, for their second step (below, after the last of them).
   const pointNames: Array<ReturnType<typeof placeLabel>> = [];
+  // A regular polygon's sides: counted in that second step only, so the first step is as it was.
+  const regularSides: GeometryLabelLine[] = [];
   const appendGeometryLabel = (_svg: SVGSVGElement, value: unknown, x: number, y: number, anchor: GeometryLabelSpot["anchor"] = "start"): void => {
     writeLabel("", value, [{ x, y, anchor }]);
   };
@@ -1670,6 +1683,10 @@ function drawGeometry(parent: HTMLElement, node: Record<string, any>, width = 40
     const shape = regularPolygonGeometry(center as { x: number; y: number }, Number(polygon.radius), Number(polygon.sides), polygon.relation, Number(polygon.rotation ?? 0));
     const element = document.createElementNS(SVG_NS, "polygon");
     element.setAttribute("points", shape.vertices.map(point => `${viewport.mapX(point.x)},${viewport.mapY(point.y)}`).join(" "));
+    shape.vertices.forEach((point, index) => {
+      const next = shape.vertices[(index + 1) % shape.vertices.length]!;
+      regularSides.push([viewport.mapX(point.x), viewport.mapY(point.y), viewport.mapX(next.x), viewport.mapY(next.y)]);
+    });
     element.classList.add("geometry-polygon", "geometry-regular-polygon", `geometry-polygon-${text(polygon.tone || "primary")}`);
     element.setAttribute("clip-path", `url(#${clipId})`);
     bindUi(parent,element,"aria",()=>{element.setAttribute("aria-label",ui(parent,"{label}，{sides} 边",{label:polygon.label||polygon.relation,sides:shape.sides}));});
@@ -1830,14 +1847,19 @@ function drawGeometry(parent: HTMLElement, node: Record<string, any>, width = 40
   }
   // A point's name that an axis or a right-angle square runs through moves off it, when one of its spots is clear of
   // them and of every label and point in the picture. Every other label is already where it would be without this
-  // step, and stays there. The spot it moved to is remembered apart from the spot it was given (`…:off`), and it stays
+  // step, and stays there. The spot it moved to is remembered apart from the spot it was given (`off:…`), and it stays
   // there while it is clear, also once the axis or the square is gone from the spot it was given.
+  // The lines counted are the figure's lines as drawn: cut to the plot, with the regular polygons' sides. The axes are
+  // in `offPointNames` already.
+  const drawnLines = pointNames.length ? geometryDrawnLines([...lines.filter((line) => !offPointNames.includes(line)), ...regularSides], plot) : [];
   for (const name of pointNames) {
     const remembered = rememberedFor(name.key);
+    // No part's own key begins with "off:" (they begin with the part's kind), so this cannot be another label's.
+    const movedKey = `off:${name.key}`;
     const index = moveGeometryLabelOffLines(name.room, name.shown, name.spots, name.index, taken.filter((_, at) => at !== name.takenAt),
-      { width, height }, offPointNames, lines, remembered?.get(`${name.key}:off`));
-    if (index === name.index) { remembered?.delete(`${name.key}:off`); continue; }
-    remembered?.set(`${name.key}:off`, index);
+      { width, height }, offPointNames, drawnLines, remembered?.get(movedKey));
+    if (index === name.index) { remembered?.delete(movedKey); continue; }
+    remembered?.set(movedKey, index);
     const spot = name.spots[index]!;
     taken[name.takenAt] = geometryLabelBox(name.room, spot);
     name.label.setAttribute("x", String(spot.x));
