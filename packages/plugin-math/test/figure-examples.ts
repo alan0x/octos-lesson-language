@@ -284,6 +284,20 @@ export const FIGURE_CHECK_CASES: FigureExample[] = [
       angles: [{ at: "A", from: "B", to: "P", label: "Inscribed angle", show: "size" }, { at: "O", from: "B", to: "P", label: "Central angle", show: "size" }],
     },
   },
+  // A point's name keeps off the axes: a point a little left of the y-axis and its mirror image, each with its
+  // coordinates. At its usual spot (above right) A's name would be written across the y-axis.
+  {
+    id: "check-names-off-axes", labels: { n1: "x of A" }, language: "en-US", kind: "check: a point's name keeps off the axes",
+    prompt: "(Browser check only.) A point close to the y-axis and its mirror image in it, each with its coordinates.",
+    moves: "A moves across the y-axis; no axis runs through a name.",
+    steps: [{ n1: -1 }, { n1: 1 }, { n1: 6 }],
+    figure: {
+      title: "Names off the axes", frame: "coordinates", x: { min: -10, max: 10 }, y: { min: -10, max: 10 },
+      numbers: [{ name: "n1", initial: -3, min: -8, max: 8 }],
+      points: [{ name: "A", x: "n1", y: 2, show_coordinates: true }, { name: "A′", x: "-n1", y: 2, show_coordinates: true }],
+      segments: [{ from: "A", to: "A′" }],
+    },
+  },
 ];
 
 export const figurePlace = { relation: "new_region" } as const;
