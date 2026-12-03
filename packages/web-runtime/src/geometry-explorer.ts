@@ -20,7 +20,7 @@ type State = {
 
 const states = new WeakMap<HTMLElement, State>();
 // Where each label of a figure was last written, for the card and for its large view (their sizes differ): view-only
-// state too. It outlives a change of the frame, so it is kept apart from `states`.
+// state too. It is cleared when the figure's frame changes.
 const labelSpots = new WeakMap<HTMLElement, { card: Map<string, number>; large: Map<string, number> }>();
 
 export function disposeGeometryExplorer(parent: HTMLElement): void {
@@ -56,6 +56,8 @@ export function renderGeometryExplorer(
   let state = states.get(parent);
   if (!state || state.signature !== signature) {
     const dialog = state?.dialog;
+    // Another frame is another picture: its labels start from their usual spots.
+    labelSpots.delete(parent);
     state = { ranges: structuredClone(recommended), signature, exploring: false, dialog };
     if (storageKey) {
       try {
@@ -184,7 +186,9 @@ export function renderGeometryExplorer(
     inheritUiLocale(host,parent);
     let spots = labelSpots.get(parent);
     if (!spots) { spots = { card: new Map(), large: new Map() }; labelSpots.set(parent, spots); }
-    draw(host, { ...node, content }, width, height, large ? spots.large : spots.card);
+    // A repaint queued for a card body that a newer render has replaced neither reads nor writes the spots.
+    const live = large || host.parentElement === parent;
+    draw(host, { ...node, content }, width, height, live ? (large ? spots.large : spots.card) : undefined);
     const svg = host.querySelector("svg") as SVGSVGElement | null;
     if (!svg) return;
     svg.dataset.ollBoardWheel = "capture";

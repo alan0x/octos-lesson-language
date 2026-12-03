@@ -3,10 +3,10 @@
 ## Unreleased
 
 - **Geometry labels keep clear of one another** (decision 0030, after paid run 5; owner, 2026-12-02). Player drawing only: no content, feature or version change.
-  - Each label has several spots, the first its place until now. It keeps that place whenever it covers no label or point already drawn there, so a figure with no label on another draws as before. Otherwise it takes the spot that covers the fewest and stays inside the picture; among equals, the one fewest lines run through. A point's name is written last, so it gives way to an angle's size. An angle's size also leaves a spot a line runs through.
+  - Each label has several spots, the first its place until now. It keeps that place whenever it covers no label or point already drawn there. Otherwise it takes a spot inside the picture that covers the fewest; among equals, the one fewest lines run through. A point's name is written last, so it gives way to an angle's size. An angle's name or size also leaves a spot a line runs through. "Covers" is judged on estimated boxes, slightly wider than the text, so a label within a few pixels of another may move too.
   - A label with a number in it keeps room for the number's decimal places, and a label that moved stays where it moved to while that spot is free, so labels do not hop as a slider moves.
   - `chooseGeometryLabelSpot`, `geometryLabelBox`, `geometryLabelWidth` (web runtime). `npm run check:figure-browser` now fails if any label of the test page's figures is on another label or on a point at any step.
-  - Recorded lessons, no model call: 43 figure lessons, 5,227 pictures (every step and slider stop): pictures with a label on another fall from 1,869 to 0. Other components that draw geometry (12 lessons, 932 pictures): 298 to 16.
+  - Recorded lessons, no model call: 43 figure lessons, 5,227 pictures (every step and slider stop): pictures with a label on another fall from 1,869 to 0. Other components that draw geometry (12 lessons, 932 pictures): 298 to 17. Of the 24 lessons that had no such picture before, a label moved in 3.
 - Figure builder: `coincident_points` names a written point that stays at an earlier point's place (paid run 4's FIG-08).
 
 ### Added

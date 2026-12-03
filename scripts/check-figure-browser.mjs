@@ -205,7 +205,8 @@ try {
   check(JSON.stringify(places.map((each) => each.variables.n1)) === JSON.stringify([60, 100, 150, 30]), `P at 60, 100, 150, 30: ${places.map((each) => each.variables.n1)}`);
   for (const each of places) {
     check(each.covered.length === 0, `n1 = ${each.variables.n1}: no label on another or on a point: ${each.covered.join("; ")}`);
-    check(each.moved.length >= 2 && each.labels.includes("Q") && each.labels.includes("B") && each.labels.includes("Diameter AB"), `n1 = ${each.variables.n1}: every label is written, some at another spot: moved ${JSON.stringify(each.moved)} of ${JSON.stringify(each.labels)}`);
+    const expected = ["A", "B", "O", "P", "Q", "Diameter AB", `Inscribed angle = ${each.variables.n1 / 2}°`, `Central angle = ${each.variables.n1}°`].sort();
+    check(each.moved.length >= 2 && JSON.stringify([...each.labels].sort()) === JSON.stringify(expected), `n1 = ${each.variables.n1}: every label is written once, some at another spot: moved ${JSON.stringify(each.moved)} of ${JSON.stringify(each.labels)}`);
     check(JSON.stringify(each.sizes.map(degreesOf)) === JSON.stringify([each.variables.n1 / 2, each.variables.n1]), `n1 = ${each.variables.n1}: the sizes are unchanged by where they are written: ${each.sizes}`);
   }
   notes.push(`labels moved in check-label-places: ${places.map((each) => `${each.variables.n1}: ${each.moved.join(", ")}`).join(" | ")}`);
