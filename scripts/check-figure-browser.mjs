@@ -52,8 +52,17 @@ try {
     });
     const hit = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
     const covered = texts.flatMap((a, index) => [...texts.slice(index + 1), ...dotBoxes].filter((b) => hit(a, b)).map((b) => `${a.name} on ${b.name}`));
+    // An angle's size with a circle's or an arc's outline through its text (sampled every 1.5 px along the outline).
+    const onCurve = texts.filter((label) => label.name.includes("°")).flatMap((label) => [...svg.querySelectorAll(".geometry-circle, .geometry-arc")].filter((curve) => {
+      for (let at = 0, length = curve.getTotalLength(); at <= length; at += 1.5) {
+        const point = curve.getPointAtLength(at);
+        if (point.x > label.left && point.x < label.right && point.y > label.top + 1 && point.y < label.bottom - 1) return true;
+      }
+      return false;
+    }).map(() => label.name));
     return {
       covered,
+      onCurve,
       moved: [...svg.querySelectorAll("text.geometry-label[data-spot]")].map((label) => label.textContent),
       variables: Object.fromEntries(Object.entries(board.variables ?? {}).map(([name, variable]) => [name, variable.value])),
       grid: { vertical: svg.querySelectorAll('.geometry-grid[x1]').length && [...svg.querySelectorAll(".geometry-grid")].filter((line) => line.getAttribute("x1") === line.getAttribute("x2")).length,
@@ -209,6 +218,8 @@ try {
     check(each.moved.length >= 2 && JSON.stringify([...each.labels].sort()) === JSON.stringify(expected), `n1 = ${each.variables.n1}: every label is written once, some at another spot: moved ${JSON.stringify(each.moved)} of ${JSON.stringify(each.labels)}`);
     check(JSON.stringify(each.sizes.map(degreesOf)) === JSON.stringify([each.variables.n1 / 2, each.variables.n1]), `n1 = ${each.variables.n1}: the sizes are unchanged by where they are written: ${each.sizes}`);
   }
+  // A long size has no spot by its corner that is clear of both the lines and the circle; it takes the spot the fewest run through.
+  notes.push(`angle sizes with the circle through them in check-label-places: ${places.filter((each) => each.onCurve.length).map((each) => `${each.variables.n1}: ${each.onCurve.join(", ")}`).join(" | ") || "none"}`);
   notes.push(`labels moved in check-label-places: ${places.map((each) => `${each.variables.n1}: ${each.moved.join(", ")}`).join(" | ")}`);
 
   // Dragging P round the circle sets n1 to its angle, and the sizes follow.
