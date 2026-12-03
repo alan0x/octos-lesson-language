@@ -362,7 +362,7 @@ export function buildFigure(input: FigureInput): BuiltFigure {
    * side along the line from its first named point toward its second (amendment 3). Not by the order the points are named
    * (owner, 2026-11-28: no meaning from a slot's position): at the numbers' starts, the crossing that lies between the two
    * named points, as a ladder's top lies on the wall drawn from its foot to its top; when both or neither do, the one
-   * nearer their middle.
+   * nearer their middle; mirrored about it, the higher, then the one to the right.
    */
   const lineSide = (line: [Resolved, Resolved], center: Resolved, radius: string): "forward" | "back" => {
     const [a, b, c] = [placeAt(line[0], initial), placeAt(line[1], initial), placeAt(center, initial)];
@@ -374,7 +374,12 @@ export function buildFigure(input: FigureInput): BuiltFigure {
     const along = (place: Place) => ((place[0] - a[0]) * (b[0] - a[0]) + (place[1] - a[1]) * (b[1] - a[1])) / length;
     const within = (place: Place) => along(place) >= -1e-9 * Math.max(1, length) && along(place) <= length * (1 + 1e-9);
     if (within(forward) !== within(back)) return within(forward) ? "forward" : "back";
-    return Math.abs(along(forward) - length / 2) <= Math.abs(along(back) - length / 2) ? "forward" : "back";
+    const [toForward, toBack] = [Math.abs(along(forward) - length / 2), Math.abs(along(back) - length / 2)];
+    const scale = 1e-9 * Math.max(1, length, Math.abs(r));
+    if (Math.abs(toForward - toBack) > scale) return toForward < toBack ? "forward" : "back";
+    // Mirrored about the middle (or one place, the line touching the circle): the higher, then the one to the right.
+    if (Math.abs(forward[1] - back[1]) > scale) return forward[1] > back[1] ? "forward" : "back";
+    return forward[0] >= back[0] ? "forward" : "back";
   };
   const fromPoint = (point: FigureFromPoint, from: Resolved, path: string, alias: string): { source: Source; x: string; y: string; construction?: Construction; helper?: Resolved } => {
     if (point.on_line !== undefined && point.on_circle !== undefined) throw new FigureError(path, "a point lies on one line or one circle");
@@ -431,10 +436,10 @@ export function buildFigure(input: FigureInput): BuiltFigure {
       const length = `sqrt((${toward.x}-${from.x})^2+(${toward.y}-${from.y})^2)`;
       return { source: "polar", x: `${from.x}+${distance}*(${arm!.x}-${from.x})/${length}`, y: `${from.y}+${distance}*(${arm!.y}-${from.y})/${length}` };
     }
-    if (distance !== undefined) {
-      for (const combo of sampleCombos) {
-        if (!(evaluateMathExpression(distance, combo) > 0)) throw new FigureError(`${path}.distance`, "must stay above 0 over the lesson numbers' ranges");
-      }
+    // Above 0 where the lesson starts; as the numbers move, a distance at or below 0 leaves the point with no place there,
+    // hidden by the player as a line that misses the circle is (a ladder's length on a slider from 0, paid run 1's FIG-03).
+    if (distance !== undefined && !(evaluateMathExpression(distance, initial) > 0)) {
+      throw new FigureError(`${path}.distance`, "must be above 0 at the lesson numbers' starting values");
     }
     const line = point.on_line === undefined ? undefined : (() => {
       if (!Array.isArray(point.on_line) || point.on_line.length !== 2) throw new FigureError(`${path}.on_line`, "two points on the line");

@@ -84,6 +84,20 @@ test("the ladder: its top is where the wall meets the circle of its length about
   }
 });
 
+test("a ladder's length on a slider from 0: the top has no place at 0 and is hidden, and the slider stays", () => {
+  const figure = ladder(3, "n1");
+  figure.numbers = [{ name: "n1", initial: 5, min: 0, max: 10 }];
+  const lessonPlay = played(figure, { initial: 5, min: 0, max: 10 });
+  close(lessonPlay.point("B").y, 4, "the top at the start");
+  lessonPlay.set(0);
+  assert.equal(lessonPlay.point("B").binding_undefined, true, "no place at length 0");
+  lessonPlay.set(8);
+  close(lessonPlay.point("B").y, Math.sqrt(64 - 9), "back on the wall");
+  // At the start it must have a place.
+  figure.numbers = [{ name: "n1", initial: 0, min: 0, max: 10 }];
+  assert.throws(() => build(figure), /above 0 at the lesson numbers' starting values/u);
+});
+
 test("which crossing on the wall does not depend on the order its two points are named: the one between them", () => {
   for (const wall of [["O", "W"], ["W", "O"]] as const) {
     const figure = ladder("n1", 5);
@@ -93,6 +107,20 @@ test("which crossing on the wall does not depend on the order its two points are
       lessonPlay.set(foot);
       close(lessonPlay.point("B").y, Math.sqrt(25 - foot * foot), `the top above the ground, wall named ${wall.join(", ")}, foot at ${foot}`);
     }
+  }
+});
+
+test("two crossings mirrored about the middle of the line's points: the one to the right, whatever the naming order", () => {
+  for (const ends of [["L", "R"], ["R", "L"]] as const) {
+    const figure: Figure = {
+      frame: "plain",
+      numbers: [{ name: "n1", initial: 3, min: 1, max: 4 }],
+      points: [{ name: "L", x: -6, y: 0 }, { name: "R", x: 6, y: 0 }, { name: "C", x: 0, y: "n1" },
+        { name: "D", from: "C", distance: 5, on_line: [...ends] }],
+      segments: [{ from: "L", to: "R" }, { from: "C", to: "D" }],
+    };
+    const lessonPlay = played(figure, { initial: 3, min: 1, max: 4 });
+    close(lessonPlay.point("D").x, 4, `D to the right, line named ${ends.join(", ")}`);
   }
 });
 
