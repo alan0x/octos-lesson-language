@@ -73,10 +73,10 @@ test("the direction picks the place: 270 is the other way along the same line", 
   close(b.y, -4, "the place farther along 270");
 });
 
-test("off the perpendicular, the place is still the one farther along the direction, not the nearer one", () => {
-  // The corner at (0, 2) with the line straight up: from A = (3, 0) the length 5 meets x = 0 at y = 4 and y = -4. The one
-  // farther along the direction (up) is y = 4, though it is not the nearer one to the corner.
-  const b = written(rod(90, [0, 2])).points.find((point: any) => point.label === "B");
+test("the place is the one farther along the direction, even where the other is nearer the line's point", () => {
+  // The line's point at (0, -3), straight up: from A = (3, 0) the length 5 meets x = 0 at y = 4 and y = -4. The one nearer
+  // the point (and nearer the middle of it and the hidden point, the two-point rule) is y = -4; along the direction, y = 4.
+  const b = written(rod(90, [0, -3])).points.find((point: any) => point.label === "B");
   close(b.y, 4, "up the line");
 });
 
