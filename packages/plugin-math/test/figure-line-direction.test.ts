@@ -252,7 +252,7 @@ test("a part shown at a later step is no side until then; a shared side shows wi
     segments: [{ from: "O", to: "B" }, { from: "O", to: "C" }],
     angles: [{ at: "O", from: "A", to: "B", show: "mark", appears: { number: "n1", from: first } }, { at: "O", from: "A", to: "C", show: "mark", appears: { number: "n1", from: second } }],
   })).map((side: any) => side.appears_from.value);
-  assert.deepEqual(shared(2, 1), [2, 1], "the later-listed angle shows first: its side is drawn with it");
+  assert.deepEqual(shared(2, 1), [1], "the later-listed angle shows first: its side is drawn with it, and serves both");
   assert.deepEqual(shared(1, 2), [1], "the earlier angle's side serves both");
 });
 
@@ -284,4 +284,64 @@ test("two ends at one place or not, whichever is written first", () => {
   }).coincident_segments;
   assert.deepEqual(ends("A", "B"), []);
   assert.deepEqual(ends("B", "A"), []);
+});
+
+// Codex review of #142, round 2.
+test("a ray from the vertex pointing away from the point does not cover that side, however short", () => {
+  const content = written({
+    frame: "plain",
+    points: [{ name: "O", x: 0, y: 0 }, { name: "A", x: 4, y: 0 }, { name: "B", x: 0, y: 4 }, { name: "S", x: -0.001, y: 0 }],
+    segments: [{ from: "O", to: "S", kind: "ray" }, { from: "O", to: "B" }],
+    angles: [{ at: "O", from: "A", to: "B", show: "mark" }],
+  });
+  assert.deepEqual(sides(content).map((side: any) => side.to), ["point-2"]);
+});
+
+test("a gate that holds over its number's whole range is no gate: the side is drawn with the angle", () => {
+  const content = written({
+    frame: "plain",
+    numbers: [{ name: "n1", initial: 0, min: 0, max: 3 }, { name: "n2", initial: 1, min: 1, max: 2 }],
+    points: [{ name: "O", x: 0, y: 0 }, { name: "A", x: 4, y: 0, appears: { number: "n2", from: 1 } }, { name: "B", x: 0, y: 4 }],
+    angles: [{ at: "O", from: "A", to: "B", show: "mark", appears: { number: "n1", from: 1 } }],
+  });
+  assert.deepEqual(sides(content).map((side: any) => [side.to, side.appears_from?.value]), [["point-2", 1], ["point-3", 1]]);
+});
+
+test("a side is checked only where its angle shows", () => {
+  const content = written({
+    frame: "plain",
+    numbers: [{ name: "n1", initial: 0, min: 0, max: 2 }],
+    points: [{ name: "O", x: 0, y: 0 }, { name: "A", x: 4, y: 0 }, { name: "B", x: 0, y: 4 }, { name: "C", x: 4, y: "n1*(abs(n1-1)-(n1-1))" }],
+    segments: [{ from: "O", to: "C", dashed: true }, { from: "O", to: "B" }],
+    angles: [{ at: "O", from: "A", to: "B", show: "mark", appears: { number: "n1", from: 1 } }],
+  });
+  assert.deepEqual(sides(content), []);
+});
+
+test("a shared side is drawn once with the earlier gate, whichever angle is listed first", () => {
+  const shared = (first: number, second: number) => sides(written({
+    frame: "plain",
+    numbers: [{ name: "n1", initial: 0, min: 0, max: 3 }],
+    points: [{ name: "O", x: 0, y: 0 }, { name: "A", x: 4, y: 0 }, { name: "B", x: 0, y: 4 }, { name: "C", x: 0, y: -4 }],
+    segments: [{ from: "O", to: "B" }, { from: "O", to: "C" }],
+    angles: [{ at: "O", from: "A", to: "B", show: "mark", appears: { number: "n1", from: first } }, { at: "O", from: "A", to: "C", show: "mark", appears: { number: "n1", from: second } }],
+  })).map((side: any) => side.appears_from.value);
+  assert.deepEqual(shared(2, 1), [1]);
+  assert.deepEqual(shared(1, 2), [1]);
+});
+
+test("a fixed figure with four numbers builds quickly; overflowing ends are apart", () => {
+  const points = Array.from({ length: 12 }, (_unused, i) => ({ name: `P${i}`, x: (i % 4) - 1, y: Math.floor(i / 4) }));
+  const figure = {
+    frame: "grid", x: { min: -2, max: 4 }, y: { min: -1, max: 4 },
+    numbers: ["n1", "n2", "n3", "n4"].map((name) => ({ name, initial: 1, min: 0, max: 4 })),
+    points,
+    segments: [...points.map((_point, i) => ({ from: `P${i}`, to: `P${(i + 1) % 12}` })), { from: "P0", to: "P2" }, { from: "P1", to: "P3" }, { from: "P2", to: "P4" }, { from: "P3", to: "P5" }],
+  } as Figure;
+  build(figure);
+  const started = performance.now();
+  for (let k = 0; k < 5; k += 1) build(figure);
+  assert.ok((performance.now() - started) / 5 < 50, `${((performance.now() - started) / 5).toFixed(1)} ms a build`);
+  const far = build({ frame: "grid", x: { min: 0, max: 1.4e308 }, y: { min: 0, max: 1.4e308 }, points: [{ name: "A", x: 0, y: 0 }, { name: "B", x: 1.3e308, y: 1.3e308 }], segments: [{ from: "A", to: "B" }] } as Figure);
+  assert.deepEqual(far.coincident_segments, []);
 });

@@ -683,7 +683,7 @@ export function buildFigure(input: FigureInput): BuiltFigure {
   /** A side's gate: the latest of its angle's, vertex's and point's; null where they are on two numbers. */
   function sideAppears(angle: FigureAngle, end: string): FigureAppears | undefined | null {
     const of = (name: string) => (points.find((point) => point.name === name) as PointCommon | undefined)?.appears;
-    const all = [angle.appears, of(angle.at), of(end)].filter((each): each is FigureAppears => each !== undefined);
+    const all = [angle.appears, of(angle.at), of(end)].map(gateOf).filter((each): each is FigureAppears => each !== undefined);
     if (all.some((each) => each.number !== all[0]!.number)) return null;
     return all.reduce<FigureAppears | undefined>((latest, each) => (!latest || each.from > latest.from ? each : latest), undefined);
   }
@@ -871,42 +871,59 @@ export function buildFigure(input: FigureInput): BuiltFigure {
   // the model's parts, so they count toward no limit.
   // The moments the checks below read (Codex review of #142): the starts, the corners of the ranges and the joint sweeps,
   // as the builder's other checks of moving parts; a place a formula has no value at counts as no place there.
-  const checkMoments = [initial, ...sampleCombos, ...jointSweeps.flatMap((sweep) => sweep.values.map((at) => ({ ...sweep.rest, [sweep.name]: at })))];
-  const placeOrNone = (point: Resolved, combo: Record<string, number>): Place | undefined => {
+  // The starts, the corners of the ranges, and each number swept alone in 48 steps with the others at their starts: enough
+  // for a side or a part of no length between the ends (Codex review of #142, round 1), and light (round 2: the joint
+  // sweeps made a moving figure with four numbers take 116 ms a build).
+  const checkMoments = [initial, ...sampleCombos, ...sweeps(numbers, 48, () => [initial]).flatMap((sweep) => sweep.values.map((at) => ({ ...sweep.rest, [sweep.name]: at })))];
+  // Each point's place at each moment, evaluated once (Codex review of #142, round 2: a fixed figure with four numbers
+  // took 280 ms): a fixed point's place is its place at the start, and a coincidence check of fixed ends reads the start only.
+  const placesByPoint = new Map<Resolved, Array<Place | undefined>>();
+  const placeOrNone = (point: Resolved, moment: number): Place | undefined => {
+    let places = placesByPoint.get(point);
+    if (!places) placesByPoint.set(point, places = []);
+    if (moment in places) return places[moment];
+    if (point.constant && moment !== 0) return places[moment] = placeOrNone(point, 0);
+    let place: Place | undefined;
     try {
-      const place = placeAt(point, combo);
-      return place && Number.isFinite(place[0]) && Number.isFinite(place[1]) ? place : undefined;
-    } catch { return undefined; }
+      const found = placeAt(point, checkMoments[moment]!);
+      place = found && Number.isFinite(found[0]) && Number.isFinite(found[1]) ? found : undefined;
+    } catch { place = undefined; }
+    return places[moment] = place;
   };
-  // A part's step gate and a side's: the part is ink for the side only where it is shown no later (Codex review of #142:
-  // a segment shown at a later step left the angle bare until then). Gates on different numbers are never compared.
-  const noLater = (part: FigureAppears | undefined, side: FigureAppears | undefined) => part === undefined
-    || (side !== undefined && part.number === side.number && part.from <= side.from);
+  const momentsFor = (points: Resolved[]) => (points.every((point) => point.constant) ? [0] : checkMoments.map((_moment, index) => index));
+  // A step gate, with one that holds over its number's whole range read as none (Codex review of #142, round 2: a point
+  // always shown kept its angle's side from being drawn).
+  const gateOf = (raw: FigureAppears | undefined): FigureAppears | undefined => {
+    const number = raw && numbers.find((each) => each.name === raw.number);
+    return raw && !(number && number.min >= raw.from) ? raw : undefined;
+  };
+  const shownAt = (gate: FigureAppears | undefined, moment: number) => gate === undefined || checkMoments[moment]![gate.number]! >= gate.from;
+  // Whether a side drawn with gate `drawn` already shows wherever one with gate `side` would.
+  const noLater = (drawn: FigureAppears | undefined, side: FigureAppears | undefined) => drawn === undefined
+    || (side !== undefined && drawn.number === side.number && drawn.from <= side.from);
   const drawnLines = [
-    ...segments.map((segment) => ({ ends: [resolved.get(segment.from)!, resolved.get(segment.to)!], kind: segment.kind ?? "segment", appears: segment.appears })),
+    ...segments.map((segment) => ({ ends: [resolved.get(segment.from)!, resolved.get(segment.to)!], kind: segment.kind ?? "segment", appears: gateOf(segment.appears) })),
     ...polygons.flatMap((polygon) => polygon.corners.map((corner, k) => ({
-      ends: [resolved.get(corner)!, resolved.get(polygon.corners[(k + 1) % polygon.corners.length]!)!], kind: "segment", appears: polygon.appears }))),
+      ends: [resolved.get(corner)!, resolved.get(polygon.corners[(k + 1) % polygon.corners.length]!)!], kind: "segment", appears: gateOf(polygon.appears) }))),
   ];
   const coversAt = (vertex: Place, toward: Place, a: Place, b: Place, kind: string): boolean => {
     const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
     const arm = Math.hypot(toward[0] - vertex[0], toward[1] - vertex[1]);
-    if (!(length > 1e-12) || !(arm > 1e-12)) return false;
+    if (!(length > 1e-12) || !(arm > 1e-12) || !Number.isFinite(length) || !Number.isFinite(arm)) return false;
     const off = (p: Place) => Math.abs((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])) / length;
     const tolerance = 1e-9 * Math.max(1, length, arm);
     if (off(vertex) > tolerance || off(toward) > tolerance) return false;
     if (kind === "line") return true;
     // Along the part from its first point (0) to its second (1): the vertex itself on the ink, and the ink going on from
-    // it toward the point (Codex review of #142: a part starting a unit past the vertex is no side).
+    // it toward the point (Codex review of #142: a part starting a unit past the vertex is no side), by a step a thousand
+    // times the slack (round 2: a step inside the slack let a ray pointing away from the point count).
     const along = (p: Place) => ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / (length * length);
     const slack = tolerance / length;
     const onInk = (t: number) => t >= -slack && (kind === "ray" || t <= 1 + slack);
     const [v, t] = [along(vertex), along(toward)];
-    return onInk(v) && onInk(v + Math.sign(t - v) * Math.min(1e-6, 1 / length));
+    return onInk(v) && onInk(v + Math.sign(t - v) * 1000 * slack);
   };
-  const angleSides: Array<Record<string, unknown>> = [];
-  // The sides drawn here, each with its gate: another angle's side on the same two points is drawn again only where it
-  // shows earlier (Codex review of #142: the first angle listed decided when a shared side appeared).
-  const sidesDrawn = new Map<string, Array<FigureAppears | undefined>>();
+  const angleSides: Array<Record<string, unknown> & { key: string; gate: FigureAppears | undefined }> = [];
   angles.forEach((angle, index) => {
     const vertex = resolved.get(angle.at)!;
     for (const end of [angle.from, angle.to]) {
@@ -915,20 +932,24 @@ export function buildFigure(input: FigureInput): BuiltFigure {
       // Gates on two numbers cannot be joined into one: no side is drawn rather than one shown before its point.
       if (gate === null) continue;
       const key = [vertex.alias, toward.alias].sort().join(" ");
-      if ((sidesDrawn.get(key) ?? []).some((drawn) => noLater(drawn, gate))) continue;
-      const covered = checkMoments.every((combo) => {
-        const [v, t] = [placeOrNone(vertex, combo), placeOrNone(toward, combo)];
+      // A side on the same two points shows already wherever this one would.
+      if (angleSides.some((side) => side.key === key && noLater(side.gate, gate))) continue;
+      // Covered at every moment the side would show (round 2: a gap only while the angle is hidden added a side).
+      const covered = checkMoments.every((_combo, moment) => {
+        if (!shownAt(gate, moment)) return true;
+        const [v, t] = [placeOrNone(vertex, moment), placeOrNone(toward, moment)];
         if (!v || !t) return true;
         return drawnLines.some(({ ends, kind, appears: shown }) => {
-          if (!noLater(shown, gate)) return false;
-          const [a, b] = ends.map((each) => placeOrNone(each, combo));
+          if (!shownAt(shown, moment)) return false;
+          const [a, b] = ends.map((each) => placeOrNone(each, moment));
           return a !== undefined && b !== undefined && coversAt(v, t, a, b, kind);
         });
       });
       if (covered) continue;
-      sidesDrawn.set(key, [...(sidesDrawn.get(key) ?? []), gate]);
+      // A side this one shows wherever it would is no longer needed (round 2: listed later-first, both were drawn).
+      for (let k = angleSides.length - 1; k >= 0; k -= 1) if (angleSides[k]!.key === key && noLater(gate, angleSides[k]!.gate)) angleSides.splice(k, 1);
       angleSides.push({
-        as: `angle-${index + 1}-side-${end === angle.from ? 1 : 2}`, from: vertex.alias, to: toward.alias, style: "solid",
+        key, gate, as: `angle-${index + 1}-side-${end === angle.from ? 1 : 2}`, from: vertex.alias, to: toward.alias, style: "solid",
         ...appears(gate, `angles[${index}].appears`),
       });
     }
@@ -981,7 +1002,7 @@ export function buildFigure(input: FigureInput): BuiltFigure {
     points: geometryPoints,
     ...(geometryPolygons.length ? { polygons: geometryPolygons } : {}),
     ...(geometryCircles.length ? { circles: geometryCircles } : {}),
-    ...(geometrySegments.length + angleSides.length ? { segments: [...geometrySegments, ...angleSides] } : {}),
+    ...(geometrySegments.length + angleSides.length ? { segments: [...geometrySegments, ...angleSides.map(({ key: _key, gate: _gate, ...side }) => side)] } : {}),
     ...(geometryArcs.length ? { arcs: geometryArcs } : {}),
     ...(geometryAngles.length ? { angle_marks: geometryAngles } : {}),
     ...(bindings.length ? { bindings } : {}),
@@ -999,9 +1020,11 @@ export function buildFigure(input: FigureInput): BuiltFigure {
     degree_numbers: [...degreeNumbers],
     coincident_segments: segments.flatMap((segment, index) => {
       const [a, b] = [resolved.get(segment.from)!, resolved.get(segment.to)!];
-      const places = checkMoments.map((combo) => [placeOrNone(a, combo), placeOrNone(b, combo)] as const)
+      const places = momentsFor([a, b]).map((moment) => [placeOrNone(a, moment), placeOrNone(b, moment)] as const)
         .filter((pair): pair is readonly [Place, Place] => pair[0] !== undefined && pair[1] !== undefined);
-      return places.length > 0 && places.every(([p, q]) => Math.hypot(q[0] - p[0], q[1] - p[1]) <= 1e-12 * Math.max(1, Math.hypot(...p), Math.hypot(...q))) ? [index] : [];
+      const apart = (p: Place, q: Place) => Math.hypot(q[0] - p[0], q[1] - p[1]);
+      // Overflowing distances are apart (round 2: Infinity against an Infinity tolerance).
+      return places.length > 0 && places.every(([p, q]) => Number.isFinite(apart(p, q)) && apart(p, q) <= 1e-12 * Math.max(1, Math.hypot(...p), Math.hypot(...q))) ? [index] : [];
     }),
   };
 }
