@@ -312,3 +312,47 @@ test("a geometry card's line and circle crossing is checked: two points on the l
   check((content) => { b(content).crossing.lines = ["point-1", "point-2", "point-1", "point-3"]; }, /two lines, of two circles, or of a line and a circle/u);
   check((content) => { content.points[0].crossing = { lines: ["point-1", "point-2", "point-1", "point-3"], ray: true }; }, /./u);
 });
+
+test("review of #141: an angle that passes 180° between its range's ends is refused; the arm from outside meets the near side", () => {
+  // 100 + 400·n1·(1 − n1) is 100 at both ends and 200 in the middle.
+  const passing: Figure = {
+    frame: "plain", numbers: [{ name: "n1", initial: 0, min: 0, max: 1 }],
+    points: [{ name: "A", x: 0, y: 0 }, { name: "B", x: 4, y: 0 }, { name: "P", from: "A", distance: 2, angle: "100+400*n1*(1-n1)", angle_from: "B" }],
+    segments: [{ from: "A", to: "P" }],
+  };
+  assert.throws(() => build(passing), /between 0° and 180°/u);
+  // From outside the circle, the arm's first crossing: the near side, as the slider turns it.
+  const secant: Figure = {
+    frame: "plain", numbers: [{ name: "n1", initial: 0, min: -20, max: 20 }],
+    points: [{ name: "O", x: 0, y: 0 }, { name: "A", x: -10, y: 0 }, { name: "P", from: "A", angle: "n1", on_circle: "O" }],
+    circles: [{ center: "O", radius: 5 }], segments: [{ from: "A", to: "P" }],
+  };
+  const lessonPlay = played(secant, { initial: 0, min: -20, max: 20 });
+  close(lessonPlay.point("P").x, -5, "the near crossing at 0°");
+  lessonPlay.set(20);
+  const p = lessonPlay.point("P");
+  close(Math.hypot(p.x, p.y), 5, "on the circle at 20°");
+  assert.ok(p.x < 0, `the near side at 20°: ${p.x}`);
+});
+
+test("review of #141: a vertex a rounding inside its circle, its arm turned out: no place, not the vertex", () => {
+  const angle = 4 * Math.PI / 180;
+  const vertex: [number, number] = [Number((5 * Math.cos(angle)).toFixed(10)), Number((5 * Math.sin(angle)).toFixed(10))];
+  // The tangent at the vertex turned 1° outward.
+  const out = angle + Math.PI / 2 - Math.PI / 180;
+  assert.equal(geometryLineCircleCrossing([vertex, [vertex[0] + Math.cos(out), vertex[1] + Math.sin(out)]], [0, 0], 5, "forward", true), undefined);
+});
+
+test("review of #141: two circles about one centre, and an arm on a line through its vertex, are refused", () => {
+  const concentric: Figure = {
+    frame: "plain", numbers: [],
+    points: [{ name: "O", x: 0, y: 0 }, { name: "A", x: -8, y: 0 }, { name: "P", from: "A", angle: 10, on_circle: "O" }],
+    circles: [{ center: "O", radius: 2 }, { center: "O", radius: 5 }],
+  };
+  assert.throws(() => build(concentric), /two circles are drawn about 'O'/u);
+  const through: Figure = {
+    frame: "plain", numbers: [{ name: "n1", initial: 60, min: 30, max: 150 }],
+    points: [{ name: "V", x: 0, y: 0 }, { name: "U", x: 4, y: 0 }, { name: "P", from: "V", angle: "n1", on_line: ["V", "U"] }],
+  };
+  assert.throws(() => build(through), /points\[2\]\.on_line: the line passes through 'V'/u);
+});

@@ -701,7 +701,7 @@ Reducer 在创建节点时用当前变量值计算全部 binding。`revise` 一�
 
 **修订 3（决定 0030 修订 3，播放器 0.24.0）。** 直线和圆的交点。能力 `geometry:line-circle-crossing`。
 
-- 点的 `crossing` 也可以是 `{line: [a, b], circle: c, side, ray?}`：过 a、b 的直线和以 c 为圆心、半径为这个点的 `first_radius` 的圆的交点（半径可以绑定，不写 `second_radius`）。`side` 是 `forward`（沿直线从 a 往 b 更远的交点）或 `back`（更近的）；直线和圆相切时只有一个交点。`ray: true` 时交点必须在从 a 出发、经过 b 的射线上、在 a 的前面，否则没有位置。直线和圆不相交时也没有位置，按修订 2 的规则隐藏。
+- 点的 `crossing` 也可以是 `{line: [a, b], circle: c, side, ray?}`：过 a、b 的直线和以 c 为圆心、半径为这个点的 `first_radius` 的圆的交点（半径可以绑定，不写 `second_radius`）。`side` 是 `forward`（沿直线从 a 往 b 更远的交点）或 `back`（更近的）；直线和圆相切时只有一个交点。`ray: true` 时是从 a 出发、经过 b 的射线上、在 a 前面的第一个交点（不读 `side`；a 在圆外时是近的那个），没有时没有位置；离 a 不到图形大小的 1e-6 的交点算在 a 上，没有位置。直线和圆不相交时也没有位置，按修订 2 的规则隐藏。
 
 ### 9.2 `board.revise`
 

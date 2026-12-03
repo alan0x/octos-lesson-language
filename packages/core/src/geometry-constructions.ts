@@ -116,8 +116,9 @@ export function geometryCirclesCrossing(centers: ReadonlyArray<[number, number] 
 /**
  * Decision 0030 amendment 3: where the line through `ends` meets the circle of `radius` about `center`. Of its two
  * crossings, "forward" is the one farther along the line from its first point toward its second, "back" the nearer one;
- * a line that touches the circle meets it once, either way. With `ray`, the crossing must lie on the ray from the first
- * point through the second, ahead of it, so an arm turned away from the circle meets nothing behind or at its vertex.
+ * a line that touches the circle meets it once, either way. With `ray`, it is the first crossing on the ray from the
+ * first point through the second, ahead of it (`side` is not read), so an arm turned away from the circle meets nothing
+ * behind or at its vertex.
  * None when the line misses the circle or a point has no place.
  */
 export function geometryLineCircleCrossing(
@@ -135,10 +136,20 @@ export function geometryLineCircleCrossing(
   const h2 = radius * radius - (fx * fx + fy * fy);
   // Touching within rounding, measured against the figure's own size, as two circles are (Codex review of #140).
   if (h2 < -1e-9 * Math.max(radius * radius, fx * fx + fy * fy)) return undefined;
-  const t = along + (side === "back" ? -1 : 1) * Math.sqrt(Math.max(0, h2));
-  // An arm meets the circle ahead of its vertex: where it reaches the circle only at the vertex (turned out of a circle
-  // the vertex lies on), the crossing is the vertex itself, and has no place.
-  if (ray && t <= 1e-9 * Math.max(1, radius, Math.abs(along))) return undefined;
+  const half = Math.sqrt(Math.max(0, h2));
+  let t: number;
+  if (ray) {
+    // An arm meets the circle where it first reaches it ahead of its vertex: the near crossing from outside, the one
+    // crossing from inside or on it. A crossing at the vertex itself (an arm turned out of a circle the vertex lies on)
+    // is no place: within 1e-6 of the figure's size, above the rounding of a vertex written to ten digits, so a vertex a
+    // rounding inside its circle does not put the point on itself (review of #141). `side` is not read.
+    const ahead = 1e-6 * Math.max(1, radius, Math.abs(along));
+    const found = [along - half, along + half].find((each) => each > ahead);
+    if (found === undefined) return undefined;
+    t = found;
+  } else {
+    t = along + (side === "back" ? -1 : 1) * half;
+  }
   return [ax! + t * ux, ay! + t * uy];
 }
 
