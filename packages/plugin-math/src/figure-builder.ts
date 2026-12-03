@@ -47,6 +47,9 @@ export type FigurePoint =
  * top on its wall): of the two places, the one between the line's two points at the numbers' starts (else the one nearer
  * their middle), whatever order they are named in. A distance and `on_circle` meet two circles, on the `side` of the line
  * from `from` to the circle's center (unwritten, as for an angle). An angle and `on_circle`: where the angle's arm, leaving `from`, meets the circle.
+ * A line is two points on it, or one point and the line's direction (`line_angle`, degrees counter-clockwise from the
+ * right; owner, 2026-12-02, paid run 4: a track the figure draws with one point only, such as a side from a corner). The
+ * direction also picks the place: a distance meets such a line at the place farther along it.
  */
 export interface FigureFromPoint {
   from: string;
@@ -54,7 +57,8 @@ export interface FigureFromPoint {
   angle?: FigureValue;
   angle_from?: string;
   side?: "left" | "right";
-  on_line?: [string, string];
+  on_line?: [string, string] | [string];
+  line_angle?: FigureValue;
   on_circle?: string;
 }
 /**
@@ -398,7 +402,7 @@ export function buildFigure(input: FigureInput): BuiltFigure {
     if (Math.abs(forward[1] - back[1]) > scale) return forward[1] > back[1] ? "forward" : "back";
     return forward[0] >= back[0] ? "forward" : "back";
   };
-  const fromPoint = (point: FigureFromPoint, from: Resolved, path: string, alias: string): { source: Source; x: string; y: string; construction?: Construction; helper?: Resolved } => {
+  const fromPoint = (point: FigureFromPoint, from: Resolved, path: string, alias: string): { source: Source; x: string; y: string; construction?: Construction; helper?: Resolved; lineHelper?: Resolved } => {
     if (point.on_line !== undefined && point.on_circle !== undefined) throw new FigureError(path, "a point lies on one line or one circle");
     if (point.side !== undefined && point.side !== "left" && point.side !== "right") throw new FigureError(`${path}.side`, "left or right");
     const hasDistance = point.distance !== undefined;
@@ -465,8 +469,24 @@ export function buildFigure(input: FigureInput): BuiltFigure {
     if (distance !== undefined && !(evaluateMathExpression(distance, initial) > 0)) {
       throw new FigureError(`${path}.distance`, "must be above 0 at the lesson numbers' starting values");
     }
+    if (point.line_angle !== undefined && !(Array.isArray(point.on_line) && point.on_line.length === 1)) {
+      throw new FigureError(`${path}.line_angle`, "a line's direction goes with one point on the line");
+    }
+    // A line through one point in a direction: the hidden point one unit along it, written just before this point.
+    let lineHelper: Resolved | undefined;
     const line = point.on_line === undefined ? undefined : (() => {
-      if (!Array.isArray(point.on_line) || point.on_line.length !== 2) throw new FigureError(`${path}.on_line`, "two points on the line");
+      if (!Array.isArray(point.on_line) || (point.on_line.length !== 2 && point.on_line.length !== 1)) {
+        throw new FigureError(`${path}.on_line`, "two points on the line, or one point and the line's direction");
+      }
+      if (point.on_line.length === 1) {
+        const through = pointByName(point.on_line[0], `${path}.on_line[0]`);
+        if (point.line_angle === undefined) throw new FigureError(`${path}.line_angle`, "a line through one point: write its direction (degrees, counter-clockwise from the right)");
+        if (through.source === "construction") throw new FigureError(`${path}.on_line[0]`, `'${point.on_line[0]}' is a crossing a lesson number moves: name two points on the line`);
+        const direction = radians(value(point.line_angle, `${path}.line_angle`));
+        const [x, y] = [`${through.x}+cos${direction}`, `${through.y}+sin${direction}`];
+        lineHelper = { alias: `${alias}-line`, source: "image", x, y, constant: isConstant(x) && isConstant(y) };
+        return [through, lineHelper] as [Resolved, Resolved];
+      }
       const ends = point.on_line.map((name, k) => pointByName(name, `${path}.on_line[${k}]`)) as [Resolved, Resolved];
       const [p, q] = ends.map((end) => placeAt(end, initial));
       if (ends[0] === ends[1] || (p && q && Math.hypot(q[0] - p[0], q[1] - p[1]) < 1e-12)) throw new FigureError(`${path}.on_line`, "a line is through two different points");
@@ -485,7 +505,8 @@ export function buildFigure(input: FigureInput): BuiltFigure {
       if (helper && line) construction = { lines: [from, helper, line[0], line[1]] };
       // The arm's first crossing ahead of `from` (the player's ray), from inside, on or outside the circle.
       else if (helper) construction = { line: [from, helper], center: circle!.center, radius: circle!.radius, side: "forward", ray: true, radiusPath: circle!.path };
-      else if (line) construction = { line, center: from, radius: distance!, side: lineSide(line, from, distance!), ray: false, radiusPath: `${path}.distance` };
+      // A line given by its direction: the place farther along it. Two points: `lineSide`, whatever order they are named in.
+      else if (line) construction = { line, center: from, radius: distance!, side: lineHelper ? "forward" : lineSide(line, from, distance!), ray: false, radiusPath: `${path}.distance` };
       else construction = { circles: [from, circle!.center], radii: [distance!, circle!.radius], side, radiusPaths: [`${path}.distance`, circle!.path] };
       const probe: Resolved = { alias, source: "construction", x: "", y: "", constant: false, construction };
       const place = placeAt(probe, initial);
@@ -534,7 +555,7 @@ export function buildFigure(input: FigureInput): BuiltFigure {
       throw new FigureError(`${path}.on_line`, `the angle's arm meets the line behind '${point.from}'`);
     }
     if (!moving) return { source: "coordinates", x: `(${numeral(place[0])})`, y: `(${numeral(place[1])})` };
-    return { source: "construction", x: "", y: "", construction, ...(helper ? { helper } : {}) };
+    return { source: "construction", x: "", y: "", construction, ...(helper ? { helper } : {}), ...(lineHelper ? { lineHelper } : {}) };
   };
   const geometryPoints: Array<Record<string, unknown>> = [];
   /** Every point written, in order, with its entry and its path: the figure's own, and the hidden points arms run through. */
@@ -548,6 +569,7 @@ export function buildFigure(input: FigureInput): BuiltFigure {
     let interaction: Record<string, unknown> | undefined;
     let construction: Construction | undefined;
     let helper: Resolved | undefined;
+    let lineHelper: Resolved | undefined;
     if ("x" in point) {
       source = "coordinates";
       x = value(point.x, `${path}.x`);
@@ -561,6 +583,7 @@ export function buildFigure(input: FigureInput): BuiltFigure {
       [x, y] = [given.x, given.y];
       construction = given.construction;
       helper = given.helper;
+      lineHelper = given.lineHelper;
       // The learner turns this point about `from` when its angle is a lesson number itself, measured from the right (the
       // player's turn control sets the number to the pointer's angle, so nothing may be added to it).
       if (source === "polar" && point.angle_from === undefined && typeof point.angle === "string" && names.includes(point.angle.trim())) {
@@ -625,6 +648,12 @@ export function buildFigure(input: FigureInput): BuiltFigure {
       geometryPoints.push(written);
       placed.push({ entry: helper, written, path: `${path}.angle`, whole: true });
     }
+    if (lineHelper) {
+      // The hidden point that, with the point named, gives the line by its direction.
+      const written = { as: lineHelper.alias, x: 0, y: 0, visible: false };
+      geometryPoints.push(written);
+      placed.push({ entry: lineHelper, written, path: `${path}.line_angle`, whole: true });
+    }
     const written: Record<string, unknown> = {
       as: alias,
       x: 0, y: 0, // replaced below at the lesson numbers' starting values
@@ -642,6 +671,13 @@ export function buildFigure(input: FigureInput): BuiltFigure {
     geometryPoints.push(written);
     placed.push({ entry, written, path });
   });
+
+  /** When an angle's drawn side shows: the latest of the angle's, its vertex's and its point's (on the first one's number). */
+  function sideAppears(angle: FigureAngle, end: string): FigureAppears | undefined {
+    const of = (name: string) => (points.find((point) => point.name === name) as PointCommon | undefined)?.appears;
+    const all = [angle.appears, of(angle.at), of(end)].filter((each): each is FigureAppears => each !== undefined);
+    return all.filter((each) => each.number === all[0]?.number).reduce<FigureAppears | undefined>((latest, each) => (!latest || each.from > latest.from ? each : latest), undefined);
+  }
 
   function appears(raw: FigureAppears | undefined, path: string): Record<string, unknown> {
     if (raw === undefined) return {};
@@ -820,6 +856,53 @@ export function buildFigure(input: FigureInput): BuiltFigure {
       ...appears(angle.appears, `${path}.appears`),
     };
   });
+  // An angle is drawn with its two sides (owner, 2026-12-02, paid run 4's FIG-08: marks with no arms): a side no drawn
+  // segment, ray, line or polygon edge already covers from the vertex toward its point is drawn here, a plain segment
+  // shown with the angle. Covered means at the starting values and every sampled value; these are the figure's own, not
+  // the model's parts, so they count toward no limit.
+  const drawnLines = [
+    ...segments.map((segment) => ({ ends: [resolved.get(segment.from)!, resolved.get(segment.to)!], kind: segment.kind ?? "segment" })),
+    ...polygons.flatMap((polygon) => polygon.corners.map((corner, k) => ({
+      ends: [resolved.get(corner)!, resolved.get(polygon.corners[(k + 1) % polygon.corners.length]!)!], kind: "segment" }))),
+  ];
+  const coversAt = (vertex: Place, toward: Place, a: Place, b: Place, kind: string): boolean => {
+    const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const arm = Math.hypot(toward[0] - vertex[0], toward[1] - vertex[1]);
+    if (!(length > 1e-12) || !(arm > 1e-12)) return false;
+    const off = (p: Place) => Math.abs((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])) / length;
+    const tolerance = 1e-9 * Math.max(1, length, arm);
+    if (off(vertex) > tolerance || off(toward) > tolerance) return false;
+    if (kind === "line") return true;
+    // Along the part from its first point (0) to its second (1): ink just past the vertex, on the side of the point.
+    const along = (p: Place) => ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / (length * length);
+    const [v, t] = [along(vertex), along(toward)];
+    const next = v + 1e-6 * Math.sign(t - v);
+    return next >= -1e-12 && (kind === "ray" || next <= 1 + 1e-12);
+  };
+  const angleSides: Array<Record<string, unknown>> = [];
+  const sidesDrawn = new Set<string>();
+  angles.forEach((angle, index) => {
+    const vertex = resolved.get(angle.at)!;
+    for (const end of [angle.from, angle.to]) {
+      const toward = resolved.get(end)!;
+      const key = [vertex.alias, toward.alias].sort().join(" ");
+      if (sidesDrawn.has(key)) continue;
+      const covered = [initial, ...sampleCombos].every((combo) => {
+        const [v, t] = [placeAt(vertex, combo), placeAt(toward, combo)];
+        if (!v || !t) return true;
+        return drawnLines.some(({ ends, kind }) => {
+          const [a, b] = ends.map((end) => placeAt(end, combo));
+          return a !== undefined && b !== undefined && coversAt(v, t, a, b, kind);
+        });
+      });
+      sidesDrawn.add(key);
+      if (covered) continue;
+      angleSides.push({
+        as: `angle-${index + 1}-side-${end === angle.from ? 1 : 2}`, from: vertex.alias, to: toward.alias, style: "solid",
+        ...appears(sideAppears(angle, end), `angles[${index}].appears`),
+      });
+    }
+  });
   if (bindings.length > 64) throw new FigureError("points", "the figure moves too many parts");
 
   /** The places a plain frame holds at `combo`; where the lesson starts (`all`), every place, as it must be seen there. */
@@ -868,7 +951,7 @@ export function buildFigure(input: FigureInput): BuiltFigure {
     points: geometryPoints,
     ...(geometryPolygons.length ? { polygons: geometryPolygons } : {}),
     ...(geometryCircles.length ? { circles: geometryCircles } : {}),
-    ...(geometrySegments.length ? { segments: geometrySegments } : {}),
+    ...(geometrySegments.length + angleSides.length ? { segments: [...geometrySegments, ...angleSides] } : {}),
     ...(geometryArcs.length ? { arcs: geometryArcs } : {}),
     ...(geometryAngles.length ? { angle_marks: geometryAngles } : {}),
     ...(bindings.length ? { bindings } : {}),
