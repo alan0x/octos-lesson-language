@@ -47,3 +47,74 @@ test("amendment 1: a point's coordinates are written from where it is now, to on
   assert.equal(formatGeometryCoordinates(0.66, 1.34), "(0.7, 1.3)");
   assert.equal(formatGeometryCoordinates(-0.01, 4), "(0, 4)");
 });
+
+// Where a label is written (a label keeps clear of the labels and points drawn before it).
+test("a label keeps its usual spot whenever it covers nothing there", async () => {
+  const { chooseGeometryLabelSpot, geometryLabelBox } = await import("../src/board-view.js");
+  const frame = { width: 404, height: 280 };
+  const spots = [{ x: 107, y: 93, anchor: "start" as const }, { x: 93, y: 93, anchor: "end" as const }, { x: 107, y: 114, anchor: "start" as const }];
+  assert.equal(chooseGeometryLabelSpot("A", spots, [], frame), 0);
+  // A label far away, and a line right through the usual spot, do not move it.
+  const far = geometryLabelBox("B", { x: 300, y: 200, anchor: "start" });
+  assert.equal(chooseGeometryLabelSpot("A", spots, [far], frame, [[0, 90, 404, 90]]), 0);
+});
+
+test("a label that would cover another label or a point takes the first of its spots that covers nothing", async () => {
+  const { chooseGeometryLabelSpot, geometryLabelBox } = await import("../src/board-view.js");
+  const frame = { width: 404, height: 280 };
+  const spots = [{ x: 107, y: 93, anchor: "start" as const }, { x: 93, y: 93, anchor: "end" as const }, { x: 107, y: 114, anchor: "start" as const }, { x: 93, y: 114, anchor: "end" as const }];
+  const size = geometryLabelBox("θ = 35°", { x: 120, y: 92, anchor: "middle" });
+  assert.equal(chooseGeometryLabelSpot("A", spots, [size], frame), 1, "above left: the size is written above right");
+  // A point's dot above left as well: below right.
+  const dot = { left: 82, right: 93, top: 80, bottom: 91 };
+  assert.equal(chooseGeometryLabelSpot("A", spots, [size, dot], frame), 2);
+  // Nothing free: the spot that covers the fewest.
+  const below = [geometryLabelBox("M", spots[2]!), geometryLabelBox("N", spots[3]!), geometryLabelBox("K", spots[3]!)];
+  assert.equal(chooseGeometryLabelSpot("A", spots, [size, dot, ...below], frame), 0);
+  assert.equal(chooseGeometryLabelSpot("A", spots, [size, size, dot, ...below], frame), 1);
+});
+
+test("a moved label stays inside the picture and, among free spots, off the lines", async () => {
+  const { chooseGeometryLabelSpot, geometryLabelBox } = await import("../src/board-view.js");
+  const frame = { width: 404, height: 280 };
+  // A point at the picture's left edge: above left would be cut off, so below right.
+  const edge = [{ x: 9, y: 93, anchor: "start" as const }, { x: -5, y: 93, anchor: "end" as const }, { x: 9, y: 114, anchor: "start" as const }];
+  assert.equal(chooseGeometryLabelSpot("Start", edge, [geometryLabelBox("5 blocks", edge[0]!)], frame), 2);
+  // Two free spots: the one no line runs through, though it comes later.
+  const spots = [{ x: 107, y: 93, anchor: "start" as const }, { x: 93, y: 93, anchor: "end" as const }, { x: 107, y: 114, anchor: "start" as const }];
+  const taken = [geometryLabelBox("θ", spots[0]!)];
+  assert.equal(chooseGeometryLabelSpot("A", spots, taken, frame, [[60, 88, 100, 88]]), 2);
+  assert.equal(chooseGeometryLabelSpot("A", spots, taken, frame, []), 1);
+});
+
+test("a moved label stays where it moved to while that spot is free; an angle's size also leaves a spot a line runs through", async () => {
+  const { chooseGeometryLabelSpot, geometryLabelBox } = await import("../src/board-view.js");
+  const frame = { width: 404, height: 280 };
+  const spots = [{ x: 107, y: 93, anchor: "start" as const }, { x: 93, y: 93, anchor: "end" as const }, { x: 107, y: 114, anchor: "start" as const }];
+  // The usual spot is free again, but the label was last at spot 2: it stays.
+  assert.equal(chooseGeometryLabelSpot("A", spots, [], frame, [], 2), 2);
+  // Spot 2 is taken now: back to the usual spot.
+  assert.equal(chooseGeometryLabelSpot("A", spots, [geometryLabelBox("M", spots[2]!)], frame, [], 2), 0);
+  assert.equal(chooseGeometryLabelSpot("A", spots, [], frame, [], 7), 0, "a remembered spot the label no longer has");
+  // An angle's size: a line through the usual spot, or within 2 px of it, moves it; any other label stays.
+  const arm: [number, number, number, number] = [100, 95.5, 140, 95.5];
+  assert.equal(chooseGeometryLabelSpot("35°", spots, [], frame, [arm]), 0);
+  assert.equal(chooseGeometryLabelSpot("35°", spots, [], frame, [arm], undefined, true), 1);
+  assert.equal(chooseGeometryLabelSpot("35°", spots, [], frame, [[100, 100, 140, 100]], undefined, true), 0, "a line 5 px below the text");
+});
+
+test("a label's box follows its anchor, and a Chinese label is wider than a Latin one of the same length", async () => {
+  const { geometryLabelBox, geometryLabelWidth } = await import("../src/board-view.js");
+  const width = geometryLabelWidth("AB = 6");
+  const box = (anchor: "start" | "middle" | "end") => { const at = geometryLabelBox("AB = 6", { x: 100, y: 50, anchor }); return [at.left, at.right, at.top, at.bottom].map((value) => Math.round(value * 1e6) / 1e6); };
+  const round = (values: number[]) => values.map((value) => Math.round(value * 1e6) / 1e6);
+  assert.deepEqual(box("start"), round([100, 100 + width, 41, 52]));
+  assert.deepEqual(box("end"), round([100 - width, 100, 41, 52]));
+  assert.deepEqual(box("middle"), round([100 - width / 2, 100 + width / 2, 41, 52]));
+  assert.equal(geometryLabelWidth("梯子长度"), 40);
+  assert.ok(geometryLabelWidth("梯子长度") > geometryLabelWidth("abcd"));
+  // Against what a browser draws for these (measured: 33.2, 51.5, 66.3): at most 3 px narrower, at most 6 px wider.
+  for (const [label, drawn] of [["AB = 6", 33.2], ["Radius OP", 51.5], ["梯长5m = 7.17", 66.3]] as const) {
+    assert.ok(geometryLabelWidth(label) > drawn - 3 && geometryLabelWidth(label) < drawn + 6, `${label}: ${geometryLabelWidth(label)} against ${drawn}`);
+  }
+});

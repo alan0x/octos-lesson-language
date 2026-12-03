@@ -19,6 +19,9 @@ type State = {
 };
 
 const states = new WeakMap<HTMLElement, State>();
+// Where each label of a figure was last written, for the card and for its large view (their sizes differ): view-only
+// state too. It outlives a change of the frame, so it is kept apart from `states`.
+const labelSpots = new WeakMap<HTMLElement, { card: Map<string, number>; large: Map<string, number> }>();
 
 export function disposeGeometryExplorer(parent: HTMLElement): void {
   const state = states.get(parent);
@@ -27,6 +30,7 @@ export function disposeGeometryExplorer(parent: HTMLElement): void {
   state.dialog?.close();
   state.dialog?.remove();
   states.delete(parent);
+  labelSpots.delete(parent);
 }
 
 function rangesEqual(left: CoordinateRanges, right: CoordinateRanges): boolean {
@@ -38,7 +42,7 @@ function rangesEqual(left: CoordinateRanges, right: CoordinateRanges): boolean {
 export function renderGeometryExplorer(
   parent: HTMLElement,
   node: Record<string, any>,
-  draw: (host: HTMLElement, node: Record<string, any>, width: number, height: number) => void,
+  draw: (host: HTMLElement, node: Record<string, any>, width: number, height: number, labelSpots?: Map<string, number>) => void,
 ): void {
   const axes = node.content?.axes ?? {};
   const recommended: CoordinateRanges = {
@@ -178,7 +182,9 @@ export function renderGeometryExplorer(
     // Zooming changes an axis's range only; its label stays.
     const content = { ...node.content, axes: { ...axes, x: { ...axes.x, ...current.ranges.x }, y: { ...axes.y, ...current.ranges.y } } };
     inheritUiLocale(host,parent);
-    draw(host, { ...node, content }, width, height);
+    let spots = labelSpots.get(parent);
+    if (!spots) { spots = { card: new Map(), large: new Map() }; labelSpots.set(parent, spots); }
+    draw(host, { ...node, content }, width, height, large ? spots.large : spots.card);
     const svg = host.querySelector("svg") as SVGSVGElement | null;
     if (!svg) return;
     svg.dataset.ollBoardWheel = "capture";
