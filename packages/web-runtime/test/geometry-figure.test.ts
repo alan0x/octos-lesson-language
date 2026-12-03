@@ -95,8 +95,8 @@ test("a moved label stays inside the picture and, among free spots, off the line
   assert.equal(chooseGeometryLabelSpot("A", spots, taken, frame, [[60, 88, 100, 88]]), 2);
   assert.equal(chooseGeometryLabelSpot("A", spots, taken, frame, []), 1);
   // The chords of one curve (a circle's outline) count as one line: two chords of curve 1 through the second spot
-  // are fewer than two separate lines through the third.
-  const curve = [[60, 86, 90, 89, 1], [90, 89, 120, 92, 1], [100, 108, 130, 108], [100, 111, 130, 111]] as const;
+  // tie with the one line through the third, and the earlier spot wins. Counted apart, they would lose to it.
+  const curve = [[60, 86, 90, 89, 1], [90, 89, 120, 92, 1], [100, 108, 130, 108]] as const;
   assert.equal(chooseGeometryLabelSpot("A", spots, taken, frame, curve), 1);
   assert.equal(chooseGeometryLabelSpot("A", spots, taken, frame, [[60, 86, 90, 89], [90, 89, 120, 92], [100, 108, 130, 108]]), 2, "as separate lines, two are more than one");
   // An angle's size leaves a spot a circle's outline runs through, as it leaves one a line runs through.

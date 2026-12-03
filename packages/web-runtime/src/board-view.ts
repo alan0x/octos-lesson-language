@@ -1250,6 +1250,20 @@ const geometryBoxesOverlap = (a: GeometryLabelBox, b: GeometryLabelBox): boolean
   Math.min(a.right, b.right) - Math.max(a.left, b.left) > .5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > .5;
 
 /** Whether the stretch from (x1, y1) to (x2, y2) passes through the box. */
+/** The part of a line inside a box (Liang-Barsky), or undefined when none of it is. */
+function clipGeometryLine(line: readonly [number, number, number, number], box: GeometryLabelBox): [number, number, number, number] | undefined {
+  const [x1, y1, x2, y2] = line;
+  const dx = x2 - x1, dy = y2 - y1;
+  let enter = 0, leave = 1;
+  for (const [step, room] of [[-dx, x1 - box.left], [dx, box.right - x1], [-dy, y1 - box.top], [dy, box.bottom - y1]] as const) {
+    if (step === 0) { if (room < 0) return undefined; continue; }
+    const at = room / step;
+    if (step < 0) enter = Math.max(enter, at); else leave = Math.min(leave, at);
+    if (enter > leave) return undefined;
+  }
+  return [x1 + enter * dx, y1 + enter * dy, x1 + leave * dx, y1 + leave * dy];
+}
+
 function lineCrossesGeometryBox(line: GeometryLabelLine, box: GeometryLabelBox): boolean {
   const [x1, y1, x2, y2] = line;
   let enter = 0, leave = 1;
@@ -1461,26 +1475,39 @@ function drawGeometry(parent: HTMLElement, node: Record<string, any>, width = 40
   }
   // A circle's or an arc's outline is a line too, as short chords of one curve: a size written across a circle reads
   // as struck through just as on a segment (after paid run 5: the angle sizes moved off the segments onto the circle).
+  // Only what is drawn counts: the part inside the plot (the outline is clipped to it), and no arc of no length.
+  const plot = { left: viewport.left, right: viewport.right, top: viewport.top, bottom: viewport.bottom };
+  const drawnLine = (x1: number, y1: number, x2: number, y2: number, curve?: number) => {
+    const inside = clipGeometryLine([x1, y1, x2, y2], plot);
+    if (inside) lines.push(curve === undefined ? inside : [...inside, curve]);
+  };
   let curves = 0;
   const outline = (center: { x: number; y: number }, radius: number, start: number, end: number) => {
+    // As the arc's path is drawn: from start towards end, at most once round.
+    const sweep = Math.max(-2 * Math.PI, Math.min(2 * Math.PI, end - start));
+    if (Math.abs(sweep) < 1e-9) return;
     const curve = curves += 1;
-    const chords = Math.max(2, Math.ceil(Math.abs(end - start) / (Math.PI / 24)));
-    const at = (index: number) => { const angle = start + (end - start) * index / chords; return [viewport.mapX(center.x + Math.cos(angle) * radius), viewport.mapY(center.y + Math.sin(angle) * radius)] as const; };
-    for (let index = 0; index < chords; index += 1) lines.push([...at(index), ...at(index + 1), curve]);
+    // Chords short enough to stay within half a pixel of the outline, whatever the radius (at most 2,048 a turn).
+    const pixels = radius * viewport.scale;
+    const step = Math.max(Math.PI / 1024, Math.min(Math.PI / 12, 2 * Math.acos(Math.max(0, 1 - .5 / pixels))));
+    const chords = Math.max(2, Math.ceil(Math.abs(sweep) / step));
+    const at = (index: number) => { const angle = start + sweep * index / chords; return [viewport.mapX(center.x + Math.cos(angle) * radius), viewport.mapY(center.y + Math.sin(angle) * radius)] as const; };
+    for (let index = 0, from = at(0); index < chords; index += 1) { const to = at(index + 1); drawnLine(from[0], from[1], to[0], to[1], curve); from = to; }
   };
   for (const circle of Array.isArray(content.circles) ? content.circles : []) {
+    if (circle.appears_hidden === true) continue;
     const center = points.get(text(circle.center)), radius = Number(circle.radius);
-    if (circle.appears_hidden === true || !center || !Number.isFinite(radius) || radius <= 0) continue;
+    if (!center || !Number.isFinite(radius) || radius <= 0) continue;
     outline(center as { x: number; y: number }, radius, 0, 2 * Math.PI);
   }
   for (const arc of Array.isArray(content.arcs) ? content.arcs : []) {
-    const center = points.get(text(arc.center)), radius = Number(arc.radius), start = Number(arc.start_angle), end = Number(arc.end_angle);
     if (arc.appears_hidden === true || (arc.binding_undefined === true && arc.through !== undefined)) continue;
+    const center = points.get(text(arc.center)), radius = Number(arc.radius), start = Number(arc.start_angle), end = Number(arc.end_angle);
     if (!center || ![radius, start, end].every(Number.isFinite) || radius <= 0) continue;
     outline(center as { x: number; y: number }, radius, start, end);
     // A filled sector also draws its two radii.
     if (arc.filled) for (const angle of [start, end]) {
-      lines.push([viewport.mapX(center.x), viewport.mapY(center.y), viewport.mapX(center.x + Math.cos(angle) * radius), viewport.mapY(center.y + Math.sin(angle) * radius)]);
+      drawnLine(viewport.mapX(center.x), viewport.mapY(center.y), viewport.mapX(center.x + Math.cos(angle) * radius), viewport.mapY(center.y + Math.sin(angle) * radius));
     }
   }
 
