@@ -114,6 +114,12 @@ export interface BuiltFigure {
   parts: Record<string, string>;
   /** Lesson numbers the learner turns by dragging a point: declare them in degrees (unit "°"). */
   degree_numbers: string[];
+  /**
+   * The written segments (their indices) whose two ends are at one place at the starting values and every sampled value:
+   * drawn, they show nothing but a label (paid run 4's FIG-08: an added diameter PD with D written where P was). The
+   * author decides what to do with them (Coach leaves an added one out).
+   */
+  coincident_segments: number[];
 }
 
 class FigureError extends Error {
@@ -967,6 +973,12 @@ export function buildFigure(input: FigureInput): BuiltFigure {
     whole: base,
     parts,
     degree_numbers: [...degreeNumbers],
+    coincident_segments: segments.flatMap((segment, index) => {
+      const [a, b] = [resolved.get(segment.from)!, resolved.get(segment.to)!];
+      const places = [initial, ...sampleCombos].map((combo) => [placeAt(a, combo), placeAt(b, combo)] as const)
+        .filter((pair): pair is readonly [Place, Place] => pair[0] !== undefined && pair[1] !== undefined);
+      return places.length > 0 && places.every(([p, q]) => Math.hypot(q[0] - p[0], q[1] - p[1]) <= 1e-9 * Math.max(1, Math.hypot(p[0], p[1]))) ? [index] : [];
+    }),
   };
 }
 

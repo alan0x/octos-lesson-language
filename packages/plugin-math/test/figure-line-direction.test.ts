@@ -187,3 +187,14 @@ test("the drawn sides count toward no limit: a figure at the part limit with eve
   });
   assert.equal(sides(content).length, 11, "each of the 11 sides once");
 });
+
+test("the builder names the segments whose two ends stay at one place", () => {
+  const built = build({
+    frame: "plain",
+    numbers: [{ name: "n1", initial: 40, min: 30, max: 140 }],
+    points: [{ name: "O", x: 0, y: 0 }, { name: "P", x: -4, y: 0 }, { name: "B", from: "O", distance: 4, angle: "n1" },
+      { name: "D", from: "O", distance: 4, angle: 180 }, { name: "E", from: "O", distance: 4, angle: "180+n1-n1" }, { name: "F", x: "n1/10", y: 0 }],
+    segments: [{ from: "P", to: "B" }, { from: "P", to: "D" }, { from: "D", to: "E" }, { from: "O", to: "F" }],
+  });
+  assert.deepEqual(built.coincident_segments, [1, 2], "PD and DE stay at one place; PB and OF do not");
+});
