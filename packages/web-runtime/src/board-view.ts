@@ -1158,10 +1158,6 @@ export function geometryArcPath(
   return `M ${startX} ${startY} A ${renderedRadius} ${renderedRadius} 0 ${largeArc} ${sweep} ${endX} ${endY}`;
 }
 
-function appendGeometryLabel(svg: SVGSVGElement, value: unknown, x: number, y: number, anchor = "start"): void {
-  appendGeometryLabelElement(svg, value, x, y, anchor);
-}
-
 /** Decision 0030: one rule for every number the player computes on a figure. */
 export function formatGeometryLength(value: number): string {
   const rounded = Number(value.toFixed(2));
@@ -1174,6 +1170,9 @@ export function formatGeometryCoordinates(x: number, y: number): string {
   const one = (value: number) => { const rounded = Number(value.toFixed(1)); return String(Object.is(rounded, -0) ? 0 : rounded).replace("-", "\u2212"); };
   return `(${one(x)}, ${one(y)})`;
 }
+
+/** A coordinate at its longest as written: its whole part and one decimal place. */
+const coordinateRoom = (value: number): string => { const rounded = Number(value.toFixed(1)); return `${rounded < 0 ? "\u2212" : ""}${Math.abs(rounded).toFixed(1)}`; };
 
 /** An angle's size in degrees, to one decimal place (37.5°); the square mark is drawn from this rounded value. */
 export function roundedAngleDegrees(radians: number): number {
@@ -1220,6 +1219,99 @@ export function angleMarkSweep(
 
 const ANGLE_MARK_PX = 20;
 
+/** Where a label is written: the start, middle or end of its text (as SVG's text-anchor) on its baseline. */
+export interface GeometryLabelSpot { x: number; y: number; anchor: "start" | "middle" | "end" }
+export interface GeometryLabelBox { left: number; right: number; top: number; bottom: number }
+
+/** A label's width as drawn (10 px, semibold), estimated: the picture is not in the document yet, so it cannot be measured. */
+export function geometryLabelWidth(value: string): number {
+  let width = 0;
+  for (const character of value) {
+    // Fitted to the widths a browser draws (2,317 labels of recorded lessons), rounded up a little.
+    width += character.codePointAt(0)! > 0x2e80 ? 10
+      : /\s/u.test(character) ? 2.6
+      : /[.,:;'′’!|ijl]/u.test(character) ? 3.1
+      : /[()[\]°]/u.test(character) ? 4.8
+      : /[mwMW@%]/u.test(character) ? 9.8
+      : /[=+−<>?∠△\u0370-\u03ff-]/u.test(character) ? 7
+      : /[A-Z0-9]/u.test(character) ? 6.5
+      : 6;
+  }
+  return width;
+}
+
+export function geometryLabelBox(value: string, spot: GeometryLabelSpot): GeometryLabelBox {
+  const width = geometryLabelWidth(value);
+  const left = spot.anchor === "end" ? spot.x - width : spot.anchor === "middle" ? spot.x - width / 2 : spot.x;
+  return { left, right: left + width, top: spot.y - 9, bottom: spot.y + 2 };
+}
+
+const geometryBoxesOverlap = (a: GeometryLabelBox, b: GeometryLabelBox): boolean =>
+  Math.min(a.right, b.right) - Math.max(a.left, b.left) > .5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > .5;
+
+/** Whether the stretch from (x1, y1) to (x2, y2) passes through the box. */
+function lineCrossesGeometryBox(line: readonly [number, number, number, number], box: GeometryLabelBox): boolean {
+  const [x1, y1, x2, y2] = line;
+  let enter = 0, leave = 1;
+  for (const [delta, low, high] of [[x2 - x1, box.left - x1, box.right - x1], [y2 - y1, box.top - y1, box.bottom - y1]] as const) {
+    if (delta === 0) { if (low > 0 || high < 0) return false; continue; }
+    const a = low / delta, b = high / delta;
+    enter = Math.max(enter, Math.min(a, b));
+    leave = Math.min(leave, Math.max(a, b));
+    if (enter > leave) return false;
+  }
+  return true;
+}
+
+/**
+ * Which of a label's spots it is written at. The first is its usual one, and it keeps that whenever the label covers
+ * nothing there and is not cut off by the picture's edge. Otherwise it takes a spot inside the picture that covers the fewest labels and points already drawn;
+ * among equals, the one fewest lines run through, then the earliest. `previous` is the spot it had when the figure was
+ * last drawn. `clearOfLines` (an angle's name or size, which sits between the angle's arms) also counts a line through
+ * the label as a reason to leave a spot.
+ *
+ * "Covers" is judged on estimated boxes, a little wider than the text and with room for a number's decimal places, so
+ * a label within a few pixels of another may move although the two did not touch as drawn.
+ */
+export function chooseGeometryLabelSpot(
+  value: string,
+  spots: readonly GeometryLabelSpot[],
+  taken: readonly GeometryLabelBox[],
+  frame: { width: number; height: number },
+  lines: ReadonlyArray<readonly [number, number, number, number]> = [],
+  previous?: number,
+  clearOfLines = false,
+): number {
+  const boxes = spots.map((spot) => geometryLabelBox(value, spot));
+  const covered = boxes.map((box) => taken.filter((other) => geometryBoxesOverlap(box, other)).length);
+  const outsideAt = (box: GeometryLabelBox) => box.left < 0 || box.top < 0 || box.right > frame.width || box.bottom > frame.height;
+  // A line counts when it passes within 2 px of the text: a label resting on a line reads as struck through.
+  const crossedAt = (box: GeometryLabelBox) => {
+    const near = { left: box.left - 2, right: box.right + 2, top: box.top - 2, bottom: box.bottom + 2 };
+    return lines.filter((line) => lineCrossesGeometryBox(line, near)).length;
+  };
+  const free = (index: number) => covered[index] === 0 && (!clearOfLines || crossedAt(boxes[index]!) === 0);
+  // A label that moved stays where it moved to while that spot is free: it does not hop back and forth as a slider moves.
+  if (previous !== undefined && previous > 0 && previous < spots.length && free(previous) && !outsideAt(boxes[previous]!)) return previous;
+  // The usual spot, unless the label would be cut off there and another spot is inside the picture.
+  if (free(0) && (!outsideAt(boxes[0]!) || boxes.every(outsideAt))) return 0;
+  // Spots inside the picture first (outside it the label is cut off), then the fewest covered, then the fewest lines.
+  let best = 0, bestCost = [Infinity, Infinity, Infinity];
+  boxes.forEach((box, index) => {
+    const cost = [outsideAt(box) ? 1 : 0, covered[index]!, crossedAt(box)];
+    const differs = cost.findIndex((value, at) => value !== bestCost[at]);
+    if (differs >= 0 && cost[differs]! < bestCost[differs]!) { best = index; bestCost = cost; }
+  });
+  return best;
+}
+
+/**
+ * Writes a label at the spot chosen for it, and returns it. `room` is the label at its longest (a size or a length
+ * with all its decimal places): the spot is chosen for that, so a label does not change spots each time the number in it
+ * gains or loses a decimal place as a slider moves.
+ */
+type GeometryLabelWriter = (key: string, value: unknown, spots: readonly GeometryLabelSpot[], room?: string, clearOfLines?: boolean) => SVGTextElement;
+
 function drawAngleMark(
   svg: SVGSVGElement,
   viewport: GeometryViewport,
@@ -1229,6 +1321,7 @@ function drawAngleMark(
   from: { x: number; y: number },
   to: { x: number; y: number },
   clipId: string,
+  writeLabel: GeometryLabelWriter,
 ): void {
   const angle = angleMarkSweep(at, from, to);
   if (!angle) return;
@@ -1256,9 +1349,26 @@ function drawAngleMark(
   svg.append(element);
   const shown = mark.show === "size" ? measureLabel(mark.label, `${degrees}°`) : mark.label;
   if (!shown) return;
+  const room = mark.show === "size" ? measureLabel(mark.label, `${degrees.toFixed(1)}°`) : text(shown);
   const middle = angle.start + angle.sweep / 2;
+  // On the angle's bisector, just past the mark. A long label there would reach back over the corner, so the other
+  // spots stand clear of the mark by the label's own size, then further out.
   const labelRadius = radius + 12 / viewport.scale;
-  const label = appendGeometryLabelElement(svg, shown, viewport.mapX(at.x + Math.cos(middle) * labelRadius), viewport.mapY(at.y + Math.sin(middle) * labelRadius) + 3, "middle");
+  const cornerX = viewport.mapX(at.x), cornerY = viewport.mapY(at.y);
+  const halfWidth = geometryLabelWidth(room) / 2;
+  // Centred `further` px clear of the mark, in the direction `turn` (radians) off the bisector.
+  const clearOf = (turn: number, further: number): GeometryLabelSpot => {
+    const ux = Math.cos(middle + turn), uy = -Math.sin(middle + turn);
+    const reach = ANGLE_MARK_PX + 4 + Math.abs(ux) * halfWidth + Math.abs(uy) * 5.5 + further;
+    return { x: cornerX + ux * reach, y: cornerY + uy * reach + 3.5, anchor: "middle" };
+  };
+  // Just outside each arm.
+  const beside = Math.abs(angle.sweep) / 2 + .45;
+  const label = writeLabel(`angle:${text(mark.id)}`, shown, [
+    { x: viewport.mapX(at.x + Math.cos(middle) * labelRadius), y: viewport.mapY(at.y + Math.sin(middle) * labelRadius) + 3, anchor: "middle" },
+    clearOf(0, 0), clearOf(0, 10), clearOf(0, 20), clearOf(0, 32),
+    clearOf(beside, 0), clearOf(-beside, 0), clearOf(beside, 14), clearOf(-beside, 14),
+  ], room, true);
   if (mark.show === "size") { label.classList.add("geometry-measure"); label.dataset.measure = "angle"; label.dataset.for = text(mark.id); }
 }
 
@@ -1273,7 +1383,7 @@ function appendGeometryLabelElement(svg: SVGSVGElement, value: unknown, x: numbe
   return label;
 }
 
-function drawGeometry(parent: HTMLElement, node: Record<string, any>, width = 404, height = 280): void {
+function drawGeometry(parent: HTMLElement, node: Record<string, any>, width = 404, height = 280, labelSpots?: Map<string, number>): void {
   const content = node.content ?? {};
   const viewport = geometryViewport(content.axes ?? {}, width, height);
   const svg = document.createElementNS(SVG_NS, "svg");
@@ -1293,6 +1403,57 @@ function drawGeometry(parent: HTMLElement, node: Record<string, any>, width = 40
   clip.append(clipRect);
   defs.append(clip);
   svg.append(defs);
+
+  // Every label and point drawn so far, as boxes, and every line: a label whose usual spot would cover one of them is
+  // written at another of its spots (chooseGeometryLabelSpot).
+  const taken: GeometryLabelBox[] = [];
+  const lines: Array<readonly [number, number, number, number]> = [];
+  const writeLabel: GeometryLabelWriter = (key, value, spots, room, clearOfLines) => {
+    const shown = text(value);
+    // A part with no id has no spot to remember: its key would be shared with every other such part.
+    const remembered = key === "" || key.endsWith(":") ? undefined : labelSpots;
+    const index = chooseGeometryLabelSpot(room ?? shown, spots, taken, { width, height }, lines, remembered?.get(key), clearOfLines);
+    if (index > 0) remembered?.set(key, index); else remembered?.delete(key);
+    const spot = spots[index]!;
+    taken.push(geometryLabelBox(room ?? shown, spot));
+    const label = appendGeometryLabelElement(svg, shown, spot.x, spot.y, spot.anchor);
+    if (index > 0) label.dataset.spot = String(index);
+    return label;
+  };
+  const appendGeometryLabel = (_svg: SVGSVGElement, value: unknown, x: number, y: number, anchor: GeometryLabelSpot["anchor"] = "start"): void => {
+    writeLabel("", value, [{ x, y, anchor }]);
+  };
+
+  const points = new Map<string, Record<string, any>>();
+  for (const point of Array.isArray(content.points) ? content.points : []) {
+    const x = Number(point.x);
+    const y = Number(point.y);
+    // A crossing with no place (two lines turned parallel, decision 0030 amendment 2) takes its parts with it. Any other
+    // point a binding leaves undefined hides only its dot, as before (review of #140: older lessons draw unchanged).
+    if (point.binding_undefined === true && point.crossing !== undefined) continue;
+    if (point.id && Number.isFinite(x) && Number.isFinite(y)) points.set(text(point.id), { ...point, x, y });
+  }
+  for (const point of points.values()) {
+    if (point.visible === false || point.binding_undefined === true || point.appears_hidden === true) continue;
+    const x = viewport.mapX(point.x), y = viewport.mapY(point.y);
+    // Only the part of the dot inside the frame is drawn: a point outside it is in no label's way.
+    const dot = { left: Math.max(x - 5.4, viewport.left), right: Math.min(x + 5.4, viewport.right), top: Math.max(y - 5.4, viewport.top), bottom: Math.min(y + 5.4, viewport.bottom) };
+    if (dot.right > dot.left && dot.bottom > dot.top) taken.push(dot);
+  }
+  for (const segment of Array.isArray(content.segments) ? content.segments : []) {
+    const from = points.get(text(segment.from)), to = points.get(text(segment.to));
+    if (segment.appears_hidden === true || !from || !to) continue;
+    const ends = extendedSegmentEnds(from as { x: number; y: number }, to as { x: number; y: number }, segment.extend, viewport);
+    lines.push([viewport.mapX(ends.start.x), viewport.mapY(ends.start.y), viewport.mapX(ends.end.x), viewport.mapY(ends.end.y)]);
+  }
+  for (const polygon of Array.isArray(content.polygons) ? content.polygons : []) {
+    const corners = Array.isArray(polygon.points) ? polygon.points.map((point: unknown) => points.get(text(point))) : [];
+    if (polygon.appears_hidden === true || corners.length < 3 || corners.some((corner: unknown) => !corner)) continue;
+    corners.forEach((corner: any, index: number) => {
+      const next = corners[(index + 1) % corners.length];
+      lines.push([viewport.mapX(corner.x), viewport.mapY(corner.y), viewport.mapX(next.x), viewport.mapY(next.y)]);
+    });
+  }
 
   const previousTickSteps = geometryTickSteps.get(parent);
   const xTicks = planAxisTicks(viewport.xRange, viewport.right - viewport.left, {
@@ -1329,22 +1490,16 @@ function drawGeometry(parent: HTMLElement, node: Record<string, any>, width = 40
   if (frame === "coordinates") {
   const zeroY = zeroAxisPosition(viewport.yRange, viewport.mapY);
   const zeroX = zeroAxisPosition(viewport.xRange, viewport.mapX);
-  if (zeroY !== undefined) appendPlotLine(svg, "geometry-axis", viewport.left, zeroY, viewport.right, zeroY);
-  if (zeroX !== undefined) appendPlotLine(svg, "geometry-axis", zeroX, viewport.top, zeroX, viewport.bottom);
+  if (zeroY !== undefined) { appendPlotLine(svg, "geometry-axis", viewport.left, zeroY, viewport.right, zeroY); lines.push([viewport.left, zeroY, viewport.right, zeroY]); }
+  if (zeroX !== undefined) { appendPlotLine(svg, "geometry-axis", zeroX, viewport.top, zeroX, viewport.bottom); lines.push([zeroX, viewport.top, zeroX, viewport.bottom]); }
   const xAxisY = zeroY ?? viewport.bottom;
   const yAxisX = zeroX ?? viewport.left;
-  appendGeometryLabel(svg, content.axes?.x?.label ?? "x", viewport.right - 2, xAxisY - 5, "end");
-  appendGeometryLabel(svg, content.axes?.y?.label ?? "y", yAxisX + 5, viewport.top + 10);
-  }
-
-  const points = new Map<string, Record<string, any>>();
-  for (const point of Array.isArray(content.points) ? content.points : []) {
-    const x = Number(point.x);
-    const y = Number(point.y);
-    // A crossing with no place (two lines turned parallel, decision 0030 amendment 2) takes its parts with it. Any other
-    // point a binding leaves undefined hides only its dot, as before (review of #140: older lessons draw unchanged).
-    if (point.binding_undefined === true && point.crossing !== undefined) continue;
-    if (point.id && Number.isFinite(x) && Number.isFinite(y)) points.set(text(point.id), { ...point, x, y });
+  // An axis's name sits at its far end: above the x-axis, right of the y-axis. When a point is there: on the axis's
+  // other side, then further from the axis (x) or further down it (y).
+  writeLabel("axis:x", content.axes?.x?.label ?? "x", [{ x: viewport.right - 2, y: xAxisY - 5, anchor: "end" }, { x: viewport.right - 2, y: xAxisY + 13, anchor: "end" },
+    { x: viewport.right - 2, y: xAxisY - 19, anchor: "end" }, { x: viewport.right - 2, y: xAxisY + 27, anchor: "end" }]);
+  writeLabel("axis:y", content.axes?.y?.label ?? "y", [{ x: yAxisX + 5, y: viewport.top + 10, anchor: "start" }, { x: yAxisX - 5, y: viewport.top + 10, anchor: "end" },
+    { x: yAxisX + 5, y: viewport.top + 24, anchor: "start" }, { x: yAxisX + 5, y: viewport.top + 38, anchor: "start" }]);
   }
 
   let externalLabelIndex = 0;
@@ -1379,7 +1534,7 @@ function drawGeometry(parent: HTMLElement, node: Record<string, any>, width = 40
       const centerX = viewport.mapX(centroid.x);
       const centerY = viewport.mapY(centroid.y);
       if (polygonWidth >= estimatedLabelWidth + 10 && polygonHeight >= 18) {
-        appendGeometryLabel(svg, polygon.label, centerX, centerY, "middle");
+        writeLabel(`polygon:${text(polygon.id)}`, polygon.label, [0, 13, -13, 26, -26].map((down): GeometryLabelSpot => ({ x: centerX, y: centerY + down, anchor: "middle" })));
       } else {
         const labelX = viewport.right - 4;
         const labelY = viewport.top + 18 + externalLabelIndex * 17;
@@ -1426,7 +1581,18 @@ function drawGeometry(parent: HTMLElement, node: Record<string, any>, width = 40
     element.dataset.id = text(circle.id);
     applyEmphasisClass(element, latestEmphasis(node, text(circle.id)));
     svg.append(element);
-    if (circle.label) appendGeometryLabel(svg, circle.label, viewport.mapX(center.x + radius) - 4, viewport.mapY(center.y) - 8, "end");
+    if (circle.label) {
+      // Inside the circle at its right, above the centre line; then below that line, at the top, at the bottom, at the left.
+      const cx = viewport.mapX(center.x), cy = viewport.mapY(center.y), reach = radius * viewport.scale;
+      writeLabel(`circle:${text(circle.id)}`, circle.label, [
+        { x: viewport.mapX(center.x + radius) - 4, y: cy - 8, anchor: "end" },
+        { x: cx + reach - 4, y: cy + 16, anchor: "end" },
+        { x: cx, y: cy - reach + 14, anchor: "middle" },
+        { x: cx, y: cy + reach - 6, anchor: "middle" },
+        { x: cx - reach + 4, y: cy - 8, anchor: "start" },
+        { x: cx - reach + 4, y: cy + 16, anchor: "start" },
+      ]);
+    }
   }
 
   for (const segment of Array.isArray(content.segments) ? content.segments : []) {
@@ -1446,7 +1612,16 @@ function drawGeometry(parent: HTMLElement, node: Record<string, any>, width = 40
     const length = segment.show_length === true ? Math.hypot(to.x - from.x, to.y - from.y) : undefined;
     const segmentLabel = length === undefined ? segment.label : measureLabel(segment.label, `${formatGeometryLength(length)}${content.length_unit ? ` ${text(content.length_unit)}` : ""}`);
     if (segmentLabel) {
-      const labelElement = appendGeometryLabelElement(svg, segmentLabel, (viewport.mapX(from.x) + viewport.mapX(to.x)) / 2 + 5, (viewport.mapY(from.y) + viewport.mapY(to.y)) / 2 - 6);
+      // At the middle, above right; then the middle's other three corners; then the same a third of the way from each end.
+      const x1 = viewport.mapX(from.x), y1 = viewport.mapY(from.y), x2 = viewport.mapX(to.x), y2 = viewport.mapY(to.y);
+      const around = (share: number): GeometryLabelSpot[] => {
+        const x = x1 + (x2 - x1) * share, y = y1 + (y2 - y1) * share;
+        return [{ x: x + 5, y: y - 6, anchor: "start" }, { x: x - 5, y: y + 14, anchor: "end" }, { x: x + 5, y: y + 14, anchor: "start" }, { x: x - 5, y: y - 6, anchor: "end" }];
+      };
+      const labelElement = writeLabel(`segment:${text(segment.id)}`, segmentLabel, [
+        { x: (viewport.mapX(from.x) + viewport.mapX(to.x)) / 2 + 5, y: (viewport.mapY(from.y) + viewport.mapY(to.y)) / 2 - 6, anchor: "start" },
+        ...around(.5).slice(1), ...around(.3), ...around(.7),
+      ], length === undefined ? undefined : measureLabel(segment.label, `${length.toFixed(2)}${content.length_unit ? ` ${text(content.length_unit)}` : ""}`));
       if (length !== undefined) { labelElement.classList.add("geometry-measure"); labelElement.dataset.measure = "length"; labelElement.dataset.for = text(segment.id); }
     }
   }
@@ -1457,7 +1632,7 @@ function drawGeometry(parent: HTMLElement, node: Record<string, any>, width = 40
     const from = points.get(text(mark.from));
     const to = points.get(text(mark.to));
     if (!at || !from || !to) continue;
-    drawAngleMark(svg, viewport, node, mark, at as { x: number; y: number }, from as { x: number; y: number }, to as { x: number; y: number }, clipId);
+    drawAngleMark(svg, viewport, node, mark, at as { x: number; y: number }, from as { x: number; y: number }, to as { x: number; y: number }, clipId, writeLabel);
   }
 
   for (const arc of Array.isArray(content.arcs) ? content.arcs : []) {
@@ -1482,7 +1657,9 @@ function drawGeometry(parent: HTMLElement, node: Record<string, any>, width = 40
     svg.append(path);
     if (arc.label) {
       const middle = (startAngle + endAngle) / 2;
-      appendGeometryLabel(svg, arc.label, viewport.mapX(center.x + Math.cos(middle) * (radius + .1)), viewport.mapY(center.y + Math.sin(middle) * (radius + .1)), "middle");
+      // At the arc's middle, just outside it; then further out.
+      const usualX = viewport.mapX(center.x + Math.cos(middle) * (radius + .1)), usualY = viewport.mapY(center.y + Math.sin(middle) * (radius + .1));
+      writeLabel(`arc:${text(arc.id)}`, arc.label, [0, 14, 28].map((further): GeometryLabelSpot => ({ x: usualX + Math.cos(middle) * further, y: usualY - Math.sin(middle) * further, anchor: "middle" })));
     }
   }
 
@@ -1518,7 +1695,13 @@ function drawGeometry(parent: HTMLElement, node: Record<string, any>, width = 40
     // Decision 0030 amendment 1: a point's coordinates are written by the player from where it is now, so they follow it.
     const pointLabel = point.show_coordinates === true ? `${point.label ? text(point.label) : ""}${formatGeometryCoordinates(point.x, point.y)}` : point.label;
     if (pointLabel) {
-      const labelElement = appendGeometryLabelElement(svg, pointLabel, x + 7, y - 7);
+      // Above right of the point; then above left, below right, below left, straight above, below, right, left.
+      const labelElement = writeLabel(`point:${text(point.id)}`, pointLabel, [
+        { x: x + 7, y: y - 7, anchor: "start" }, { x: x - 7, y: y - 7, anchor: "end" },
+        { x: x + 7, y: y + 14, anchor: "start" }, { x: x - 7, y: y + 14, anchor: "end" },
+        { x, y: y - 10, anchor: "middle" }, { x, y: y + 18, anchor: "middle" },
+        { x: x + 9, y: y + 3.5, anchor: "start" }, { x: x - 9, y: y + 3.5, anchor: "end" },
+      ], point.show_coordinates === true ? `${point.label ? text(point.label) : ""}(${coordinateRoom(point.x)}, ${coordinateRoom(point.y)})` : undefined);
       if (point.show_coordinates === true) { labelElement.classList.add("geometry-measure"); labelElement.dataset.measure = "coordinates"; labelElement.dataset.for = text(point.id); }
     }
   }

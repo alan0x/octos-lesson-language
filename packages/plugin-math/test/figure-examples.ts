@@ -265,6 +265,25 @@ export const FIGURE_CHECK_CASES: FigureExample[] = [
       angles: [{ at: "A", from: "B", to: "P", show: "size" }],
     },
   },
+  // Labels that would be written on one another: each angle's size beside its corner's name, a name on the middle of a
+  // diameter where the centre's name is, and two points at one place.
+  {
+    id: "check-label-places", labels: { n1: "∠BOP" }, language: "en-US", kind: "check: labels keep clear of one another",
+    prompt: "(Browser check only.) The angle at the centre and the angle at A on the circle, each with its size; the diameter is named where O is; Q is where B is.",
+    moves: "P moves round the circle; the labels stay readable.",
+    steps: [{ n1: 100 }, { n1: 150 }, { n1: 30 }],
+    figure: {
+      title: "Label places", frame: "plain",
+      numbers: [{ name: "n1", initial: 60, min: 20, max: 160 }],
+      points: [
+        { name: "O", x: 0, y: 0 }, { name: "A", x: -4, y: 0 }, { name: "B", x: 4, y: 0 }, { name: "Q", x: 4, y: 0 },
+        { name: "P", from: "O", distance: 4, angle: "n1" },
+      ],
+      circles: [{ center: "O", radius: 4 }],
+      segments: [{ from: "A", to: "B", label: "Diameter AB" }, { from: "A", to: "P" }, { from: "O", to: "P" }],
+      angles: [{ at: "A", from: "B", to: "P", label: "Inscribed angle", show: "size" }, { at: "O", from: "B", to: "P", label: "Central angle", show: "size" }],
+    },
+  },
 ];
 
 export const figurePlace = { relation: "new_region" } as const;

@@ -8,6 +8,8 @@
 // - rays and lines are drawn past their points; the turned triangle lands on (−1, 1), (−1, 4), (−3, 1);
 // - dragging a turnable point sets its lesson number and the sizes follow;
 // - amendment 3: a ladder keeps its length as its foot slides, and an angle whose arm ends on a circle shows the slider's angle.
+// - labels keep clear: in every figure, at every step, no label is written on another label or on a point (measured
+//   from the boxes the browser draws); a label that would be takes another of its spots.
 // The page also carries the check's own case: a plain grid, and a polygon and a circle that appear.
 // Screenshots go to OLL_FIGURE_SCREENSHOTS when it is set. Grid numbering is reported, not checked (decision 0030).
 import { chromium } from "playwright-core";
@@ -30,7 +32,7 @@ try {
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto(`file://${file}`);
-  await page.waitForFunction(() => window.figures && Object.keys(window.figures).length === 14);
+  await page.waitForFunction(() => window.figures && Object.keys(window.figures).length === 15);
   await page.waitForFunction(() => [...document.querySelectorAll(".example")].every((card) => card.dataset.framed === "true"), null, { timeout: 10000 }).catch(() => {});
 
   const state = (id) => page.evaluate((id) => {
@@ -39,7 +41,20 @@ try {
     const board = window.figures[id].session.projection.board;
     const node = Object.values(board.nodes).find((each) => each.kind === "geometry");
     const short = (value) => String(value).split(":").at(-1);
+    // Text boxes as drawn, less the empty edge of a line box (1 px sideways, 2.5 px up and down); a point is its dot.
+    const texts = [...svg.querySelectorAll("text.geometry-label")].map((label) => {
+      const box = label.getBBox();
+      return { name: label.textContent, left: box.x + 1, right: box.x + box.width - 1, top: box.y + 2.5, bottom: box.y + box.height - 2.5 };
+    });
+    const dotBoxes = [...svg.querySelectorAll("circle.geometry-point")].map((dot) => {
+      const x = Number(dot.getAttribute("cx")), y = Number(dot.getAttribute("cy"));
+      return { name: `point ${short(dot.dataset.id)}`, left: x - 4.5, right: x + 4.5, top: y - 4.5, bottom: y + 4.5 };
+    });
+    const hit = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
+    const covered = texts.flatMap((a, index) => [...texts.slice(index + 1), ...dotBoxes].filter((b) => hit(a, b)).map((b) => `${a.name} on ${b.name}`));
     return {
+      covered,
+      moved: [...svg.querySelectorAll("text.geometry-label[data-spot]")].map((label) => label.textContent),
       variables: Object.fromEntries(Object.entries(board.variables ?? {}).map(([name, variable]) => [name, variable.value])),
       grid: { vertical: svg.querySelectorAll('.geometry-grid[x1]').length && [...svg.querySelectorAll(".geometry-grid")].filter((line) => line.getAttribute("x1") === line.getAttribute("x2")).length,
         horizontal: [...svg.querySelectorAll(".geometry-grid")].filter((line) => line.getAttribute("y1") === line.getAttribute("y2")).length },
@@ -62,8 +77,12 @@ try {
       arcSweeps: (node.content.arcs ?? []).map((arc) => [arc.radius, arc.start_angle * 180 / Math.PI, arc.end_angle * 180 / Math.PI].map((value) => Math.round(value * 1e6) / 1e6)),
     };
   }, id);
-  const next = async (id) => { await page.evaluate((id) => window.figures[id].next(), id); await page.waitForTimeout(50); return state(id); };
-  const walk = async (id) => { const seen = [await state(id)]; for (let step = 0; step < 6; step += 1) { const before = await page.evaluate((id) => window.figures[id].step, id); const after = await next(id); if (await page.evaluate((id) => window.figures[id].step, id) === before) break; seen.push(after); } return seen; };
+  // Every state looked at below is also checked for a label written on another label or on a point.
+  const coveredAt = [];
+  const measure = state;
+  const stateOf = async (id) => { const now = await measure(id); if (now.covered.length) coveredAt.push(`${id} (${JSON.stringify(now.variables)}): ${now.covered.join("; ")}`); return now; };
+  const next = async (id) => { await page.evaluate((id) => window.figures[id].next(), id); await page.waitForTimeout(50); return stateOf(id); };
+  const walk = async (id) => { const seen = [await stateOf(id)]; for (let step = 0; step < 6; step += 1) { const before = await page.evaluate((id) => window.figures[id].step, id); const after = await next(id); if (await page.evaluate((id) => window.figures[id].step, id) === before) break; seen.push(after); } return seen; };
   const degreesOf = (text) => Number(String(text).replace(/^.* = /u, "").replace("°", ""));
 
   // 1. The map walk: a numbered plane; the legs appear one at a time with their lengths in blocks.
@@ -180,6 +199,18 @@ try {
     check(each.sizes.length === 1 && degreesOf(each.sizes[0]) === n1 && Math.abs(Math.hypot(...each.points.P) - 4) < 1e-5, `∠BAP ${n1}: shown ${each.sizes}, P on the circle ${JSON.stringify(each.points.P)}`);
   }
 
+  // Labels keep clear of one another: the diameter's name is not on O's, an angle's size is not on its corner's name,
+  // and the names of two points at one place stand side by side. The names moved; the sizes kept their usual spots or moved too.
+  const places = await walk("check-label-places");
+  check(JSON.stringify(places.map((each) => each.variables.n1)) === JSON.stringify([60, 100, 150, 30]), `P at 60, 100, 150, 30: ${places.map((each) => each.variables.n1)}`);
+  for (const each of places) {
+    check(each.covered.length === 0, `n1 = ${each.variables.n1}: no label on another or on a point: ${each.covered.join("; ")}`);
+    const expected = ["A", "B", "O", "P", "Q", "Diameter AB", `Inscribed angle = ${each.variables.n1 / 2}°`, `Central angle = ${each.variables.n1}°`].sort();
+    check(each.moved.length >= 2 && JSON.stringify([...each.labels].sort()) === JSON.stringify(expected), `n1 = ${each.variables.n1}: every label is written once, some at another spot: moved ${JSON.stringify(each.moved)} of ${JSON.stringify(each.labels)}`);
+    check(JSON.stringify(each.sizes.map(degreesOf)) === JSON.stringify([each.variables.n1 / 2, each.variables.n1]), `n1 = ${each.variables.n1}: the sizes are unchanged by where they are written: ${each.sizes}`);
+  }
+  notes.push(`labels moved in check-label-places: ${places.map((each) => `${each.variables.n1}: ${each.moved.join(", ")}`).join(" | ")}`);
+
   // Dragging P round the circle sets n1 to its angle, and the sizes follow.
   await page.evaluate(() => window.figures["fig-8-inscribed-angle-en"].start());
   await page.waitForTimeout(1200);
@@ -202,7 +233,7 @@ try {
   await page.mouse.move(target.to.x, target.to.y, { steps: 8 });
   await page.mouse.up();
   await page.waitForTimeout(100);
-  const dragged = await state("fig-8-inscribed-angle-en");
+  const dragged = await stateOf("fig-8-inscribed-angle-en");
   check(Math.abs(dragged.variables.n1 - 130) < 2 && JSON.stringify(dragged.sizes) === JSON.stringify(["120°", "60°"]), `dragged to about 130°: n1 = ${dragged.variables.n1}, ${dragged.sizes}`);
 
   if (shots) {
@@ -210,6 +241,7 @@ try {
     await page.waitForTimeout(1400);
     for (const id of await page.evaluate(() => Object.keys(window.figures))) await (await page.$(`#${id}`)).screenshot({ path: `${shots}/${id}.png` });
   }
+  check(coveredAt.length === 0, `a label is written on another label or on a point:\n  ${coveredAt.join("\n  ")}`);
   check(errors.length === 0, `page errors: ${errors.join("; ")}`);
 } finally {
   await browser.close();
@@ -219,4 +251,4 @@ if (failures.length) {
   console.error(failures.map((failure) => `FAIL ${failure}`).join("\n"));
   process.exit(1);
 }
-console.log("figure browser checks passed: 8 example figures render; plain and numbered frames; parts appear with their steps; lengths and angles computed (sums of 180°, equal parallel angles, half the central angle, a square at 90°); rays and lines; a quarter turn; a dragged point sets its number; crossings and an arc through a point follow the slider, and a crossing with no place is hidden with its parts (amendment 2); a ladder keeps its length and an angle's arm ends on its circle (amendment 3)");
+console.log("figure browser checks passed: 8 example figures render; plain and numbered frames; parts appear with their steps; lengths and angles computed (sums of 180°, equal parallel angles, half the central angle, a square at 90°); rays and lines; a quarter turn; a dragged point sets its number; crossings and an arc through a point follow the slider, and a crossing with no place is hidden with its parts (amendment 2); a ladder keeps its length and an angle's arm ends on its circle (amendment 3); no label is written on another label or on a point at any step");
