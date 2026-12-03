@@ -1265,7 +1265,7 @@ function lineCrossesGeometryBox(line: readonly [number, number, number, number],
 
 /**
  * Which of a label's spots it is written at. The first is its usual one, and it keeps that whenever the label covers
- * nothing there. Otherwise it takes a spot inside the picture that covers the fewest labels and points already drawn;
+ * nothing there and is not cut off by the picture's edge. Otherwise it takes a spot inside the picture that covers the fewest labels and points already drawn;
  * among equals, the one fewest lines run through, then the earliest. `previous` is the spot it had when the figure was
  * last drawn. `clearOfLines` (an angle's name or size, which sits between the angle's arms) also counts a line through
  * the label as a reason to leave a spot.
@@ -1293,7 +1293,8 @@ export function chooseGeometryLabelSpot(
   const free = (index: number) => covered[index] === 0 && (!clearOfLines || crossedAt(boxes[index]!) === 0);
   // A label that moved stays where it moved to while that spot is free: it does not hop back and forth as a slider moves.
   if (previous !== undefined && previous > 0 && previous < spots.length && free(previous) && !outsideAt(boxes[previous]!)) return previous;
-  if (free(0)) return 0;
+  // The usual spot, unless the label would be cut off there and another spot is inside the picture.
+  if (free(0) && (!outsideAt(boxes[0]!) || boxes.every(outsideAt))) return 0;
   // Spots inside the picture first (outside it the label is cut off), then the fewest covered, then the fewest lines.
   let best = 0, bestCost = [Infinity, Infinity, Infinity];
   boxes.forEach((box, index) => {

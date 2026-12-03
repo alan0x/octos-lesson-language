@@ -85,6 +85,10 @@ test("a moved label stays inside the picture and, among free spots, off the line
   const crowded = [{ x: 20, y: 20, anchor: "start" as const }, { x: -20, y: 20, anchor: "start" as const }, { x: 20, y: 40, anchor: "start" as const }];
   const there = [geometryLabelBox("B", crowded[0]!), geometryLabelBox("C", crowded[0]!), geometryLabelBox("D", crowded[2]!)];
   assert.equal(chooseGeometryLabelSpot("A", crowded, there, small), 2);
+  // A usual spot that covers nothing but is cut off by the picture's top: a spot inside the picture (round 2).
+  const top = [{ x: 207, y: 4, anchor: "start" as const }, { x: 193, y: 4, anchor: "end" as const }, { x: 207, y: 25, anchor: "start" as const }];
+  assert.equal(chooseGeometryLabelSpot("A", top, [], frame), 2);
+  assert.equal(chooseGeometryLabelSpot("A", top.slice(0, 2), [], frame), 0, "no spot inside: the usual one");
   // Two free spots: the one no line runs through, though it comes later.
   const spots = [{ x: 107, y: 93, anchor: "start" as const }, { x: 93, y: 93, anchor: "end" as const }, { x: 107, y: 114, anchor: "start" as const }];
   const taken = [geometryLabelBox("θ", spots[0]!)];
