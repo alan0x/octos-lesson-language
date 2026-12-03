@@ -298,6 +298,39 @@ export const FIGURE_CHECK_CASES: FigureExample[] = [
       segments: [{ from: "A", to: "A′" }],
     },
   },
+  // Three names in a row beside the y-axis (review of OLL #146): moving the first off the axis must not push the
+  // other two onto each other. A name moves only to a spot that covers nothing, and the others stay where they were.
+  {
+    id: "check-names-crowded-at-axis", labels: { n1: "step" }, language: "en-US", kind: "check: a name moves off an axis only onto a clear spot",
+    prompt: "(Browser check only.) Three points in a row a little left of the y-axis, each with its coordinates.",
+    moves: "Nothing moves; no name is written on another.",
+    steps: [{ n1: 1 }],
+    figure: {
+      title: "Names in a row at an axis", frame: "coordinates", x: { min: -10, max: 10 }, y: { min: -10, max: 10 },
+      numbers: [{ name: "n1", initial: 0, min: 0, max: 1 }],
+      points: [
+        { name: "Point A", x: -3.2, y: 7.1, show_coordinates: true }, { name: "Point B", x: -3.95, y: 7.1, show_coordinates: true },
+        { name: "Point C", x: -5, y: 7.35, show_coordinates: true },
+      ],
+    },
+  },
+  // A right angle at the plot's right edge (review of OLL #146): the square is cut off there, and the part of it that
+  // is not drawn does not move the corner's name.
+  {
+    id: "check-square-at-edge", labels: { n1: "step" }, language: "en-US", kind: "check: only the drawn part of a right-angle square moves a name",
+    prompt: "(Browser check only.) A right angle whose corner is at the right edge of the picture.",
+    moves: "Nothing moves; the corner's name stays above right.",
+    steps: [{ n1: 1 }],
+    figure: {
+      title: "A right angle at the edge", frame: "coordinates", x: { min: -10, max: 10 }, y: { min: -10, max: 10 },
+      numbers: [{ name: "n1", initial: 0, min: 0, max: 1 }],
+      points: [
+        { name: "A", x: 9.9, y: 1 }, { name: "B", x: 10, y: 1, hidden: true }, { name: "C", x: 9.9, y: 2, hidden: true },
+        { name: "D", x: -6, y: -6 }, { name: "E", x: -2, y: -6, hidden: true }, { name: "F", x: -6, y: -2, hidden: true },
+      ],
+      angles: [{ at: "A", from: "B", to: "C", show: "mark" }, { at: "D", from: "E", to: "F", show: "mark" }],
+    },
+  },
 ];
 
 export const figurePlace = { relation: "new_region" } as const;

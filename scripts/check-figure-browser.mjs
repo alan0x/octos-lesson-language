@@ -33,7 +33,7 @@ try {
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto(`file://${file}`);
-  await page.waitForFunction(() => window.figures && Object.keys(window.figures).length === 16);
+  await page.waitForFunction(() => window.figures && Object.keys(window.figures).length === 18);
   await page.waitForFunction(() => [...document.querySelectorAll(".example")].every((card) => card.dataset.framed === "true"), null, { timeout: 10000 }).catch(() => {});
 
   const state = (id) => page.evaluate((id) => {
@@ -65,9 +65,13 @@ try {
     const pointNames = new Set(node.content.points.filter((point) => point.label).map((point) => String(point.label)));
     const namesOfPoints = [...svg.querySelectorAll("text.geometry-label")].map((label, index) => ({ label, box: texts[index] }))
       .filter(({ label }) => label.dataset.measure === "coordinates" || pointNames.has(label.textContent)).map(({ box }) => box);
+    // Only what is drawn counts: a square is clipped to the plot.
+    const clip = svg.querySelector("clipPath rect");
+    const plot = clip ? { left: Number(clip.getAttribute("x")), top: Number(clip.getAttribute("y")), right: Number(clip.getAttribute("x")) + Number(clip.getAttribute("width")), bottom: Number(clip.getAttribute("y")) + Number(clip.getAttribute("height")) } : undefined;
     const struck = namesOfPoints.flatMap((label) => [...svg.querySelectorAll(".geometry-axis, .geometry-angle-square")].filter((stroke) => {
       for (let at = 0, length = stroke.getTotalLength(); at <= length; at += 1.5) {
         const point = stroke.getPointAtLength(at);
+        if (plot && (point.x < plot.left || point.x > plot.right || point.y < plot.top || point.y > plot.bottom)) continue;
         if (point.x > label.left && point.x < label.right && point.y > label.top + 1 && point.y < label.bottom - 1) return true;
       }
       return false;
@@ -107,7 +111,8 @@ try {
   const stateOf = async (id) => {
     const now = await measure(id);
     if (now.covered.length) coveredAt.push(`${id} (${JSON.stringify(now.variables)}): ${now.covered.join("; ")}`);
-    if (now.struck.length) struckAt.push(`${id} (${JSON.stringify(now.variables)}): ${now.struck.join("; ")}`);
+    // (Not in the crowded figure, which has a name with no clear spot: it is checked on its own below.)
+    if (now.struck.length && id !== "check-names-crowded-at-axis") struckAt.push(`${id} (${JSON.stringify(now.variables)}): ${now.struck.join("; ")}`);
     return now;
   };
   const next = async (id) => { await page.evaluate((id) => window.figures[id].next(), id); await page.waitForTimeout(50); return stateOf(id); };
@@ -248,6 +253,16 @@ try {
   check(JSON.stringify(offAxes.map((each) => each.variables.n1)) === JSON.stringify([-3, -1, 1, 6]), `A at -3, -1, 1, 6: ${offAxes.map((each) => each.variables.n1)}`);
   check(offAxes[0].moved.some((name) => name.startsWith("A(")), `A(−3, 2) is not written across the y-axis: moved ${JSON.stringify(offAxes[0].moved)}`);
   for (const each of offAxes) check(each.struck.length === 0 && each.labels.filter((name) => /^A′?\(/u.test(name)).length === 2, `n1 = ${each.variables.n1}: both names written, no axis through them: ${JSON.stringify(each.labels)}; ${each.struck.join("; ")}`);
+
+  // Three names in a row at the y-axis: none is written on another, whichever of them the axis moves.
+  const crowded = await walk("check-names-crowded-at-axis");
+  for (const each of crowded) check(each.covered.length === 0 && each.labels.filter((name) => name.startsWith("Point ")).length === 3, `three names, none on another: ${JSON.stringify(each.labels.filter((name) => name.startsWith("Point ")))}; ${each.covered.join("; ")}`);
+  notes.push(`names in a row at the axis: moved ${JSON.stringify(crowded[0].moved)}; an axis through ${JSON.stringify(crowded[0].struck)}`);
+
+  // A right-angle square cut off by the plot's edge: its undrawn part does not move A's name; D's whole square moves D's.
+  const atEdge = await walk("check-square-at-edge");
+  check(atEdge[0].angles.filter((angle) => angle.square).length === 2, `two right-angle squares: ${JSON.stringify(atEdge[0].angles)}`);
+  check(!atEdge[0].moved.includes("A") && atEdge[0].moved.includes("D"), `A stays, D moves off its square: moved ${JSON.stringify(atEdge[0].moved)}`);
 
   // Dragging P round the circle sets n1 to its angle, and the sizes follow.
   await page.evaluate(() => window.figures["fig-8-inscribed-angle-en"].start());

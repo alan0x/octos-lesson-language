@@ -1281,14 +1281,22 @@ function lineCrossesGeometryBox(line: GeometryLabelLine, box: GeometryLabelBox):
 export type GeometryLabelLine = readonly [number, number, number, number, number?];
 
 /**
+ * How many of the lines run through a label's box. A line counts when it passes within 2 px of the text: a label
+ * resting on a line reads as struck through. The chords of one curve count as one line.
+ */
+function geometryLinesThrough(lines: ReadonlyArray<GeometryLabelLine>, box: GeometryLabelBox): number {
+  const near = { left: box.left - 2, right: box.right + 2, top: box.top - 2, bottom: box.bottom + 2 };
+  const crossing = lines.filter((line) => lineCrossesGeometryBox(line, near));
+  return crossing.filter((line) => line[4] === undefined).length + new Set(crossing.flatMap((line) => (line[4] === undefined ? [] : [line[4]]))).size;
+}
+
+/**
  * Which of a label's spots it is written at. The first is its usual one, and it keeps that whenever the label covers
  * nothing there and is not cut off by the picture's edge. Otherwise it takes a spot inside the picture that covers the fewest labels and points already drawn;
  * among equals, the one fewest lines run through, then the earliest. `previous` is the spot it had when the figure was
  * last drawn. `clearOfLines` (an angle's name or size, which sits between the angle's arms) also counts a line through
- * the label as a reason to leave a spot. Given as a list (a point's name: the axes and the right-angle squares), only
- * those lines are a reason to leave a spot; they count among the lines when the spots are compared. A line's fifth
- * number, when it has one, names the curve it is a chord of (a circle's or an arc's outline): the chords of one curve
- * count as one line.
+ * the label as a reason to leave a spot. A line's fifth number, when it has one, names the curve it is a chord of (a
+ * circle's or an arc's outline): the chords of one curve count as one line.
  *
  * "Covers" is judged on estimated boxes, a little wider than the text and with room for a number's decimal places, so
  * a label within a few pixels of another may move although the two did not touch as drawn.
@@ -1300,22 +1308,13 @@ export function chooseGeometryLabelSpot(
   frame: { width: number; height: number },
   lines: ReadonlyArray<GeometryLabelLine> = [],
   previous?: number,
-  clearOfLines: boolean | ReadonlyArray<GeometryLabelLine> = false,
+  clearOfLines = false,
 ): number {
   const boxes = spots.map((spot) => geometryLabelBox(value, spot));
   const covered = boxes.map((box) => taken.filter((other) => geometryBoxesOverlap(box, other)).length);
   const outsideAt = (box: GeometryLabelBox) => box.left < 0 || box.top < 0 || box.right > frame.width || box.bottom > frame.height;
-  // A line counts when it passes within 2 px of the text: a label resting on a line reads as struck through.
-  const crossedBy = (among: ReadonlyArray<GeometryLabelLine>, box: GeometryLabelBox) => {
-    const near = { left: box.left - 2, right: box.right + 2, top: box.top - 2, bottom: box.bottom + 2 };
-    const crossing = among.filter((line) => lineCrossesGeometryBox(line, near));
-    return crossing.filter((line) => line[4] === undefined).length + new Set(crossing.flatMap((line) => (line[4] === undefined ? [] : [line[4]]))).size;
-  };
-  // The lines that make the label leave a spot, and every line counted when its spots are compared.
-  const keptOff = clearOfLines === true ? lines : clearOfLines === false ? [] : clearOfLines;
-  const counted = typeof clearOfLines === "boolean" ? lines : [...new Set([...lines, ...clearOfLines])];
-  const crossedAt = (box: GeometryLabelBox) => crossedBy(counted, box);
-  const free = (index: number) => covered[index] === 0 && (keptOff.length === 0 || crossedBy(keptOff, boxes[index]!) === 0);
+  const crossedAt = (box: GeometryLabelBox) => geometryLinesThrough(lines, box);
+  const free = (index: number) => covered[index] === 0 && (!clearOfLines || crossedAt(boxes[index]!) === 0);
   // A label that moved stays where it moved to while that spot is free: it does not hop back and forth as a slider moves.
   if (previous !== undefined && previous > 0 && previous < spots.length && free(previous) && !outsideAt(boxes[previous]!)) return previous;
   // The usual spot, unless the label would be cut off there and another spot is inside the picture.
@@ -1331,11 +1330,52 @@ export function chooseGeometryLabelSpot(
 }
 
 /**
+ * Where a point's name goes when one of `keptOff` (the axes, the right-angle squares) runs through it at `placed`, the
+ * spot it was given among the other labels. It moves only to a spot inside the picture that covers nothing in
+ * `others` (every other label and point drawn, whichever was drawn first) and that none of `keptOff` runs through;
+ * among those, the one fewest of `lines` run through, then the earliest, and only when fewer run through it than at
+ * `placed`. With no such spot it stays at `placed`. So no other label changes place for it, it never moves onto one,
+ * and no more lines run through it than before.
+ *
+ * `room` is the name at its longest (its coordinates with all their decimal places): a new spot is chosen for that.
+ * `previous` is the spot it last moved to: it stays there while the name as written now (`shown`) is clear there, so
+ * it does not change spots each time the room it keeps, but does not fill, reaches a tick number.
+ */
+export function moveGeometryLabelOffLines(
+  room: string,
+  shown: string,
+  spots: readonly GeometryLabelSpot[],
+  placed: number,
+  others: readonly GeometryLabelBox[],
+  frame: { width: number; height: number },
+  keptOff: ReadonlyArray<GeometryLabelLine>,
+  lines: ReadonlyArray<GeometryLabelLine> = [],
+  previous?: number,
+): number {
+  const clearAt = (value: string, index: number) => {
+    const box = geometryLabelBox(value, spots[index]!);
+    return box.left >= 0 && box.top >= 0 && box.right <= frame.width && box.bottom <= frame.height
+      && !others.some((other) => geometryBoxesOverlap(box, other)) && geometryLinesThrough(keptOff, box) === 0;
+  };
+  if (previous !== undefined && previous !== placed && previous >= 0 && previous < spots.length && clearAt(shown, previous)) return previous;
+  if (!spots[placed] || geometryLinesThrough(keptOff, geometryLabelBox(room, spots[placed]!)) === 0) return placed;
+  // Only for a spot fewer lines run through than here: an axis is not left for a side of the figure.
+  const counted = [...new Set([...lines, ...keptOff])];
+  let best = placed, fewest = geometryLinesThrough(counted, geometryLabelBox(room, spots[placed]!));
+  spots.forEach((spot, index) => {
+    if (index === placed || !clearAt(room, index)) return;
+    const through = geometryLinesThrough(counted, geometryLabelBox(room, spot));
+    if (through < fewest) { best = index; fewest = through; }
+  });
+  return best;
+}
+
+/**
  * Writes a label at the spot chosen for it, and returns it. `room` is the label at its longest (a size or a length
  * with all its decimal places): the spot is chosen for that, so a label does not change spots each time the number in it
  * gains or loses a decimal place as a slider moves.
  */
-type GeometryLabelWriter = (key: string, value: unknown, spots: readonly GeometryLabelSpot[], room?: string, clearOfLines?: boolean | ReadonlyArray<GeometryLabelLine>) => SVGTextElement;
+type GeometryLabelWriter = (key: string, value: unknown, spots: readonly GeometryLabelSpot[], room?: string, clearOfLines?: boolean) => SVGTextElement;
 
 function drawAngleMark(
   svg: SVGSVGElement,
@@ -1438,22 +1478,26 @@ function drawGeometry(parent: HTMLElement, node: Record<string, any>, width = 40
   // written at another of its spots (chooseGeometryLabelSpot).
   const taken: GeometryLabelBox[] = [];
   const lines: GeometryLabelLine[] = [];
-  // What a point's name also keeps off: the axes and the right-angle squares. A point is where its figure's lines meet,
-  // so its name stands beside those; an axis or a square through the name is not one of them (after paid run 6: the
-  // y-axis ran through a mirrored point's coordinates, and a corner's name hid its square).
+  // What a point's name also keeps off: the axes and the right-angle squares, as drawn. A point is where its figure's
+  // lines meet, so its name stands beside those; an axis or a square through the name is not one of them (after paid
+  // run 6: the y-axis ran through a mirrored point's coordinates, and a corner's name hid its square).
   const offPointNames: GeometryLabelLine[] = [];
-  const writeLabel: GeometryLabelWriter = (key, value, spots, room, clearOfLines) => {
+  // A part with no id has no spot to remember: its key would be shared with every other such part.
+  const rememberedFor = (key: string) => (key === "" || key.endsWith(":") ? undefined : labelSpots);
+  const placeLabel = (key: string, value: unknown, spots: readonly GeometryLabelSpot[], room?: string, clearOfLines?: boolean) => {
     const shown = text(value);
-    // A part with no id has no spot to remember: its key would be shared with every other such part.
-    const remembered = key === "" || key.endsWith(":") ? undefined : labelSpots;
+    const remembered = rememberedFor(key);
     const index = chooseGeometryLabelSpot(room ?? shown, spots, taken, { width, height }, lines, remembered?.get(key), clearOfLines);
     if (index > 0) remembered?.set(key, index); else remembered?.delete(key);
     const spot = spots[index]!;
-    taken.push(geometryLabelBox(room ?? shown, spot));
+    const takenAt = taken.push(geometryLabelBox(room ?? shown, spot)) - 1;
     const label = appendGeometryLabelElement(svg, shown, spot.x, spot.y, spot.anchor);
     if (index > 0) label.dataset.spot = String(index);
-    return label;
+    return { label, key, spots, shown, room: room ?? shown, index, takenAt };
   };
+  const writeLabel: GeometryLabelWriter = (key, value, spots, room, clearOfLines) => placeLabel(key, value, spots, room, clearOfLines).label;
+  // The points' names as written, for their second step (below, after the last of them).
+  const pointNames: Array<ReturnType<typeof placeLabel>> = [];
   const appendGeometryLabel = (_svg: SVGSVGElement, value: unknown, x: number, y: number, anchor: GeometryLabelSpot["anchor"] = "start"): void => {
     writeLabel("", value, [{ x, y, anchor }]);
   };
@@ -1705,7 +1749,11 @@ function drawGeometry(parent: HTMLElement, node: Record<string, any>, width = 40
     const from = points.get(text(mark.from));
     const to = points.get(text(mark.to));
     if (!at || !from || !to) continue;
-    offPointNames.push(...drawAngleMark(svg, viewport, node, mark, at as { x: number; y: number }, from as { x: number; y: number }, to as { x: number; y: number }, clipId, writeLabel));
+    // Only the part of a square inside the plot is drawn (the mark is clipped to it).
+    for (const side of drawAngleMark(svg, viewport, node, mark, at as { x: number; y: number }, from as { x: number; y: number }, to as { x: number; y: number }, clipId, writeLabel)) {
+      const inside = clipGeometryLine([side[0], side[1], side[2], side[3]], plot);
+      if (inside) offPointNames.push(inside);
+    }
   }
 
   for (const arc of Array.isArray(content.arcs) ? content.arcs : []) {
@@ -1769,14 +1817,33 @@ function drawGeometry(parent: HTMLElement, node: Record<string, any>, width = 40
     const pointLabel = point.show_coordinates === true ? `${point.label ? text(point.label) : ""}${formatGeometryCoordinates(point.x, point.y)}` : point.label;
     if (pointLabel) {
       // Above right of the point; then above left, below right, below left, straight above, below, right, left.
-      const labelElement = writeLabel(`point:${text(point.id)}`, pointLabel, [
+      const written = placeLabel(`point:${text(point.id)}`, pointLabel, [
         { x: x + 7, y: y - 7, anchor: "start" }, { x: x - 7, y: y - 7, anchor: "end" },
         { x: x + 7, y: y + 14, anchor: "start" }, { x: x - 7, y: y + 14, anchor: "end" },
         { x, y: y - 10, anchor: "middle" }, { x, y: y + 18, anchor: "middle" },
         { x: x + 9, y: y + 3.5, anchor: "start" }, { x: x - 9, y: y + 3.5, anchor: "end" },
-      ], point.show_coordinates === true ? `${point.label ? text(point.label) : ""}(${coordinateRoom(point.x)}, ${coordinateRoom(point.y)})` : undefined, offPointNames);
+      ], point.show_coordinates === true ? `${point.label ? text(point.label) : ""}(${coordinateRoom(point.x)}, ${coordinateRoom(point.y)})` : undefined);
+      pointNames.push(written);
+      const labelElement = written.label;
       if (point.show_coordinates === true) { labelElement.classList.add("geometry-measure"); labelElement.dataset.measure = "coordinates"; labelElement.dataset.for = text(point.id); }
     }
+  }
+  // A point's name that an axis or a right-angle square runs through moves off it, when one of its spots is clear of
+  // them and of every label and point in the picture. Every other label is already where it would be without this
+  // step, and stays there. The spot it moved to is remembered apart from the spot it was given (`…:off`), and it stays
+  // there while it is clear, also once the axis or the square is gone from the spot it was given.
+  for (const name of pointNames) {
+    const remembered = rememberedFor(name.key);
+    const index = moveGeometryLabelOffLines(name.room, name.shown, name.spots, name.index, taken.filter((_, at) => at !== name.takenAt),
+      { width, height }, offPointNames, lines, remembered?.get(`${name.key}:off`));
+    if (index === name.index) { remembered?.delete(`${name.key}:off`); continue; }
+    remembered?.set(`${name.key}:off`, index);
+    const spot = name.spots[index]!;
+    taken[name.takenAt] = geometryLabelBox(name.room, spot);
+    name.label.setAttribute("x", String(spot.x));
+    name.label.setAttribute("y", String(spot.y));
+    name.label.setAttribute("text-anchor", spot.anchor);
+    if (index > 0) name.label.dataset.spot = String(index); else delete name.label.dataset.spot;
   }
   parent.append(svg);
   if (measurements.length) {

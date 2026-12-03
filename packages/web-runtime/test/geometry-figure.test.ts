@@ -119,32 +119,62 @@ test("a moved label stays where it moved to while that spot is free; an angle's 
   assert.equal(chooseGeometryLabelSpot("35°", spots, [], frame, [[100, 100, 140, 100]], undefined, true), 0, "a line 5 px below the text");
 });
 
-test("a point's name leaves a spot an axis or a right-angle square runs through, and no other line moves it", async () => {
-  const { chooseGeometryLabelSpot, geometryLabelBox } = await import("../src/board-view.js");
+// A point's name moves off an axis or a right-angle square (the second step, after every label is written).
+test("a point's name moves off an axis or a right-angle square, and no other line moves it", async () => {
+  const { moveGeometryLabelOffLines } = await import("../src/board-view.js");
   const frame = { width: 404, height: 280 };
   // A point 20 px left of the y-axis: above right, then above left, below right, below left.
   const spots = [{ x: 187, y: 93, anchor: "start" as const }, { x: 173, y: 93, anchor: "end" as const }, { x: 187, y: 114, anchor: "start" as const }, { x: 173, y: 114, anchor: "end" as const }];
   const yAxis = [200, 0, 200, 280] as const;
-  const side = [150, 88, 260, 88] as const;
-  // The axis runs through the name above right: above left. A segment through it alone does not move it.
-  assert.equal(chooseGeometryLabelSpot("A(−3, 2)", spots, [], frame, [yAxis], undefined, [yAxis]), 1);
-  assert.equal(chooseGeometryLabelSpot("A(−3, 2)", spots, [], frame, [side], undefined, []), 0);
-  assert.equal(chooseGeometryLabelSpot("A(−3, 2)", spots, [], frame, [side, yAxis], undefined, []), 0, "no line kept off: as before");
+  const move = (name: string, others: Parameters<typeof moveGeometryLabelOffLines>[4] = [], lines: Parameters<typeof moveGeometryLabelOffLines>[7] = [], previous?: number, keptOff: Parameters<typeof moveGeometryLabelOffLines>[6] = [yAxis], at = spots) =>
+    moveGeometryLabelOffLines(name, name, at, 0, others, frame, keptOff, lines, previous);
+  // The axis runs through the name above right: above left.
+  assert.equal(move("A(−3, 2)"), 1);
+  // No axis and no square through it: it stays, whatever other line runs through it.
+  assert.equal(move("A(−3, 2)", [], [[150, 88, 260, 88]], undefined, []), 0);
+  assert.equal(move("A(−3, 2)", [], [yAxis], undefined, []), 0, "an axis that is only among the figure's lines");
   // A short name that does not reach the axis stays.
-  assert.equal(chooseGeometryLabelSpot("A", spots, [], frame, [yAxis], undefined, [yAxis]), 0);
-  // A right-angle square's sides are kept off though they are not among the figure's lines (the corner's name).
+  assert.equal(move("A"), 0);
+  // A right-angle square's sides, which are not among the figure's lines: the corner's name moves off them.
   const corner = [{ x: 107, y: 93, anchor: "start" as const }, { x: 93, y: 93, anchor: "end" as const }];
-  const square = [[112.4, 100, 112.4, 87.6], [112.4, 87.6, 100, 87.6]] as const;
-  assert.equal(chooseGeometryLabelSpot("C", corner, [], frame, [], undefined, square), 1);
-  // It stays where it moved to while that spot is free, and leaves it when an axis runs through it there.
-  assert.equal(chooseGeometryLabelSpot("A(−3, 2)", spots, [], frame, [yAxis], 1, [yAxis]), 1);
+  assert.equal(move("C", [], [], undefined, [[112.4, 100, 112.4, 87.6], [112.4, 87.6, 100, 87.6]], corner), 1);
+  // A spot the picture's edge would cut is not taken: with the axis through both spots inside it, the name stays.
+  const edge = [{ x: 27, y: 93, anchor: "start" as const }, { x: 13, y: 93, anchor: "end" as const }, { x: 27, y: 114, anchor: "start" as const }, { x: 13, y: 114, anchor: "end" as const }];
+  assert.equal(move("A(−3, 2)", [], [], undefined, [[40, 0, 40, 280]], edge), 0);
+});
+
+test("a point's name never moves onto a label, takes the clear spot fewest lines run through, and stays where it moved", async () => {
+  const { moveGeometryLabelOffLines, geometryLabelBox } = await import("../src/board-view.js");
+  const frame = { width: 404, height: 280 };
+  const spots = [{ x: 187, y: 93, anchor: "start" as const }, { x: 173, y: 93, anchor: "end" as const }, { x: 187, y: 114, anchor: "start" as const }, { x: 173, y: 114, anchor: "end" as const }];
+  const yAxis = [200, 0, 200, 280] as const;
+  const aboveLeft = geometryLabelBox("B(3, 2)", spots[1]!), belowLeft = geometryLabelBox("C(3, 1)", spots[3]!);
+  // A label above left, written before or after this name: below left. Labels on both: it stays where it is,
+  // with the axis through it, and no label is covered.
+  assert.equal(moveGeometryLabelOffLines("A(−3, 2)", "A(−3, 2)", spots, 0, [aboveLeft], frame, [yAxis]), 3);
+  assert.equal(moveGeometryLabelOffLines("A(−3, 2)", "A(−3, 2)", spots, 0, [aboveLeft, belowLeft], frame, [yAxis]), 0);
+  // Two clear spots: the one no line of the figure runs through, though it comes later. Without the figure's lines
+  // the earlier one wins, so this fails if only the axes were counted (review of #146).
+  assert.equal(moveGeometryLabelOffLines("A(−3, 2)", "A(−3, 2)", spots, 0, [], frame, [yAxis], [[100, 90, 172, 90]]), 3);
+  assert.equal(moveGeometryLabelOffLines("A(−3, 2)", "A(−3, 2)", spots, 0, [], frame, [yAxis], [[100, 111, 172, 111]]), 1);
+  assert.equal(moveGeometryLabelOffLines("A(−3, 2)", "A(−3, 2)", spots, 0, [], frame, [yAxis], []), 1);
+  // A side of the figure through every clear spot: one line there as here, so the name stays on the axis.
+  assert.equal(moveGeometryLabelOffLines("A(−3, 2)", "A(−3, 2)", spots, 0, [], frame, [yAxis], [[100, 90, 172, 90], [100, 111, 172, 111]]), 0);
+  // A side through each other spot too, and a square's two sides through the name where it is: one line is fewer than two.
+  assert.equal(moveGeometryLabelOffLines("A(−3, 2)", "A(−3, 2)", spots, 0, [], frame, [[192.4, 100, 192.4, 87.6], [192.4, 87.6, 180, 87.6]], [[100, 90, 172, 90], [100, 111, 172, 111], [188, 111, 260, 111]]), 1);
+  // The spot it was given is not the usual one (a label moved it there first): it is judged where it was given.
+  assert.equal(moveGeometryLabelOffLines("A(−3, 2)", "A(−3, 2)", spots, 2, [], frame, [yAxis]), 1);
+  assert.equal(moveGeometryLabelOffLines("A(−3, 2)", "A(−3, 2)", spots, 3, [], frame, [yAxis]), 3);
+  // A new spot is chosen for the name at its longest; where it moved to, it stays while the name as written is clear.
+  // A tick number that only the room reaches: a new spot would be below left, but a name already above left stays.
+  const tick = { left: 100, right: 120, top: 80, bottom: 96 };
+  assert.equal(moveGeometryLabelOffLines("A(−3.0, 2.0)", "A(−3, 2)", spots, 0, [tick], frame, [yAxis]), 3);
+  assert.equal(moveGeometryLabelOffLines("A(−3.0, 2.0)", "A(−3, 2)", spots, 0, [tick], frame, [yAxis], [], 1), 1);
+  assert.equal(moveGeometryLabelOffLines("A(−3.0, 2.0)", "A(−3, 2)", spots, 0, [{ ...tick, right: 140 }], frame, [yAxis], [], 1), 3, "the written name reaches it too");
+  // The point crossed the axis: above left has the axis through it now, above right is clear again.
   const beyond = spots.map((spot) => ({ ...spot, x: spot.x + 40 }));
-  assert.equal(chooseGeometryLabelSpot("A(3, 2)", beyond, [], frame, [yAxis], 1, [yAxis]), 0, "the point crossed the axis: back above right");
-  // A label on the only spot clear of the axis: the name stays off the label, on the spot fewest lines run through.
-  const xAxis = [0, 108, 404, 108] as const;
-  const there = [geometryLabelBox("B(3, 2)", spots[1]!)];
-  assert.equal(chooseGeometryLabelSpot("A(−3, 2)", spots.slice(0, 3), there, frame, [yAxis, xAxis], undefined, [yAxis, xAxis]), 0, "one axis through it, against two below right");
-  assert.equal(chooseGeometryLabelSpot("A(−3, 2)", spots.slice(0, 3), there, frame, [yAxis, xAxis, side], undefined, [yAxis, xAxis]), 0, "two lines each: the earlier spot");
+  assert.equal(moveGeometryLabelOffLines("A(3.0, 2.0)", "A(3, 2)", beyond, 0, [], frame, [yAxis], [], 1), 0);
+  assert.equal(moveGeometryLabelOffLines("A(3.0, 2.0)", "A(3, 2)", beyond, 0, [], frame, [yAxis], [], 9), 0, "a remembered spot the name no longer has");
 });
 
 test("a label's box follows its anchor, and a Chinese label is wider than a Latin one of the same length", async () => {
