@@ -198,3 +198,90 @@ test("the builder names the segments whose two ends stay at one place", () => {
   });
   assert.deepEqual(built.coincident_segments, [1, 2], "PD and DE stay at one place; PB and OF do not");
 });
+
+// Codex review of #142, round 1.
+test("a point's direction with no one-point line is refused also where the point needs no line", () => {
+  assert.throws(() => build({ frame: "plain", points: [{ name: "O", x: 0, y: 0 }, { name: "P", from: "O", distance: 2, angle: 0, line_angle: 90 } as any] }),
+    /points\[1\]\.line_angle: a line's direction goes with one point on the line/u);
+});
+
+test("a place with no value at a sampled moment builds as before: the checks read it as no place", () => {
+  const built = build({
+    frame: "grid", x: { min: -1, max: 8 }, y: { min: -1, max: 8 },
+    numbers: [{ name: "n1", initial: 1, min: 0, max: 2 }],
+    points: [{ name: "O", x: 0, y: 0 }, { name: "W", x: 0, y: 6 }, { name: "A", x: 3, y: 0 }, { name: "P", from: "A", distance: "5/(2-n1)", on_line: ["O", "W"] }],
+    segments: [{ from: "O", to: "P" }],
+    angles: [{ at: "O", from: "A", to: "P", show: "mark" }],
+  } as Figure);
+  assert.deepEqual(built.coincident_segments, []);
+});
+
+test("a side is covered only by ink at the vertex itself, not by a part starting past it", () => {
+  const content = written({
+    frame: "plain",
+    points: [{ name: "O", x: 0, y: 0 }, { name: "A", x: 4, y: 0 }, { name: "B", x: 0, y: 4 }, { name: "S", x: 1, y: 0 }, { name: "T", x: 2000001, y: 0 }],
+    segments: [{ from: "S", to: "T" }, { from: "O", to: "B" }],
+    angles: [{ at: "O", from: "A", to: "B", show: "mark" }],
+  });
+  assert.deepEqual(sides(content).map((side: any) => side.to), ["point-2"]);
+});
+
+test("a side covered at one vertex is still checked at the other", () => {
+  const content = written({
+    frame: "plain",
+    points: [{ name: "O", x: 0, y: 0 }, { name: "A", x: 4, y: 0 }, { name: "B", x: 0, y: 4 }, { name: "C", x: 4, y: 4 }, { name: "S", x: 1, y: 0 }],
+    segments: [{ from: "O", to: "S" }, { from: "O", to: "B" }, { from: "A", to: "C" }],
+    angles: [{ at: "O", from: "A", to: "B", show: "mark" }, { at: "A", from: "O", to: "C", show: "mark" }],
+  });
+  assert.deepEqual(sides(content).map((side: any) => [side.from, side.to]), [["point-2", "point-1"]], "AO at A: OS covers only O's side");
+});
+
+test("a part shown at a later step is no side until then; a shared side shows with the earlier angle in either order", () => {
+  const gated = written({
+    frame: "plain",
+    numbers: [{ name: "n1", initial: 0, min: 0, max: 3 }],
+    points: [{ name: "O", x: 0, y: 0 }, { name: "A", x: 4, y: 0 }, { name: "B", x: 0, y: 4 }],
+    segments: [{ from: "O", to: "A", appears: { number: "n1", from: 1 } }, { from: "O", to: "B" }],
+    angles: [{ at: "O", from: "A", to: "B", show: "mark" }],
+  });
+  assert.deepEqual(sides(gated).map((side: any) => side.to), ["point-2"]);
+  const shared = (first: number, second: number) => sides(written({
+    frame: "plain",
+    numbers: [{ name: "n1", initial: 0, min: 0, max: 3 }],
+    points: [{ name: "O", x: 0, y: 0 }, { name: "A", x: 4, y: 0 }, { name: "B", x: 0, y: 4 }, { name: "C", x: -4, y: 0 }],
+    segments: [{ from: "O", to: "B" }, { from: "O", to: "C" }],
+    angles: [{ at: "O", from: "A", to: "B", show: "mark", appears: { number: "n1", from: first } }, { at: "O", from: "A", to: "C", show: "mark", appears: { number: "n1", from: second } }],
+  })).map((side: any) => side.appears_from.value);
+  assert.deepEqual(shared(2, 1), [2, 1], "the later-listed angle shows first: its side is drawn with it");
+  assert.deepEqual(shared(1, 2), [1], "the earlier angle's side serves both");
+});
+
+test("a side whose gates are on two numbers is not drawn", () => {
+  const content = written({
+    frame: "plain",
+    numbers: [{ name: "n1", initial: 0, min: 0, max: 2 }, { name: "n2", initial: 0, min: 0, max: 2 }],
+    points: [{ name: "O", x: 0, y: 0 }, { name: "A", x: 4, y: 0, appears: { number: "n2", from: 1 } }, { name: "B", x: 0, y: 4 }],
+    angles: [{ at: "O", from: "A", to: "B", show: "mark", appears: { number: "n1", from: 1 } }],
+  });
+  assert.deepEqual(sides(content).map((side: any) => side.to), ["point-3"]);
+});
+
+test("the checks read the sweeps between the ends: a part with length there is no coincident one, a side bare there is drawn", () => {
+  const built = build({
+    frame: "plain",
+    numbers: [{ name: "n1", initial: 1, min: 0, max: 4 }],
+    points: [{ name: "O", x: 0, y: 0 }, { name: "B", x: 0, y: 4 }, { name: "C", x: 6, y: 0 }, { name: "D", x: 4, y: 0 }, { name: "A", x: 4, y: "n1*(n1-1)*(n1-4)" }],
+    segments: [{ from: "O", to: "C" }, { from: "O", to: "B" }, { from: "D", to: "A" }],
+    angles: [{ at: "O", from: "A", to: "B", show: "mark" }],
+  });
+  assert.deepEqual(built.coincident_segments, []);
+  assert.deepEqual(sides((built.actions[0] as any).content).map((side: any) => side.to), ["point-5"]);
+});
+
+test("two ends at one place or not, whichever is written first", () => {
+  const ends = (first: string, second: string) => build({
+    frame: "plain", points: [{ name: "A", x: 999999999, y: 0 }, { name: "B", x: 1000000000, y: 0 }], segments: [{ from: first, to: second }],
+  }).coincident_segments;
+  assert.deepEqual(ends("A", "B"), []);
+  assert.deepEqual(ends("B", "A"), []);
+});
