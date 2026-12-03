@@ -9,7 +9,8 @@
 // - dragging a turnable point sets its lesson number and the sizes follow;
 // - amendment 3: a ladder keeps its length as its foot slides, and an angle whose arm ends on a circle shows the slider's angle.
 // - labels keep clear: in every figure, at every step, no label is written on another label or on a point (measured
-//   from the boxes the browser draws); a label that would be takes another of its spots.
+//   from the boxes the browser draws); a label that would be takes another of its spots. No axis and no right-angle
+//   square runs through a point's name.
 // The page also carries the check's own case: a plain grid, and a polygon and a circle that appear.
 // Screenshots go to OLL_FIGURE_SCREENSHOTS when it is set. Grid numbering is reported, not checked (decision 0030).
 import { chromium } from "playwright-core";
@@ -32,7 +33,7 @@ try {
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto(`file://${file}`);
-  await page.waitForFunction(() => window.figures && Object.keys(window.figures).length === 15);
+  await page.waitForFunction(() => window.figures && Object.keys(window.figures).length === 18);
   await page.waitForFunction(() => [...document.querySelectorAll(".example")].every((card) => card.dataset.framed === "true"), null, { timeout: 10000 }).catch(() => {});
 
   const state = (id) => page.evaluate((id) => {
@@ -60,9 +61,25 @@ try {
       }
       return false;
     }).map(() => label.name));
+    // A point's name (with its coordinates, when it shows them) with an axis or a right-angle square through its text.
+    const pointNames = new Set(node.content.points.filter((point) => point.label).map((point) => String(point.label)));
+    const namesOfPoints = [...svg.querySelectorAll("text.geometry-label")].map((label, index) => ({ label, box: texts[index] }))
+      .filter(({ label }) => label.dataset.measure === "coordinates" || pointNames.has(label.textContent)).map(({ box }) => box);
+    // Only what is drawn counts: a square is clipped to the plot.
+    const clip = svg.querySelector("clipPath rect");
+    const plot = clip ? { left: Number(clip.getAttribute("x")), top: Number(clip.getAttribute("y")), right: Number(clip.getAttribute("x")) + Number(clip.getAttribute("width")), bottom: Number(clip.getAttribute("y")) + Number(clip.getAttribute("height")) } : undefined;
+    const struck = namesOfPoints.flatMap((label) => [...svg.querySelectorAll(".geometry-axis, .geometry-angle-square")].filter((stroke) => {
+      for (let at = 0, length = stroke.getTotalLength(); at <= length; at += 1.5) {
+        const point = stroke.getPointAtLength(at);
+        if (plot && (point.x < plot.left || point.x > plot.right || point.y < plot.top || point.y > plot.bottom)) continue;
+        if (point.x > label.left && point.x < label.right && point.y > label.top + 1 && point.y < label.bottom - 1) return true;
+      }
+      return false;
+    }).map((stroke) => `${stroke.classList.contains("geometry-axis") ? "an axis" : "a right-angle square"} through ${label.name}`));
     return {
       covered,
       onCurve,
+      struck,
       moved: [...svg.querySelectorAll("text.geometry-label[data-spot]")].map((label) => label.textContent),
       variables: Object.fromEntries(Object.entries(board.variables ?? {}).map(([name, variable]) => [name, variable.value])),
       grid: { vertical: svg.querySelectorAll('.geometry-grid[x1]').length && [...svg.querySelectorAll(".geometry-grid")].filter((line) => line.getAttribute("x1") === line.getAttribute("x2")).length,
@@ -87,9 +104,17 @@ try {
     };
   }, id);
   // Every state looked at below is also checked for a label written on another label or on a point.
+  // And for an axis or a right-angle square through a point's name.
   const coveredAt = [];
+  const struckAt = [];
   const measure = state;
-  const stateOf = async (id) => { const now = await measure(id); if (now.covered.length) coveredAt.push(`${id} (${JSON.stringify(now.variables)}): ${now.covered.join("; ")}`); return now; };
+  const stateOf = async (id) => {
+    const now = await measure(id);
+    if (now.covered.length) coveredAt.push(`${id} (${JSON.stringify(now.variables)}): ${now.covered.join("; ")}`);
+    // (Not in the crowded figure, which has a name with no clear spot: it is checked on its own below.)
+    if (now.struck.length && id !== "check-names-crowded-at-axis") struckAt.push(`${id} (${JSON.stringify(now.variables)}): ${now.struck.join("; ")}`);
+    return now;
+  };
   const next = async (id) => { await page.evaluate((id) => window.figures[id].next(), id); await page.waitForTimeout(50); return stateOf(id); };
   const walk = async (id) => { const seen = [await stateOf(id)]; for (let step = 0; step < 6; step += 1) { const before = await page.evaluate((id) => window.figures[id].step, id); const after = await next(id); if (await page.evaluate((id) => window.figures[id].step, id) === before) break; seen.push(after); } return seen; };
   const degreesOf = (text) => Number(String(text).replace(/^.* = /u, "").replace("°", ""));
@@ -222,6 +247,23 @@ try {
   notes.push(`angle sizes with the circle through them in check-label-places: ${places.filter((each) => each.onCurve.length).map((each) => `${each.variables.n1}: ${each.onCurve.join(", ")}`).join(" | ") || "none"}`);
   notes.push(`labels moved in check-label-places: ${places.map((each) => `${each.variables.n1}: ${each.moved.join(", ")}`).join(" | ")}`);
 
+  // A point's name keeps off the axes: A, a little left of the y-axis, is named on its left; as it crosses the axis
+  // and moves away, no axis runs through either name (every state is checked for that, above).
+  const offAxes = await walk("check-names-off-axes");
+  check(JSON.stringify(offAxes.map((each) => each.variables.n1)) === JSON.stringify([-3, -1, 1, 6]), `A at -3, -1, 1, 6: ${offAxes.map((each) => each.variables.n1)}`);
+  check(offAxes[0].moved.some((name) => name.startsWith("A(")), `A(−3, 2) is not written across the y-axis: moved ${JSON.stringify(offAxes[0].moved)}`);
+  for (const each of offAxes) check(each.struck.length === 0 && each.labels.filter((name) => /^A′?\(/u.test(name)).length === 2, `n1 = ${each.variables.n1}: both names written, no axis through them: ${JSON.stringify(each.labels)}; ${each.struck.join("; ")}`);
+
+  // Three names in a row at the y-axis: none is written on another, whichever of them the axis moves.
+  const crowded = await walk("check-names-crowded-at-axis");
+  for (const each of crowded) check(each.covered.length === 0 && each.labels.filter((name) => name.startsWith("Point ")).length === 3, `three names, none on another: ${JSON.stringify(each.labels.filter((name) => name.startsWith("Point ")))}; ${each.covered.join("; ")}`);
+  notes.push(`names in a row at the axis: moved ${JSON.stringify(crowded[0].moved)}; an axis through ${JSON.stringify(crowded[0].struck)}`);
+
+  // A right-angle square cut off by the plot's edge: its undrawn part does not move A's name; D's whole square moves D's.
+  const atEdge = await walk("check-square-at-edge");
+  check(atEdge[0].angles.filter((angle) => angle.square).length === 2, `two right-angle squares: ${JSON.stringify(atEdge[0].angles)}`);
+  check(atEdge[0].labels.filter((name) => name === "A").length === 1 && !atEdge[0].moved.includes("A") && atEdge[0].moved.includes("D"), `A is written and stays above right, D moves off its square: labels ${JSON.stringify(atEdge[0].labels)}, moved ${JSON.stringify(atEdge[0].moved)}`);
+
   // Dragging P round the circle sets n1 to its angle, and the sizes follow.
   await page.evaluate(() => window.figures["fig-8-inscribed-angle-en"].start());
   await page.waitForTimeout(1200);
@@ -253,6 +295,7 @@ try {
     for (const id of await page.evaluate(() => Object.keys(window.figures))) await (await page.$(`#${id}`)).screenshot({ path: `${shots}/${id}.png` });
   }
   check(coveredAt.length === 0, `a label is written on another label or on a point:\n  ${coveredAt.join("\n  ")}`);
+  check(struckAt.length === 0, `an axis or a right-angle square runs through a point's name:\n  ${struckAt.join("\n  ")}`);
   check(errors.length === 0, `page errors: ${errors.join("; ")}`);
 } finally {
   await browser.close();
@@ -262,4 +305,4 @@ if (failures.length) {
   console.error(failures.map((failure) => `FAIL ${failure}`).join("\n"));
   process.exit(1);
 }
-console.log("figure browser checks passed: 8 example figures render; plain and numbered frames; parts appear with their steps; lengths and angles computed (sums of 180°, equal parallel angles, half the central angle, a square at 90°); rays and lines; a quarter turn; a dragged point sets its number; crossings and an arc through a point follow the slider, and a crossing with no place is hidden with its parts (amendment 2); a ladder keeps its length and an angle's arm ends on its circle (amendment 3); no label is written on another label or on a point at any step");
+console.log("figure browser checks passed: 8 example figures render; plain and numbered frames; parts appear with their steps; lengths and angles computed (sums of 180°, equal parallel angles, half the central angle, a square at 90°); rays and lines; a quarter turn; a dragged point sets its number; crossings and an arc through a point follow the slider, and a crossing with no place is hidden with its parts (amendment 2); a ladder keeps its length and an angle's arm ends on its circle (amendment 3); no label is written on another label or on a point, and no axis or right-angle square runs through a point's name, at any step");
