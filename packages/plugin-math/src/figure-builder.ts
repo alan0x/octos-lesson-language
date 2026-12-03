@@ -120,6 +120,13 @@ export interface BuiltFigure {
    * author decides what to do with them (Coach leaves an added one out).
    */
   coincident_segments: number[];
+  /**
+   * Each written point that is at an earlier point's place at the starting values and every sampled value, with that
+   * earlier point (indices into `points`): drawn, its name sits on the other's (paid run 4's FIG-08: D written where P
+   * was, its label over P's and the angle's). The author decides what to do with them (Coach leaves out an added one
+   * that nothing kept uses).
+   */
+  coincident_points: Array<{ point: number; with: number }>;
 }
 
 class FigureError extends Error {
@@ -1013,18 +1020,48 @@ export function buildFigure(input: FigureInput): BuiltFigure {
   for (const [field, items] of [["segment", geometrySegments], ["polygon", geometryPolygons], ["circle", geometryCircles], ["arc", geometryArcs], ["angle", geometryAngles]] as const) {
     items.forEach((item, index) => { parts[`${field}:${index + 1}`] = `${base}#${item.as}`; });
   }
+  // One place on the board: within a billionth of the frame's span (sub-pixel at any size the board draws it; review of
+  // #143, round 2: a fixed floor joined points on a frame a billionth wide), or of the largest coordinate (rounding).
+  const frameSpan = (() => {
+    const { x, y } = axes as { x?: { min?: number; max?: number }; y?: { min?: number; max?: number } };
+    const span = Math.max(Number(x?.max) - Number(x?.min), Number(y?.max) - Number(y?.min));
+    return Number.isFinite(span) && span > 0 ? span : 1;
+  })();
+  const samePlace = (p: Place, q: Place) => {
+    const apart = Math.hypot(q[0] - p[0], q[1] - p[1]);
+    // Overflowing distances are apart (round 2 of #142); the largest coordinate cannot overflow (round 1 of #143).
+    return Number.isFinite(apart) && apart <= Math.max(1e-9 * frameSpan, 1e-12 * Math.max(Math.abs(p[0]), Math.abs(p[1]), Math.abs(q[0]), Math.abs(q[1])));
+  };
+  /** Two points at one place at the starts and every sampled moment where both have a place. */
+  function atOnePlace(a: Resolved, b: Resolved): boolean {
+    const places = momentsFor([a, b]).map((moment) => [placeOrNone(a, moment), placeOrNone(b, moment)] as const)
+      .filter((pair): pair is readonly [Place, Place] => pair[0] !== undefined && pair[1] !== undefined);
+    return places.length > 0 && places.every(([p, q]) => samePlace(p, q));
+  }
+  /**
+   * `point` is never drawn alone: wherever it is shown and has a place, `earlier` is shown (its gate opens no later, on
+   * the same number) and has the same place (review of #143, round 2: thresholds between samples, and an earlier crossing
+   * that has no place at a sampled value).
+   */
+  function coveredBy(point: FigurePoint, earlier: FigurePoint): boolean {
+    if (point.hidden || earlier.hidden || !noLater(gateOf(earlier.appears), gateOf(point.appears))) return false;
+    const a = resolved.get(point.name)!, b = resolved.get(earlier.name)!;
+    const moments = momentsFor([a, b]).filter((moment) => placeOrNone(a, moment) !== undefined);
+    return moments.length > 0 && moments.every((moment) => {
+      const q = placeOrNone(b, moment);
+      return q !== undefined && samePlace(placeOrNone(a, moment)!, q);
+    });
+  }
   return {
     actions: [{ do: "write", as: base, kind: "geometry", role: input.role, content: geometry, place: input.place } as AuthoringAction],
     whole: base,
     parts,
     degree_numbers: [...degreeNumbers],
-    coincident_segments: segments.flatMap((segment, index) => {
-      const [a, b] = [resolved.get(segment.from)!, resolved.get(segment.to)!];
-      const places = momentsFor([a, b]).map((moment) => [placeOrNone(a, moment), placeOrNone(b, moment)] as const)
-        .filter((pair): pair is readonly [Place, Place] => pair[0] !== undefined && pair[1] !== undefined);
-      const apart = (p: Place, q: Place) => Math.hypot(q[0] - p[0], q[1] - p[1]);
-      // Overflowing distances are apart (round 2: Infinity against an Infinity tolerance).
-      return places.length > 0 && places.every(([p, q]) => Number.isFinite(apart(p, q)) && apart(p, q) <= 1e-12 * Math.max(1, Math.hypot(...p), Math.hypot(...q))) ? [index] : [];
+    coincident_segments: segments.flatMap((segment, index) => (atOnePlace(resolved.get(segment.from)!, resolved.get(segment.to)!) ? [index] : [])),
+    // A shown point never drawn apart from an earlier shown one (`coveredBy`).
+    coincident_points: points.flatMap((point, index) => {
+      const earlier = points.slice(0, index).findIndex((other) => coveredBy(point, other));
+      return earlier >= 0 ? [{ point: index, with: earlier }] : [];
     }),
   };
 }

@@ -345,3 +345,42 @@ test("a fixed figure with four numbers builds quickly; overflowing ends are apar
   const far = build({ frame: "grid", x: { min: 0, max: 1.4e308 }, y: { min: 0, max: 1.4e308 }, points: [{ name: "A", x: 0, y: 0 }, { name: "B", x: 1.3e308, y: 1.3e308 }], segments: [{ from: "A", to: "B" }] } as Figure);
   assert.deepEqual(far.coincident_segments, []);
 });
+
+// After the Codex reviews of #142 (owner, 2026-12-02): FIG-08's D, written where P is, sat its label on P's.
+test("the builder names the points at an earlier point's place, with that point", () => {
+  const built = build({
+    frame: "plain",
+    numbers: [{ name: "n1", initial: 40, min: 30, max: 140 }],
+    points: [{ name: "O", x: 0, y: 0 }, { name: "P", x: -4, y: 0 }, { name: "B", from: "O", distance: 4, angle: "n1" },
+      { name: "D", from: "O", distance: 4, angle: 180 }, { name: "E", x: "n1/10-4", y: 0 }, { name: "F", from: "O", distance: 4, angle: "n1+360" }],
+  });
+  assert.deepEqual(built.coincident_points, [{ point: 3, with: 1 }, { point: 5, with: 2 }], "D stays on P and F on B; E only meets P nowhere");
+});
+
+test("a point is not named at an earlier point that is hidden, or not shown whenever it is (review of #143)", () => {
+  const numbers = [{ name: "n1", initial: 1, min: 1, max: 3 }];
+  const at = (points: unknown[]) => build({ frame: "plain", numbers, points } as never).coincident_points;
+  assert.deepEqual(at([{ name: "A", x: 0, y: 0, hidden: true }, { name: "B", x: 0, y: 0 }]), [], "A hidden: B is the only one drawn there");
+  assert.deepEqual(at([{ name: "A", x: 0, y: 0, appears: { number: "n1", from: 2 } }, { name: "B", x: 0, y: 0 }]), [], "A appears later than B");
+  assert.deepEqual(at([{ name: "A", x: 0, y: 0 }, { name: "B", x: 0, y: 0, appears: { number: "n1", from: 2 } }]), [{ point: 1, with: 0 }], "A is there whenever B is");
+  assert.deepEqual(at([{ name: "A", x: 0, y: 0 }, { name: "B", x: 0, y: 0, hidden: true }]), [], "a hidden point is never named");
+});
+
+// Review of #143, round 2.
+test("a later threshold, an earlier point without a place, or a frame a billionth wide: the point is not named", () => {
+  const at = (input: unknown) => build(input as never).coincident_points;
+  const n1 = (initial: number, min: number, max: number) => [{ name: "n1", initial, min, max }];
+  assert.deepEqual(at({ frame: "plain", numbers: n1(0, 0, 1), points: [{ name: "A", x: 0, y: 0, appears: { number: "n1", from: 0.51 } }, { name: "B", x: 0, y: 0, appears: { number: "n1", from: 0.501 } }] }), [],
+    "A appears later than B: between the two, B is alone");
+  assert.deepEqual(at({ frame: "plain", numbers: n1(0, 0, 1), points: [{ name: "A", x: 0, y: 0, appears: { number: "n1", from: 0.5 } }, { name: "B", x: 0, y: 0, appears: { number: "n1", from: 0.6 } }] }), [{ point: 1, with: 0 }]);
+  assert.deepEqual(at({ frame: "plain", numbers: n1(1, 0, 2), points: [{ name: "O", x: 0, y: 0, hidden: true }, { name: "H", x: 1, y: 0, hidden: true }, { name: "V", x: 1, y: "n1", hidden: true },
+    { name: "A", crossing: { lines: [["O", "H"], ["O", "V"]] } }, { name: "B", x: 0, y: 0 }] }), [], "where the lines are one, A has no place and B is alone");
+  const tiny = build({ frame: "grid", x: { min: -1e-9, max: 1e-9 }, y: { min: -1e-9, max: 1e-9 }, points: [{ name: "A", x: 0, y: 0 }, { name: "B", x: 8e-10, y: 0 }], segments: [{ from: "A", to: "B" }] } as never);
+  assert.deepEqual([tiny.coincident_points, tiny.coincident_segments], [[], []], "apart on a frame that small");
+});
+
+test("places the board draws as one are one place; huge coordinates are compared without overflow (review of #143)", () => {
+  const at = (points: unknown[], extra = {}) => build({ frame: "plain", points, ...extra } as never).coincident_points;
+  assert.deepEqual(at([{ name: "A", x: -4.9e-13, y: -4.9e-13 }, { name: "B", x: 4.9e-13, y: 4.9e-13 }, { name: "C", x: 1, y: 0 }]), [{ point: 1, with: 0 }]);
+  assert.deepEqual(at([{ name: "A", x: 1.3e308, y: 1.4e308 }, { name: "B", x: 1.4e308, y: 1.4e308 }]), []);
+});
