@@ -356,3 +356,18 @@ test("the builder names the points at an earlier point's place, with that point"
   });
   assert.deepEqual(built.coincident_points, [{ point: 3, with: 1 }, { point: 5, with: 2 }], "D stays on P and F on B; E only meets P nowhere");
 });
+
+test("a point is not named at an earlier point that is hidden, or not shown whenever it is (review of #143)", () => {
+  const numbers = [{ name: "n1", initial: 1, min: 1, max: 3 }];
+  const at = (points: unknown[]) => build({ frame: "plain", numbers, points } as never).coincident_points;
+  assert.deepEqual(at([{ name: "A", x: 0, y: 0, hidden: true }, { name: "B", x: 0, y: 0 }]), [], "A hidden: B is the only one drawn there");
+  assert.deepEqual(at([{ name: "A", x: 0, y: 0, appears: { number: "n1", from: 2 } }, { name: "B", x: 0, y: 0 }]), [], "A appears later than B");
+  assert.deepEqual(at([{ name: "A", x: 0, y: 0 }, { name: "B", x: 0, y: 0, appears: { number: "n1", from: 2 } }]), [{ point: 1, with: 0 }], "A is there whenever B is");
+  assert.deepEqual(at([{ name: "A", x: 0, y: 0 }, { name: "B", x: 0, y: 0, hidden: true }]), [], "a hidden point is never named");
+});
+
+test("places the board draws as one are one place; huge coordinates are compared without overflow (review of #143)", () => {
+  const at = (points: unknown[], extra = {}) => build({ frame: "plain", points, ...extra } as never).coincident_points;
+  assert.deepEqual(at([{ name: "A", x: -4.9e-13, y: -4.9e-13 }, { name: "B", x: 4.9e-13, y: 4.9e-13 }, { name: "C", x: 1, y: 0 }]), [{ point: 1, with: 0 }]);
+  assert.deepEqual(at([{ name: "A", x: 1.3e308, y: 1.4e308 }, { name: "B", x: 1.4e308, y: 1.4e308 }]), []);
+});

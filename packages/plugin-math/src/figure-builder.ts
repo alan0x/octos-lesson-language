@@ -1025,8 +1025,10 @@ export function buildFigure(input: FigureInput): BuiltFigure {
     const places = momentsFor([a, b]).map((moment) => [placeOrNone(a, moment), placeOrNone(b, moment)] as const)
       .filter((pair): pair is readonly [Place, Place] => pair[0] !== undefined && pair[1] !== undefined);
     const apart = (p: Place, q: Place) => Math.hypot(q[0] - p[0], q[1] - p[1]);
-    // Overflowing distances are apart (round 2: Infinity against an Infinity tolerance).
-    return places.length > 0 && places.every(([p, q]) => Number.isFinite(apart(p, q)) && apart(p, q) <= 1e-12 * Math.max(1, Math.hypot(...p), Math.hypot(...q)));
+    // Overflowing distances are apart (round 2: Infinity against an Infinity tolerance); the tolerance scales with the
+    // largest coordinate, which cannot overflow, with a floor for places the board draws as one (review of #143).
+    const tolerance = (p: Place, q: Place) => Math.max(1e-9, 1e-12 * Math.max(Math.abs(p[0]), Math.abs(p[1]), Math.abs(q[0]), Math.abs(q[1])));
+    return places.length > 0 && places.every(([p, q]) => Number.isFinite(apart(p, q)) && apart(p, q) <= tolerance(p, q));
   }
   return {
     actions: [{ do: "write", as: base, kind: "geometry", role: input.role, content: geometry, place: input.place } as AuthoringAction],
@@ -1034,8 +1036,14 @@ export function buildFigure(input: FigureInput): BuiltFigure {
     parts,
     degree_numbers: [...degreeNumbers],
     coincident_segments: segments.flatMap((segment, index) => (atOnePlace(resolved.get(segment.from)!, resolved.get(segment.to)!) ? [index] : [])),
+    // A shown point at an earlier shown point's place, the earlier one shown whenever this one is (review of #143: a
+    // hidden or later-appearing earlier point leaves this one the only one drawn there).
     coincident_points: points.flatMap((point, index) => {
-      const earlier = points.slice(0, index).findIndex((other) => atOnePlace(resolved.get(other.name)!, resolved.get(point.name)!));
+      if (point.hidden) return [];
+      const gate = gateOf(point.appears);
+      const earlier = points.slice(0, index).findIndex((other) => !other.hidden
+        && checkMoments.every((_values, moment) => !shownAt(gate, moment) || shownAt(gateOf(other.appears), moment))
+        && atOnePlace(resolved.get(other.name)!, resolved.get(point.name)!));
       return earlier >= 0 ? [{ point: index, with: earlier }] : [];
     }),
   };
