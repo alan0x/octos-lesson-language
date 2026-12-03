@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Figure builder: `coincident_points` names a written point that stays at an earlier point's place (paid run 4's FIG-08).
+
 ### Added
 
 - **The figure, after paid run 4: a line by one point and its direction; an angle drawn with its sides** (decision 0030; owner, 2026-12-02). Builder only: no player, feature or version change.

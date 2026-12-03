@@ -345,3 +345,14 @@ test("a fixed figure with four numbers builds quickly; overflowing ends are apar
   const far = build({ frame: "grid", x: { min: 0, max: 1.4e308 }, y: { min: 0, max: 1.4e308 }, points: [{ name: "A", x: 0, y: 0 }, { name: "B", x: 1.3e308, y: 1.3e308 }], segments: [{ from: "A", to: "B" }] } as Figure);
   assert.deepEqual(far.coincident_segments, []);
 });
+
+// After the Codex reviews of #142 (owner, 2026-12-02): FIG-08's D, written where P is, sat its label on P's.
+test("the builder names the points at an earlier point's place, with that point", () => {
+  const built = build({
+    frame: "plain",
+    numbers: [{ name: "n1", initial: 40, min: 30, max: 140 }],
+    points: [{ name: "O", x: 0, y: 0 }, { name: "P", x: -4, y: 0 }, { name: "B", from: "O", distance: 4, angle: "n1" },
+      { name: "D", from: "O", distance: 4, angle: 180 }, { name: "E", x: "n1/10-4", y: 0 }, { name: "F", from: "O", distance: 4, angle: "n1+360" }],
+  });
+  assert.deepEqual(built.coincident_points, [{ point: 3, with: 1 }, { point: 5, with: 2 }], "D stays on P and F on B; E only meets P nowhere");
+});
