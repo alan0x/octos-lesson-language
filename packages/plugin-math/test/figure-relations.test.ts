@@ -84,6 +84,32 @@ test("the ladder: its top is where the wall meets the circle of its length about
   }
 });
 
+test("which crossing on the wall does not depend on the order its two points are named: the one between them", () => {
+  for (const wall of [["O", "W"], ["W", "O"]] as const) {
+    const figure = ladder("n1", 5);
+    (figure.points[3] as any).on_line = [...wall];
+    const lessonPlay = played(figure, { initial: 3, min: 1, max: 4.5 });
+    for (const foot of [1, 3, 4.5]) {
+      lessonPlay.set(foot);
+      close(lessonPlay.point("B").y, Math.sqrt(25 - foot * foot), `the top above the ground, wall named ${wall.join(", ")}, foot at ${foot}`);
+    }
+  }
+});
+
+test("an unwritten side is the one where the point has a place at the start: an arm that meets its line only turning clockwise", () => {
+  const figure = transversal();
+  const p = figure.points[4] as any;
+  // Line 2 below line 1: counter-clockwise, the arm points away from it; clockwise, it meets it.
+  figure.points[2] = { name: "L", x: -4, y: -2 };
+  figure.points[3] = { name: "R", x: 4, y: -2 };
+  const lessonPlay = played(figure, { initial: 60, min: 30, max: 150 });
+  close(lessonPlay.point("P").y, -2, "P on line 2");
+  close(shown({ x: 4, y: 0 }, { x: 0, y: 0 }, lessonPlay.point("P")), 60, "the angle at V");
+  // Written left, it is refused with its reason.
+  p.side = "left";
+  assert.throws(() => build(figure), /meets the line nowhere|behind 'V'/u);
+});
+
 test("the ladder's length as the slider (run 1's twelfth lost slider): the radius is bound, and the top hides where it cannot reach", () => {
   const content = written(ladder(3, "n1"));
   assert.deepEqual(content.bindings, [{ target: "point-4.first_radius", expression: "(n1)" }]);

@@ -41,11 +41,12 @@ export type FigurePoint =
  * A point given from another (`from`): at a distance and an angle (degrees, counter-clockwise from the right), or
  * (amendment 3) at one of them and where it lies (`on_line`, two points on the line; `on_circle`, the center of a circle
  * the figure draws). With `angle_from`, the angle is the angle at `from` between the ray toward `angle_from` and the ray
- * toward this point, opening on the `side` of the first ray ("left", counter-clockwise, unless written "right"), between
- * 0° and 180°: the angle the figure shows there. A distance and `on_line` is a point that keeps its distance from a
- * moving point while it lies on the line (a ladder's top on its wall): of the two places, the one farther along the line
- * from its first point toward its second. A distance and `on_circle` meet two circles, on the `side` of the line from
- * `from` to the circle's center. An angle and `on_circle`: where the angle's arm, leaving `from`, meets the circle.
+ * toward this point, opening on the `side` of the first ray ("left", counter-clockwise, or "right"; unwritten, the side
+ * where the point has a place at the numbers' starts, left first), between 0° and 180°: the angle the figure shows there.
+ * A distance and `on_line` is a point that keeps its distance from a moving point while it lies on the line (a ladder's
+ * top on its wall): of the two places, the one between the line's two points at the numbers' starts (else the one nearer
+ * their middle), whatever order they are named in. A distance and `on_circle` meet two circles, on the `side` of the line
+ * from `from` to the circle's center (unwritten, as for an angle). An angle and `on_circle`: where the angle's arm, leaving `from`, meets the circle.
  */
 export interface FigureFromPoint {
   from: string;
@@ -356,6 +357,25 @@ export function buildFigure(input: FigureInput): BuiltFigure {
    * player otherwise. An angle's arm is drawn through a hidden point (`helper`), the ray toward `angle_from` turned by
    * the angle about `from`: the figure's own points and limits do not count it.
    */
+  /**
+   * Which of a line's two crossings with the circle of `radius` about `center` a point keeps its distance on, as the player's
+   * side along the line from its first named point toward its second (amendment 3). Not by the order the points are named
+   * (owner, 2026-11-28: no meaning from a slot's position): at the numbers' starts, the crossing that lies between the two
+   * named points, as a ladder's top lies on the wall drawn from its foot to its top; when both or neither do, the one
+   * nearer their middle.
+   */
+  const lineSide = (line: [Resolved, Resolved], center: Resolved, radius: string): "forward" | "back" => {
+    const [a, b, c] = [placeAt(line[0], initial), placeAt(line[1], initial), placeAt(center, initial)];
+    if (!a || !b || !c) return "forward";
+    const r = evaluateMathExpression(radius, initial);
+    const [forward, back] = (["forward", "back"] as const).map((side) => geometryLineCircleCrossing([a, b], c, r, side));
+    if (!forward || !back) return "forward";
+    const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const along = (place: Place) => ((place[0] - a[0]) * (b[0] - a[0]) + (place[1] - a[1]) * (b[1] - a[1])) / length;
+    const within = (place: Place) => along(place) >= -1e-9 * Math.max(1, length) && along(place) <= length * (1 + 1e-9);
+    if (within(forward) !== within(back)) return within(forward) ? "forward" : "back";
+    return Math.abs(along(forward) - length / 2) <= Math.abs(along(back) - length / 2) ? "forward" : "back";
+  };
   const fromPoint = (point: FigureFromPoint, from: Resolved, path: string, alias: string): { source: Source; x: string; y: string; construction?: Construction; helper?: Resolved } => {
     if (point.on_line !== undefined && point.on_circle !== undefined) throw new FigureError(path, "a point lies on one line or one circle");
     if (point.side !== undefined && point.side !== "left" && point.side !== "right") throw new FigureError(`${path}.side`, "left or right");
@@ -388,11 +408,17 @@ export function buildFigure(input: FigureInput): BuiltFigure {
         if (size < -1e-9 || size > 180 + 1e-9) throw new FigureError(`${path}.angle`, "an angle measured from angle_from stays between 0° and 180° over the lesson numbers' ranges: the figure shows the smaller angle there");
       }
     }
-    const turn = angle === undefined ? undefined : radians(point.side === "right" ? `(-${angle})` : angle);
-    /** A point on the arm, as formulas: `angle_from` turned about `from`, or one unit from `from` toward the angle. */
-    const arm = turn === undefined ? undefined : toward
-      ? { x: `${from.x}+(${toward.x}-${from.x})*cos${turn}-(${toward.y}-${from.y})*sin${turn}`, y: `${from.y}+(${toward.x}-${from.x})*sin${turn}+(${toward.y}-${from.y})*cos${turn}` }
-      : { x: `${from.x}+cos${turn}`, y: `${from.y}+sin${turn}` };
+    /** A point on the arm, as formulas: `angle_from` turned about `from` toward `side`, or one unit from `from` toward the angle. */
+    const armOn = (side: "left" | "right") => {
+      if (angle === undefined) return undefined;
+      const turn = radians(side === "right" ? `(-${angle})` : angle);
+      return toward
+        ? { x: `${from.x}+(${toward.x}-${from.x})*cos${turn}-(${toward.y}-${from.y})*sin${turn}`, y: `${from.y}+(${toward.x}-${from.x})*sin${turn}+(${toward.y}-${from.y})*cos${turn}` }
+        : { x: `${from.x}+cos${turn}`, y: `${from.y}+sin${turn}` };
+    };
+    const arm = armOn(point.side === "right" ? "right" : "left");
+    // A side is a choice for an angle measured from `angle_from`, and for a distance on a circle (which of two circles' crossings).
+    const sideMatters = (angle !== undefined && toward !== undefined) || (distance !== undefined && point.on_circle !== undefined);
     if (!lies) {
       // A distance and an angle: a polar formula. From a ray toward a fixed point, the ray's own direction is a number.
       if (!toward) return { source: "polar", x: `${from.x}+${distance}*cos(${radians(angle!)})`, y: `${from.y}+${distance}*sin(${radians(angle!)})` };
@@ -419,16 +445,36 @@ export function buildFigure(input: FigureInput): BuiltFigure {
     })();
     const circle = point.on_circle === undefined ? undefined : circleAbout(String(point.on_circle), `${path}.on_circle`);
     if (circle && circle.center === from && distance !== undefined) throw new FigureError(`${path}.on_circle`, "a point at a distance from a circle's own center: write the circle's radius as the distance, or a direction");
-    const helper: Resolved | undefined = arm ? { alias: `${alias}-arm`, source: "image", x: arm.x, y: arm.y, constant: isConstant(arm.x) && isConstant(arm.y) } : undefined;
-    let construction: Construction;
-    if (helper && line) construction = { lines: [from, helper, line[0], line[1]] };
-    else if (helper) construction = { line: [from, helper], center: circle!.center, radius: circle!.radius, side: "forward", ray: true };
-    else if (line) construction = { line, center: from, radius: distance!, side: "forward", ray: false };
-    else construction = { circles: [from, circle!.center], radii: [distance!, circle!.radius], side: point.side === "right" ? "right" : "left" };
+    /**
+     * The construction on one side. An unwritten `side` is the one where the point has a place at the numbers' starts, left
+     * first (an angle's arm turned away from the circle or line has none there; it meets a line only ahead of `from`).
+     */
+    const make = (side: "left" | "right") => {
+      const sideArm = armOn(side);
+      const helper: Resolved | undefined = sideArm ? { alias: `${alias}-arm`, source: "image", x: sideArm.x, y: sideArm.y, constant: isConstant(sideArm.x) && isConstant(sideArm.y) } : undefined;
+      let construction: Construction;
+      if (helper && line) construction = { lines: [from, helper, line[0], line[1]] };
+      else if (helper) construction = { line: [from, helper], center: circle!.center, radius: circle!.radius, side: "forward", ray: true };
+      else if (line) construction = { line, center: from, radius: distance!, side: lineSide(line, from, distance!), ray: false };
+      else construction = { circles: [from, circle!.center], radii: [distance!, circle!.radius], side };
+      const probe: Resolved = { alias, source: "construction", x: "", y: "", constant: false, construction };
+      const place = placeAt(probe, initial);
+      // An arm's line meets a line on either side of `from`: it has a place there only ahead on its ray.
+      const ahead = !place || !helper || !line || (() => {
+        const [v, d] = [placeAt(from, initial), placeAt(helper, initial)];
+        return !v || !d || (place[0] - v[0]) * (d[0] - v[0]) + (place[1] - v[1]) * (d[1] - v[1]) >= -1e-9 * Math.max(1, Math.hypot(d[0] - v[0], d[1] - v[1]) ** 2);
+      })();
+      return { helper, construction, probe, place, ahead };
+    };
+    const sides: Array<"left" | "right"> = point.side === "right" ? ["right"] : point.side === "left" || !sideMatters ? ["left"] : ["left", "right"];
+    let made = make(sides[0]!);
+    if (!(made.place && made.ahead) && sides[1]) {
+      const other = make(sides[1]);
+      if (other.place && other.ahead) made = other;
+    }
+    const { helper, construction, probe, place } = made;
     const reads = [from, ...(helper ? [helper] : []), ...(line ?? []), ...(circle ? [circle.center] : [])];
     const moving = reads.some((part) => !part.constant) || [distance, circle?.radius].some((formula) => formula !== undefined && !isConstant(formula));
-    const probe: Resolved = { alias, source: "construction", x: "", y: "", constant: false, construction };
-    const place = placeAt(probe, initial);
     if (!place) {
       throw new FigureError(path, helper
         ? `the angle's arm from '${point.from}' meets ${line ? "the line" : "the circle"} nowhere${moving ? " at the lesson numbers' starting values" : ""}`
