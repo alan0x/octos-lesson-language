@@ -1643,6 +1643,8 @@ function validateGeometryContent(
  * player computes from the figure as it stands, so they follow parts the lesson numbers move. A crossing reads only
  * points written before it (they are computed in order); its own place and an arc's radius and ends are the player's,
  * never bound. A crossing of circles carries its radii (`first_radius`, `second_radius`), which may be bound.
+ * Amendment 3: a crossing of a line (two points) and a circle (its center), with its side along the line ("forward" or
+ * "back") and, for an arm, `ray`; the circle's radius is its `first_radius`, which may be bound.
  */
 function validateGeometryConstructions(content: JsonObject, path: string): void {
   // Each binding is checked as an object later (validateValueBindings); here one that is not is not read (review of #140).
@@ -1671,10 +1673,30 @@ function validateGeometryConstructions(content: JsonObject, path: string): void 
       requireObject(point.crossing, crossingPath);
       const crossing = point.crossing as JsonObject;
       for (const key of Object.keys(crossing)) {
-        if (!["lines", "circles", "side"].includes(key)) fail("OLL_INVALID_OPERATION_PAYLOAD", `${crossingPath}/${key}`, "A crossing has lines, or circles and a side");
+        if (!["lines", "circles", "line", "circle", "side", "ray"].includes(key)) fail("OLL_INVALID_OPERATION_PAYLOAD", `${crossingPath}/${key}`, "A crossing has lines, circles and a side, or a line, a circle and a side");
       }
-      if ((crossing.lines === undefined) === (crossing.circles === undefined)) fail("OLL_INVALID_OPERATION_PAYLOAD", crossingPath, "A crossing is of two lines or of two circles");
-      if (crossing.lines !== undefined) {
+      const kinds = [crossing.lines, crossing.circles, crossing.line].filter((kind) => kind !== undefined).length;
+      if (kinds !== 1) fail("OLL_INVALID_OPERATION_PAYLOAD", crossingPath, "A crossing is of two lines, of two circles, or of a line and a circle");
+      if (crossing.line === undefined) {
+        if (crossing.circle !== undefined) fail("OLL_INVALID_OPERATION_PAYLOAD", `${crossingPath}/circle`, "A circle's center belongs to a crossing of a line and a circle");
+        if (crossing.ray !== undefined) fail("OLL_INVALID_OPERATION_PAYLOAD", `${crossingPath}/ray`, "A ray belongs to a crossing of a line and a circle");
+      }
+      if (crossing.line !== undefined) {
+        if (!Array.isArray(crossing.line) || crossing.line.length !== 2) fail("OLL_INVALID_OPERATION_PAYLOAD", `${crossingPath}/line`, "A line: two points on it");
+        const ends = crossing.line.map((end: unknown, end_index: number) => reference(end, `${crossingPath}/line/${end_index}`));
+        if (ends[0] === ends[1]) fail("OLL_INVALID_OPERATION_PAYLOAD", `${crossingPath}/line`, "A line is through two different points");
+        reference(crossing.circle, `${crossingPath}/circle`);
+        if (crossing.side !== "forward" && crossing.side !== "back") fail("OLL_INVALID_OPERATION_PAYLOAD", `${crossingPath}/side`, "forward or back: the crossing farther along the line from its first point toward its second, or the nearer one");
+        if (crossing.ray !== undefined && typeof crossing.ray !== "boolean") fail("OLL_INVALID_OPERATION_PAYLOAD", `${crossingPath}/ray`, "true or false");
+        if (!(requireFiniteNumber(point.first_radius, `${pointPath}/first_radius`) > 0)) fail("OLL_INVALID_OPERATION_PAYLOAD", `${pointPath}/first_radius`, "A radius is above 0");
+        if (point.second_radius !== undefined || bound.has(`${point.as}.second_radius`)) fail("OLL_INVALID_OPERATION_PAYLOAD", `${pointPath}/second_radius`, "A crossing of a line and a circle has one radius, its first_radius");
+        bindings.forEach((binding, bindingIndex) => {
+          const record = asBinding(binding);
+          if (record && record.target === `${point.as}.first_radius` && record.label !== undefined) {
+            fail("OLL_INVALID_BINDING", `${path}/content/bindings/${bindingIndex}/label`, "A crossing's radius is not written as its label");
+          }
+        });
+      } else if (crossing.lines !== undefined) {
         if (!Array.isArray(crossing.lines) || crossing.lines.length !== 4) fail("OLL_INVALID_OPERATION_PAYLOAD", `${crossingPath}/lines`, "Two lines: four points, the first two on one line and the last two on the other");
         const ends = crossing.lines.map((end: unknown, end_index: number) => reference(end, `${crossingPath}/lines/${end_index}`));
         if (ends[0] === ends[1] || ends[2] === ends[3]) fail("OLL_INVALID_OPERATION_PAYLOAD", `${crossingPath}/lines`, "A line is through two different points");
@@ -2844,12 +2866,13 @@ function normalizeAddressableContent(_host: NormalizationHost, nodeId: string, c
         normalized.center = `${nodeId}:fragment:${item.center}`;
         if (Array.isArray(item.through)) normalized.through = item.through.map((point: string) => `${nodeId}:fragment:${point}`);
       }
-      // Decision 0030 amendment 2: a crossing's points, by their fragment ids.
+      // Decision 0030 amendments 2 and 3: a crossing's points, by their fragment ids.
       if (field === "points" && item.crossing && typeof item.crossing === "object") {
         const crossing = structuredClone(item.crossing);
-        for (const key of ["lines", "circles"]) {
+        for (const key of ["lines", "circles", "line"]) {
           if (Array.isArray(crossing[key])) crossing[key] = crossing[key].map((point: string) => `${nodeId}:fragment:${point}`);
         }
+        if (typeof crossing.circle === "string") crossing.circle = `${nodeId}:fragment:${crossing.circle}`;
         normalized.crossing = crossing;
       }
       if (field === "angle_marks") {

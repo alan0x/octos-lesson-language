@@ -232,6 +232,39 @@ export const FIGURE_CHECK_CASES: FigureExample[] = [
       arcs: [{ center: "O", through: ["A", "B"] }],
     },
   },
+  // Amendment 3: a point says where it lies and keeps its length or its angle; the player follows it.
+  {
+    id: "check-ladder-keeps-length", labels: { n1: "foot from the wall" }, language: "en-US", kind: "check: a point that keeps its length on a line (amendment 3)",
+    prompt: "(Browser check only.) A 5 m ladder whose foot slides along the ground; its top stays on the wall.",
+    moves: "The foot slides; the top slides down the wall and the ladder stays 5.",
+    steps: [{ n1: 4.5 }, { n1: 1 }],
+    figure: {
+      title: "Ladder", frame: "plain",
+      numbers: [{ name: "n1", initial: 3, min: 1, max: 4.5 }],
+      points: [
+        { name: "O", x: 0, y: 0 }, { name: "W", x: 0, y: 6, hidden: true }, { name: "A", x: "n1", y: 0 },
+        { name: "B", from: "A", distance: 5, on_line: ["O", "W"] },
+      ],
+      segments: [{ from: "O", to: "W" }, { from: "O", to: "A" }, { from: "A", to: "B", show_length: true }],
+    },
+  },
+  {
+    id: "check-inscribed-on-circle", labels: { n1: "∠BAP" }, language: "en-US", kind: "check: an angle whose arm ends on a circle (amendment 3)",
+    prompt: "(Browser check only.) ∠BAP is the slider; P is where its arm meets the circle, so the angle shown is the slider's.",
+    moves: "The angle opens; P moves round the circle.",
+    steps: [{ n1: 55 }, { n1: 70 }, { n1: 20 }],
+    figure: {
+      title: "Inscribed angle", frame: "plain",
+      numbers: [{ name: "n1", initial: 35, min: 5, max: 80 }],
+      points: [
+        { name: "O", x: 0, y: 0 }, { name: "A", x: -4, y: 0 }, { name: "B", x: 2, y: 3.464101615 },
+        { name: "P", from: "A", angle: "n1", angle_from: "B", on_circle: "O" },
+      ],
+      circles: [{ center: "O", radius: 4 }],
+      segments: [{ from: "A", to: "B" }, { from: "A", to: "P" }],
+      angles: [{ at: "A", from: "B", to: "P", show: "size" }],
+    },
+  },
 ];
 
 export const figurePlace = { relation: "new_region" } as const;

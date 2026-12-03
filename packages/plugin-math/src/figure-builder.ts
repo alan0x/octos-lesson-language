@@ -10,6 +10,8 @@
  * Every length and angle shown is computed by the player from the figure as it stands, never written here. A crossing
  * or an arc through points is computed here when nothing it reads moves; when a lesson number moves it, it is written
  * as a construction the player computes from the figure as it stands (amendment 2), as no formula could follow it.
+ * Amendment 3: a point given from another may instead keep its distance or its angle and lie on a line or a circle the
+ * figure draws; the builder places it where the two meet (a new construction where a line meets a circle).
  *
  * Limits keep every figure inside the kind's caps: at most 12 points, 8 circles and arcs and 16 other parts (64
  * bindings: 2 per moving point, at most 3 per circle or arc), formulas of at most 32 characters, and derived points
@@ -18,7 +20,7 @@
  */
 import type { AuthoringAction, Placement } from "../../core/src/index.js";
 import { compileMathExpression, referencedMathVariables, type CompiledMathExpression } from "../../core/src/math-expression.js";
-import { geometryArcThrough, geometryCirclesCrossing, geometryLinesCrossing } from "../../core/src/geometry-constructions.js";
+import { geometryArcThrough, geometryCirclesCrossing, geometryLineCircleCrossing, geometryLinesCrossing } from "../../core/src/geometry-constructions.js";
 
 export const FIGURE_LIMITS = { points: 12, circles_and_arcs: 8, other_parts: 16, formula_length: 32, numbers: 4 } as const;
 export const FIGURE_FRAMES = ["coordinates", "grid", "plain"] as const;
@@ -32,9 +34,29 @@ export interface FigureAppears { number: string; from: number }
 interface PointCommon { name: string; label?: string; hidden?: boolean; show_coordinates?: boolean; appears?: FigureAppears }
 export type FigurePoint =
   | (PointCommon & { x: FigureValue; y: FigureValue })
-  | (PointCommon & { from: string; distance: FigureValue; angle: FigureValue })
+  | (PointCommon & FigureFromPoint)
   | (PointCommon & { image_of: string; move: FigureMove })
   | (PointCommon & { crossing: FigureCrossing });
+/**
+ * A point given from another (`from`): at a distance and an angle (degrees, counter-clockwise from the right), or
+ * (amendment 3) at one of them and where it lies (`on_line`, two points on the line; `on_circle`, the center of a circle
+ * the figure draws). With `angle_from`, the angle is the angle at `from` between the ray toward `angle_from` and the ray
+ * toward this point, opening on the `side` of the first ray ("left", counter-clockwise, or "right"; unwritten, the side
+ * where the point has a place at the numbers' starts, left first), between 0° and 180°: the angle the figure shows there.
+ * A distance and `on_line` is a point that keeps its distance from a moving point while it lies on the line (a ladder's
+ * top on its wall): of the two places, the one between the line's two points at the numbers' starts (else the one nearer
+ * their middle), whatever order they are named in. A distance and `on_circle` meet two circles, on the `side` of the line
+ * from `from` to the circle's center (unwritten, as for an angle). An angle and `on_circle`: where the angle's arm, leaving `from`, meets the circle.
+ */
+export interface FigureFromPoint {
+  from: string;
+  distance?: FigureValue;
+  angle?: FigureValue;
+  angle_from?: string;
+  side?: "left" | "right";
+  on_line?: [string, string];
+  on_circle?: string;
+}
 /**
  * Where two parts cross (amendment 1): two circles (compass marks), the point on the `side` of the line from the first
  * centre to the second ("left" is counter-clockwise from it); or two lines, each through two points. Computed here when
@@ -96,10 +118,15 @@ class FigureError extends Error {
 
 type Source = "coordinates" | "polar" | "image" | "construction";
 type Place = [number, number];
-/** A crossing the player computes (amendment 2): of two lines through four points, or of two circles. */
+/**
+ * A crossing the player computes (amendment 2): of two lines through four points, or of two circles; amendment 3: of a
+ * line through two points and a circle, the crossing farther along the line ("forward"), on the ray from its first point
+ * for an angle's arm.
+ */
 type Construction =
   | { lines: [Resolved, Resolved, Resolved, Resolved] }
-  | { circles: [Resolved, Resolved]; radii: [string, string]; side: "left" | "right" };
+  | { circles: [Resolved, Resolved]; radii: [string, string]; side: "left" | "right"; radiusPaths?: [string, string] }
+  | { line: [Resolved, Resolved]; center: Resolved; radius: string; side: "forward" | "back"; ray: boolean; radiusPath?: string };
 /** A point as written: its coordinates as formulas, or (a construction) none, its place computed by the player. */
 interface Resolved { alias: string; source: Source; x: string; y: string; constant: boolean; construction?: Construction }
 
@@ -152,6 +179,10 @@ export function buildFigure(input: FigureInput): BuiltFigure {
     const construction = point.construction;
     if (!construction) return [evaluateMathExpression(point.x, combo), evaluateMathExpression(point.y, combo)];
     if ("lines" in construction) return geometryLinesCrossing(construction.lines.map((end) => placeAt(end, combo)));
+    if ("line" in construction) {
+      return geometryLineCircleCrossing(construction.line.map((end) => placeAt(end, combo)), placeAt(construction.center, combo),
+        evaluateMathExpression(construction.radius, combo), construction.side, construction.ray);
+    }
     const radii: [number, number] = [evaluateMathExpression(construction.radii[0], combo), evaluateMathExpression(construction.radii[1], combo)];
     return geometryCirclesCrossing(construction.circles.map((center) => placeAt(center, combo)), radii, construction.side);
   };
@@ -303,7 +334,212 @@ export function buildFigure(input: FigureInput): BuiltFigure {
     }
     return { radius: `(${numeral(radius)})`, start: radians(`(${numeral(low)})`), end: radians(`(${numeral(high)})`) };
   };
+  /**
+   * Amendment 3: the circle the figure draws about `name` (the first), as a center and a radius formula, for a point
+   * that lies on it.
+   */
+  const circleAbout = (name: string, at: string): { center: Resolved; radius: string; path: string } => {
+    const center = pointByName(name, at);
+    const index = circles.findIndex((circle) => circle.center === name);
+    const circle = circles[index];
+    if (!circle) throw new FigureError(at, `a point lies on a circle the figure draws: no circle is drawn about '${name}'`);
+    // Which of two circles about one centre is never read from the order they are listed in (review of #141).
+    if (circles.some((other, k) => k !== index && other.center === name)) {
+      throw new FigureError(at, `two circles are drawn about '${name}': a point lies on a circle with its own centre`);
+    }
+    const path = `circles[${index}].${circle.through === undefined ? "radius" : "through"}`;
+    if (circle.radius !== undefined && circle.through === undefined) return { center, radius: value(circle.radius, `circles[${index}].radius`), path };
+    const through = typeof circle.through === "string" ? resolved.get(circle.through) : undefined;
+    if (!through) throw new FigureError(at, `the circle about '${name}' passes through '${String(circle.through)}', which is not written before this point`);
+    if (center.source !== "coordinates" || through.source !== "coordinates") {
+      throw new FigureError(`circles[${index}].through`, "a circle through a point needs its centre and that point given by coordinates (not a crossing, a distance and angle, or an image)");
+    }
+    return { center, radius: `sqrt((${through.x}-${center.x})^2+(${through.y}-${center.y})^2)`, path };
+  };
+  /**
+   * A point given from another (`FigureFromPoint`): by a distance and an angle, as a polar formula; or (amendment 3) by
+   * one of them and the line or circle it lies on, as a crossing, computed here when nothing it reads moves and by the
+   * player otherwise. An angle's arm is drawn through a hidden point (`helper`), the ray toward `angle_from` turned by
+   * the angle about `from`: the figure's own points and limits do not count it.
+   */
+  /**
+   * Which of a line's two crossings with the circle of `radius` about `center` a point keeps its distance on, as the player's
+   * side along the line from its first named point toward its second (amendment 3). Not by the order the points are named
+   * (owner, 2026-11-28: no meaning from a slot's position): at the numbers' starts, the crossing that lies between the two
+   * named points, as a ladder's top lies on the wall drawn from its foot to its top; when both or neither do, the one
+   * nearer their middle; mirrored about it, the higher, then the one to the right.
+   */
+  const lineSide = (line: [Resolved, Resolved], center: Resolved, radius: string): "forward" | "back" => {
+    // Where the line touches the circle at the starts (one place), the first moment the two crossings part decides
+    // (Codex review of #141: a ladder starting flat on the ground went up or down the wall by naming order).
+    const moments = [initial, ...sampleCombos, ...jointSweeps.flatMap((sweep) => sweep.values.map((at) => ({ ...sweep.rest, [sweep.name]: at })))];
+    for (const combo of moments) {
+      const side = lineSideAt(line, center, radius, combo);
+      if (side) return side;
+    }
+    return "forward";
+  };
+  /** `lineSide` at one moment; undefined where the line misses or touches the circle there. */
+  const lineSideAt = (line: [Resolved, Resolved], center: Resolved, radius: string, combo: Record<string, number>): "forward" | "back" | undefined => {
+    const [a, b, c] = [placeAt(line[0], combo), placeAt(line[1], combo), placeAt(center, combo)];
+    if (!a || !b || !c) return undefined;
+    const r = evaluateMathExpression(radius, combo);
+    const [forward, back] = (["forward", "back"] as const).map((side) => geometryLineCircleCrossing([a, b], c, r, side));
+    if (!forward || !back) return undefined;
+    const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (!(length > 1e-12) || Math.hypot(forward[0] - back[0], forward[1] - back[1]) <= 1e-9 * Math.max(1, length, Math.abs(r))) return undefined;
+    const along = (place: Place) => ((place[0] - a[0]) * (b[0] - a[0]) + (place[1] - a[1]) * (b[1] - a[1])) / length;
+    const within = (place: Place) => along(place) >= -1e-9 * Math.max(1, length) && along(place) <= length * (1 + 1e-9);
+    if (within(forward) !== within(back)) return within(forward) ? "forward" : "back";
+    const [toForward, toBack] = [Math.abs(along(forward) - length / 2), Math.abs(along(back) - length / 2)];
+    const scale = 1e-9 * Math.max(1, length, Math.abs(r));
+    if (Math.abs(toForward - toBack) > scale) return toForward < toBack ? "forward" : "back";
+    // Mirrored about the middle: the higher, then the one to the right.
+    if (Math.abs(forward[1] - back[1]) > scale) return forward[1] > back[1] ? "forward" : "back";
+    return forward[0] >= back[0] ? "forward" : "back";
+  };
+  const fromPoint = (point: FigureFromPoint, from: Resolved, path: string, alias: string): { source: Source; x: string; y: string; construction?: Construction; helper?: Resolved } => {
+    if (point.on_line !== undefined && point.on_circle !== undefined) throw new FigureError(path, "a point lies on one line or one circle");
+    if (point.side !== undefined && point.side !== "left" && point.side !== "right") throw new FigureError(`${path}.side`, "left or right");
+    const hasDistance = point.distance !== undefined;
+    const hasAngle = point.angle !== undefined;
+    const lies = point.on_line !== undefined || point.on_circle !== undefined;
+    if (point.angle_from !== undefined && !hasAngle) throw new FigureError(`${path}.angle_from`, "an angle measured from a point: write the angle too");
+    if (point.side !== undefined && point.angle_from === undefined && !(hasDistance && point.on_circle !== undefined)) {
+      throw new FigureError(`${path}.side`, "a side is where an angle measured from angle_from opens, or which of two circles' crossings");
+    }
+    if (!lies && !(hasDistance && hasAngle)) throw new FigureError(path, "a point from another has a distance and an angle, or one of them and on_line or on_circle");
+    if (lies && hasDistance === hasAngle) {
+      throw new FigureError(path, hasDistance
+        ? "a point on a line or circle has a distance or an angle from `from`, not both: where it lies gives the other"
+        : "a point on a line or circle also has a distance or an angle from `from`");
+    }
+    const distance = hasDistance ? value(point.distance as FigureValue, `${path}.distance`) : undefined;
+    const angle = hasAngle ? value(point.angle as FigureValue, `${path}.angle`) : undefined;
+    // The arm's direction: an angle from the right, or from the ray toward `angle_from`, on its side.
+    let toward: Resolved | undefined;
+    if (point.angle_from !== undefined) {
+      toward = pointByName(point.angle_from, `${path}.angle_from`);
+      if (toward === from) throw new FigureError(`${path}.angle_from`, "an angle is measured from a ray toward another point than `from`");
+      if (toward.source === "construction") throw new FigureError(`${path}.angle_from`, `'${point.angle_from}' is a crossing a lesson number moves: no angle is measured from it`);
+      // Over the joint sweeps as well as the ends: an angle formula may pass 180° between them (review of #141).
+      const combos = [...sampleCombos, ...jointSweeps.flatMap((sweep) => sweep.values.map((at) => ({ ...sweep.rest, [sweep.name]: at })))];
+      for (const combo of combos) {
+        const [v, u] = [placeAt(from, combo)!, placeAt(toward, combo)!];
+        if (!(Math.hypot(u[0] - v[0], u[1] - v[1]) > 1e-12)) throw new FigureError(`${path}.angle_from`, "the ray toward angle_from needs it apart from `from`");
+        // The figure shows the smaller angle at `from` (the player's angle mark): the angle stays within 0° to 180°.
+        const size = evaluateMathExpression(angle!, combo);
+        if (size < -1e-9 || size > 180 + 1e-9) throw new FigureError(`${path}.angle`, "an angle measured from angle_from stays between 0° and 180° over the lesson numbers' ranges: the figure shows the smaller angle there");
+      }
+    }
+    /** A point on the arm, as formulas: `angle_from` turned about `from` toward `side`, or one unit from `from` toward the angle. */
+    const armOn = (side: "left" | "right") => {
+      if (angle === undefined) return undefined;
+      const turn = radians(side === "right" ? `(-${angle})` : angle);
+      return toward
+        ? { x: `${from.x}+(${toward.x}-${from.x})*cos${turn}-(${toward.y}-${from.y})*sin${turn}`, y: `${from.y}+(${toward.x}-${from.x})*sin${turn}+(${toward.y}-${from.y})*cos${turn}` }
+        : { x: `${from.x}+cos${turn}`, y: `${from.y}+sin${turn}` };
+    };
+    const arm = armOn(point.side === "right" ? "right" : "left");
+    // A side is a choice for an angle measured from `angle_from`, and for a distance on a circle (which of two circles' crossings).
+    const sideMatters = (angle !== undefined && toward !== undefined) || (distance !== undefined && point.on_circle !== undefined);
+    if (!lies) {
+      // A distance and an angle: a polar formula. From a ray toward a fixed point, the ray's own direction is a number.
+      if (!toward) return { source: "polar", x: `${from.x}+${distance}*cos(${radians(angle!)})`, y: `${from.y}+${distance}*sin(${radians(angle!)})` };
+      // Measured from a ray, the angle is the figure's own only on the arm's side of `from` (Codex review of #141: a
+      // distance turning negative put the point on the far side, where the mark shows 180° less the angle).
+      for (const combo of [...sampleCombos, ...jointSweeps.flatMap((sweep) => sweep.values.map((at) => ({ ...sweep.rest, [sweep.name]: at })))]) {
+        if (!(evaluateMathExpression(distance!, combo) > 0)) throw new FigureError(`${path}.distance`, "with angle_from, the distance stays above 0 over the lesson numbers' ranges: below 0 the point is on the other side, and the figure shows another angle");
+      }
+      if (from.constant && toward.constant) {
+        const [v, u] = [fixedAt(from), fixedAt(toward)];
+        const base = numeral(Math.atan2(u[1] - v[1], u[0] - v[0]) * 180 / Math.PI);
+        const direction = radians(point.side === "right" ? `(${base}-${angle})` : `(${base}+${angle})`);
+        return { source: "polar", x: `${from.x}+${distance}*cos${direction}`, y: `${from.y}+${distance}*sin${direction}` };
+      }
+      const length = `sqrt((${toward.x}-${from.x})^2+(${toward.y}-${from.y})^2)`;
+      return { source: "polar", x: `${from.x}+${distance}*(${arm!.x}-${from.x})/${length}`, y: `${from.y}+${distance}*(${arm!.y}-${from.y})/${length}` };
+    }
+    // Above 0 where the lesson starts; as the numbers move, a distance at or below 0 leaves the point with no place there,
+    // hidden by the player as a line that misses the circle is (a ladder's length on a slider from 0, paid run 1's FIG-03).
+    if (distance !== undefined && !(evaluateMathExpression(distance, initial) > 0)) {
+      throw new FigureError(`${path}.distance`, "must be above 0 at the lesson numbers' starting values");
+    }
+    const line = point.on_line === undefined ? undefined : (() => {
+      if (!Array.isArray(point.on_line) || point.on_line.length !== 2) throw new FigureError(`${path}.on_line`, "two points on the line");
+      const ends = point.on_line.map((name, k) => pointByName(name, `${path}.on_line[${k}]`)) as [Resolved, Resolved];
+      const [p, q] = ends.map((end) => placeAt(end, initial));
+      if (ends[0] === ends[1] || (p && q && Math.hypot(q[0] - p[0], q[1] - p[1]) < 1e-12)) throw new FigureError(`${path}.on_line`, "a line is through two different points");
+      return ends;
+    })();
+    const circle = point.on_circle === undefined ? undefined : circleAbout(String(point.on_circle), `${path}.on_circle`);
+    if (circle && circle.center === from && distance !== undefined) throw new FigureError(`${path}.on_circle`, "a point at a distance from a circle's own center: write the circle's radius as the distance, or a direction");
+    /**
+     * The construction on one side. An unwritten `side` is the one where the point has a place at the numbers' starts, left
+     * first (an angle's arm turned away from the circle or line has none there; it meets a line only ahead of `from`).
+     */
+    const make = (side: "left" | "right") => {
+      const sideArm = armOn(side);
+      const helper: Resolved | undefined = sideArm ? { alias: `${alias}-arm`, source: "image", x: sideArm.x, y: sideArm.y, constant: isConstant(sideArm.x) && isConstant(sideArm.y) } : undefined;
+      let construction: Construction;
+      if (helper && line) construction = { lines: [from, helper, line[0], line[1]] };
+      // The arm's first crossing ahead of `from` (the player's ray), from inside, on or outside the circle.
+      else if (helper) construction = { line: [from, helper], center: circle!.center, radius: circle!.radius, side: "forward", ray: true, radiusPath: circle!.path };
+      else if (line) construction = { line, center: from, radius: distance!, side: lineSide(line, from, distance!), ray: false, radiusPath: `${path}.distance` };
+      else construction = { circles: [from, circle!.center], radii: [distance!, circle!.radius], side, radiusPaths: [`${path}.distance`, circle!.path] };
+      const probe: Resolved = { alias, source: "construction", x: "", y: "", constant: false, construction };
+      const place = placeAt(probe, initial);
+      // An arm's line meets a line on either side of `from`: it has a place there only ahead on its ray.
+      const ahead = !place || !helper || !line || (() => {
+        const [v, d] = [placeAt(from, initial), placeAt(helper, initial)];
+        return !v || !d || (place[0] - v[0]) * (d[0] - v[0]) + (place[1] - v[1]) * (d[1] - v[1]) >= -1e-9 * Math.max(1, Math.hypot(d[0] - v[0], d[1] - v[1]) ** 2);
+      })();
+      return { helper, construction, probe, place, ahead };
+    };
+    const sides: Array<"left" | "right"> = point.side === "right" ? ["right"] : point.side === "left" || !sideMatters ? ["left"] : ["left", "right"];
+    let made = make(sides[0]!);
+    if (!(made.place && made.ahead) && sides[1]) {
+      const other = make(sides[1]);
+      if (other.place && other.ahead) made = other;
+    }
+    const { helper, construction, probe, place } = made;
+    if (helper && line) {
+      // A line through `from` meets every arm there: the point would sit on `from` whatever the angle (review of #141).
+      const [v, a, b] = [placeAt(from, initial), placeAt(line[0], initial), placeAt(line[1], initial)];
+      if (v && a && b && Math.abs((b[0] - a[0]) * (v[1] - a[1]) - (b[1] - a[1]) * (v[0] - a[0])) <= 1e-9 * Math.max(1, Math.hypot(b[0] - a[0], b[1] - a[1]) ** 2)) {
+        throw new FigureError(`${path}.on_line`, `the line passes through '${point.from}': an angle's arm from it meets the line only there`);
+      }
+    }
+    const reads = [from, ...(helper ? [helper] : []), ...(line ?? []), ...(circle ? [circle.center] : [])];
+    const moving = reads.some((part) => !part.constant) || [distance, circle?.radius].some((formula) => formula !== undefined && !isConstant(formula));
+    if (!place) {
+      throw new FigureError(path, helper
+        ? `the angle's arm from '${point.from}' meets ${line ? "the line" : "the circle"} nowhere${moving ? " at the lesson numbers' starting values" : ""}`
+        : `${line ? "the line" : "the circle"} is out of reach at that distance from '${point.from}'${moving ? " at the lesson numbers' starting values" : ""}`);
+    }
+    if (helper && line && moving) {
+      // An arm meets a line on its ray only: behind `from`, the figure would show 180° less the angle (the slider and the
+      // figure would disagree, as paid run 3's FIG-08 did).
+      for (const sweep of jointSweeps) {
+        for (const at of sweep.values) {
+          const combo = { ...sweep.rest, [sweep.name]: at };
+          const [p, v, d] = [placeAt(probe, combo), placeAt(from, combo), placeAt(helper, combo)];
+          if (p && v && d && (p[0] - v[0]) * (d[0] - v[0]) + (p[1] - v[1]) * (d[1] - v[1]) < -1e-9 * Math.max(1, Math.hypot(d[0] - v[0], d[1] - v[1]) ** 2)) {
+            throw new FigureError(`${path}.on_line`, `the angle's arm meets the line behind '${point.from}' as ${sweep.name} moves: keep the angle where its arm reaches the line`);
+          }
+        }
+      }
+    }
+    if (helper && line && !moving && (place[0] - fixedAt(from)[0]) * (fixedAt(helper)[0] - fixedAt(from)[0]) + (place[1] - fixedAt(from)[1]) * (fixedAt(helper)[1] - fixedAt(from)[1]) < 0) {
+      throw new FigureError(`${path}.on_line`, `the angle's arm meets the line behind '${point.from}'`);
+    }
+    if (!moving) return { source: "coordinates", x: `(${numeral(place[0])})`, y: `(${numeral(place[1])})` };
+    return { source: "construction", x: "", y: "", construction, ...(helper ? { helper } : {}) };
+  };
   const geometryPoints: Array<Record<string, unknown>> = [];
+  /** Every point written, in order, with its entry and its path: the figure's own, and the hidden points arms run through. */
+  /** `whole`: the path names the field the point comes from (an arm's hidden point: the angle), not its own x and y. */
+  const placed: Array<{ entry: Resolved; written: Record<string, unknown>; path: string; whole?: boolean }> = [];
   points.forEach((point, index) => {
     const path = `points[${index}]`;
     if (typeof point.name !== "string" || !point.name.trim() || point.name.length > 24) throw new FigureError(`${path}.name`, "a name of 1 to 24 characters");
@@ -311,22 +547,23 @@ export function buildFigure(input: FigureInput): BuiltFigure {
     let x: string, y: string, source: Source;
     let interaction: Record<string, unknown> | undefined;
     let construction: Construction | undefined;
+    let helper: Resolved | undefined;
     if ("x" in point) {
       source = "coordinates";
       x = value(point.x, `${path}.x`);
       y = value(point.y, `${path}.y`);
     } else if ("from" in point) {
-      source = "polar";
       const from = pointByName(point.from, `${path}.from`);
       if (from.source === "construction") throw new FigureError(`${path}.from`, `'${point.from}' is a crossing a lesson number moves: no point can be measured from it`);
       if (from.source !== "coordinates") throw new FigureError(`${path}.from`, "a point at a distance and angle is measured from a point given by coordinates");
-      const distance = value(point.distance, `${path}.distance`);
-      const angle = value(point.angle, `${path}.angle`);
-      x = `${from.x}+${distance}*cos(${radians(angle)})`;
-      y = `${from.y}+${distance}*sin(${radians(angle)})`;
-      // The learner turns this point about `from` when its angle is a lesson number itself (the player's turn control
-      // sets the number to the pointer's angle, so nothing may be added to it).
-      if (typeof point.angle === "string" && names.includes(point.angle.trim())) {
+      const given = fromPoint(point, from, path, `point-${index + 1}`);
+      source = given.source;
+      [x, y] = [given.x, given.y];
+      construction = given.construction;
+      helper = given.helper;
+      // The learner turns this point about `from` when its angle is a lesson number itself, measured from the right (the
+      // player's turn control sets the number to the pointer's angle, so nothing may be added to it).
+      if (source === "polar" && point.angle_from === undefined && typeof point.angle === "string" && names.includes(point.angle.trim())) {
         interaction = { kind: "angle_control", variable: point.angle.trim(), center: from.alias };
         degreeNumbers.add(point.angle.trim());
       }
@@ -382,7 +619,13 @@ export function buildFigure(input: FigureInput): BuiltFigure {
     const alias = `point-${index + 1}`;
     const entry: Resolved = { alias, source, x, y, constant: !construction && isConstant(x) && isConstant(y), ...(construction ? { construction } : {}) };
     resolved.set(point.name, entry);
-    geometryPoints.push({
+    if (helper) {
+      // Amendment 3: the hidden point an angle's arm is drawn through, just before the point that reads it.
+      const written = { as: helper.alias, x: 0, y: 0, visible: false };
+      geometryPoints.push(written);
+      placed.push({ entry: helper, written, path: `${path}.angle`, whole: true });
+    }
+    const written: Record<string, unknown> = {
       as: alias,
       x: 0, y: 0, // replaced below at the lesson numbers' starting values
       ...(point.hidden ? { visible: false } : { label: point.label ?? point.name }),
@@ -392,8 +635,12 @@ export function buildFigure(input: FigureInput): BuiltFigure {
       // Amendment 2: the player computes this point from the points it names, as they move.
       ...(construction ? { crossing: "lines" in construction
         ? { lines: construction.lines.map((end) => end.alias) }
-        : { circles: construction.circles.map((center) => center.alias), side: construction.side } } : {}),
-    });
+        : "line" in construction
+          ? { line: construction.line.map((end) => end.alias), circle: construction.center.alias, side: construction.side, ...(construction.ray ? { ray: true } : {}) }
+          : { circles: construction.circles.map((center) => center.alias), side: construction.side } } : {}),
+    };
+    geometryPoints.push(written);
+    placed.push({ entry, written, path });
   });
 
   function appears(raw: FigureAppears | undefined, path: string): Record<string, unknown> {
@@ -410,21 +657,24 @@ export function buildFigure(input: FigureInput): BuiltFigure {
     if (!isConstant(expression)) bindings.push({ target, expression });
     return start;
   };
-  for (const [index, point] of points.entries()) {
-    const entry = resolved.get(point.name)!;
+  for (const { entry, written, path, whole } of placed) {
     if (entry.construction) {
-      // Its place at the starting values (`crossingOf` checked it has one); a crossing of circles carries its radii.
+      // Its place at the starting values (checked to have one); a crossing of circles carries its radii, a crossing of a
+      // line and a circle the circle's radius (amendment 3).
       const [startX, startY] = placeAt(entry, initial)!;
-      geometryPoints[index]!.x = round12(startX);
-      geometryPoints[index]!.y = round12(startY);
+      written.x = round12(startX);
+      written.y = round12(startY);
       if ("circles" in entry.construction) {
-        geometryPoints[index]!.first_radius = round12(bind(`${entry.alias}.first_radius`, entry.construction.radii[0], `points[${index}].crossing.circles[0].radius`));
-        geometryPoints[index]!.second_radius = round12(bind(`${entry.alias}.second_radius`, entry.construction.radii[1], `points[${index}].crossing.circles[1].radius`));
+        const [first, second] = entry.construction.radiusPaths ?? [`${path}.crossing.circles[0].radius`, `${path}.crossing.circles[1].radius`];
+        written.first_radius = round12(bind(`${entry.alias}.first_radius`, entry.construction.radii[0], first));
+        written.second_radius = round12(bind(`${entry.alias}.second_radius`, entry.construction.radii[1], second));
+      } else if ("line" in entry.construction) {
+        written.first_radius = round12(bind(`${entry.alias}.first_radius`, entry.construction.radius, entry.construction.radiusPath ?? `${path}.radius`));
       }
       continue;
     }
-    geometryPoints[index]!.x = round12(bind(`${entry.alias}.x`, entry.x, `points[${index}].x`));
-    geometryPoints[index]!.y = round12(bind(`${entry.alias}.y`, entry.y, `points[${index}].y`));
+    written.x = round12(bind(`${entry.alias}.x`, entry.x, whole ? path : `${path}.x`));
+    written.y = round12(bind(`${entry.alias}.y`, entry.y, whole ? path : `${path}.y`));
   }
 
   const geometrySegments = segments.map((segment, index) => {
@@ -464,6 +714,7 @@ export function buildFigure(input: FigureInput): BuiltFigure {
     const construction = point.construction;
     if (!construction) return true;
     if ("circles" in construction) return construction.circles.every((center) => heldAt(center, combo));
+    if ("line" in construction) return [...construction.line, construction.center].every((part) => heldAt(part, combo));
     if (!construction.lines.every((end) => heldAt(end, combo))) return false;
     const [a, b, c, d] = construction.lines.map((end) => placeAt(end, combo));
     if (!a || !b || !c || !d) return false;
