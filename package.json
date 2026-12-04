@@ -41,6 +41,7 @@
     "check:figure-browser": "npm run build && node scripts/check-figure-browser.mjs",
     "figure:test-page": "npm run build && node scripts/figure-test-page.mjs",
     "check:fraction-model-browser": "npm run build && node scripts/check-fraction-model-browser.mjs",
+    "data-chart:test-page": "npm run build && node scripts/data-chart-test-page.mjs",
     "check:data-chart-browser": "npm run build && node scripts/check-data-chart-browser.mjs",
     "check:base-ten-trade-browser": "npm run build && node scripts/check-base-ten-trade-browser.mjs",
     "check:place-value-chart-browser": "npm run build && node scripts/check-place-value-chart-browser.mjs",

@@ -31,7 +31,7 @@ test("a scatter plot is points on a plot; the learner's line is a curve on two l
   const content = plotChartContent(input) as Record<string, any>;
   validateAuthoringLesson(lessonWith(content, [slider("n1", 2, 0, 6), slider("n2", 60, 50, 70)]));
   assert.equal(content.points.length, 8);
-  assert.deepEqual(content.curves, [{ as: "tilt-line", expression: "n1*x+n2" }]);
+  assert.deepEqual(content.curves, [{ as: "tilt-line", expression: "n1*x+n2", label: "line" }]);
   assert.deepEqual(content.axes, { x: { min: 0, max: 10, label: "hours" }, y: { min: 60, max: 90, label: "score" } });
 });
 

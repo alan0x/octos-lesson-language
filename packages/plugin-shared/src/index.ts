@@ -4,8 +4,11 @@
  * Studio both call these builders.
  */
 import type { AuthoringAction, Placement } from "../../core/src/index.js";
+import { buildDataChart } from "./data-chart-builder.js";
 
 export * from "./data-chart.js";
+export * from "./data-chart-plot.js";
+export * from "./data-chart-builder.js";
 
 export const SHARED_PLUGIN_MANIFEST = {
   id: "shared",
@@ -82,4 +85,5 @@ export function buildProcessDiagram(input: ProcessDiagramInput): BuiltRecipe {
 
 export const SHARED_BUILDERS = {
   process_diagram: buildProcessDiagram,
+  data_chart: buildDataChart,
 } as const;

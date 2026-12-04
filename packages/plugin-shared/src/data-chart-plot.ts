@@ -23,6 +23,8 @@ export interface PlotChartInput {
   lesson_numbers?: readonly ChartLessonNumber[];
   /** The two lesson numbers of a line the learner tilts and lifts: y = slope * x + height. */
   tilt?: { slope: string; height: string };
+  /** The line's name in the legend, in the lesson's language. The player adds the line's equation at the current values. */
+  line_label?: string;
 }
 
 export const PLOT_CHART_LIMITS = { pairs: 16 } as const;
@@ -126,7 +128,7 @@ export function plotChartContent(input: PlotChartInput): Record<string, unknown>
   const resolve = resolver(input.lesson_numbers ?? []);
   const show = new Set(input.show ?? []);
   const all = input.pairs.map((pair, index) => ({ x: resolve(pair.x, `pair ${index + 1} x`), y: resolve(pair.y, `pair ${index + 1} y`), label: pair.label }));
-  const count = Math.max(1, Math.min(all.length, Math.floor(input.shown ?? all.length)));
+  const count = Math.max(0, Math.min(all.length, Math.floor(input.shown ?? all.length)));
   // A line graph joins neighbours left to right: its x values are fixed numbers, in increasing order.
   if (input.chart === "line") {
     all.forEach((pair, index) => {
@@ -149,10 +151,10 @@ export function plotChartContent(input: PlotChartInput): Record<string, unknown>
   if (input.chart === "scatter") {
     if (show.has("tilt_line") && input.tilt) {
       resolve(input.tilt.slope, "tilt.slope"); resolve(input.tilt.height, "tilt.height");
-      line = { slope: input.tilt.slope, height: input.tilt.height, id: PLOT_CHART_IDS.tiltLine };
+      line = { slope: input.tilt.slope, height: input.tilt.height, id: PLOT_CHART_IDS.tiltLine, label: input.line_label ?? "line" };
     } else if (show.has("best_fit")) {
       const fit = bestFitLine(drawn);
-      if (fit) line = { ...fit, id: PLOT_CHART_IDS.bestFit };
+      if (fit) line = { ...fit, id: PLOT_CHART_IDS.bestFit, label: input.line_label ?? "line of best fit" };
     }
   }
   // The slope triangle sits on the line's first two points (the plot kind's secant measurement), so they come first.
