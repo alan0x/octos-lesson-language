@@ -266,6 +266,24 @@
 .place-value-trade-place.emphasis-focus .place-value-trade-strip { stroke: #e15d45; stroke-width: 3; }
 .place-value-trade-place.emphasis-supporting .place-value-trade-strip { stroke: #d79a29; stroke-width: 2.5; stroke-dasharray: 6 4; }
 .place-value-trade-notice { min-height: 1.4em; margin-top: 6px; color: #1d2433; font-weight: 700; font-size: 15px; }
+/* The Fourier drawing (decision 0032): a sealed card. Its drawing area owns the pointer (no board pan, no ink);
+   its buttons and slider are the card's own. Desktop and large screens only. */
+.fourier-drawing { font-family: ui-sans-serif, system-ui, sans-serif; color: #1d2433; }
+.fourier-drawing-title { margin: 0; font: 700 22px/1.3 ui-sans-serif, system-ui, sans-serif; }
+.fourier-drawing-how-to { margin: 2px 0 8px; color: #5b6478; font-size: 15px; line-height: 1.4; }
+.fourier-drawing-stage { position: relative; }
+.fourier-drawing-canvas { display: block; width: 100%; aspect-ratio: 3 / 2; border: 1px solid #ddd6c4; border-radius: 8px; cursor: crosshair; touch-action: none; }
+.fourier-drawing-message { position: absolute; left: 0; right: 0; top: 42%; margin: 0; text-align: center; color: #8a8270; font: 600 20px/1.3 ui-sans-serif, system-ui, sans-serif; pointer-events: none; }
+.fourier-drawing-controls { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-top: 10px; }
+.fourier-drawing-controls button { font: 600 14px/1 ui-sans-serif, system-ui, sans-serif; padding: 7px 12px; border-radius: 7px; border: 1px solid #b9b19c; background: #fff; color: #1d2433; cursor: pointer; }
+.fourier-drawing-controls button:hover { background: #f4f1e8; }
+.fourier-drawing-toggle, .fourier-drawing-slider { display: inline-flex; gap: 6px; align-items: center; font-size: 14px; color: #374b47; }
+.fourier-drawing-range { width: 180px; accent-color: #2a786e; }
+.fourier-drawing-count { min-width: 2.2em; font-weight: 700; font-variant-numeric: tabular-nums; }
+.fourier-drawing-caption { margin: 8px 0 0; font-weight: 700; font-size: 15px; min-height: 1.3em; }
+.fourier-drawing-terms { margin: 2px 0 0; font-size: 14px; color: #374b47; min-height: 1.3em; font-variant-numeric: tabular-nums; }
+.fourier-drawing-note { margin: 2px 0 0; font-size: 13px; color: #6b7a76; }
+.fourier-drawing.emphasis-focus .fourier-drawing-canvas, .board-node.emphasis-focus .fourier-drawing-canvas { box-shadow: 0 0 0 3px #e15d45; }
 /* Making ten on two ten frames (decision 0027): the problem (each addend in its colour), the line that follows the
    frames (only while the learner can tap them; its colour word in its colour), the frames at their natural size. */
 .make-ten-given { margin: 0; color: #1d2433; font: 700 24px/1.3 ui-sans-serif, system-ui, sans-serif; font-variant-numeric: tabular-nums; }
