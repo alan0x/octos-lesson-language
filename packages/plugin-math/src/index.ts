@@ -49,6 +49,11 @@ export const MATH_COMPONENT_LINES: Readonly<Record<string, string>> = {
   // The figure (decision 0030; Learn docs/INSTRUMENT_PLAN.md phase 1): named for figures built from points that none of the
   // fixed geometry cards above draws (Learn docs/instrument-plan/figure-scope.md, "Components already on").
   figure: "Points joined into a geometry figure on a grid or a plain page: segments, rays, lines, polygons, circles, arcs, angle marks and lengths measured live; angle facts, transformations, constructions.",
+  // The two components built on the figure (the third track; Coach right_triangle_leg and point_mirror_in_axis, paid run 6,
+  // switched on by the owner on 2026-12-04): the lines Coach's run 6 asked Jev with, but that the triangle's names no control
+  // ("on a slider" became "that changes").
+  right_triangle_leg: "A right triangle with a hypotenuse of fixed length and one known leg that changes, the other leg following: finding a missing leg with the Pythagorean theorem.",
+  point_mirror_in_axis: "A point on x-y coordinate axes and its mirror image in the x-axis or the y-axis, moving together with both coordinates shown: reflection in an axis and how the coordinates change.",
 };
 
 /** A lesson number driving a recipe, as the caller's OLL expression. */
