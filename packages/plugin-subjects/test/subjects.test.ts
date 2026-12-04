@@ -44,7 +44,7 @@ test("plugins are selected from Jev's probabilities with T1 0.6 and T2 0.05", ()
   assert.equal(selectSubjectPlugins(undefined, installed), undefined);
 });
 
-test("the Jev component question is the 2026-11-28 probe's question, key for key and byte for byte", () => {
+test("the Jev component question is the 2026-11-28 probe's question plus the figure's line, key for key and byte for byte", () => {
   const question = componentQuestion("en-US");
   assert.equal(COMPONENT_QUESTION_NAME, "component");
   assert.deepEqual(Object.keys(question.criteria), [
@@ -53,17 +53,20 @@ test("the Jev component question is the 2026-11-28 probe's question, key for key
     "geometric_rearrangement", "circle_area_rearrangement", "process_diagram", "number_line", "number_line_compare",
     "number_line_solution", "number_line_rounding", "number_line_steps", "solid_3d", "base_ten_trade", "place_value_chart",
     "constant_speed_motion", "fraction_model", "place_value_trade", "make_ten", "place_value_times_ten", "place_value_compare",
-    "none",
+    "figure", "none",
   ]);
   assert.equal(question.type, "choice");
   assert.equal(question.instructions, "Which interactive component best helps teach this request? Choose none when no component fits.");
   assert.equal(question.criteria.none, "No interactive component fits this request: it needs a plain explanation, or a picture none of the other choices draws.");
   assert.equal(COMPONENT_NONE_LINE, question.criteria.none);
   // The probe's question object (raw/probe.mjs over lines.json), serialized: any edit to a line, the order, the
-  // instructions or `none` changes this digest, and the probe no longer measures what hosts ask.
+  // instructions or `none` changes this digest, and the probe no longer measures what hosts ask. The 2026-11-28 probe's
+  // was 5495 characters (sha256 73e0b08e…369d; regenerated from its lines.json). This one adds the figure's line
+  // (decision 0030), measured against that question on the probe's 47 confirm cases on 2026-12-01 (Learn
+  // docs/INSTRUMENT_PLAN.md section 7 step 3; evidence in the handoff folder's jev-components/figure-line-2026-12-01).
   const json = JSON.stringify(question);
-  assert.equal(json.length, 5495);
-  assert.equal(createHash("sha256").update(json).digest("hex"), "73e0b08e92d2f11ace631cf294cdb3725f88d412e5ee0360565865d1d485369d");
+  assert.equal(json.length, 5702);
+  assert.equal(createHash("sha256").update(json).digest("hex"), "63cfe12768451d12092b6b0b50fc523557c7bbb3f853dbac6aaef71c10899769");
 });
 
 test("the component question is the same for every lesson language: the lines stay English", () => {

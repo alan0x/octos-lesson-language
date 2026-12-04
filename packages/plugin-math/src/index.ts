@@ -46,6 +46,9 @@ export const MATH_COMPONENT_LINES: Readonly<Record<string, string>> = {
   make_ten: "Two ten frames for adding two one-digit numbers whose sum passes ten: part of one addend fills the other's frame to ten, so the sum becomes ten plus the rest (grade 1 make-ten strategy).",
   place_value_times_ten: "A place-value chart counting the same amount in a different unit: one of a place breaks into ten of the place to its right, ten join into one to its left; also 'ten times' or 'one tenth of'.",
   place_value_compare: "Two multi-digit whole numbers or decimals lined up place by place in one chart and compared digit by digit from the largest place, until the first different digit decides which is greater.",
+  // The figure (decision 0030; Learn docs/INSTRUMENT_PLAN.md phase 1): named for figures built from points that none of the
+  // fixed geometry cards above draws (Learn docs/instrument-plan/figure-scope.md, "Components already on").
+  figure: "Points joined into a geometry figure on a grid or a plain page: segments, rays, lines, polygons, circles, arcs, angle marks and lengths measured live; angle facts, transformations, constructions.",
 };
 
 /** A lesson number driving a recipe, as the caller's OLL expression. */
