@@ -19,7 +19,7 @@
 
 ### Added
 
-- **The data chart: a bar chart, a picture graph or a dot plot from typed values** (decision 0031; shared plugin 0.2.0; feature `plugin:shared/data-chart@1`; no player version change).
+- **The data chart: a bar chart, a picture graph or a dot plot from typed values** (decision 0031; shared plugin 0.2.0; feature `plugin:shared/data-chart@1`; player 0.25.0 for a line graph's legend, below).
   - **A new kind, `data_chart`**, of the shared plugin. `chart` is `bar`, `picture` or `dot`. A bar chart and a picture graph take 1 to 12 `categories` (`as`, `label`, `value`); a dot plot takes 1 to 30 `values` (`as`, `value`). `axis` (`min`, `max`, `step`; a dot plot's `parts` per unit and `label_style`) is given and never rescales. A field the chart does not draw is refused by name.
   - **The mean and the median are computed by the player** from the values drawn (`show_mean`, `show_median`; bar chart and dot plot), to at most two decimals. They are never in the content.
   - **Only a `value` is bound** (`c2.value`). A bound value that leaves the axis is drawn at the edge with a small mark, never an error; a written value must lie on the axis. A value between two grid lines is drawn between them.
@@ -29,7 +29,17 @@
   - Every bar, column and dot is a group with its `data-id`, so `emphasize` points at it (`chart#c2`). Category names wrap by words, then shrink, and are cut only when a word is wider than its slot.
   - The five subject plugins now depend on the shared plugin 0.2.0. The number line's `tickLabelWidth` moved to `number-line.ts` and its view's `tickLabel` is exported; the number line draws as before.
   - `validateDataChartContent`, `planDataChart`, `renderDataChart`, `dataChartStats`, `pictureIcons`, `stackDots`, `fitCategoryLabels` (shared plugin). `npm run check:data-chart-browser` saves its pictures in `dist/data-chart-check/`.
-  - Not in it: histogram, box plot, pie chart, two data sets on one chart, dragging a bar or a dot, tapping to add data, a revision with bindings. A scatter plot and a line graph use the `plot` kind, unchanged.
+  - Not in it: histogram, box plot, pie chart, two data sets on one chart, dragging a bar or a dot, tapping to add data, a revision with bindings, a slope triangle.
+  - **One builder for five charts** (`buildDataChart`, `dataChartCard`): bar, picture and dot are this kind; a scatter plot and a line graph are written as the `plot` kind (`plotChartContent`). The builder chooses every axis and computes the line of best fit; a value may be a lesson number's name, and the chart follows it.
+  - **The plot kind gains one optional curve field, `legend: false`**: the curve is drawn with no legend item (`plot:curve-no-legend`, player 0.25.0; an older player listed its formula). A line graph's pieces use it. Content without the field draws as before. Both the card's legend and the plot explorer's legend (the one with show/hide boxes) skip such curves; the data chart browser check plays a line graph built up and whole and finds no legend item at any step.
+  - **Review of #147:**
+    - no slope triangle: the plot's secant marks read as data points, could leave the frame and told the learner to use sliders the chart may not have. A still line's legend gives its equation instead (`line of best fit（y = 2.71x − 0.3）`); a line on lesson numbers gets it from the player as before.
+    - a lesson number named `x` or `y` is refused (in a formula `x` is the plot's own variable); with the line of best fit every x is a plain number (a bound x could make the x spread 0).
+    - a dot plot's smallest tick is the data's own resolution (parts of a unit, tenths to thousandths, or a whole step every value is a multiple of), so every dot sits on a tick and equal values stack in one column; data needing more than 100 ticks is refused with the fact.
+    - a bar chart has a step of room below a negative bar on the lowest grid line, so its number never meets the category's name.
+    - the mean and the median are rounded half up on the number as written (2.675 prints 2.68).
+    - a picture graph's icon keeps every column within its 20 icons, or the chart is refused with the fact.
+    - `categories` and `values` hold parts on the data chart only; another kind's content with such a list is read exactly as before (`collectAddressableContent`, `normalizeAddressableContent` take the node's kind; `RegistryEntry.kind`).
 - **The figure, after paid run 4: a line by one point and its direction; an angle drawn with its sides** (decision 0030; owner, 2026-12-02). Builder only: no player, feature or version change.
   - **`on_line` may be one point with `line_angle`** (degrees, counter-clockwise from the right). The builder writes a hidden point one unit along the line, as for an angle's arm. A distance on such a line takes the crossing farther along the direction. The direction may be a lesson number, turning the line about its point. Refused: `line_angle` with two points or without `on_line`; one point without a direction; a point that is a moving crossing.
   - **An angle mark's sides are drawn** where no drawn segment, ray, line or polygon edge covers them from the vertex toward the point, at the starting values and every sampled value. Each side is a solid segment (`angle-N-side-1|2`), drawn once if two angles share it, and shown with the angle (or, where the angle has no `appears`, with the later of its points). They count toward no limit.

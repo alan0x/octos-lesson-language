@@ -1090,10 +1090,12 @@ function drawPlot(
     parent.append(details);
   }
 
-  if (renderedCurves.length) {
+  if (renderedCurves.some(({ curve }) => curve.legend !== false)) {
     const legend = document.createElement("div");
     legend.className = "plot-legend";
     for (const { curve, series } of renderedCurves) {
+      // A curve that asks for none has no legend item (decision 0031: a line graph's pieces).
+      if (curve.legend === false) continue;
       const displayText = curveLegendText({ label: text(curve.label), expression: curve.expression }, variables);
       appendText(
         legend,

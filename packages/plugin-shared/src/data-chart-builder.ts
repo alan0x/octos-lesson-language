@@ -5,11 +5,11 @@
  */
 import type { AuthoringAction, Placement } from "../../core/src/index.js";
 import { DATA_CHART_ICON_VALUES, DATA_CHART_KIND, DATA_CHART_LIMITS, type DataChartAxis } from "./data-chart.js";
-import { PLOT_CHART_IDS, PLOT_CHART_LIMITS, plotChartContent, type ChartLessonNumber, type ChartValue, type PlotChartShow } from "./data-chart-plot.js";
+import { PLOT_CHART_IDS, PLOT_CHART_LIMITS, checkChartNumbers, plotChartContent, type ChartLessonNumber, type ChartValue, type PlotChartShow } from "./data-chart-plot.js";
 
 export const DATA_CHART_TYPES = ["bar", "picture", "dot", "scatter", "line"] as const;
 export type DataChartName = (typeof DATA_CHART_TYPES)[number];
-export const DATA_CHART_SHOWS = ["values", "mean", "median", "best_fit", "tilt_line", "slope"] as const;
+export const DATA_CHART_SHOWS = ["values", "mean", "median", "best_fit", "tilt_line"] as const;
 export type DataChartShow = (typeof DATA_CHART_SHOWS)[number];
 
 /** One row of data: a bar or a column of icons has `label` and `value`; a dot has `value`; a point has `x` and `y`. */
@@ -36,7 +36,7 @@ export interface DataChartInput {
   /** The lesson numbers a value may follow, by name. */
   lesson_numbers?: readonly ChartLessonNumber[];
   /** Scatter plot: the two lesson numbers of a line the learner tilts and lifts. */
-  tilt?: { slope: string; height: string };
+  tilt?: { slope: ChartValue; height: ChartValue };
   /** Scatter plot: the line's name in the legend, in the lesson's language. */
   line_label?: string;
 }
@@ -58,6 +58,7 @@ function niceStep(raw: number): number {
 interface Item { id: string; label?: string; initial: number; min: number; max: number; number?: string }
 
 function items(input: Pick<DataChartInput, "rows" | "lesson_numbers">, prefix: "c" | "v"): Item[] {
+  checkChartNumbers(input.lesson_numbers ?? []);
   const numbers = new Map((input.lesson_numbers ?? []).map((number) => [number.name, number]));
   return input.rows.map((row, index) => {
     const value = row.value ?? row.y ?? row.x;
@@ -69,37 +70,57 @@ function items(input: Pick<DataChartInput, "rows" | "lesson_numbers">, prefix: "
   });
 }
 
-/** A bar chart's value axis: from 0, counted in ones while the bars are short, else in a round step; one step of room on top. */
+/**
+ * A bar chart's value axis: from 0, counted in ones while the bars are short, else in a round step; one step of room
+ * beyond the longest bar each way, so its number never meets the axis's edge (review of #147: a negative bar's number
+ * on the lowest grid line was drawn over the category's name).
+ */
 export function planBarAxis(low: number, high: number): DataChartAxis {
   const top = Math.max(high, 1), bottom = Math.min(low, 0);
-  let step = top - bottom <= 12 ? 1 : niceStep((top - bottom) / 8);
-  while ((Math.ceil(top / step) + 1 - Math.floor(bottom / step)) > DATA_CHART_LIMITS.steps) step = niceStep(step * 1.5);
-  const max = Math.ceil(top / step) * step;
-  return { min: tidy(Math.floor(bottom / step) * step), max: tidy(max - top < step * 0.25 ? max + step : max), step };
+  const span = top - bottom;
+  let step = span <= 12 && span >= 2 ? 1 : niceStep(span / 8);
+  const room = (edge: number, value: number) => Math.abs(edge - value) < step * 0.25;
+  const range = () => {
+    let max = Math.ceil(top / step) * step, min = Math.floor(bottom / step) * step;
+    if (room(max, top)) max += step;
+    if (bottom < 0 && room(min, bottom)) min -= step;
+    return { min, max };
+  };
+  while ((range().max - range().min) / step > DATA_CHART_LIMITS.steps) step = niceStep(step * 1.5);
+  const { min, max } = range();
+  return { min: tidy(min), max: tidy(max), step };
 }
 
 /**
- * A dot plot's line: whole steps, each cut into the parts the data is measured in (quarters for 2 1/4), with room
- * for a dot at each end. Data too spread out to count in ones is counted in a round step, with no parts.
+ * A dot plot's line. Every value sits on one of its smallest ticks, so equal values stack in one column and different
+ * values never share one (review of #147): the ticks are the data's own resolution, a whole step cut into the parts
+ * it is measured in (quarters for 2 1/4), tenths to thousandths for decimals, or a round whole step that every value is
+ * a multiple of. With room for a dot at each end. Data the line cannot hold on 100 ticks is refused, with the fact.
  */
 export function planDotAxis(values: readonly number[], low: number, high: number): DataChartAxis {
   const whole = (value: number) => Math.abs(value - Math.round(value)) < 1e-9;
-  let parts = 1;
-  for (let candidate = 1; candidate <= DATA_CHART_LIMITS.parts; candidate += 1) {
-    if (values.every((value) => whole(value * candidate))) { parts = candidate; break; }
-    if (candidate === DATA_CHART_LIMITS.parts) parts = 1;
+  const span = Math.max(high - low, 0);
+  const fits = (edge: number) => span / edge + 2 <= DATA_CHART_LIMITS.ticks;
+  let step: number | undefined, parts = 1, decimal = false;
+  for (let candidate = 1; candidate <= DATA_CHART_LIMITS.parts && step === undefined; candidate += 1) {
+    if (values.every((value) => whole(value * candidate))) { step = 1; parts = candidate; }
   }
-  const span = Math.max(1, high - low);
-  let step = span <= 30 ? 1 : niceStep(span / 20);
-  if (step > 1) parts = 1;
-  // Room for the dot at each end: one of the smallest ticks, but never below 0 for data that is not negative.
+  if (step === undefined) {
+    for (const edge of [0.1, 0.01, 0.001]) if (step === undefined && values.every((value) => whole(value / edge))) { step = edge; decimal = true; }
+  }
+  if (step === undefined) throw new Error("a dot plot's values are whole numbers, fractions with a denominator up to 12, or decimals to thousandths");
+  if (parts === 1 && step === 1) {
+    // Whole numbers: the smallest round step that every value is a multiple of and that fits the line.
+    const steps = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000];
+    step = steps.find((each) => values.every((value) => whole(value / each)) && fits(each)) ?? 1;
+  }
   const edge = step / parts;
+  if (!fits(edge)) throw new Error(`a dot plot shows its values on at most ${DATA_CHART_LIMITS.ticks} ticks: these values need ${Math.ceil(span / edge) + 1}`);
+  // Room for the dot at each end: one of the smallest ticks, but never below 0 for data that is not negative.
   let min = Math.floor(low / edge + 1e-9) * edge, max = Math.ceil(high / edge - 1e-9) * edge;
-  if (low - min < edge * 0.5 && (low < 0 || min - edge >= 0)) min -= edge;
+  if (low - min < edge * 0.5 && (low < 0 || min - edge >= -1e-9)) min -= edge;
   if (max - high < edge * 0.5) max += edge;
-  while ((max - min) / step * parts > DATA_CHART_LIMITS.ticks && parts > 1) parts = 1;
-  while ((max - min) / step > DATA_CHART_LIMITS.ticks) step = niceStep(step * 1.5);
-  return { min: tidy(min), max: tidy(max), step, ...(parts > 1 ? { parts } : {}) };
+  return { min: tidy(min), max: tidy(max), step, ...(parts > 1 ? { parts } : {}), ...(decimal ? { label_style: "decimal" as const } : {}) };
 }
 
 /** The card that draws the chart: its kind and its content. A later step rewrites the card with a larger `shown`. */
@@ -114,7 +135,7 @@ export function dataChartCard(input: Omit<DataChartInput, "as" | "role" | "place
     return { kind: "plot", content: plotChartContent({
       chart: input.chart, pairs, ...(input.title !== undefined ? { title: input.title } : {}),
       ...(input.x_label !== undefined ? { x_label: input.x_label } : {}), ...(input.y_label !== undefined ? { y_label: input.y_label } : {}),
-      show: [...show].filter((name): name is PlotChartShow => name === "values" || name === "best_fit" || name === "tilt_line" || name === "slope"),
+      show: [...show].filter((name): name is PlotChartShow => name === "values" || name === "best_fit" || name === "tilt_line"),
       ...(input.shown !== undefined ? { shown: input.shown } : {}), ...(input.lesson_numbers ? { lesson_numbers: input.lesson_numbers } : {}), ...(input.tilt ? { tilt: input.tilt } : {}), ...(input.line_label !== undefined ? { line_label: input.line_label } : {}),
     }) };
   }
@@ -128,7 +149,13 @@ export function dataChartCard(input: Omit<DataChartInput, "as" | "role" | "place
   if (dot) axis = planDotAxis(list.map((item) => item.initial), low, high);
   else if (input.chart === "bar") axis = planBarAxis(low, high);
   else {
-    iconValue = input.icon_value ?? DATA_CHART_ICON_VALUES.find((value) => high / value <= 10) ?? 10;
+    // The smallest icon that keeps the tallest column to 10 icons, else to the 20 a column holds (review of Coach #242).
+    if (low < 0) throw new Error("a picture graph's values are not negative");
+    const columns = (value: number) => Math.ceil(high / value - 1e-9);
+    iconValue = input.icon_value ?? DATA_CHART_ICON_VALUES.find((value) => columns(value) <= 10) ?? DATA_CHART_ICON_VALUES.find((value) => columns(value) <= DATA_CHART_LIMITS.icons) ?? 10;
+    if (columns(iconValue) > DATA_CHART_LIMITS.icons) {
+      throw new Error(`a picture graph's column holds at most ${DATA_CHART_LIMITS.icons} icons: ${high} needs ${columns(iconValue)} icons of ${iconValue}`);
+    }
     axis = { min: 0, max: Math.max(iconValue, Math.ceil(high / iconValue) * iconValue), step: iconValue };
   }
   const bindings = list.filter((item) => item.number).map((item) => ({ target: `${item.id}.value`, expression: item.number }));

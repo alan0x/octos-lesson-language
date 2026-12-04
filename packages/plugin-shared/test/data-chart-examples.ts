@@ -84,9 +84,9 @@ export const DATA_CHART_EXAMPLES: DataChartExample[] = [
     chart: { chart: "bar", title: "Rainfall in one year", x_label: "Month", y_label: "Rainfall", unit: "mm", rows: [{"label": "Jan", "value": 12}, {"label": "Feb", "value": 15}, {"label": "Mar", "value": 30}, {"label": "Apr", "value": 55}, {"label": "May", "value": 90}, {"label": "Jun", "value": 140}, {"label": "Jul", "value": 160}, {"label": "Aug", "value": 150}, {"label": "Sep", "value": 80}, {"label": "Oct", "value": 40}, {"label": "Nov", "value": 20}, {"label": "Dec", "value": 10}] },
   },
   {
-    id: "CH-08", language: "en-US", subject: "chemistry (NGSS MS-PS1-2 (density as a property))", kind: "scatter plot with the line of best fit and its slope", moves: "nothing",
+    id: "CH-08", language: "en-US", subject: "chemistry (NGSS MS-PS1-2 (density as a property))", kind: "scatter plot with the line of best fit", moves: "nothing",
     prompt: "Five pieces of the same metal were measured: 10 cm3 has a mass of 27 g, 20 cm3 has 54 g, 30 cm3 has 80 g, 40 cm3 has 109 g and 50 cm3 has 135 g. Plot mass against volume. What does the slope of the line through the points tell you about the metal?",
-    chart: { chart: "scatter", title: "Mass against volume", x_label: "Volume (cm³)", y_label: "Mass (g)", show: ["best_fit", "slope"], rows: [[10, 27], [20, 54], [30, 80], [40, 109], [50, 135]].map(([x, y]) => ({ x: x!, y: y! })) },
+    chart: { chart: "scatter", title: "Mass against volume", x_label: "Volume (cm³)", y_label: "Mass (g)", show: ["best_fit"], rows: [[10, 27], [20, 54], [30, 80], [40, 109], [50, 135]].map(([x, y]) => ({ x: x!, y: y! })) },
   },
 ];
 

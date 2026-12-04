@@ -18,6 +18,7 @@ import { existsSync, mkdirSync } from "node:fs";
 import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
 import { normalizeAuthoringLesson } from "../dist/packages/core/src/index.js";
+import { buildDataChart, dataChartCard } from "../dist/packages/plugin-shared/src/index.js";
 
 const place = { relation: "new_region" };
 const lesson = (content, beats = [], variables = []) => ({
@@ -82,6 +83,25 @@ const cases = {
     categories: categories(["苹果", 20], ["香蕉", 35], ["火龙果和猕猴桃", 12.5], ["西瓜", 40], ["葡萄", 5], ["橙子", 0]),
   }),
 };
+// A line graph and a scatter plot are plot cards (decision 0031). The line graph's pieces have no legend item, built
+// up or whole; the scatter plot's line of best fit keeps its one.
+const plotLesson = (chart, buildUp) => {
+  const built = buildDataChart({ ...chart, as: "chart", role: "main_visual", place, ...(buildUp ? { shown: 0 } : {}) });
+  const rows = buildUp ? chart.rows.map((_, index) => revise(`row-${index + 1}`, dataChartCard({ ...chart, shown: index + 1 }).content)) : [];
+  return {
+    dsl: "octos.lesson", version: "0.1", profile: "authoring",
+    lesson: { mode: "explain", language: "en-US", title: chart.title, goals: ["Read a chart"] },
+    steps: [{ key: "s", purpose: "Look", beats: [{ key: "b", say: "Here it is.", actions: built.actions }, ...rows] }],
+    close: { summary: "Done.", focus: [built.whole] },
+  };
+};
+const temperatures = { chart: "line", title: "Heating ice", x_label: "Minute", y_label: "Temperature", rows: [-10, -5, 0, 0, 6, 14].map((y, x) => ({ x, y })) };
+const plotCases = {
+  "line-built": plotLesson(temperatures, true),
+  "line-whole": plotLesson(temperatures, false),
+  "best-fit": plotLesson({ chart: "scatter", title: "Mass and volume", x_label: "Volume", y_label: "Mass", show: ["best_fit"], rows: [[1, 3], [2, 5], [3, 8], [4, 10]].map(([x, y]) => ({ x, y })) }, false),
+};
+const plotEvents = Object.fromEntries(Object.entries(plotCases).map(([name, authored]) => [name, normalizeAuthoringLesson(authored, host(name))]));
 const events = Object.fromEntries(Object.entries(cases).map(([name, authored]) => [name, normalizeAuthoringLesson(authored, host(name))]));
 
 const bundle = await build({
@@ -387,6 +407,21 @@ try {
   check(namesZh.key?.text === "每个 ● 代表 5 人", `names-zh: the key in Chinese: ${JSON.stringify(namesZh.key?.text)}`);
   check(JSON.stringify(namesZh.columns.map((column) => column.icons.map((icon) => icon.part).reduce((sum, part) => sum + part, 0))) === "[4,7,2.5,8,1,0]", `names-zh: 4, 7, 2½, 8, 1 and no icons: ${JSON.stringify(namesZh.columns.map((column) => column.icons.length))}`);
   check(allApart(namesZh.columns.map((column) => column.label.box)) && namesZh.columns.every((column) => inside(column.label.box, namesZh.card) && column.icons.every((icon) => inside(icon.box, namesZh.card))), "names-zh: names apart, everything inside the card");
+  // A line graph's pieces have no legend item; the line of best fit keeps its one.
+  for (const [name, want] of [["line-built", []], ["line-whole", []], ["best-fit", ["line of best fit"]]]) {
+    await page.evaluate(({ events, name }) => window.start(events, name, "en-US"), { events: plotEvents[name], name });
+    const legends = [];
+    for (;;) {
+      const result = await page.evaluate(() => window.step());
+      if (result.stuck) check(false, `${name}: the lesson plays through: ${result.stuck}`);
+      if (result.done) break;
+      legends.push(...(await page.evaluate(() => document.querySelector("#board .plot-curve") ? [[...document.querySelectorAll("#board .plot-legend-item")].map((item) => item.textContent)] : [])));
+    }
+    await page.waitForTimeout(400);
+    legends.push(...(await page.evaluate(() => document.querySelector("#board .plot-curve") ? [[...document.querySelectorAll("#board .plot-legend-item")].map((item) => item.textContent)] : [])));
+    check(legends.length > 0, `${name}: the plot draws its lines`);
+    check(legends.every((items) => items.length === want.length && items.every((item, index) => item.startsWith(want[index]))), `${name}: legend items ${JSON.stringify(want)} at every step: ${JSON.stringify(legends.at(-1))}`);
+  }
   check(errors.length === 0, `page errors: ${errors.join("; ")}`);
 } finally {
   await browser.close();
@@ -396,4 +431,4 @@ if (failures.length) {
   console.error(failures.map((failure) => `FAIL ${failure}`).join("\n"));
   process.exit(1);
 }
-console.log(`data chart browser checks passed: a bar chart built up bar by bar on a fixed scale, one bar pointed at; the same data in icons of 1 and of 2 with half icons and a key; twelve monthly bars with their names apart; a quarter-inch dot plot built up with fraction labels and stacks; an outlier pulled in while the mean moves and the median stays; thirty dots with a stack of nine; a bar stopped at the top of its axis. ${saved.length} screenshots in ${shots}`);
+console.log(`data chart browser checks passed: a bar chart built up bar by bar on a fixed scale, one bar pointed at; the same data in icons of 1 and of 2 with half icons and a key; twelve monthly bars with their names apart; a quarter-inch dot plot built up with fraction labels and stacks; an outlier pulled in while the mean moves and the median stays; thirty dots with a stack of nine; a bar stopped at the top of its axis; a line graph with no legend for its pieces and a line of best fit with its own. ${saved.length} screenshots in ${shots}`);

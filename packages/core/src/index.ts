@@ -1099,12 +1099,19 @@ function validateContentFragments(content: JsonObject, path: string): string[] {
   });
 }
 
-function collectAddressableContent(content: JsonObject, path = "/content"): string[] {
+/**
+ * Part fields only one kind has: `categories` and `values` are common words, so they hold parts on the data chart alone
+ * (decision 0031), and another kind's content with such a list is read as before.
+ */
+const KIND_PART_FIELDS: Readonly<Record<string, readonly string[]>> = { [DATA_CHART_KIND]: ["categories", "values"] };
+function kindPartFields(kind: string | undefined): readonly string[] {
+  return kind !== undefined && Object.hasOwn(KIND_PART_FIELDS, kind) ? KIND_PART_FIELDS[kind]! : [];
+}
+
+function collectAddressableContent(content: JsonObject, path = "/content", kind?: string): string[] {
   const result = validateContentFragments(content, path);
-  for (const field of ["curves", "points", "guides", "regions", "elements", "edges", "polygons", "regular_polygons", "circles", "segments", "arcs", "angle_marks", "objects", "sections", "highlights", "selections", "jumps", "intervals", "fractions", "places", "categories", "values"]) {
+  for (const field of ["curves", "points", "guides", "regions", "elements", "edges", "polygons", "regular_polygons", "circles", "segments", "arcs", "angle_marks", "objects", "sections", "highlights", "selections", "jumps", "intervals", "fractions", "places", ...kindPartFields(kind)]) {
     if (!content?.[field]) continue;
-    // `categories` and `values` are common words: only a list of them holds parts (the data chart's, decision 0031).
-    if ((field === "categories" || field === "values") && !Array.isArray(content[field])) continue;
     for (const [index, item] of content[field].entries()) {
       if (item?.as) result.push(item.as);
       if (field === "objects" && item?.face_targets === true && typeof item.as === "string") {
@@ -2118,6 +2125,8 @@ function validatePlotContent(
     const curve = rawCurve;
     requireString(curve.expression, `${curvePath}/expression`);
     validateCurveInterval(curve, curvePath);
+    // A curve with `legend: false` is drawn with no legend item (decision 0031: a line graph's pieces).
+    if (curve.legend !== undefined && typeof curve.legend !== "boolean") fail("OLL_INVALID_OPERATION_PAYLOAD", `${curvePath}/legend`, "legend is true or false");
     if (curve.kind !== "implicit") {
       const expression = curve.expression.trim().replace(/^y\s*=/iu, "").trim();
       try {
@@ -2547,7 +2556,7 @@ export function validateAuthoringLesson(document: AuthoringLesson, resourceConte
               fail("OLL_REFERENCE_NOT_FOUND", `${actionPath}/source/selection`, `Selection '${action.source.selection}' is not part of this lesson's ink`);
             }
           }
-          const fragments = collectAddressableContent(action.content, `${actionPath}/content`);
+          const fragments = collectAddressableContent(action.content, `${actionPath}/content`, action.kind);
           const uniqueFragments = new Set<string>();
           for (const fragment of fragments) {
             requireAlias(fragment, `${actionPath}/content`);
@@ -2733,7 +2742,7 @@ export function validateAuthoringLesson(document: AuthoringLesson, resourceConte
           // A revision that declares addressable parts (a point added to a
           // grid) makes exactly those parts addressable from then on; one that
           // declares none keeps the card's existing parts.
-          const revisedFragments = collectAddressableContent(action.content, `${actionPath}/content`);
+          const revisedFragments = collectAddressableContent(action.content, `${actionPath}/content`, dataChartNodes.has(resolved.alias) ? DATA_CHART_KIND : undefined);
           if (revisedFragments.length) {
             const unique = new Set<string>();
             for (const fragment of revisedFragments) {
@@ -2857,9 +2866,9 @@ function stableId(host: NormalizationHost, type: string, alias: string): string 
   return `${host.lessonId}:${type}:${alias}`;
 }
 
-function normalizeAddressableContent(_host: NormalizationHost, nodeId: string, content: JsonObject): JsonObject {
+function normalizeAddressableContent(_host: NormalizationHost, nodeId: string, content: JsonObject, kind?: string): JsonObject {
   const clone = structuredClone(content);
-  for (const field of ["fragments", "curves", "points", "guides", "regions", "elements", "edges", "polygons", "regular_polygons", "circles", "segments", "arcs", "angle_marks", "objects", "sections", "highlights", "selections", "jumps", "intervals", "fractions", "places", "categories", "values"]) {
+  for (const field of ["fragments", "curves", "points", "guides", "regions", "elements", "edges", "polygons", "regular_polygons", "circles", "segments", "arcs", "angle_marks", "objects", "sections", "highlights", "selections", "jumps", "intervals", "fractions", "places", ...kindPartFields(kind)]) {
     if (!Array.isArray(clone?.[field])) continue;
     clone[field] = clone[field].map((item) => {
       if (!item?.as) return item;
@@ -2952,7 +2961,8 @@ function buildCanonicalRegistry(document: AuthoringLesson, host: NormalizationHo
           registry.set(action.as, {
             type: "node",
             id: stableId(host, "node", action.as),
-            fragments: new Set(collectAddressableContent(action.content)),
+            kind: action.kind,
+            fragments: new Set(collectAddressableContent(action.content, undefined, action.kind)),
           });
         } else if (action.do === "connect") {
           registry.set(action.as, { type: "connection", id: stableId(host, "connection", action.as), fragments: new Set() });
@@ -3025,7 +3035,7 @@ function normalizeAction(
         id: nodeId,
         kind: action.kind,
         role: action.role,
-        content: normalizeAddressableContent(host, nodeId, action.content),
+        content: normalizeAddressableContent(host, nodeId, action.content, action.kind),
         placement: normalizePlacement(registry, action.place),
         ...(action.source ? { source: structuredClone(action.source) } : {}),
         ...(host.regionId ? { region_id: host.regionId } : {}),
@@ -3120,7 +3130,7 @@ function normalizeAction(
       op: "board.revise",
       target,
       revision: {
-        content: normalizeAddressableContent(host, target.node_id!, action.content),
+        content: normalizeAddressableContent(host, target.node_id!, action.content, registry.get(splitTarget(action.target, "target").alias)?.kind),
         reason: action.reason,
       },
     };

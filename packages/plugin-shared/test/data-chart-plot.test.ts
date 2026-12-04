@@ -36,16 +36,18 @@ test("a scatter plot is points on a plot; the learner's line is a curve on two l
 });
 
 test("the line of best fit is computed by the program, and follows a value on a lesson number", () => {
-  const fixed = plotChartContent({ chart: "scatter", pairs: [[10, 27], [20, 54], [30, 80], [40, 109], [50, 135]].map(([x, y]) => ({ x: x!, y: y! })), show: ["best_fit", "slope"] }) as Record<string, any>;
+  const fixed = plotChartContent({ chart: "scatter", pairs: [[10, 27], [20, 54], [30, 80], [40, 109], [50, 135]].map(([x, y]) => ({ x: x!, y: y! })), show: ["best_fit"] }) as Record<string, any>;
   validateAuthoringLesson(lessonWith(fixed));
   const fit = fixed.curves[0].expression as string;
   assert.ok(Math.abs(value(fit, { x: 30 }) - 81) < 1e-9 && Math.abs(value(fit, { x: 40 }) - value(fit, { x: 30 }) - 27.1) < 1e-9, fit);
-  assert.equal(fixed.measurement, "secant");
-  assert.deepEqual(fixed.points.slice(0, 2).map((point: { as: string }) => point.as), ["reference-a", "reference-b"]);
+  // No slope triangle (review of #147): the still line's legend gives its equation, computed by the program.
+  assert.equal(fixed.measurement, undefined);
+  assert.equal(fixed.points.length, 5);
+  assert.equal(fixed.curves[0].label, "line of best fit（y = 2.71x − 0.3）");
   assert.equal(fixed.bindings, undefined);
 
   const numbers = [{ name: "n1", initial: 88, min: 56, max: 94 }];
-  const moving = plotChartContent({ chart: "scatter", pairs: PRACTICE.map(([x, y], index) => ({ x, y: index === 7 ? "n1" : y })), show: ["best_fit", "slope"], lesson_numbers: numbers }) as Record<string, any>;
+  const moving = plotChartContent({ chart: "scatter", pairs: PRACTICE.map(([x, y], index) => ({ x, y: index === 7 ? "n1" : y })), show: ["best_fit"], lesson_numbers: numbers }) as Record<string, any>;
   validateAuthoringLesson(lessonWith(moving, [slider("n1", 88, 56, 94)]));
   for (const last of [56, 60, 88, 94]) {
     const pairs = PRACTICE.map(([x, y], index) => [x, index === 7 ? last : y] as const);
@@ -53,8 +55,9 @@ test("the line of best fit is computed by the program, and follows a value on a 
     const slope = pairs.reduce((a, [x, y]) => a + (x - mx) * (y - my), 0) / 42;
     assert.ok(Math.abs(value(moving.curves[0].expression, { x: 6, n1: last }) - (my + slope * 1.5)) < 1e-9, `last = ${last}`);
   }
-  // The slope triangle's two marks follow the line too, and the moved point follows its number.
-  assert.deepEqual(moving.bindings.map((binding: { target: string }) => binding.target), ["reference-a.y", "reference-b.y", "p8.y"]);
+  // The moved point follows its number; the line's legend is its label, the player adds the equation at the values.
+  assert.deepEqual(moving.bindings.map((binding: { target: string }) => binding.target), ["p8.y"]);
+  assert.equal(moving.curves[0].label, "line of best fit");
   // The axis holds the whole range the slider can reach, so it never changes while it moves.
   assert.deepEqual(moving.axes.y, { min: 50, max: 100, label: "" });
   assert.equal(bestFitLine([{ x: { text: "3", initial: 3, min: 3, max: 3, bound: false }, y: { text: "1", initial: 1, min: 1, max: 1, bound: false } },
@@ -76,5 +79,22 @@ test("a line graph joins neighbours with straight pieces of one function, and is
   assert.deepEqual([three.points.length, three.curves.length], [3, 2]);
   assert.deepEqual(three.axes, all.axes, "the axes do not change as readings are added");
   assert.throws(() => plotChartContent({ chart: "line", pairs: [{ x: 2, y: 1 }, { x: 2, y: 3 }] }), /increase/u);
+  // The pieces are the data's line, not formulas: no legend item (review of #147).
+  assert.ok(all.curves.every((curve: { legend?: boolean }) => curve.legend === false));
   assert.throws(() => plotChartContent({ chart: "scatter", pairs: Array.from({ length: 17 }, (_, x) => ({ x, y: x })) }), /1 to 16/u);
+});
+
+test("review of #147: names x and y, an x on a slider under the line of best fit, and a still line from plain numbers", () => {
+  const pairs = [{ x: 1, y: 2 }, { x: 2, y: 4 }, { x: 3, y: "x" }];
+  assert.throws(() => plotChartContent({ chart: "scatter", pairs, show: ["best_fit"], lesson_numbers: [{ name: "x", initial: 5, min: 0, max: 8 }] }), /not x or y/u);
+  assert.throws(() => plotChartContent({ chart: "line", pairs: [{ x: 0, y: "y" }, { x: 1, y: 2 }], lesson_numbers: [{ name: "y", initial: 1, min: 0, max: 8 }] }), /not x or y/u);
+  // With the line of best fit every x is a plain number: a bound x could make them all equal and the line undefined.
+  assert.throws(() => plotChartContent({ chart: "scatter", pairs: [{ x: 3, y: 2 }, { x: "n1", y: 6 }], show: ["best_fit"], lesson_numbers: [{ name: "n1", initial: 5, min: 0, max: 8 }] }), /plain numbers/u);
+  // Without it an x may follow a lesson number.
+  const free = plotChartContent({ chart: "scatter", pairs: [{ x: 3, y: 2 }, { x: "n1", y: 6 }], lesson_numbers: [{ name: "n1", initial: 5, min: 0, max: 8 }] }) as Record<string, any>;
+  validateAuthoringLesson(lessonWith(free, [slider("n1", 5, 0, 8)]));
+  // A line across the plot from plain numbers is drawn still, its equation in the legend.
+  const still = plotChartContent({ chart: "scatter", pairs: PRACTICE.map(([x, y]) => ({ x, y })), show: ["tilt_line"], tilt: { slope: 3.5, height: 58 }, line_label: "直线" }) as Record<string, any>;
+  validateAuthoringLesson(lessonWith(still));
+  assert.deepEqual(still.curves, [{ as: "tilt-line", expression: "3.5*x+58", label: "直线（y = 3.5x + 58）" }]);
 });

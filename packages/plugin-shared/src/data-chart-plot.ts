@@ -1,15 +1,17 @@
 /**
  * The data chart's scatter plot and line graph (decision 0031): both are written as the existing `plot` kind, with
- * no change to it. The program computes everything the picture shows: the axis ranges, the line of best fit (which
- * follows a data value on a slider, because least squares is plain arithmetic in that value), the slope triangle,
- * and the straight pieces of a line graph (one function in pieces, as the function plot's piecewise curves).
+ * one optional curve field added to it (`legend: false`, so a line graph's pieces list no formula). The program computes
+ * everything the picture shows: the axis ranges, the line of best fit (which follows a y value on a slider, because
+ * least squares is plain arithmetic in that value) and the straight pieces of a line graph (one function in pieces, as
+ * the function plot's piecewise curves). No slope triangle (review of #147: the plot kind's secant marks read as data
+ * points and its hint names sliders a chart may not have); the line's equation is in the legend instead.
  */
 
 /** A number, or the name of a lesson number (n1) that the value follows. */
 export type ChartValue = number | string;
 export interface ChartLessonNumber { name: string; initial: number; min: number; max: number }
 export interface ChartPair { x: ChartValue; y: ChartValue; label?: string }
-export type PlotChartShow = "values" | "best_fit" | "tilt_line" | "slope";
+export type PlotChartShow = "values" | "best_fit" | "tilt_line";
 
 export interface PlotChartInput {
   chart: "scatter" | "line";
@@ -21,9 +23,9 @@ export interface PlotChartInput {
   /** How many pairs are drawn, the first ones in order (a chart built up step by step). Default: all. */
   shown?: number;
   lesson_numbers?: readonly ChartLessonNumber[];
-  /** The two lesson numbers of a line the learner tilts and lifts: y = slope * x + height. */
-  tilt?: { slope: string; height: string };
-  /** The line's name in the legend, in the lesson's language. The player adds the line's equation at the current values. */
+  /** A line across the scatter plot, y = slope * x + height: each a number, or a lesson number the learner moves. */
+  tilt?: { slope: ChartValue; height: ChartValue };
+  /** The line's name in the legend, in the lesson's language; its equation follows it. */
   line_label?: string;
 }
 
@@ -34,8 +36,6 @@ export const PLOT_CHART_IDS = {
   series: "data",
   bestFit: "best-fit",
   tiltLine: "tilt-line",
-  referenceA: "reference-a",
-  referenceB: "reference-b",
 } as const;
 
 const tidy = (value: number) => Number(value.toPrecision(12));
@@ -74,7 +74,20 @@ export function planChartAxis(low: number, high: number): { min: number; max: nu
 
 interface Resolved { text: string; initial: number; min: number; max: number; bound: boolean }
 
+/**
+ * A lesson number's name as an expression reads it. `x` and `y` are refused: in a plot's formula `x` is the plot's own
+ * variable (review of #147: a value on a number named x drew a wrong line).
+ */
+const NUMBER_NAME = /^[a-z][a-z0-9_]{0,63}$/u;
+export function checkChartNumbers(numbers: readonly ChartLessonNumber[]): void {
+  for (const number of numbers) {
+    if (!NUMBER_NAME.test(number.name) || number.name === "x" || number.name === "y") throw new Error(`a lesson number is named '${number.name}': a name is lowercase letters, digits and _, and not x or y`);
+    if (![number.initial, number.min, number.max].every(Number.isFinite) || number.min > number.max) throw new Error(`lesson number '${number.name}' has no range from min to max`);
+  }
+}
+
 function resolver(numbers: readonly ChartLessonNumber[]) {
+  checkChartNumbers(numbers);
   const byName = new Map(numbers.map((number) => [number.name, number]));
   return (value: ChartValue, where: string): Resolved => {
     if (typeof value === "number") {
@@ -136,6 +149,11 @@ export function plotChartContent(input: PlotChartInput): Record<string, unknown>
       if (index > 0 && !(pair.x.initial > all[index - 1]!.x.initial)) throw new Error(`pair ${index + 1} x: a line graph's x values increase`);
     });
   }
+  // The line of best fit divides by the spread of the x values: with an x on a slider that spread can reach 0 and the
+  // line could not be drawn (review of #147), so with it every x is a plain number; a y may follow a lesson number.
+  if (input.chart === "scatter" && show.has("best_fit") && !(show.has("tilt_line") && input.tilt)) {
+    all.forEach((pair, index) => { if (pair.x.bound) throw new Error(`pair ${index + 1} x: with the line of best fit a scatter plot's x values are plain numbers`); });
+  }
   // The axes hold every pair at every value its lesson number can take, whatever is shown yet, so they never change
   // as the chart is built up or a slider moves.
   const xAxis = planChartAxis(Math.min(...all.map((pair) => pair.x.min)), Math.max(...all.map((pair) => pair.x.max)));
@@ -150,31 +168,26 @@ export function plotChartContent(input: PlotChartInput): Record<string, unknown>
   let line: { slope: string; height: string; id: string; label?: string } | undefined;
   if (input.chart === "scatter") {
     if (show.has("tilt_line") && input.tilt) {
-      resolve(input.tilt.slope, "tilt.slope"); resolve(input.tilt.height, "tilt.height");
-      line = { slope: input.tilt.slope, height: input.tilt.height, id: PLOT_CHART_IDS.tiltLine, label: input.line_label ?? "line" };
+      const slope = resolve(input.tilt.slope, "tilt.slope"), height = resolve(input.tilt.height, "tilt.height");
+      line = { slope: slope.text, height: height.text, id: PLOT_CHART_IDS.tiltLine, label: input.line_label ?? "line" };
     } else if (show.has("best_fit")) {
       const fit = bestFitLine(drawn);
       if (fit) line = { ...fit, id: PLOT_CHART_IDS.bestFit, label: input.line_label ?? "line of best fit" };
     }
   }
-  // The slope triangle sits on the line's first two points (the plot kind's secant measurement), so they come first.
+  // A line on a lesson number shows its equation at the current values (the player adds it to the legend); a still line
+  // shows the equation the program computed.
   const lineBound = line !== undefined && /[a-z]/iu.test(`${line.slope}${line.height}`);
-  if (line && show.has("slope")) {
-    const span = xAxis.max - xAxis.min, step = niceStep(span / 6);
-    const a = tidy(Math.ceil((xAxis.min + span * 0.3) / step) * step), b = tidy(a + Math.max(step, Math.floor(span * 0.3 / step) * step));
-    const evaluate = (x: number) => evaluateLine(line!, x, input.lesson_numbers ?? []);
-    for (const [id, x] of [[PLOT_CHART_IDS.referenceA, a], [PLOT_CHART_IDS.referenceB, b]] as const) {
-      points.push({ as: id, x, y: tidy(evaluate(x)), label: "" });
-      if (lineBound) bindings.push({ target: `${id}.y`, expression: lineAt(line, x) });
-    }
-  }
   drawn.forEach((pair, index) => {
     const id = PLOT_CHART_IDS.point(index);
     points.push({ as: id, x: tidy(pair.x.initial), y: tidy(pair.y.initial), label: pair.label ?? (show.has("values") ? (input.chart === "line" ? "{y}" : "{coords}") : "") });
     if (pair.x.bound) bindings.push({ target: `${id}.x`, expression: pair.x.text });
     if (pair.y.bound) bindings.push({ target: `${id}.y`, expression: pair.y.text });
   });
-  if (line) curves.push({ as: line.id, expression: lineAt(line, "x"), ...(line.label ? { label: line.label } : {}) });
+  if (line) {
+    const label = lineBound ? line.label : `${line.label ? `${line.label}（` : ""}${lineEquation(evaluateLine(line, 1, []) - evaluateLine(line, 0, []), evaluateLine(line, 0, []))}${line.label ? "）" : ""}`;
+    curves.push({ as: line.id, expression: lineAt(line, "x"), ...(label ? { label } : {}) });
+  }
   if (input.chart === "line") {
     for (let index = 0; index + 1 < drawn.length; index += 1) {
       const from = drawn[index]!, to = drawn[index + 1]!;
@@ -182,6 +195,8 @@ export function plotChartContent(input: PlotChartInput): Record<string, unknown>
       const rise = !from.y.bound && !to.y.bound ? inside(text(to.y.initial - from.y.initial)) : `(${to.y.text}-${inside(from.y.text)})`;
       curves.push({
         as: PLOT_CHART_IDS.piece(index), series: PLOT_CHART_IDS.series, from: tidy(from.x.initial), to: tidy(to.x.initial), to_closed: index + 2 === drawn.length,
+        // The pieces are the data's own line, not a formula: no legend item (review of #147).
+        legend: false,
         expression: `${from.y.text}+${rise}*(x-${inside(from.x.text)})/${run}`,
       });
     }
@@ -191,9 +206,17 @@ export function plotChartContent(input: PlotChartInput): Record<string, unknown>
     axes: { x: { ...xAxis, label: input.x_label ?? "" }, y: { ...yAxis, label: input.y_label ?? "" } },
     curves,
     points,
-    ...(line && show.has("slope") ? { measurement: "secant" } : {}),
     ...(bindings.length ? { bindings } : {}),
   };
+}
+
+/** y = a x + b as the legend writes it, each number to two decimals at most. */
+function lineEquation(slope: number, height: number): string {
+  const round = (value: number) => { const rounded = Math.round(Number(`${Number(value.toPrecision(12))}e2`)) / 100; return Object.is(rounded, -0) ? 0 : rounded; };
+  const a = round(slope), b = round(height);
+  const slopeText = a === 0 ? "" : a === 1 ? "x" : a === -1 ? "−x" : `${String(a).replace("-", "−")}x`;
+  const heightText = b === 0 ? (slopeText ? "" : "0") : slopeText ? (b < 0 ? ` − ${String(-b)}` : ` + ${String(b)}`) : String(b).replace("-", "−");
+  return `y = ${slopeText}${heightText}`;
 }
 
 /** The line's value at x with every lesson number at its starting value (the card's static baseline). */

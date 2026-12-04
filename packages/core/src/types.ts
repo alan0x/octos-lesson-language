@@ -415,6 +415,8 @@ export interface RegistryEntry {
   id?: string;
   external?: boolean;
   fragmentIds?: Map<string, string>;
+  /** A written node's kind, for the parts only one kind has (the data chart's categories and values, decision 0031). */
+  kind?: string;
 }
 
 export interface CanonicalTarget {

@@ -246,7 +246,8 @@ export function validateDataChartContent(raw: unknown, path: string, fail: Fail)
 
 /** A number as the chart prints it: at most two decimals, no trailing zeros, a true minus sign. */
 export function formatDataChartNumber(value: number): string {
-  const rounded = Number(value.toFixed(2));
+  // Rounded half up on the number as written (2.675 is 2.68), not on its binary value (review of #147).
+  const rounded = Math.round(Number(`${Number(value.toPrecision(12))}e2`)) / 100;
   const printed = String(Object.is(rounded, -0) ? 0 : rounded);
   return printed.startsWith("-") ? `−${printed.slice(1)}` : printed;
 }
