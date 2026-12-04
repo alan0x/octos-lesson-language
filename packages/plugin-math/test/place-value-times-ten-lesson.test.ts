@@ -75,7 +75,7 @@ test("the registry entry: row taps, the row sets and the card's numbers card-lev
   assert.equal(MATH_BUILDERS.place_value_times_ten, buildPlaceValueTimesTen);
   // The compare card (0029) and a stated digit-1 times pair (0028 revision 4) moved the manifest on since; a
   // times-ten lesson needs math 0.11.0, or 0.12.1 when it asks a times pair whose digit is 1.
-  assert.equal(MATH_PLUGIN_MANIFEST.version, "0.13.0");
+  assert.equal(MATH_PLUGIN_MANIFEST.version, "0.16.0");
 });
 
 test("the complete fact: judged on each tap; done, the task's own problem at its own start unit, every row moved", () => {
@@ -117,7 +117,7 @@ test("a lesson with the card: schema, validation, normalization, execution requi
     assert.equal(practice.nodes[node.id]!.content.amount, task(lesson).start.values.amount);
   }
   // The compare card (0029) moved the player on since; a times-ten lesson still needs only player 0.19.0.
-  assert.equal(OLL_PLAYER_EXECUTION_VERSION, "0.21.0");
+  assert.equal(OLL_PLAYER_EXECUTION_VERSION, "0.24.0");
 });
 
 test("practice: its own problem of the card's shape, counted in at its own start unit, rows fresh", () => {

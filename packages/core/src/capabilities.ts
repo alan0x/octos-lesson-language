@@ -58,7 +58,8 @@ export type OllActionName = typeof OLL_ACTION_NAMES[number];
 /** Numeric fragment fields that can be driven by lesson variables. */
 export const OLL_BINDING_CAPABILITIES = {
   geometry: {
-    points: ["x", "y"],
+    // A crossing of circles carries its two radii (decision 0030 amendment 2).
+    points: ["x", "y", "first_radius", "second_radius"],
     circles: ["radius"],
     regular_polygons: ["sides", "radius", "rotation"],
     arcs: ["radius", "start_angle", "end_angle"],

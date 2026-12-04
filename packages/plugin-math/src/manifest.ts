@@ -17,8 +17,13 @@ export const MATH_PLUGIN_MANIFEST = {
   // other times-ten lessons still 0.11.0. 0.12.2: on the times-ten card ten parts put together are seen flying
   // into the one they become (owner review, 2026-11-29; 0028 revision 5); lessons' requirements are unchanged.
   // 0.13.0: the figure, the `figure` builder on the core geometry kind (decision 0030); its lessons require the
-  // player's geometry features (0.21.0), not this plugin.
-  version: "0.13.0",
+  // player's geometry features (0.21.0), not this plugin. 0.14.0: the figure's crossings, arcs through points and
+  // coordinates that follow a point (0030 amendment 1); its lessons require the player's 0.22.0 features. 0.15.0: a
+  // crossing and an arc through points that follow the parts a lesson number moves, computed by the player (0030
+  // amendment 2); such lessons require the player's 0.23.0 `geometry:constructions`. 0.16.0: a point given from another
+  // that lies on a line or a circle and keeps its distance or its angle (0030 amendment 3); one that moves requires the
+  // player's 0.24.0 `geometry:line-circle-crossing` where a line meets a circle.
+  version: "0.16.0",
   // Every subject plugin depends on the shared tools (decision 0012).
   depends: { shared: "0.1.0" },
   ollCore: ">=0.10.0",

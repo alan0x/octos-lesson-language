@@ -19,6 +19,9 @@ type State = {
 };
 
 const states = new WeakMap<HTMLElement, State>();
+// Where each label of a figure was last written, for the card and for its large view (their sizes differ): view-only
+// state too. It is cleared when the figure's frame, its parts or their names change.
+const labelSpots = new WeakMap<HTMLElement, { parts: string; card: Map<string, number>; large: Map<string, number> }>();
 
 export function disposeGeometryExplorer(parent: HTMLElement): void {
   const state = states.get(parent);
@@ -27,6 +30,7 @@ export function disposeGeometryExplorer(parent: HTMLElement): void {
   state.dialog?.close();
   state.dialog?.remove();
   states.delete(parent);
+  labelSpots.delete(parent);
 }
 
 function rangesEqual(left: CoordinateRanges, right: CoordinateRanges): boolean {
@@ -38,7 +42,7 @@ function rangesEqual(left: CoordinateRanges, right: CoordinateRanges): boolean {
 export function renderGeometryExplorer(
   parent: HTMLElement,
   node: Record<string, any>,
-  draw: (host: HTMLElement, node: Record<string, any>, width: number, height: number) => void,
+  draw: (host: HTMLElement, node: Record<string, any>, width: number, height: number, labelSpots?: Map<string, number>) => void,
 ): void {
   const axes = node.content?.axes ?? {};
   const recommended: CoordinateRanges = {
@@ -52,6 +56,8 @@ export function renderGeometryExplorer(
   let state = states.get(parent);
   if (!state || state.signature !== signature) {
     const dialog = state?.dialog;
+    // Another frame is another picture: its labels start from their usual spots.
+    labelSpots.delete(parent);
     state = { ranges: structuredClone(recommended), signature, exploring: false, dialog };
     if (storageKey) {
       try {
@@ -178,7 +184,15 @@ export function renderGeometryExplorer(
     // Zooming changes an axis's range only; its label stays.
     const content = { ...node.content, axes: { ...axes, x: { ...axes.x, ...current.ranges.x }, y: { ...axes.y, ...current.ranges.y } } };
     inheritUiLocale(host,parent);
-    draw(host, { ...node, content }, width, height);
+    // The spots belong to this figure's parts: another figure drawn in the same card (its parts or their names differ)
+    // starts from the usual spots.
+    const parts = JSON.stringify(["points", "segments", "polygons", "circles", "arcs", "angle_marks"].map((field) =>
+      (Array.isArray(node.content?.[field]) ? node.content[field] : []).map((part: Record<string, any>) => [part?.id, part?.label])));
+    let spots = labelSpots.get(parent);
+    if (!spots || spots.parts !== parts) { spots = { parts, card: new Map(), large: new Map() }; labelSpots.set(parent, spots); }
+    // A repaint queued for a card body that a newer render has replaced neither reads nor writes the spots.
+    const live = large || host.parentElement === parent;
+    draw(host, { ...node, content }, width, height, live ? (large ? spots.large : spots.card) : undefined);
     const svg = host.querySelector("svg") as SVGSVGElement | null;
     if (!svg) return;
     svg.dataset.ollBoardWheel = "capture";

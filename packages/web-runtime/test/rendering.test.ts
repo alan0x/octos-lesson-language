@@ -253,6 +253,34 @@ test("long implication chains become readable display lines", () => {
   assert.deepEqual(mathDisplayLines("x+1=2"), ["x+1=2"]);
 });
 
+test("an arrow inside an environment, braces or \\left … \\right stays in its part (the figure's paid run 2, FIG-07)", () => {
+  // The model's aligned proof: each line begins with \implies inside the environment. Cut there, each piece was left
+  // unclosed and drawn in red.
+  const proof = "\\begin{aligned} &AC = BC, \\, AD = BD, \\, CD = CD \\\\ &\\implies \\Delta ACD \\cong \\Delta BCD (SSS) \\\\ &\\implies CD \\perp AB \\text{ 且 } CD \\text{ 平分 } AB \\end{aligned}";
+  assert.deepEqual(mathDisplayLines(proof), [proof]);
+  const braced = "\\text{if } \\left( a \\Rightarrow b \\right) \\text{ and } {p \\implies q} \\text{ hold, the two statements agree}";
+  assert.deepEqual(mathDisplayLines(braced), [braced]);
+  // Arrows at the top level are still cut, around an environment that holds its own.
+  assert.deepEqual(
+    mathDisplayLines("\\begin{cases} x+y=5 \\\\ x-y=1 \\end{cases} \\implies 2x=6 \\implies x=3, \\; y=2 \\text{ for the system}"),
+    ["\\begin{cases} x+y=5 \\\\ x-y=1 \\end{cases}", "\\Rightarrow 2x=6", "\\Rightarrow x=3, \\; y=2 \\text{ for the system}"],
+  );
+  // A command that only begins like an arrow is not one.
+  assert.deepEqual(mathDisplayLines("a \\Rightarrowtail b, with a longer explanation after it to pass the length"), ["a \\Rightarrowtail b, with a longer explanation after it to pass the length"]);
+  // Review of #140: <=> is an equivalence, not an implication arrow with a stray <.
+  const equivalence = "x^2 = 4 <=> x = 2 \\text{ or } x = -2 \\text{ for every real number x here}";
+  assert.deepEqual(mathDisplayLines(equivalence), [equivalence]);
+  // Codex review of #140: an arrow in a command's optional argument stays in it; an interval's bracket is plain text.
+  const labelled = "a \\xrightarrow[p \\implies q]{a+b+c+d+e+f+g+h+i+j+k+l+m+n} b \\text{ for the labelled arrow here}";
+  assert.deepEqual(mathDisplayLines(labelled), [labelled]);
+  const spaced = "a \\xrightarrow [p \\implies q]{a+b+c+d+e+f+g+h+i+j+k+l+m+n} b \\text{ for the labelled arrow here}";
+  assert.deepEqual(mathDisplayLines(spaced), [spaced]);
+  assert.deepEqual(mathDisplayLines("x\\in[0, 1) \\implies x^2 \\in[0, 1) \\text{ since squaring keeps the order there}"),
+    ["x\\in[0, 1)", "\\Rightarrow x^2 \\in[0, 1) \\text{ since squaring keeps the order there}"]);
+  assert.deepEqual(mathDisplayLines("x \\in [0, 1) \\implies x^2 \\in [0, 1) \\text{ since squaring keeps the order there}"),
+    ["x \\in [0, 1)", "\\Rightarrow x^2 \\in [0, 1) \\text{ since squaring keeps the order there}"]);
+});
+
 test("single-line math scales down to the available card width", () => {
   assert.equal(fitMathScale(800, 600), 0.75);
   assert.equal(fitMathScale(400, 600), 1);

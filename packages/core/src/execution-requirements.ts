@@ -20,7 +20,7 @@ import { PLACE_VALUE_COMPARE_FEATURE, PLACE_VALUE_COMPARE_KIND, PLACE_VALUE_COMP
 import type { CanonicalEvent } from "./types.js";
 
 /** Executable feature versions, independent of the npm prerelease label. */
-export const OLL_PLAYER_EXECUTION_VERSION = "0.21.0";
+export const OLL_PLAYER_EXECUTION_VERSION = "0.24.0";
 export const OLL_EXECUTION_FEATURES: Readonly<Record<string, string>> = Object.freeze({
   "canonical:0.1": "0.1.0",
   ...Object.fromEntries(OLL_NODE_KINDS.map(kind => [`node:${kind}`, "0.1.0"])),
@@ -68,6 +68,16 @@ export const OLL_EXECUTION_FEATURES: Readonly<Record<string, string>> = Object.f
   "geometry:angle-marks": "0.21.0",
   "geometry:segment-lengths": "0.21.0",
   "geometry:extended-segments": "0.21.0",
+  // Decision 0030 amendment 1: a figure revised with its bindings (parts a later section adds keep moving with the
+  // sliders); an older player refuses the revision's bindings. A point's coordinates written by the player as it moves.
+  "geometry:revised-bindings": "0.22.0",
+  "geometry:point-coordinates": "0.22.0",
+  // Decision 0030 amendment 2: a crossing and an arc through points that the player computes from the figure as it
+  // stands, so they follow the parts the lesson numbers move; an older player would leave them where they started.
+  "geometry:constructions": "0.23.0",
+  // Decision 0030 amendment 3: where a line meets a circle, computed by the player (a point that keeps its distance from
+  // a moving point while it lies on a line; an angle's arm ending on a circle); an older player has no such crossing.
+  "geometry:line-circle-crossing": "0.24.0",
   // Decision 0025: a card-level field bound by its bare name (the chart's number); an older player cannot place it.
   "value-bindings:card-field": "0.16.0",
   // Decision 0023 amendment 1: a row of blanks answered in one go; an older player has no such question.
@@ -295,6 +305,13 @@ export function deriveExecutionRequirements(events: readonly CanonicalEvent[], o
       if (parts("angle_marks").length) add("geometry:angle-marks", `${path}/angle_marks`);
       if (parts("segments").some((segment) => segment.show_length === true)) add("geometry:segment-lengths", `${path}/segments`);
       if (parts("segments").some((segment) => segment.extend !== undefined)) add("geometry:extended-segments", `${path}/segments`);
+      if (parts("points").some((point) => point.show_coordinates === true)) add("geometry:point-coordinates", `${path}/points`);
+      if (parts("points").some((point) => point.crossing !== undefined) || parts("arcs").some((arc) => arc.through !== undefined)) {
+        add("geometry:constructions", path);
+      }
+      if (parts("points").some((point) => point.crossing !== null && typeof point.crossing === "object" && (point.crossing as Record<string, unknown>).line !== undefined)) {
+        add("geometry:line-circle-crossing", `${path}/points`);
+      }
     }
     if (Array.isArray(value.highlights) && value.highlights.some((highlight) => (highlight as { shown?: unknown }).shown === "when_emphasized")) add("scene3d:latent-highlights", path);
     if (Array.isArray(value.objects) && value.objects.some((object) => object.face_targets === true)) add("scene3d:face-targets", path);
@@ -387,6 +404,10 @@ export function deriveExecutionRequirements(events: readonly CanonicalEvent[], o
         if (action.revision) {
           const target = action.target?.node_id;
           content(action.revision.content, `${actionPath}/revision/content`, target === undefined ? undefined : kinds.get(target));
+          const revisedBindings = (action.revision.content as { bindings?: unknown }).bindings;
+          if (target !== undefined && kinds.get(target) === "geometry" && Array.isArray(revisedBindings) && revisedBindings.length) {
+            add("geometry:revised-bindings", `${actionPath}/revision/content/bindings`);
+          }
         }
       }
     }

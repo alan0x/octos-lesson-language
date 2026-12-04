@@ -9,6 +9,7 @@ import {
 } from "./math-expression.js";
 import { NUMERIC_ROW_LIMITS, isSimplestFraction, numericRowBlankCompletion, parseNumericAnswer } from "./numeric-answer.js";
 import { solidFaceKeys, solidFaceTarget } from "./solid-face-targets.js";
+import { clearGeometryConstructionMarks, evaluateGeometryConstructions } from "./geometry-constructions.js";
 import { NUMBER_LINE_KIND, numberLineValue, planNumberLineTicks, validateNumberLineContent, type NumberLineContent } from "../../plugin-math/src/number-line.js";
 import { FRACTION_MODEL_KIND, FRACTION_MODEL_PART_FIELDS, validateFractionModelContent } from "../../plugin-math/src/fraction-model.js";
 import {
@@ -63,6 +64,7 @@ export * from "./inline-math.js";
 export * from "./spoken-math.js";
 export * from "./execution-requirements.js";
 export * from "./opening.js";
+export * from "./geometry-constructions.js";
 
 type UnknownRecord = Record<string, unknown>;
 type Registry = Map<string, RegistryEntry>;
@@ -1505,6 +1507,13 @@ function validateGeometryContent(
   const pointAliases = new Set<string>();
   content.points.forEach((point, index: number) => {
     const pointPath = `${path}/content/points/${index}`;
+    // Checked here, not only by the schema: a revision's content is not schema-checked (review of #139, rounds 1 and 2).
+    if (point && typeof point === "object") {
+      const record = point as JsonObject;
+      if (record.show_coordinates !== undefined && record.show_coordinates !== true) fail("OLL_INVALID_OPERATION_PAYLOAD", `${pointPath}/show_coordinates`, "show_coordinates must be true");
+      if (record.label !== undefined && typeof record.label !== "string") fail("OLL_INVALID_OPERATION_PAYLOAD", `${pointPath}/label`, "A point's label is text");
+      if (record.visible !== undefined && typeof record.visible !== "boolean") fail("OLL_INVALID_OPERATION_PAYLOAD", `${pointPath}/visible`, "A point's visible is true or false");
+    }
     requireObject(point, pointPath);
     requireAlias(point.as, `${pointPath}/as`);
     pointAliases.add(point.as);
@@ -1626,6 +1635,117 @@ function validateGeometryContent(
       if (mark.label !== undefined) requireString(mark.label, `${markPath}/label`);
     });
   }
+  validateGeometryConstructions(content, path);
+}
+
+/**
+ * Decision 0030 amendment 2: a point where two lines or two circles cross, and an arc through one or two points, that the
+ * player computes from the figure as it stands, so they follow parts the lesson numbers move. A crossing reads only
+ * points written before it (they are computed in order); its own place and an arc's radius and ends are the player's,
+ * never bound. A crossing of circles carries its radii (`first_radius`, `second_radius`), which may be bound.
+ * Amendment 3: a crossing of a line (two points) and a circle (its center), with its side along the line ("forward" or
+ * "back") and, for an arm, `ray`; the circle's radius is its `first_radius`, which may be bound.
+ */
+function validateGeometryConstructions(content: JsonObject, path: string): void {
+  // Each binding is checked as an object later (validateValueBindings); here one that is not is not read (review of #140).
+  const bindings = (Array.isArray(content.bindings) ? content.bindings : []) as unknown[];
+  const asBinding = (binding: unknown): JsonObject | undefined =>
+    binding !== null && typeof binding === "object" && !Array.isArray(binding) ? binding as JsonObject : undefined;
+  const bound = new Set(bindings.flatMap((binding) => { const record = asBinding(binding); return record && typeof record.target === "string" ? [record.target] : []; }));
+  const earlier = new Set<string>();
+  // The player places a crossing, so no drag turns about one: its centre would move with the number the drag sets, and
+  // vanish where the crossing has none (review of #140, round 2).
+  const crossings = new Set(((content.points as JsonObject[]).filter((point) => point && typeof point === "object" && point.crossing !== undefined)).map((point) => point.as));
+  (content.points as JsonObject[]).forEach((point, index) => {
+    const pointPath = `${path}/content/points/${index}`;
+    const reference = (value: unknown, referencePath: string) => {
+      requireAlias(value, referencePath);
+      if (!earlier.has(value)) fail("OLL_REFERENCE_NOT_FOUND", referencePath, `A crossing reads points written before it; '${value}' is not one`);
+      return value;
+    };
+    const radii = ["first_radius", "second_radius"] as const;
+    if (point.crossing === undefined) {
+      for (const radius of radii) {
+        if (point[radius] !== undefined || bound.has(`${point.as}.${radius}`)) fail("OLL_INVALID_OPERATION_PAYLOAD", `${pointPath}/${radius}`, `${radius} belongs to a crossing of circles`);
+      }
+    } else {
+      const crossingPath = `${pointPath}/crossing`;
+      requireObject(point.crossing, crossingPath);
+      const crossing = point.crossing as JsonObject;
+      for (const key of Object.keys(crossing)) {
+        if (!["lines", "circles", "line", "circle", "side", "ray"].includes(key)) fail("OLL_INVALID_OPERATION_PAYLOAD", `${crossingPath}/${key}`, "A crossing has lines, circles and a side, or a line, a circle and a side");
+      }
+      const kinds = [crossing.lines, crossing.circles, crossing.line].filter((kind) => kind !== undefined).length;
+      if (kinds !== 1) fail("OLL_INVALID_OPERATION_PAYLOAD", crossingPath, "A crossing is of two lines, of two circles, or of a line and a circle");
+      if (crossing.line === undefined) {
+        if (crossing.circle !== undefined) fail("OLL_INVALID_OPERATION_PAYLOAD", `${crossingPath}/circle`, "A circle's center belongs to a crossing of a line and a circle");
+        if (crossing.ray !== undefined) fail("OLL_INVALID_OPERATION_PAYLOAD", `${crossingPath}/ray`, "A ray belongs to a crossing of a line and a circle");
+      }
+      if (crossing.line !== undefined) {
+        if (!Array.isArray(crossing.line) || crossing.line.length !== 2) fail("OLL_INVALID_OPERATION_PAYLOAD", `${crossingPath}/line`, "A line: two points on it");
+        const ends = crossing.line.map((end: unknown, end_index: number) => reference(end, `${crossingPath}/line/${end_index}`));
+        if (ends[0] === ends[1]) fail("OLL_INVALID_OPERATION_PAYLOAD", `${crossingPath}/line`, "A line is through two different points");
+        reference(crossing.circle, `${crossingPath}/circle`);
+        if (crossing.side !== "forward" && crossing.side !== "back") fail("OLL_INVALID_OPERATION_PAYLOAD", `${crossingPath}/side`, "forward or back: the crossing farther along the line from its first point toward its second, or the nearer one");
+        if (crossing.ray !== undefined && typeof crossing.ray !== "boolean") fail("OLL_INVALID_OPERATION_PAYLOAD", `${crossingPath}/ray`, "true or false");
+        if (!(requireFiniteNumber(point.first_radius, `${pointPath}/first_radius`) > 0)) fail("OLL_INVALID_OPERATION_PAYLOAD", `${pointPath}/first_radius`, "A radius is above 0");
+        if (point.second_radius !== undefined || bound.has(`${point.as}.second_radius`)) fail("OLL_INVALID_OPERATION_PAYLOAD", `${pointPath}/second_radius`, "A crossing of a line and a circle has one radius, its first_radius");
+        bindings.forEach((binding, bindingIndex) => {
+          const record = asBinding(binding);
+          if (record && record.target === `${point.as}.first_radius` && record.label !== undefined) {
+            fail("OLL_INVALID_BINDING", `${path}/content/bindings/${bindingIndex}/label`, "A crossing's radius is not written as its label");
+          }
+        });
+      } else if (crossing.lines !== undefined) {
+        if (!Array.isArray(crossing.lines) || crossing.lines.length !== 4) fail("OLL_INVALID_OPERATION_PAYLOAD", `${crossingPath}/lines`, "Two lines: four points, the first two on one line and the last two on the other");
+        const ends = crossing.lines.map((end: unknown, end_index: number) => reference(end, `${crossingPath}/lines/${end_index}`));
+        if (ends[0] === ends[1] || ends[2] === ends[3]) fail("OLL_INVALID_OPERATION_PAYLOAD", `${crossingPath}/lines`, "A line is through two different points");
+        if (crossing.side !== undefined) fail("OLL_INVALID_OPERATION_PAYLOAD", `${crossingPath}/side`, "A side chooses between two circles' crossings");
+        for (const radius of radii) {
+          if (point[radius] !== undefined || bound.has(`${point.as}.${radius}`)) fail("OLL_INVALID_OPERATION_PAYLOAD", `${pointPath}/${radius}`, `${radius} belongs to a crossing of circles`);
+        }
+      } else {
+        if (!Array.isArray(crossing.circles) || crossing.circles.length !== 2) fail("OLL_INVALID_OPERATION_PAYLOAD", `${crossingPath}/circles`, "Two circles: their two centers");
+        const centers = crossing.circles.map((center: unknown, center_index: number) => reference(center, `${crossingPath}/circles/${center_index}`));
+        if (centers[0] === centers[1]) fail("OLL_INVALID_OPERATION_PAYLOAD", `${crossingPath}/circles`, "Two circles with different centers");
+        if (crossing.side !== "left" && crossing.side !== "right") fail("OLL_INVALID_OPERATION_PAYLOAD", `${crossingPath}/side`, "left or right of the line from the first center to the second");
+        for (const radius of radii) {
+          if (!(requireFiniteNumber(point[radius], `${pointPath}/${radius}`) > 0)) fail("OLL_INVALID_OPERATION_PAYLOAD", `${pointPath}/${radius}`, "A radius is above 0");
+          // A binding's label writes its value as the part's label: a radius is not the point's name (review of #140).
+          bindings.forEach((binding, bindingIndex) => {
+            const record = asBinding(binding);
+            if (record && record.target === `${point.as}.${radius}` && record.label !== undefined) {
+              fail("OLL_INVALID_BINDING", `${path}/content/bindings/${bindingIndex}/label`, "A crossing's radius is not written as its label");
+            }
+          });
+        }
+      }
+      // The player puts a crossing where its parts meet: a drag would set a number the crossing then leaves (review of #140).
+      if (point.interaction !== undefined) fail("OLL_INVALID_OPERATION_PAYLOAD", `${pointPath}/interaction`, "A crossing is placed by the player and is not dragged");
+      for (const axis of ["x", "y"]) {
+        if (bound.has(`${point.as}.${axis}`)) fail("OLL_INVALID_BINDING", `${pointPath}/${axis}`, "A crossing's place is computed by the player, never bound");
+      }
+    }
+    const interaction = point.interaction as JsonObject | undefined;
+    if (interaction && typeof interaction === "object" && crossings.has(interaction.center)) {
+      fail("OLL_INVALID_OPERATION_PAYLOAD", `${pointPath}/interaction/center`, "A drag does not turn about a crossing: the player places it");
+    }
+    earlier.add(point.as as string);
+  });
+  ((Array.isArray(content.arcs) ? content.arcs : []) as JsonObject[]).forEach((arc, index) => {
+    if (arc.through === undefined) return;
+    const throughPath = `${path}/content/arcs/${index}/through`;
+    if (!Array.isArray(arc.through) || arc.through.length < 1 || arc.through.length > 2) fail("OLL_INVALID_OPERATION_PAYLOAD", throughPath, "One or two points the arc passes through");
+    arc.through.forEach((point: unknown, point_index: number) => {
+      requireAlias(point, `${throughPath}/${point_index}`);
+      if (!earlier.has(point)) fail("OLL_REFERENCE_NOT_FOUND", `${throughPath}/${point_index}`, `Geometry point '${point}' is not defined`);
+      if (point === arc.center) fail("OLL_INVALID_OPERATION_PAYLOAD", `${throughPath}/${point_index}`, "A point the arc passes through is not its center");
+    });
+    if (arc.through.length === 2 && arc.through[0] === arc.through[1]) fail("OLL_INVALID_OPERATION_PAYLOAD", throughPath, "Two different points");
+    for (const field of ["radius", "start_angle", "end_angle"]) {
+      if (bound.has(`${arc.as}.${field}`)) fail("OLL_INVALID_BINDING", `${path}/content/arcs/${index}/${field}`, "An arc through points has its radius and ends computed by the player, never bound");
+    }
+  });
 }
 
 /** Decision 0030: what a geometry card draws behind its figure; absent is the numbered coordinate plane. */
@@ -2143,9 +2263,8 @@ function validateActionPayload(action: AuthoringAction, path: string): void {
   } else if (action.do === "revise") {
     requireString(action.target, `${path}/target`);
     requireObject(action.content, `${path}/content`);
-    if (action.content.bindings !== undefined) {
-      fail("OLL_INVALID_BINDING", `${path}/content/bindings`, "Authoring bindings must be declared when a geometry or plot node is created");
-    }
+    // A revised geometry card may carry bindings (decision 0030 amendment 1); every other kind's are refused where the
+    // target's kind is known.
     requireString(action.reason, `${path}/reason`);
   } else if (action.do === "emphasize") {
     requireString(action.target, `${path}/target`);
@@ -2277,6 +2396,18 @@ export function validateAuthoringLesson(document: AuthoringLesson, resourceConte
   // Number lines of this lesson, so a revision is checked by the same rules (decision 0013).
   const numberLineNodes = new Set<string>();
   const fractionModelNodes = new Set<string>();
+  // Geometry cards as written, so a revision is checked as the card it replaces (decision 0030 amendment 1).
+  const geometryWrites = new Map<string, WriteAction>();
+  /** A geometry point the learner turns by drag makes its variable's "geometry_point" control available. */
+  const registerGeometryPointControls = (action: WriteAction) => {
+    for (const point of Array.isArray(action.content.points) ? action.content.points : []) {
+      const interaction = point?.interaction;
+      if (interaction?.kind !== "angle_control" || typeof interaction.variable !== "string") continue;
+      const controls = availableStudentControls.get(interaction.variable) ?? new Set<string>();
+      controls.add("geometry_point");
+      availableStudentControls.set(interaction.variable, controls);
+    }
+  };
   /** Cards the learner (or a demonstration) taps, by alias, each with its kind and content as written. */
   const tapCards = new Map<string, LessonTapCard>();
   /** Cards shown by a demonstration field, wherever written, so a beat before the card is checked too. */
@@ -2462,14 +2593,9 @@ export function validateAuthoringLesson(document: AuthoringLesson, resourceConte
               zoom: camera.zoom as number,
             });
           }
-          if (action.kind === "geometry" && Array.isArray(action.content.points)) {
-            for (const point of action.content.points) {
-              const interaction = point?.interaction;
-              if (interaction?.kind !== "angle_control" || typeof interaction.variable !== "string") continue;
-              const controls = availableStudentControls.get(interaction.variable) ?? new Set<string>();
-              controls.add("geometry_point");
-              availableStudentControls.set(interaction.variable, controls);
-            }
+          if (action.kind === "geometry") {
+            geometryWrites.set(action.as, action);
+            registerGeometryPointControls(action);
           }
           validateValueBindings(action, actionPath, lessonVariables);
           if (tapCard?.demonstration) requirePlainCardBindings(tapCard, action.content, actionPath);
@@ -2556,6 +2682,17 @@ export function validateAuthoringLesson(document: AuthoringLesson, resourceConte
             fail("OLL_INVALID_REFERENCE", `${actionPath}/target`, "External board references are read-only");
           }
           requireVisible(action.target, `${actionPath}/target`);
+          const geometryWrite = geometryWrites.get(resolved.alias);
+          if (geometryWrite) {
+            // Decision 0030 amendment 1: a figure revised by a later section (parts added as the narration reaches them)
+            // carries its bindings, checked as when it was written, so its sliders keep driving every part.
+            const revised = { ...geometryWrite, content: action.content } as WriteAction;
+            validateGeometryContent(revised, actionPath, lessonVariables);
+            registerGeometryPointControls(revised);
+            validateValueBindings(revised, actionPath, lessonVariables);
+          } else if (action.content.bindings !== undefined) {
+            fail("OLL_INVALID_BINDING", `${actionPath}/content/bindings`, "Authoring bindings must be declared when a plot or other card is created; only a geometry card is revised with its bindings");
+          }
           if (inkNodes.has(resolved.alias)) {
             // Erasing and rewriting shows a newer snapshot of the same ink.
             validateInkResource({ do: "write", as: resolved.alias, kind: "ink", role: "ink", content: action.content, place: { relation: inkNodes.get(resolved.alias)! } } as WriteAction, actionPath, resourceContext);
@@ -2727,6 +2864,16 @@ function normalizeAddressableContent(_host: NormalizationHost, nodeId: string, c
       }
       if (field === "arcs") {
         normalized.center = `${nodeId}:fragment:${item.center}`;
+        if (Array.isArray(item.through)) normalized.through = item.through.map((point: string) => `${nodeId}:fragment:${point}`);
+      }
+      // Decision 0030 amendments 2 and 3: a crossing's points, by their fragment ids.
+      if (field === "points" && item.crossing && typeof item.crossing === "object") {
+        const crossing = structuredClone(item.crossing);
+        for (const key of ["lines", "circles", "line"]) {
+          if (Array.isArray(crossing[key])) crossing[key] = crossing[key].map((point: string) => `${nodeId}:fragment:${point}`);
+        }
+        if (typeof crossing.circle === "string") crossing.circle = `${nodeId}:fragment:${crossing.circle}`;
+        normalized.crossing = crossing;
       }
       if (field === "angle_marks") {
         for (const reference of ["at", "from", "to"]) normalized[reference] = `${nodeId}:fragment:${item[reference]}`;
@@ -3169,8 +3316,22 @@ export function evaluateContentBindings(content: JsonObject, variables: Record<s
   for (const binding of Array.isArray(evaluated.bindings) ? evaluated.bindings : []) {
     if (binding.hide_when_undefined === true) delete bindingTarget(evaluated, binding.target).record.binding_undefined;
   }
+  clearGeometryConstructionMarks(evaluated);
   for (const binding of Array.isArray(evaluated.bindings) ? evaluated.bindings : []) {
     const { record, property } = bindingTarget(evaluated, binding.target);
+    // A crossing's radius with no value here (5/abs(n1-1) at 1) leaves the crossing with no place, hidden as two circles
+    // apart are, instead of failing the slider's move (Codex review of #140).
+    // A formula that cannot be read still fails, as any binding's does (confirmation of the Codex review).
+    if (property === "first_radius" || property === "second_radius") {
+      let evaluate: ReturnType<typeof compileMathExpression>;
+      try { evaluate = compileMathExpression(binding.expression, Object.keys(variables)); } catch (error) {
+        fail("OLL_BINDING_EVALUATION_FAILED", "content.bindings.expression", error instanceof Error ? error.message : "binding evaluation failed");
+      }
+      const value = evaluate(variables);
+      if (!Number.isFinite(value) || value <= 0) record.binding_undefined = true;
+      else record[property] = value;
+      continue;
+    }
     if (binding.hide_when_undefined === true) {
       // A point with no defined position (e.g. the intersection of two
       // parallel lines) is hidden instead of failing the lesson.
@@ -3197,6 +3358,7 @@ export function evaluateContentBindings(content: JsonObject, variables: Record<s
       fail("OLL_BINDING_EVALUATION_FAILED", "content.bindings.expression", message);
     }
   }
+  evaluateGeometryConstructions(evaluated);
   return evaluated;
 }
 

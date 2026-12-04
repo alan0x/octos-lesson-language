@@ -651,13 +651,13 @@ Authoring `target` 使用同一节点内的 `fragmentAlias.property`。Normalize
 
 | 节点 | fragment | 数值属性 |
 | --- | --- | --- |
-| Geometry | point | `x`, `y` |
+| Geometry | point | `x`, `y`；交点的 `first_radius`、`second_radius`（修订 2） |
 | Geometry | circle | `radius` |
 | Geometry | arc | `radius`, `start_angle`, `end_angle` |
 | Plot | point | `x`, `y` |
 | Plot | guide | `value` |
 
-Reducer 在创建节点时用当前变量值计算全部 binding。当前 Authoring Profile 不允许 `revise` 新增或替换 binding；需要不同关系时应创建新的 Geometry/Plot 节点，直到修订合同被单独定义。变量更新必须从同一份变量映射重新计算所有含 binding 的节点；不得只更新当前可见节点。视觉插值不进入 Semantic BoardState。
+Reducer 在创建节点时用当前变量值计算全部 binding。`revise` 一般不新增或替换 binding；例外是 geometry 节点（决定 0030 修订 1，播放器 0.22.0，能力 `geometry:revised-bindings`）：修订带着整张图的 binding，按写入时一样检查，后面的节加上部件时滑杆仍带动每个部件。Plot 等其他节点需要不同关系时应创建新节点。变量更新必须从同一份变量映射重新计算所有含 binding 的节点；不得只更新当前可见节点。视觉插值不进入 Semantic BoardState。
 
 #### 学生直接拖动几何点
 
@@ -687,6 +687,21 @@ Reducer 在创建节点时用当前变量值计算全部 binding。当前 Author
 - 线段的 `extend`：`ray` 从 `from` 经过 `to` 一直画到图的边，`line` 两头都画到边。射线和直线不能 `show_length`。能力 `geometry:extended-segments`。
 
 图上写出的长度和角度都由播放器从图形本身算出，作者不写数值。
+
+**修订 1（决定 0030 修订 1，播放器 0.22.0）。**
+
+- 点的 `show_coordinates: true`：播放器按点现在的位置在名字后写出坐标（一位小数，负号用 −，如 A′(−1, 1)）。能力 `geometry:point-coordinates`。
+- geometry 卡片的 `revise` 可以带 binding（见上）：修订换上整张图，连同它的 binding。能力 `geometry:revised-bindings`。修订里的部件名按位置给出，所以修订只在后面加部件，不在中间插入，已有的名字才指向原来的部件。作者重建一张白纸图来修订时，要把板上这张图的坐标范围交给构建器（`keep_axes`），已有的部件才不移动；新的部件需要地方时，那一边按原来的留白往外扩。
+
+**修订 2（决定 0030 修订 2，播放器 0.23.0）。** 作图跟着滑杆动。能力 `geometry:constructions`。
+
+- 点的 `crossing`：`{lines: [a, b, c, d]}` 是过 a、b 的直线和过 c、d 的直线的交点；`{circles: [a, b], side}` 是以 a、b 为圆心、半径为这个点的 `first_radius`、`second_radius` 的两个圆的交点，`side` 是 `left` 或 `right`（从第一个圆心看第二个圆心，`left` 是逆时针一侧）。`crossing` 只读它前面写的点。两个半径可以绑定；交点自己的 `x`、`y` 不能绑定。
+- 弧的 `through`：弧经过的一两个点。半径是到第一个点的距离，弧从一个点走短的那边到另一个点，两头各多 12°（只有一个点时两边各 25°）。半径和两端不能绑定。构建器在课的数会让两个点相隔半圈时拒绝这样的弧（短的那边会突然换到圆心另一侧）。
+- 每次变量更新，Reducer 在算完 binding 之后，按点的顺序算交点，再算经过点的弧（`evaluateGeometryConstructions`）。两条直线平行、两个圆不相交，或交点读的点没有位置时，交点没有位置（`binding_undefined: true`），经过它的弧也一样；播放器不画它们，也不画经过它们的线段、多边形、角和弧，直到变量让它们回来。别的点因 binding 没有值时仍只隐藏点本身，和以前一样。交点不能拖动（不写 `interaction`），也不能做别的点拖动时的转动中心；它的半径 binding 不写 `label`。
+
+**修订 3（决定 0030 修订 3，播放器 0.24.0）。** 直线和圆的交点。能力 `geometry:line-circle-crossing`。
+
+- 点的 `crossing` 也可以是 `{line: [a, b], circle: c, side, ray?}`：过 a、b 的直线和以 c 为圆心、半径为这个点的 `first_radius` 的圆的交点（半径可以绑定，不写 `second_radius`）。`side` 是 `forward`（沿直线从 a 往 b 更远的交点）或 `back`（更近的）；直线和圆相切时只有一个交点。`ray: true` 时是从 a 出发、经过 b 的射线上、在 a 前面的第一个交点（不读 `side`；a 在圆外时是近的那个），没有时没有位置；离 a 不到图形大小的 1e-6 的交点算在 a 上，没有位置。直线和圆不相交时也没有位置，按修订 2 的规则隐藏。
 
 ### 9.2 `board.revise`
 

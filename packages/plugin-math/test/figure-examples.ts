@@ -184,6 +184,153 @@ export const FIGURE_CHECK_CASES: FigureExample[] = [
       circles: [{ center: "O", radius: 0.8, appears: { number: "n1", from: 1 } }],
     },
   },
+  // Amendment 2: constructions the player computes as the parts they read move.
+  {
+    id: "check-turning-crossings", labels: { n1: "turn" }, language: "en-US", kind: "check: crossings that move (amendment 2)",
+    prompt: "(Browser check only.) A line turning about M crosses two parallels at P and Q; the angles at P and Q stay equal; turned flat it meets neither.",
+    moves: "The line turns; P and Q follow it.",
+    steps: [{ n1: 120 }, { n1: 0 }, { n1: 70 }],
+    figure: {
+      title: "Turning line", frame: "plain",
+      numbers: [{ name: "n1", initial: 50, min: 0, max: 150 }],
+      points: [
+        { name: "A", x: -4, y: 1 }, { name: "B", x: 4, y: 1 }, { name: "C", x: -4, y: -1 }, { name: "D", x: 4, y: -1 },
+        { name: "M", x: 0, y: 0, hidden: true }, { name: "T", from: "M", distance: 3, angle: "n1", hidden: true },
+        { name: "P", crossing: { lines: [["A", "B"], ["M", "T"]] } }, { name: "Q", crossing: { lines: [["C", "D"], ["M", "T"]] } },
+      ],
+      segments: [{ from: "A", to: "B", kind: "line" }, { from: "C", to: "D", kind: "line" }, { from: "Q", to: "P", kind: "line" }],
+      angles: [{ at: "P", from: "B", to: "T", show: "size" }, { at: "Q", from: "D", to: "P", show: "size" }],
+    },
+  },
+  {
+    id: "check-compass-opening", labels: { n1: "opening" }, language: "en-US", kind: "check: a compass whose opening is a slider (amendment 2)",
+    prompt: "(Browser check only.) Arcs about A and B of the same radius cross at C and D; under half of AB they do not meet.",
+    moves: "The compass opens and closes; C and D follow it.",
+    steps: [{ n1: 5 }, { n1: 2 }, { n1: 4 }],
+    figure: {
+      title: "Compass", frame: "plain",
+      numbers: [{ name: "n1", initial: 4, min: 2, max: 5 }],
+      points: [
+        { name: "A", x: -3, y: 0 }, { name: "B", x: 3, y: 0 },
+        { name: "C", crossing: { circles: [{ center: "A", radius: "n1" }, { center: "B", radius: "n1" }], side: "left" } },
+        { name: "D", crossing: { circles: [{ center: "A", radius: "n1" }, { center: "B", radius: "n1" }], side: "right" } },
+      ],
+      arcs: [{ center: "A", radius: "n1", from: -70, to: 70 }, { center: "B", radius: "n1", from: 110, to: 250 }],
+      segments: [{ from: "A", to: "B" }, { from: "A", to: "C", show_length: true }, { from: "B", to: "C", show_length: true }, { from: "C", to: "D", kind: "line", dashed: true }],
+    },
+  },
+  {
+    id: "check-arc-through-moving", labels: { n1: "half the central angle" }, language: "en-US", kind: "check: an arc through a moving point (amendment 2)",
+    prompt: "(Browser check only.) An arc about O through A and B, where B turns round the circle: the arc follows B.",
+    moves: "B turns; the arc from A to B follows it.",
+    steps: [{ n1: 70 }, { n1: 20 }],
+    figure: {
+      title: "Arc through B", frame: "plain",
+      numbers: [{ name: "n1", initial: 40, min: 10, max: 80 }],
+      points: [{ name: "O", x: 0, y: 0 }, { name: "A", x: 4, y: 0 }, { name: "B", from: "O", distance: 4, angle: "2*n1" }],
+      segments: [{ from: "O", to: "A" }, { from: "O", to: "B" }],
+      arcs: [{ center: "O", through: ["A", "B"] }],
+    },
+  },
+  // Amendment 3: a point says where it lies and keeps its length or its angle; the player follows it.
+  {
+    id: "check-ladder-keeps-length", labels: { n1: "foot from the wall" }, language: "en-US", kind: "check: a point that keeps its length on a line (amendment 3)",
+    prompt: "(Browser check only.) A 5 m ladder whose foot slides along the ground; its top stays on the wall.",
+    moves: "The foot slides; the top slides down the wall and the ladder stays 5.",
+    steps: [{ n1: 4.5 }, { n1: 1 }],
+    figure: {
+      title: "Ladder", frame: "plain",
+      numbers: [{ name: "n1", initial: 3, min: 1, max: 4.5 }],
+      points: [
+        { name: "O", x: 0, y: 0 }, { name: "W", x: 0, y: 6, hidden: true }, { name: "A", x: "n1", y: 0 },
+        { name: "B", from: "A", distance: 5, on_line: ["O", "W"] },
+      ],
+      segments: [{ from: "O", to: "W" }, { from: "O", to: "A" }, { from: "A", to: "B", show_length: true }],
+    },
+  },
+  {
+    id: "check-inscribed-on-circle", labels: { n1: "∠BAP" }, language: "en-US", kind: "check: an angle whose arm ends on a circle (amendment 3)",
+    prompt: "(Browser check only.) ∠BAP is the slider; P is where its arm meets the circle, so the angle shown is the slider's.",
+    moves: "The angle opens; P moves round the circle.",
+    steps: [{ n1: 55 }, { n1: 70 }, { n1: 20 }],
+    figure: {
+      title: "Inscribed angle", frame: "plain",
+      numbers: [{ name: "n1", initial: 35, min: 5, max: 80 }],
+      points: [
+        { name: "O", x: 0, y: 0 }, { name: "A", x: -4, y: 0 }, { name: "B", x: 2, y: 3.464101615 },
+        { name: "P", from: "A", angle: "n1", angle_from: "B", on_circle: "O" },
+      ],
+      circles: [{ center: "O", radius: 4 }],
+      segments: [{ from: "A", to: "B" }, { from: "A", to: "P" }],
+      angles: [{ at: "A", from: "B", to: "P", show: "size" }],
+    },
+  },
+  // Labels that would be written on one another: each angle's size beside its corner's name, a name on the middle of a
+  // diameter where the centre's name is, and two points at one place.
+  {
+    id: "check-label-places", labels: { n1: "∠BOP" }, language: "en-US", kind: "check: labels keep clear of one another",
+    prompt: "(Browser check only.) The angle at the centre and the angle at A on the circle, each with its size; the diameter is named where O is; Q is where B is.",
+    moves: "P moves round the circle; the labels stay readable.",
+    steps: [{ n1: 100 }, { n1: 150 }, { n1: 30 }],
+    figure: {
+      title: "Label places", frame: "plain",
+      numbers: [{ name: "n1", initial: 60, min: 20, max: 160 }],
+      points: [
+        { name: "O", x: 0, y: 0 }, { name: "A", x: -4, y: 0 }, { name: "B", x: 4, y: 0 }, { name: "Q", x: 4, y: 0 },
+        { name: "P", from: "O", distance: 4, angle: "n1" },
+      ],
+      circles: [{ center: "O", radius: 4 }],
+      segments: [{ from: "A", to: "B", label: "Diameter AB" }, { from: "A", to: "P" }, { from: "O", to: "P" }],
+      angles: [{ at: "A", from: "B", to: "P", label: "Inscribed angle", show: "size" }, { at: "O", from: "B", to: "P", label: "Central angle", show: "size" }],
+    },
+  },
+  // A point's name keeps off the axes: a point a little left of the y-axis and its mirror image, each with its
+  // coordinates. At its usual spot (above right) A's name would be written across the y-axis.
+  {
+    id: "check-names-off-axes", labels: { n1: "x of A" }, language: "en-US", kind: "check: a point's name keeps off the axes",
+    prompt: "(Browser check only.) A point close to the y-axis and its mirror image in it, each with its coordinates.",
+    moves: "A moves across the y-axis; no axis runs through a name.",
+    steps: [{ n1: -1 }, { n1: 1 }, { n1: 6 }],
+    figure: {
+      title: "Names off the axes", frame: "coordinates", x: { min: -10, max: 10 }, y: { min: -10, max: 10 },
+      numbers: [{ name: "n1", initial: -3, min: -8, max: 8 }],
+      points: [{ name: "A", x: "n1", y: 2, show_coordinates: true }, { name: "A′", x: "-n1", y: 2, show_coordinates: true }],
+      segments: [{ from: "A", to: "A′" }],
+    },
+  },
+  // Three names in a row beside the y-axis (review of OLL #146): moving the first off the axis must not push the
+  // other two onto each other. A name moves only to a spot that covers nothing, and the others stay where they were.
+  {
+    id: "check-names-crowded-at-axis", labels: { n1: "step" }, language: "en-US", kind: "check: a name moves off an axis only onto a clear spot",
+    prompt: "(Browser check only.) Three points in a row a little left of the y-axis, each with its coordinates.",
+    moves: "Nothing moves; no name is written on another.",
+    steps: [{ n1: 1 }],
+    figure: {
+      title: "Names in a row at an axis", frame: "coordinates", x: { min: -10, max: 10 }, y: { min: -10, max: 10 },
+      numbers: [{ name: "n1", initial: 0, min: 0, max: 1 }],
+      points: [
+        { name: "Point A", x: -3.2, y: 7.1, show_coordinates: true }, { name: "Point B", x: -3.95, y: 7.1, show_coordinates: true },
+        { name: "Point C", x: -5, y: 7.35, show_coordinates: true },
+      ],
+    },
+  },
+  // A right angle at the plot's right edge (review of OLL #146): the square is cut off there, and the part of it that
+  // is not drawn does not move the corner's name.
+  {
+    id: "check-square-at-edge", labels: { n1: "step" }, language: "en-US", kind: "check: only the drawn part of a right-angle square moves a name",
+    prompt: "(Browser check only.) A right angle whose corner is at the right edge of the picture.",
+    moves: "Nothing moves; the corner's name stays above right.",
+    steps: [{ n1: 1 }],
+    figure: {
+      title: "A right angle at the edge", frame: "coordinates", x: { min: -10, max: 10 }, y: { min: -10, max: 10 },
+      numbers: [{ name: "n1", initial: 0, min: 0, max: 1 }],
+      points: [
+        { name: "A", x: 9.9, y: 1 }, { name: "B", x: 10, y: 1, hidden: true }, { name: "C", x: 9.9, y: 2, hidden: true },
+        { name: "D", x: -6, y: -6 }, { name: "E", x: -2, y: -6, hidden: true }, { name: "F", x: -6, y: -2, hidden: true },
+      ],
+      angles: [{ at: "A", from: "B", to: "C", show: "mark" }, { at: "D", from: "E", to: "F", show: "mark" }],
+    },
+  },
 ];
 
 export const figurePlace = { relation: "new_region" } as const;
