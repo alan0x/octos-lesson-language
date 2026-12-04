@@ -384,6 +384,7 @@ import { buildPlaceValueTrade } from "./place-value-trade-builder.js";
 import { buildMakeTen } from "./make-ten-builder.js";
 import { buildPlaceValueTimesTen } from "./place-value-times-ten-builder.js";
 import { buildPlaceValueCompare } from "./place-value-compare-builder.js";
+import { buildFourierDrawing } from "./fourier-drawing-builder.js";
 export { buildNumberLine, type BuilderValue, type BuiltNumberLine, type DrivenValue, type NumberLineInput } from "./number-line-builder.js";
 export * from "./number-line.js";
 export * from "./number-line-form.js";
@@ -450,4 +451,5 @@ export const MATH_BUILDERS = {
   solid_3d: buildSolid,
   unit_circle_projection: buildUnitCircle,
   circle_polygon_bounds: buildCirclePolygons,
+  fourier_drawing: buildFourierDrawing,
 } as const;

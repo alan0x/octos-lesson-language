@@ -100,7 +100,8 @@ function prefersReducedMotion(): boolean {
 
 /** Renders the card into `parent`. The card keeps its own state and animation until it leaves the page. */
 export function renderFourierDrawing(parent: HTMLElement, _content: unknown, context: FourierDrawingViewContext = {}): HTMLElement {
-  const root = html("div", "fourier-drawing");
+  // The wheel still zooms the board over the card: nothing in the card uses it.
+  const root = html("div", "fourier-drawing", { "data-oll-board-wheel": "pass" });
   const title = html("h3", "fourier-drawing-title");
   const howTo = html("p", "fourier-drawing-how-to");
   const stage = html("div", "fourier-drawing-stage");
@@ -112,7 +113,8 @@ export function renderFourierDrawing(parent: HTMLElement, _content: unknown, con
   const message = html("p", "fourier-drawing-message", { "aria-live": "polite" });
   stage.append(canvas, message);
 
-  const controls = html("div", "fourier-drawing-controls");
+  // The controls row is the card's own input too: a press on a label or between buttons never pans the board.
+  const controls = html("div", "fourier-drawing-controls", { "data-oll-board-input": "ignore", "data-oll-ink-input": "ignore" });
   const another = html("button", "fourier-drawing-another", { type: "button" });
   const clear = html("button", "fourier-drawing-clear", { type: "button" });
   const playButton = html("button", "fourier-drawing-play", { type: "button" });
@@ -283,7 +285,9 @@ export function renderFourierDrawing(parent: HTMLElement, _content: unknown, con
   const finishDrawing = () => {
     state.finishTimer = undefined;
     const joined = joinStrokes(state.strokes);
-    const series = joined.length >= 3 && closedPathLength(joined) >= FOURIER_DRAWING_MIN_LENGTH ? drawingSeries(state.strokes) : undefined;
+    // Long enough by the line drawn: the closing jump back to the start is not counted.
+    const drawn = closedPathLength(joined) - (joined.length ? Math.hypot(joined[0]!.x - joined[joined.length - 1]!.x, joined[0]!.y - joined[joined.length - 1]!.y) : 0);
+    const series = joined.length >= 3 && drawn >= FOURIER_DRAWING_MIN_LENGTH ? drawingSeries(state.strokes) : undefined;
     if (!series) {
       state.strokes = [];
       state.series = undefined;
@@ -303,16 +307,25 @@ export function renderFourierDrawing(parent: HTMLElement, _content: unknown, con
   };
 
   const toPoint = (event: PointerEvent): FourierDrawingPoint => {
+    // The drawing fills the canvas's inner box: its border is left out, at the scale the board shows the card.
     const box = canvas.getBoundingClientRect();
+    const scaleX = canvas.offsetWidth ? box.width / canvas.offsetWidth : 1;
+    const scaleY = canvas.offsetHeight ? box.height / canvas.offsetHeight : 1;
+    const left = box.left + canvas.clientLeft * scaleX, top = box.top + canvas.clientTop * scaleY;
+    const width = (canvas.clientWidth * scaleX) || box.width || 1, height = (canvas.clientHeight * scaleY) || box.height || 1;
     return {
-      x: Math.min(FOURIER_DRAWING_WIDTH, Math.max(0, ((event.clientX - box.left) * FOURIER_DRAWING_WIDTH) / (box.width || 1))),
-      y: Math.min(FOURIER_DRAWING_HEIGHT, Math.max(0, ((event.clientY - box.top) * FOURIER_DRAWING_HEIGHT) / (box.height || 1))),
+      x: Math.min(FOURIER_DRAWING_WIDTH, Math.max(0, ((event.clientX - left) * FOURIER_DRAWING_WIDTH) / width)),
+      y: Math.min(FOURIER_DRAWING_HEIGHT, Math.max(0, ((event.clientY - top) * FOURIER_DRAWING_HEIGHT) / height)),
     };
   };
 
+  // One pointer draws at a time: while a stroke is open, a second finger or a palm is left out.
+  let drawingPointer: number | undefined;
   canvas.addEventListener("pointerdown", (event) => {
     if (event.button !== 0) return;
     event.preventDefault();
+    if (state.stroke) return;
+    drawingPointer = event.pointerId;
     try { canvas.setPointerCapture(event.pointerId); } catch { /* A synthetic event has no pointer to capture. */ }
     if (state.finishTimer) { clearTimeout(state.finishTimer); state.finishTimer = undefined; }
     // A stroke after the picture was drawn with circles starts a new picture; a stroke soon after another adds to it.
@@ -324,21 +337,23 @@ export function renderFourierDrawing(parent: HTMLElement, _content: unknown, con
     paint();
   });
   canvas.addEventListener("pointermove", (event) => {
-    if (!state.stroke) return;
+    if (!state.stroke || event.pointerId !== drawingPointer) return;
     const point = toPoint(event);
     const last = state.stroke[state.stroke.length - 1]!;
     if (Math.hypot(point.x - last.x, point.y - last.y) < 1.5) return;
     state.stroke.push(point);
     paint();
   });
-  const endStroke = () => {
-    if (!state.stroke) return;
+  const endStroke = (event: PointerEvent) => {
+    if (!state.stroke || event.pointerId !== drawingPointer) return;
     state.strokes.push(state.stroke);
     state.stroke = undefined;
+    drawingPointer = undefined;
     state.finishTimer = setTimeout(finishDrawing, FOURIER_DRAWING_STROKE_PAUSE_MS);
   };
   canvas.addEventListener("pointerup", endStroke);
   canvas.addEventListener("pointercancel", endStroke);
+  canvas.addEventListener("lostpointercapture", endStroke);
 
   another.addEventListener("click", () => showExample(state.mode === "example" ? state.example + 1 : state.example));
   clear.addEventListener("click", () => {
@@ -346,6 +361,7 @@ export function renderFourierDrawing(parent: HTMLElement, _content: unknown, con
     state.mode = "drawing";
     state.strokes = [];
     state.stroke = undefined;
+    drawingPointer = undefined;
     state.series = undefined;
     state.message = "drawHere";
     writeWords();
@@ -377,11 +393,17 @@ export function renderFourierDrawing(parent: HTMLElement, _content: unknown, con
     frameRequested = true;
     requestAnimationFrame(tick);
   };
+  // A card that joins the page late (after its first 120 frames) starts moving when it comes into view.
+  const watcher = typeof IntersectionObserver === "function"
+    ? new IntersectionObserver((entries) => { if (entries.some((entry) => entry.isIntersecting)) requestFrame(); })
+    : undefined;
+  watcher?.observe(root);
   const tick = (now: number) => {
     frameRequested = false;
     // The card stops for good once the board has removed it (it may join the page a frame after it is drawn).
     if (root.isConnected) everConnected = true;
-    else if (everConnected || ++framesOffPage > 120) return;
+    else if (everConnected) { watcher?.disconnect(); return; }
+    else if (++framesOffPage > 120) return;
     if (!state.playing) return;
     if (state.series && state.mode !== "drawing") {
       const elapsed = state.last === undefined ? 0 : Math.min(100, now - state.last);

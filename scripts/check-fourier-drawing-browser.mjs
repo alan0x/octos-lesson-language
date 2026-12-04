@@ -5,6 +5,7 @@
 // - drawing in the card with the mouse never pans the board;
 // - a drawing of two strokes is redrawn: "Your drawing", 30 circles, the three largest listed;
 // - with every circle, the redrawn curve lies on the drawn line (sampled pixels along the drawing);
+// - one pointer draws at a time; a short flick is too short by the line drawn; the wheel over the card zooms the board;
 // - a tap is too short and is asked to try again; "another example" steps to the heart;
 // - no page error. A screenshot of each state is saved in dist/fourier-drawing-check/ (OLL_FOURIER_SCREENSHOTS
 //   names another folder).
@@ -144,6 +145,37 @@ try {
   await page.click(`${en} .fourier-drawing-clear`);
   await page.$eval(`${en} .fourier-drawing-range`, (range) => { range.value = "5"; range.dispatchEvent(new Event("input", { bubbles: true })); });
   check(await page.$eval(`${en} .fourier-drawing-count`, (node) => node.textContent) === "6", "after clear the slider shows its stop (6)");
+
+  // 6b. One pointer draws at a time: a second finger's lift does not end the first finger's stroke.
+  const pointer = (type, id, [x, y]) => page.$eval(`${en} canvas`, (canvas, { type, id, x, y }) => {
+    canvas.dispatchEvent(new PointerEvent(type, { pointerId: id, pointerType: "touch", isPrimary: id === 11, button: type === "pointermove" ? -1 : 0, buttons: type === "pointerup" ? 0 : 1, clientX: x, clientY: y, bubbles: true, cancelable: true }));
+  }, { type, id, ...at(...[x, y]) });
+  await pointer("pointerdown", 11, [100, 100]);
+  for (const [x, y] of [[150, 120], [200, 140], [250, 160]]) await pointer("pointermove", 11, [x, y]);
+  await pointer("pointerdown", 12, [500, 350]);
+  await pointer("pointermove", 12, [520, 360]);
+  await pointer("pointerup", 12, [520, 360]);
+  await page.waitForTimeout(1000);
+  const held = await read(en);
+  // A stroke that had ended would be redrawn (or refused) 0.7 s later: still drawing means it is open.
+  check(held.mode === "drawing" && held.message.startsWith("Stop when you are done"), `a second finger lifting leaves the first finger's stroke open (${held.mode}, "${held.message}")`);
+  for (const [x, y] of [[300, 220], [250, 300], [150, 280]]) await pointer("pointermove", 11, [x, y]);
+  await pointer("pointerup", 11, [150, 280]);
+  await page.waitForTimeout(1100);
+  check((await read(en)).mode === "redrawn", "the first finger's lift ends the stroke, and it is redrawn");
+
+  // 6c. A short flick is too short by the line drawn (its jump back is not counted).
+  await draw([[300, 200], [312, 200], [325, 200]]);
+  await page.waitForTimeout(1100);
+  check((await read(en)).message === "Draw a longer line and try again", `a 25-unit flick is too short: "${(await read(en)).message}"`);
+
+  // 6d. The wheel over the card still zooms the board.
+  const zoomBefore = await world();
+  const middle = at(300, 200);
+  await page.mouse.move(middle.x, middle.y);
+  await page.mouse.wheel(0, -200);
+  await page.waitForTimeout(400);
+  check(await world() !== zoomBefore, "the wheel over the drawing box zooms the board");
 
   // 7. A tap is too short; "another example" steps through the card's examples.
   const tap = at(300, 200);
