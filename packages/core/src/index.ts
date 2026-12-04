@@ -21,6 +21,7 @@ import { PLACE_VALUE_TRADE_KIND, PLACE_VALUE_TRADE_PART_FIELDS, validatePlaceVal
 import { MAKE_TEN_KIND, MAKE_TEN_PART_FIELDS, validateMakeTenContent } from "../../plugin-math/src/make-ten.js";
 import { PLACE_VALUE_TIMES_TEN_KIND, validatePlaceValueTimesTenContent } from "../../plugin-math/src/place-value-times-ten.js";
 import { PLACE_VALUE_COMPARE_KIND, validatePlaceValueCompareContent } from "../../plugin-math/src/place-value-compare.js";
+import { DATA_CHART_KIND, validateDataChartContent } from "../../plugin-shared/src/data-chart.js";
 import { BASE_TEN_TRADE_CARD, TAP_CARD_KIND_NAMES, TAP_CARD_KINDS, lessonTapCardKindList, tapCardKind, tapCardKindList, type TapCardKind } from "./cards.js";
 import {
   bindingCapabilitiesForNodeKind,
@@ -1000,7 +1001,7 @@ function bindableTargets(action: WriteAction): Map<string, Set<string>> {
 }
 
 /** Node kinds whose fields lesson variables may drive: every tap card among them. */
-const BINDABLE_NODE_KINDS: readonly string[] = ["geometry", "plot", "scene3d", NUMBER_LINE_KIND, FRACTION_MODEL_KIND, ...TAP_CARD_KIND_NAMES];
+const BINDABLE_NODE_KINDS: readonly string[] = ["geometry", "plot", "scene3d", NUMBER_LINE_KIND, FRACTION_MODEL_KIND, DATA_CHART_KIND, ...TAP_CARD_KIND_NAMES];
 
 function validateValueBindings(action: WriteAction, path: string, variables: Map<string, number>): void {
   if (action.content.bindings === undefined) return;
@@ -1100,8 +1101,10 @@ function validateContentFragments(content: JsonObject, path: string): string[] {
 
 function collectAddressableContent(content: JsonObject, path = "/content"): string[] {
   const result = validateContentFragments(content, path);
-  for (const field of ["curves", "points", "guides", "regions", "elements", "edges", "polygons", "regular_polygons", "circles", "segments", "arcs", "angle_marks", "objects", "sections", "highlights", "selections", "jumps", "intervals", "fractions", "places"]) {
+  for (const field of ["curves", "points", "guides", "regions", "elements", "edges", "polygons", "regular_polygons", "circles", "segments", "arcs", "angle_marks", "objects", "sections", "highlights", "selections", "jumps", "intervals", "fractions", "places", "categories", "values"]) {
     if (!content?.[field]) continue;
+    // `categories` and `values` are common words: only a list of them holds parts (the data chart's, decision 0031).
+    if ((field === "categories" || field === "values") && !Array.isArray(content[field])) continue;
     for (const [index, item] of content[field].entries()) {
       if (item?.as) result.push(item.as);
       if (field === "objects" && item?.face_targets === true && typeof item.as === "string") {
@@ -2396,6 +2399,7 @@ export function validateAuthoringLesson(document: AuthoringLesson, resourceConte
   // Number lines of this lesson, so a revision is checked by the same rules (decision 0013).
   const numberLineNodes = new Set<string>();
   const fractionModelNodes = new Set<string>();
+  const dataChartNodes = new Set<string>();
   // Geometry cards as written, so a revision is checked as the card it replaces (decision 0030 amendment 1).
   const geometryWrites = new Map<string, WriteAction>();
   /** A geometry point the learner turns by drag makes its variable's "geometry_point" control available. */
@@ -2578,6 +2582,12 @@ export function validateAuthoringLesson(document: AuthoringLesson, resourceConte
             fractionModelNodes.add(action.as);
             validateFractionModelContent(action.content, `${actionPath}/content`, (failPath, message) => fail("OLL_INVALID_OPERATION_PAYLOAD", failPath, message));
           }
+          // The shared plugin's data chart (decision 0031). A bound value needs no check at its variables' ends:
+          // the player draws any value, at the edge of the axis when it leaves it.
+          if (action.kind === DATA_CHART_KIND) {
+            dataChartNodes.add(action.as);
+            validateDataChartContent(action.content, `${actionPath}/content`, (failPath, message) => fail("OLL_INVALID_OPERATION_PAYLOAD", failPath, message));
+          }
           const tapCard = tapCardKind(action.kind);
           if (tapCard) {
             tapCards.set(action.as, { kind: tapCard, content: action.content });
@@ -2705,6 +2715,10 @@ export function validateAuthoringLesson(document: AuthoringLesson, resourceConte
           }
           if (fractionModelNodes.has(resolved.alias)) {
             validateFractionModelContent(action.content, `${actionPath}/content`, (failPath, message) => fail("OLL_INVALID_OPERATION_PAYLOAD", failPath, message));
+          }
+          // A data chart is built up by revising it with a larger `shown` (decision 0031).
+          if (dataChartNodes.has(resolved.alias)) {
+            validateDataChartContent(action.content, `${actionPath}/content`, (failPath, message) => fail("OLL_INVALID_OPERATION_PAYLOAD", failPath, message));
           }
           const revisedCard = tapCards.get(resolved.alias);
           if (revisedCard) {
@@ -2845,10 +2859,10 @@ function stableId(host: NormalizationHost, type: string, alias: string): string 
 
 function normalizeAddressableContent(_host: NormalizationHost, nodeId: string, content: JsonObject): JsonObject {
   const clone = structuredClone(content);
-  for (const field of ["fragments", "curves", "points", "guides", "regions", "elements", "edges", "polygons", "regular_polygons", "circles", "segments", "arcs", "angle_marks", "objects", "sections", "highlights", "selections", "jumps", "intervals", "fractions", "places"]) {
+  for (const field of ["fragments", "curves", "points", "guides", "regions", "elements", "edges", "polygons", "regular_polygons", "circles", "segments", "arcs", "angle_marks", "objects", "sections", "highlights", "selections", "jumps", "intervals", "fractions", "places", "categories", "values"]) {
     if (!Array.isArray(clone?.[field])) continue;
     clone[field] = clone[field].map((item) => {
-      if (!item.as) return item;
+      if (!item?.as) return item;
       const { as, ...rest } = item;
       const normalized = { id: `${nodeId}:fragment:${as}`, ...rest };
       if (field === "edges") {

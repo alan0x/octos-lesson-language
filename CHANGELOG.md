@@ -19,6 +19,17 @@
 
 ### Added
 
+- **The data chart: a bar chart, a picture graph or a dot plot from typed values** (decision 0031; shared plugin 0.2.0; feature `plugin:shared/data-chart@1`; no player version change).
+  - **A new kind, `data_chart`**, of the shared plugin. `chart` is `bar`, `picture` or `dot`. A bar chart and a picture graph take 1 to 12 `categories` (`as`, `label`, `value`); a dot plot takes 1 to 30 `values` (`as`, `value`). `axis` (`min`, `max`, `step`; a dot plot's `parts` per unit and `label_style`) is given and never rescales. A field the chart does not draw is refused by name.
+  - **The mean and the median are computed by the player** from the values drawn (`show_mean`, `show_median`; bar chart and dot plot), to at most two decimals. They are never in the content.
+  - **Only a `value` is bound** (`c2.value`). A bound value that leaves the axis is drawn at the edge with a small mark, never an error; a written value must lie on the axis. A value between two grid lines is drawn between them.
+  - **Built up with `shown`**: write the whole chart with `shown: 1`, then `revise` it with a larger `shown`. The frame, the slots and the card's size do not depend on `shown`. A revision takes no bindings (the core rule is unchanged).
+  - **Picture graph**: one icon stands for 1, 2, 5 or 10 (`icon_value`); what is left over is drawn as part of an icon; the key is written by the player in the board's language.
+  - **Dot plot**: equal values stack in a column; the dots shrink for a tall stack; ticks and fraction labels are the number line's (`planNumberLineTicks`, `planTickLabels`), with fractions in lowest terms.
+  - Every bar, column and dot is a group with its `data-id`, so `emphasize` points at it (`chart#c2`). Category names wrap by words, then shrink, and are cut only when a word is wider than its slot.
+  - The five subject plugins now depend on the shared plugin 0.2.0. The number line's `tickLabelWidth` moved to `number-line.ts` and its view's `tickLabel` is exported; the number line draws as before.
+  - `validateDataChartContent`, `planDataChart`, `renderDataChart`, `dataChartStats`, `pictureIcons`, `stackDots`, `fitCategoryLabels` (shared plugin). `npm run check:data-chart-browser` saves its pictures in `dist/data-chart-check/`.
+  - Not in it: histogram, box plot, pie chart, two data sets on one chart, dragging a bar or a dot, tapping to add data, a revision with bindings. A scatter plot and a line graph use the `plot` kind, unchanged.
 - **The figure, after paid run 4: a line by one point and its direction; an angle drawn with its sides** (decision 0030; owner, 2026-12-02). Builder only: no player, feature or version change.
   - **`on_line` may be one point with `line_angle`** (degrees, counter-clockwise from the right). The builder writes a hidden point one unit along the line, as for an angle's arm. A distance on such a line takes the crossing farther along the direction. The direction may be a lesson number, turning the line about its point. Refused: `line_angle` with two points or without `on_line`; one point without a direction; a point that is a moving crossing.
   - **An angle mark's sides are drawn** where no drawn segment, ray, line or polygon edge covers them from the vertex toward the point, at the starting values and every sampled value. Each side is a solid segment (`angle-N-side-1|2`), drawn once if two angles share it, and shown with the angle (or, where the angle has no `appears`, with the later of its points). They count toward no limit.

@@ -25,6 +25,6 @@ export const MATH_PLUGIN_MANIFEST = {
   // player's 0.24.0 `geometry:line-circle-crossing` where a line meets a circle.
   version: "0.16.0",
   // Every subject plugin depends on the shared tools (decision 0012).
-  depends: { shared: "0.1.0" },
+  depends: { shared: "0.2.0" },
   ollCore: ">=0.10.0",
 } as const;

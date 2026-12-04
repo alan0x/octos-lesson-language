@@ -1,6 +1,7 @@
 import { layoutTeachingRegion } from "./teaching-layout.js";
 import { OLL_PLUGIN_NODE_KINDS, type SemanticBoardState } from "../../core/src/index.js";
 import { planFractionModel } from "../../plugin-math/src/fraction-model.js";
+import { planDataChart } from "../../plugin-shared/src/data-chart.js";
 import { planBaseTenTrade } from "../../plugin-math/src/base-ten-trade.js";
 import { planPlaceValueChart } from "../../plugin-math/src/place-value-chart.js";
 import { planPlaceValueTrade } from "../../plugin-math/src/place-value-trade.js";
@@ -207,6 +208,16 @@ export function measureSemanticNode(node: Record<string, any>, options: MeasureO
       return { width: 540, height: Math.round(plan.height * 540 / plan.width) + (content.title ? 32 : 0) + (content.caption ? 28 : 0) };
     } catch {
       return { width: 540, height: 240 };
+    }
+  }
+  // The shared plugin's data chart (decision 0031), sized from its plan: one size whatever is shown and
+  // wherever a bound value stands (the axis is written, and room is kept for every state).
+  if (kind === "data_chart") {
+    try {
+      const plan = planDataChart(content);
+      return { width: 560, height: Math.round(plan.height * 522 / plan.width) + 34 + (content.title ? 32 : 0) };
+    } catch {
+      return { width: 560, height: 360 };
     }
   }
   // Sized from its plan: the mat keeps one size whatever the learner does (columns are fixed content).

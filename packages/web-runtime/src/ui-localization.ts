@@ -39,6 +39,8 @@ const EN: Readonly<Record<string, string>> = {
   "三维场景暂时无法交互。静态说明：{description}": "The 3D scene is temporarily unavailable for interaction. Static description: {description}",
   // The number line's own zoom (decision 0024).
   "数轴缩放": "Number line zoom", "整条": "Whole line", "缩小数轴": "Zoom out", "放大数轴": "Zoom in", "显示整条数轴": "Show the whole line",
+  // The data chart's own words (decision 0031): the mean and the median it computes, and a picture graph's key.
+  "平均数 {value}": "Mean {value}", "中位数 {value}": "Median {value}", "每个 {icon} 代表 {count}": "Each {icon} stands for {count}",
 };
 
 /** Explicit UI bindings only: authored lesson text is never translated here. */

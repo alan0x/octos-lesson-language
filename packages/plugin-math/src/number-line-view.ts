@@ -11,7 +11,7 @@
  */
 import {
   clampNumberLineWindow, isZoomedWindow, jumpEnds, jumpHops, numberLineValue, numberLineZoomCentre, numberLineZoomLimits, NUMBER_LINE_ZOOM,
-  panNumberLineWindow, planJumpLanes, planNumberLineTicks, planTickLabels, planTickStep, stackLabels, thinNumberLineTicks, tickUnit, zoomNumberLineWindow,
+  panNumberLineWindow, planJumpLanes, planNumberLineTicks, planTickLabels, planTickStep, stackLabels, thinNumberLineTicks, tickLabelWidth, tickUnit, zoomNumberLineWindow,
   type NumberLineContent, type NumberLineJump, type NumberLinePoint, type NumberLineInterval, type NumberLineWindow, type PlannedTick, type TickLabel,
 } from "./number-line.js";
 import { evaluateMathExpression, referencedMathVariables } from "../../core/src/math-expression.js";
@@ -56,19 +56,11 @@ function label(svg: Element, value: string, x: number, y: number, className: str
   return node;
 }
 
-/** About how wide a tick label is drawn (12px labels, about 7 board units per character). */
-function tickLabelWidth(tick: TickLabel): number {
-  if (tick.kind === "text") return tick.text.length * 7.2;
-  const fraction = Math.max(String(tick.numerator).length, String(tick.denominator).length) * 7 + 4;
-  const whole = tick.whole !== undefined ? String(tick.whole).length * 7.2 + 4 : 0;
-  return fraction + whole + (tick.negative ? 8 : 0);
-}
-
 /** About how wide a point's name is drawn (12px; a CJK character is about 13 units). */
 const textWidth = (text: string) => [...text].reduce((width, char) => width + (char.codePointAt(0)! >= 0x2e80 ? 13 : 7.2), 0);
 
 /** A tick label; a fraction is drawn stacked, with its whole part to the left. Returns its height below y. */
-function tickLabel(svg: SVGSVGElement, tick: TickLabel, x: number, y: number): void {
+export function tickLabel(svg: Element, tick: TickLabel, x: number, y: number): void {
   if (tick.kind === "text") { label(svg, tick.text, x, y + 12, "number-line-tick-label"); return; }
   const top = String(tick.numerator), bottom = String(tick.denominator);
   const width = Math.max(top.length, bottom.length) * 7 + 4;

@@ -351,6 +351,14 @@ export function planNumberLineTicks(content: Pick<NumberLineContent, "range" | "
   return ticks;
 }
 
+/** About how wide a tick label is drawn (12px labels, about 7 board units per character). */
+export function tickLabelWidth(tick: TickLabel): number {
+  if (tick.kind === "text") return tick.text.length * 7.2;
+  const fraction = Math.max(String(tick.numerator).length, String(tick.denominator).length) * 7 + 4;
+  const whole = tick.whole !== undefined ? String(tick.whole).length * 7.2 + 4 : 0;
+  return fraction + whole + (tick.negative ? 8 : 0);
+}
+
 /** A jump's start and end values, after bindings have been applied. */
 export function jumpEnds(content: NumberLineContent, jump: NumberLineJump): { from: number; to: number } | undefined {
   const start = typeof jump.from === "string" && numberLineValue(jump.from) === undefined

@@ -5,9 +5,11 @@
  */
 import type { AuthoringAction, Placement } from "../../core/src/index.js";
 
+export * from "./data-chart.js";
+
 export const SHARED_PLUGIN_MANIFEST = {
   id: "shared",
-  version: "0.1.0",
+  version: "0.2.0",
   depends: {},
   ollCore: ">=0.10.0",
 } as const;
