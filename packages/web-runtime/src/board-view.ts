@@ -6,6 +6,7 @@ import { planAxisTicks } from "./axis-ticks.js";
 import { visibleBoard } from "./visible-board.js";
 import { numberLineZoomControl, renderNumberLine, type NumberLineViewContext, type NumberLineZoomControl } from "../../plugin-math/src/number-line-view.js";
 import { renderFractionModel } from "../../plugin-math/src/fraction-model-view.js";
+import { renderDataChart } from "../../plugin-shared/src/data-chart-view.js";
 import { baseTenStepDelay, baseTenStepFrames, renderBaseTenTrade, updateBaseTenTrade, type BaseTenTradeViewContext } from "../../plugin-math/src/base-ten-trade-view.js";
 import { demonstrationStepMs } from "../../plugin-math/src/demonstration-pace.js";
 import { baseTenMat, type BaseTenMat, type BaseTenStep, type BaseTenTap } from "../../plugin-math/src/base-ten-trade.js";
@@ -1089,10 +1090,12 @@ function drawPlot(
     parent.append(details);
   }
 
-  if (renderedCurves.length) {
+  if (renderedCurves.some(({ curve }) => curve.legend !== false)) {
     const legend = document.createElement("div");
     legend.className = "plot-legend";
     for (const { curve, series } of renderedCurves) {
+      // A curve that asks for none has no legend item (decision 0031: a line graph's pieces).
+      if (curve.legend === false) continue;
       const displayText = curveLegendText({ label: text(curve.label), expression: curve.expression }, variables);
       appendText(
         legend,
@@ -2361,6 +2364,14 @@ function renderContent(
   }
   // The math plugin's fraction model (decision 0021); it marks its own fractions for emphasis.
   if (node.kind === "fraction_model") { renderFractionModel(parent, content, { applyEmphasis: (element, id) => applyEmphasisClass(element, latestEmphasis(node, id)) }); return; }
+  // The shared plugin's data chart (decision 0031); it marks its own categories and values for emphasis.
+  if (node.kind === "data_chart") {
+    renderDataChart(parent, content, {
+      applyEmphasis: (element, id) => applyEmphasisClass(element, latestEmphasis(node, id)),
+      localize: (element, apply) => bindUi(parent, element, "data-chart", () => apply((source) => ui(parent, source))),
+    });
+    return;
+  }
   // The math plugin's trading mat (decision 0023); it marks its own places for emphasis. Taps arrive with the tap control.
   if (node.kind === "base_ten_trade") { renderBaseTenTrade(parent, content, { applyEmphasis: (element, id) => applyEmphasisClass(element, latestEmphasis(node, id)) }); return; }
   // The math plugin's place-value chart (decision 0025); it marks its own places for emphasis, and taps arrive as the mat's do.

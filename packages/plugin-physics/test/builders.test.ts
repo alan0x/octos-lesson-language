@@ -19,7 +19,7 @@ function validates(built: { actions: unknown[]; whole: string }, variables: unkn
 }
 
 test("the physics plugin depends on shared and offers the spring", () => {
-  assert.deepEqual(PHYSICS_PLUGIN_MANIFEST.depends, { shared: "0.1.0" });
+  assert.deepEqual(PHYSICS_PLUGIN_MANIFEST.depends, { shared: "0.2.0" });
   assert.deepEqual(Object.keys(PHYSICS_BUILDERS), ["spring_and_mass", "constant_speed_motion"]);
 });
 

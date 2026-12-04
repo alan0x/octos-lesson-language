@@ -6,6 +6,7 @@ import { PLACE_VALUE_TRADE_BINDINGS, PLACE_VALUE_TRADE_CARD_BINDINGS, PLACE_VALU
 import { MAKE_TEN_CARD_BINDINGS, MAKE_TEN_KIND } from "../../plugin-math/src/make-ten.js";
 import { PLACE_VALUE_TIMES_TEN_CARD_BINDINGS, PLACE_VALUE_TIMES_TEN_KIND, PLACE_VALUE_TIMES_TEN_ROW_FIELDS } from "../../plugin-math/src/place-value-times-ten.js";
 import { PLACE_VALUE_COMPARE_BINDINGS, PLACE_VALUE_COMPARE_KIND } from "../../plugin-math/src/place-value-compare.js";
+import { DATA_CHART_BINDINGS, DATA_CHART_KIND } from "../../plugin-shared/src/data-chart.js";
 
 /**
  * Executable capabilities implemented by the current OLL core/runtime.
@@ -34,7 +35,7 @@ export const OLL_NODE_KINDS = [
  * OLL and are always installed; their execution feature is the plugin's, not
  * `node:<kind>`, so an older player refuses them before playback.
  */
-export const OLL_PLUGIN_NODE_KINDS = [NUMBER_LINE_KIND, FRACTION_MODEL_KIND, BASE_TEN_TRADE_KIND, PLACE_VALUE_CHART_KIND, PLACE_VALUE_TRADE_KIND, MAKE_TEN_KIND, PLACE_VALUE_TIMES_TEN_KIND, PLACE_VALUE_COMPARE_KIND] as const;
+export const OLL_PLUGIN_NODE_KINDS = [NUMBER_LINE_KIND, FRACTION_MODEL_KIND, BASE_TEN_TRADE_KIND, PLACE_VALUE_CHART_KIND, PLACE_VALUE_TRADE_KIND, MAKE_TEN_KIND, PLACE_VALUE_TIMES_TEN_KIND, PLACE_VALUE_COMPARE_KIND, DATA_CHART_KIND] as const;
 
 export type OllNodeKind = typeof OLL_NODE_KINDS[number] | typeof OLL_PLUGIN_NODE_KINDS[number];
 
@@ -80,6 +81,8 @@ export const OLL_BINDING_CAPABILITIES = {
   place_value_trade: PLACE_VALUE_TRADE_BINDINGS,
   // The make-ten card has no parts: every field it binds is card-level (below).
   make_ten: {},
+  // The shared plugin's data chart (decision 0031): a category's or a value's `value`.
+  data_chart: DATA_CHART_BINDINGS,
 } as const;
 
 /**

@@ -8,7 +8,7 @@ export const EARTH_SPACE_PLUGIN_MANIFEST = {
   id: "earth_space",
   version: "0.1.0",
   // Every subject plugin depends on the shared tools (decision 0012).
-  depends: { shared: "0.1.0" },
+  depends: { shared: "0.2.0" },
   ollCore: ">=0.10.0",
 } as const;
 

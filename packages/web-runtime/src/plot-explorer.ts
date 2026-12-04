@@ -162,14 +162,16 @@ export function renderPlotExplorer(parent:HTMLElement,node:Record<string,any>,va
     draw(host,{...node,content},variables,width,height);
     host.querySelector('.plot-legend')?.remove();
     const legend=document.createElement('div');legend.className='plot-legend';legend.dataset.ollBoardInput='ignore';legend.dataset.ollInkInput='ignore';
-    const seriesCount=new Set(seriesOf).size;
-    [...new Set(seriesOf)].forEach(series=>{const members=curves.flatMap((_,i)=>seriesOf[i]===series?[i]:[]);
+    // A curve with `legend: false` (a line graph's pieces, decision 0031) has no legend item and no show/hide box.
+    const listed=[...new Set(seriesOf.filter((_,i)=>curves[i].legend!==false))];
+    const seriesCount=listed.length;
+    listed.forEach(series=>{const members=curves.flatMap((c,i)=>seriesOf[i]===series&&c.legend!==false?[i]:[]);
       const label=document.createElement('label');label.className=`plot-legend-item plot-series-${series%6}`;
       if(seriesCount>1){const checkbox=document.createElement('input');checkbox.type='checkbox';checkbox.checked=!members.some(i=>current.hidden.has(i));
         checkbox.onchange=()=>{for(const i of members)checkbox.checked?current.hidden.delete(i):current.hidden.add(i);refresh();};label.append(checkbox);}
       const displayText = members.map(i=>curveLegendText(curves[i], variables, defaultAxisNames)).join(ui(parent,'；'));
       label.append(document.createTextNode(displayText));legend.append(label);
-    });host.append(legend);
+    });if(seriesCount)host.append(legend);
     const readout=document.createElement('output');readout.className='plot-probe-readout';bindUi(parent,readout,'text',()=>{readout.textContent=ui(parent,current.hidden.size
       ? '部分曲线已隐藏；练习前请恢复课程视图。'
       : current.exploring?'探索中：拖动空白平移，滚轮/双指缩放。':'指向曲线查看坐标');});

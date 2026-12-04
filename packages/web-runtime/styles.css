@@ -155,6 +155,32 @@
 .number-line-overview-track { fill: #e4ded2; }
 .number-line-overview-window { fill: #167d78; opacity: .5; }
 .number-line-overview-count { fill: #6b7773; font: 600 10px/1 ui-sans-serif, system-ui, sans-serif; }
+.data-chart-preview { display: block; width: 100%; height: auto; overflow: visible; }
+.data-chart-grid { stroke: #e4ded3; stroke-width: 1; }
+.data-chart-axis { stroke: #4f5b57; stroke-width: 2; stroke-linecap: round; }
+.data-chart-tick { stroke: #4f5b57; stroke-width: 1.6; }
+.data-chart-tick-minor { stroke: #8a9894; stroke-width: 1.2; }
+.data-chart-tick-label { fill: #374b47; font: 600 12px/1 ui-sans-serif, system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+.data-chart-axis-title { fill: #5b6763; font: 600 12px/1 ui-sans-serif, system-ui, sans-serif; }
+.data-chart-category-label { fill: #374b47; font-family: ui-sans-serif, system-ui, sans-serif; font-weight: 600; }
+.data-chart-bar-rect { fill: #2a9386; }
+.data-chart-value { fill: #1d6f66; font-family: ui-sans-serif, system-ui, sans-serif; font-weight: 700; font-variant-numeric: tabular-nums; }
+.data-chart-icon, .data-chart-dot-mark { fill: #2a9386; stroke: #fffdf7; stroke-width: 1; }
+.data-chart-overflow { fill: #8f3527; stroke: #fffdf7; stroke-width: 1.5; paint-order: stroke; stroke-linejoin: round; }
+.data-chart-key { fill: #374b47; font: 600 13px/1 ui-sans-serif, system-ui, sans-serif; }
+.data-chart-key-icon { fill: #2a9386; }
+.data-chart-stat-label { font: 700 11px/1 ui-sans-serif, system-ui, sans-serif; font-variant-numeric: tabular-nums; paint-order: stroke; stroke: #fffdf7; stroke-width: 3px; }
+.data-chart-mean .data-chart-stat-label { fill: #a8690a; }
+.data-chart-mean .data-chart-stat-line { stroke: #c7832e; stroke-width: 2; stroke-dasharray: 7 4; }
+.data-chart-mean .data-chart-stat-mark { fill: #c7832e; stroke: #fffdf7; stroke-width: 1; }
+.data-chart-median .data-chart-stat-label { fill: #2f5bd3; }
+.data-chart-median .data-chart-stat-line { stroke: #2f5bd3; stroke-width: 2; stroke-dasharray: 2 4; stroke-linecap: round; }
+.data-chart-bar.emphasis-focus .data-chart-bar-rect, .data-chart-column.emphasis-focus .data-chart-icon, .data-chart-dot.emphasis-focus .data-chart-dot-mark { fill: #e15d45; }
+.data-chart-bar.emphasis-supporting .data-chart-bar-rect, .data-chart-column.emphasis-supporting .data-chart-icon, .data-chart-dot.emphasis-supporting .data-chart-dot-mark { fill: #d79a29; }
+.data-chart-bar.emphasis-warning .data-chart-bar-rect, .data-chart-column.emphasis-warning .data-chart-icon, .data-chart-dot.emphasis-warning .data-chart-dot-mark { fill: #cc3447; }
+.data-chart-bar.emphasis-resolved .data-chart-bar-rect, .data-chart-column.emphasis-resolved .data-chart-icon, .data-chart-dot.emphasis-resolved .data-chart-dot-mark { fill: #2f8f80; opacity: .6; }
+.data-chart-bar.emphasis-focus .data-chart-category-label, .data-chart-column.emphasis-focus .data-chart-category-label, .data-chart-bar.emphasis-focus .data-chart-value { fill: #b7402c; }
+.data-chart-dot.emphasis-focus .data-chart-dot-mark { stroke: #8f3527; stroke-width: 1.5; }
 .fraction-model-preview { display: block; width: 100%; height: auto; overflow: visible; }
 .fraction-model-part { stroke: #4f5b57; stroke-width: 1.4; vector-effect: non-scaling-stroke; }
 .fraction-model-part-shaded { fill: rgba(35,135,124,.62); }

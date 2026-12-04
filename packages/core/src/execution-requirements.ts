@@ -17,10 +17,11 @@ import {
   PLACE_VALUE_TIMES_TEN_PLUGIN_VERSION, placeValueTimesTenUsesDigitOneTimes,
 } from "../../plugin-math/src/place-value-times-ten.js";
 import { PLACE_VALUE_COMPARE_FEATURE, PLACE_VALUE_COMPARE_KIND, PLACE_VALUE_COMPARE_PLUGIN_VERSION } from "../../plugin-math/src/place-value-compare.js";
+import { DATA_CHART_FEATURE, DATA_CHART_KIND, DATA_CHART_PLUGIN_VERSION } from "../../plugin-shared/src/data-chart.js";
 import type { CanonicalEvent } from "./types.js";
 
 /** Executable feature versions, independent of the npm prerelease label. */
-export const OLL_PLAYER_EXECUTION_VERSION = "0.24.0";
+export const OLL_PLAYER_EXECUTION_VERSION = "0.25.0";
 export const OLL_EXECUTION_FEATURES: Readonly<Record<string, string>> = Object.freeze({
   "canonical:0.1": "0.1.0",
   ...Object.fromEntries(OLL_NODE_KINDS.map(kind => [`node:${kind}`, "0.1.0"])),
@@ -78,6 +79,8 @@ export const OLL_EXECUTION_FEATURES: Readonly<Record<string, string>> = Object.f
   // Decision 0030 amendment 3: where a line meets a circle, computed by the player (a point that keeps its distance from
   // a moving point while it lies on a line; an angle's arm ending on a circle); an older player has no such crossing.
   "geometry:line-circle-crossing": "0.24.0",
+  // A plot curve with `legend: false` (the data chart's line graph, decision 0031); an older player listed its formula.
+  "plot:curve-no-legend": "0.25.0",
   // Decision 0025: a card-level field bound by its bare name (the chart's number); an older player cannot place it.
   "value-bindings:card-field": "0.16.0",
   // Decision 0023 amendment 1: a row of blanks answered in one go; an older player has no such question.
@@ -168,6 +171,27 @@ const looksLikeNumberLine = (content: Readonly<Record<string, unknown>>) =>
   typeof content.range === "object" && content.range !== null
   && ["points", "jumps", "intervals", "ticks"].some((field) => field in content);
 
+/**
+ * The shared plugin as this player ships it. Its manifest lives in the plugin's index, which the core does
+ * not load (the index reads the core's types and holds the plugin's builders); a test keeps this version
+ * equal to `SHARED_PLUGIN_MANIFEST.version`.
+ */
+export const SHARED_PLUGIN_INSTALLED = { id: "shared", version: "0.2.0" } as const;
+
+const looksLikeDataChart = (content: Readonly<Record<string, unknown>>) =>
+  (content.chart === "bar" || content.chart === "picture" || content.chart === "dot")
+  && typeof content.axis === "object" && content.axis !== null;
+
+/** The shared plugin's runtime extension: the data chart (decision 0031). */
+const SHARED_EXTENSION: ExecutionExtension = {
+  plugin: { id: SHARED_PLUGIN_INSTALLED.id, version: SHARED_PLUGIN_INSTALLED.version },
+  features: { [DATA_CHART_FEATURE]: DATA_CHART_PLUGIN_VERSION },
+  detect(content, kind, use) {
+    // A chart built up by revisions: one of a card created elsewhere is known by its own fields.
+    if (kind === DATA_CHART_KIND || (kind === undefined && looksLikeDataChart(content))) use(DATA_CHART_FEATURE);
+  },
+};
+
 /** The first-party plugins' runtime extensions. */
 export const FIRST_PARTY_EXTENSIONS: readonly ExecutionExtension[] = Object.freeze([
   {
@@ -198,13 +222,14 @@ export const FIRST_PARTY_EXTENSIONS: readonly ExecutionExtension[] = Object.free
       if (kind === PLACE_VALUE_COMPARE_KIND) use(PLACE_VALUE_COMPARE_FEATURE);
     },
   },
+  SHARED_EXTENSION,
 ]);
 
 /** Every first-party plugin feature, with the plugin version that introduced it. */
 const FIRST_PARTY_FEATURES: Readonly<Record<string, string>> = Object.freeze(Object.assign({}, ...FIRST_PARTY_EXTENSIONS.map((extension) => extension.features)));
 
 /** First-party plugin node kinds and the feature each requires. */
-const PLUGIN_NODE_FEATURES: Readonly<Record<string, string>> = Object.freeze({ [NUMBER_LINE_KIND]: NUMBER_LINE_FEATURE, [FRACTION_MODEL_KIND]: FRACTION_MODEL_FEATURE, [BASE_TEN_TRADE_KIND]: BASE_TEN_TRADE_FEATURE, [PLACE_VALUE_CHART_KIND]: PLACE_VALUE_CHART_FEATURE, [PLACE_VALUE_TRADE_KIND]: PLACE_VALUE_TRADE_FEATURE, [MAKE_TEN_KIND]: MAKE_TEN_FEATURE, [PLACE_VALUE_TIMES_TEN_KIND]: PLACE_VALUE_TIMES_TEN_FEATURE, [PLACE_VALUE_COMPARE_KIND]: PLACE_VALUE_COMPARE_FEATURE });
+const PLUGIN_NODE_FEATURES: Readonly<Record<string, string>> = Object.freeze({ [NUMBER_LINE_KIND]: NUMBER_LINE_FEATURE, [FRACTION_MODEL_KIND]: FRACTION_MODEL_FEATURE, [BASE_TEN_TRADE_KIND]: BASE_TEN_TRADE_FEATURE, [PLACE_VALUE_CHART_KIND]: PLACE_VALUE_CHART_FEATURE, [PLACE_VALUE_TRADE_KIND]: PLACE_VALUE_TRADE_FEATURE, [MAKE_TEN_KIND]: MAKE_TEN_FEATURE, [PLACE_VALUE_TIMES_TEN_KIND]: PLACE_VALUE_TIMES_TEN_FEATURE, [PLACE_VALUE_COMPARE_KIND]: PLACE_VALUE_COMPARE_FEATURE, [DATA_CHART_KIND]: DATA_CHART_FEATURE });
 
 /** The extensions a check uses: those passed, plus first-party plugins not overridden. */
 export function installedExtensions(options: ExecutionOptions = {}): readonly ExecutionExtension[] {
@@ -320,6 +345,7 @@ export function deriveExecutionRequirements(events: readonly CanonicalEvent[], o
     if (kind === "plot") {
       const curves = Array.isArray(value.curves) ? value.curves as Array<Record<string, unknown>> : [];
       if (curves.some((curve) => ["from", "to", "from_closed", "to_closed", "series"].some((field) => curve[field] !== undefined))) add("plot:curve-intervals", `${path}/curves`);
+      if (curves.some((curve) => curve.legend === false)) add("plot:curve-no-legend", `${path}/curves`);
       if (Array.isArray(value.intervals) && value.intervals.length) add("plot:axis-intervals", `${path}/intervals`);
       if (value.measurement === "secant" && Array.isArray(value.points) && value.points.length > 2) add("plot:secant-first-two", `${path}/points`);
       const secantIds = value.measurement === "secant" && Array.isArray(value.points)
