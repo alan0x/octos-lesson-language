@@ -134,7 +134,18 @@ try {
   check((await read(en)).circles === 3, "three circles");
   await page.locator(`#fourier-en-US .board`).screenshot({ path: `${shots}/4-three-circles.png` });
 
-  // 6. A tap is too short; "another example" steps through the card's examples.
+  // 6. "Another example" while a drawing waits for its next stroke: the example stays (the waiting drawing is dropped).
+  await draw([[100, 100], [200, 150], [120, 250]]);
+  await page.click(`${en} .fourier-drawing-another`);
+  await page.waitForTimeout(1100);
+  const kept = await read(en);
+  check(kept.mode === "example" && kept.message === "", `"another example" right after a stroke keeps the example (${kept.mode}, "${kept.message}")`);
+  // After "clear", the slider's count is its stop even before anything is drawn.
+  await page.click(`${en} .fourier-drawing-clear`);
+  await page.$eval(`${en} .fourier-drawing-range`, (range) => { range.value = "5"; range.dispatchEvent(new Event("input", { bubbles: true })); });
+  check(await page.$eval(`${en} .fourier-drawing-count`, (node) => node.textContent) === "6", "after clear the slider shows its stop (6)");
+
+  // 7. A tap is too short; "another example" steps through the card's examples.
   const tap = at(300, 200);
   await page.mouse.click(tap.x, tap.y);
   await page.waitForTimeout(1000);

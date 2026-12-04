@@ -143,7 +143,8 @@ export function renderFourierDrawing(parent: HTMLElement, _content: unknown, con
   };
   let text: (source: string) => string = (source) => source;
 
-  const circleCount = () => Math.min(FOURIER_DRAWING_CIRCLE_STOPS[state.stop]!, state.series?.circles.length ?? 0);
+  // The circles drawn: the slider's stop, or all the series has when that is fewer. With nothing drawn yet, the stop.
+  const circleCount = () => Math.min(FOURIER_DRAWING_CIRCLE_STOPS[state.stop]!, state.series?.circles.length ?? Infinity);
 
   const writeWords = () => {
     title.textContent = text(WORDS.title);
@@ -264,6 +265,8 @@ export function renderFourierDrawing(parent: HTMLElement, _content: unknown, con
   };
 
   const showExample = (index: number) => {
+    // A drawing still waiting for its next stroke is dropped: the example replaces it.
+    if (state.finishTimer) { clearTimeout(state.finishTimer); state.finishTimer = undefined; }
     state.mode = "example";
     state.example = index % FOURIER_DRAWING_EXAMPLES.length;
     state.strokes = [];
