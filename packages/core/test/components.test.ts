@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   COMPONENT_KIND, FIRST_PARTY_COMPONENTS, FIRST_PARTY_EXTENSIONS, OLL_EXECUTION_FEATURES, compareExecutionVersions, OLL_PLAYER_EXECUTION_VERSION,
-  adjustableAddresses, applyLearnerSet, assertAuthoringSchema, callComponent, checkComponentArgs, componentDefinition, componentSignature,
+  adjustableAddresses, applyLearnerSet, assertAuthoringSchema, learnerCanSet, callComponent, checkComponentArgs, componentDefinition, componentSignature,
   deriveExecutionRequirements, normalizeAuthoringLesson, parameterLimits, planLessonSet, reduceCanonicalEvents,
   setComponentParameter, setLessonVariable, validateAuthoringLesson,
   type AuthoringLesson, type ComponentCardState, type ComponentDefinition, type JsonObject,
@@ -205,6 +205,14 @@ test("the learner cannot set an invalid combination", () => {
   assert.throws(() => applyLearnerSet(ORDERED, ordered(2, 6), "a", 7, failing), /a is smaller than b/);
 });
 
+test("a host asks whether the learner's control can set a value, without failing", () => {
+  assert.equal(learnerCanSet(ORDERED, ordered(2, 6), "a", 3), true);
+  assert.equal(learnerCanSet(ORDERED, ordered(2, 6), "a", 7), false, "not a valid combination");
+  assert.equal(learnerCanSet(ORDERED, ordered(2, 6), "a", 11), false, "past the control's limits");
+  assert.equal(learnerCanSet(ORDERED, ordered(2, 6), "a", "3"), false, "not a number");
+  assert.equal(learnerCanSet(ORDERED, ordered(2, 6), "c", 1), false, "no such parameter");
+});
+
 // --- Bar chart truth table (spec D2) ---
 
 const rowSets: Record<string, number[]> = {
@@ -375,6 +383,6 @@ test("a component lesson requires player 0.26.0, the call's kind and action, and
   assert.deepEqual(requirements.requiredPlugins, { math: "0.17.0", shared: "0.3.0" });
   assert.equal(OLL_EXECUTION_FEATURES["node:component"], "0.26.0");
   assert.equal(COMPONENT_KIND, "component");
-  // The player cannot draw a component yet: the web runtime's view comes in the next change.
-  assert.equal(OLL_PLAYER_EXECUTION_VERSION, "0.25.0");
+  // The web runtime draws component cards and builds their controls (0.26.0).
+  assert.equal(OLL_PLAYER_EXECUTION_VERSION, "0.26.0");
 });

@@ -118,6 +118,7 @@ export {
 export {
   createStudentInkSelectionOperation,
   createStudentScene3dViewOperation,
+  createStudentParameterOperation,
   emptyStudentOperationLog,
   parseStudentOperationLog,
   studentInputMethod,
@@ -132,6 +133,7 @@ export {
   type StudentOperationLog,
   type StudentScene3dControl,
   type StudentScene3dViewOperation,
+  type StudentParameterOperation,
   type StudentScene3dViewState,
   type StudentVariableControl,
   type StudentVariableInputEvent,
@@ -160,3 +162,17 @@ export {
   type VariableControlOptions,
 } from "./variable-controls.js";
 export { cardSliderTarget, type CardSliderTarget } from "./card-slider.js";
+export {
+  COMPONENT_ROWS_SECTION_LABEL,
+  ComponentControlsView,
+  componentControlModels,
+  formatSolutionForm,
+  presentComponentCards,
+  presentComponentNode,
+  type ComponentCardWords,
+  type ComponentControlLabel,
+  type ComponentControlModel,
+  type ComponentControlOptions,
+  type ComponentParameterInputHandler,
+  type ComponentParameterInputPhase,
+} from "./component-cards.js";

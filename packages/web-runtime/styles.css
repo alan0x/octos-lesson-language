@@ -171,6 +171,9 @@
 .data-chart-key-icon { fill: #2a9386; }
 .data-chart-stat-label { font: 700 11px/1 ui-sans-serif, system-ui, sans-serif; font-variant-numeric: tabular-nums; paint-order: stroke; stroke: #fffdf7; stroke-width: 3px; }
 .data-chart-mean .data-chart-stat-label { fill: #a8690a; }
+.data-chart-stat-of { font: 600 10px/1 ui-sans-serif, system-ui, sans-serif; font-variant-numeric: tabular-nums; paint-order: stroke; stroke: #fffdf7; stroke-width: 3px; }
+.data-chart-mean .data-chart-stat-of { fill: #a8690a; }
+.data-chart-median .data-chart-stat-of { fill: #2f5bd3; }
 .data-chart-mean .data-chart-stat-line { stroke: #c7832e; stroke-width: 2; stroke-dasharray: 7 4; }
 .data-chart-mean .data-chart-stat-mark { fill: #c7832e; stroke: #fffdf7; stroke-width: 1; }
 .data-chart-median .data-chart-stat-label { fill: #2f5bd3; }

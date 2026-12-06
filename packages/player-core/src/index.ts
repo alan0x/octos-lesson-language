@@ -12,6 +12,7 @@ import {
   reduceCanonicalEvents,
   setLessonVariable,
   setLessonVariables,
+  setComponentParameter,
   type ActionPhase,
   type CanonicalEvent,
   type SemanticBoardState,
@@ -407,6 +408,13 @@ export class HeadlessLessonPlayer {
   setVariable(alias: string, value: number): SemanticBoardState {
     if (!this.projection.board) playbackFail("OLL_PLAYBACK_NOT_OPEN", "player", "Cannot set a variable before lesson.open");
     this.projection.board = setLessonVariable(this.projection.board, alias, value);
+    return structuredClone(this.projection.board);
+  }
+
+  /** The learner sets a component card's parameter by its control (decision 0032 §3). */
+  setParameter(nodeId: string, path: string, value: unknown): SemanticBoardState {
+    if (!this.projection.board) playbackFail("OLL_PLAYBACK_NOT_OPEN", "player", "Cannot set a parameter before lesson.open");
+    this.projection.board = setComponentParameter(this.projection.board, nodeId, path, value);
     return structuredClone(this.projection.board);
   }
 
