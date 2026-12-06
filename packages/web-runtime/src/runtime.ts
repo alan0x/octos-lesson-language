@@ -846,8 +846,11 @@ export class BrowserLessonSession {
       (nextOperation?.type === "phase.begin" &&
         nextOperation.phase === "during_speech") ||
       this.player.snapshot.current_phase === "during_speech";
+    // A lesson's set still on its way finishes first (decision 0032): its end goes on with the lesson, and the
+    // completion recorded here lets the narration end then.
     if (
       this.playing &&
+      !this.parameterAnimation &&
       this.scheduledBaseDelay === undefined &&
       // A card's demonstration is never cut short by audio that ends first: the sentence ends after its last step
       // (owner, 2026-11-27); its end goes on to the narration's end.
