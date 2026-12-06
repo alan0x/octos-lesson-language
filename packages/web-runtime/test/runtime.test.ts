@@ -2690,6 +2690,44 @@ test("with external narration, a repeated or resumed audio start never cuts a de
   assert.deepEqual(playNoting(context, session, "finished", 2 * slot).seen.map(([, value]) => value), [0.75, 1]);
 });
 
+function animateLesson(lessonId: string) {
+  return normalizeAuthoringLesson({
+    dsl: "octos.lesson", version: "0.1", profile: "authoring",
+    lesson: { mode: "explain", title: "Rising", language: "en", goals: ["See the height rise"],
+      variables: [{ as: "h", initial: 0, min: 0, max: 10, control: { kind: "slider", step: 1 } }] },
+    steps: [{ key: "demo", purpose: "Show", beats: [
+      { key: "rise", say: "The height rises to ten.", actions: [{ do: "animate", variable: "h", value: 10, easing: "linear", duration_intent: "extended" }] },
+      { key: "after", say: "It stays there.", actions: [{ do: "write", as: "note", kind: "text", role: "problem", content: { text: "Ten" }, place: { relation: "new_region" } }] },
+    ] }], close: { summary: "Done", focus: ["note"] },
+  } as unknown as AuthoringLesson, { lessonId, boardId: `${lessonId}-board`, baseRevision: 0 });
+}
+
+test("with external narration, audio that ends early never cuts a lesson's animation short (owner, 2026-12-06)", (context) => {
+  context.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
+  const session = new BrowserLessonSession(animateLesson("animate-audio"), new MemoryStore(), "animate-audio", { narrationTiming: "external", reducedMotion: false });
+  while (!session.activeVariableAnimation) assert.ok(session.advance());
+  const beat = session.currentOperation!.beat_id!;
+  const sentence = session.projection.current_narration?.text;
+  assert.ok(sentence);
+  session.startNarration(beat);
+  session.play();
+  const duration = variableAnimationDuration("extended");
+  tickElapsed(context, duration / 4);
+  const early = session.projection.board!.variables!.h!.value as number;
+  assert.ok(early > 0 && early < 10, `moving: ${early}`);
+  // The audio ends a quarter of the way in, and the host says so again (a replayed clip): the value keeps moving.
+  session.completeNarration(beat);
+  session.startNarration(beat);
+  assert.ok(session.activeVariableAnimation, "the animation is not cut short");
+  assert.equal(session.projection.board!.variables!.h!.value, early, "no jump to the end");
+  const seen = playNoting(context, session, "h", duration * 3 / 4 + 400).seen.map(([, value]) => value);
+  assert.ok(seen.length > 10, `the value moves in many small steps: ${seen.length}`);
+  assert.equal(seen.at(-1), 10);
+  assert.ok(seen.slice(0, -1).every((value) => value < 10), "it reaches ten only at the end");
+  assert.ok(!session.activeVariableAnimation);
+  assert.notEqual(session.projection.current_narration?.text, sentence, "after the animation the sentence ends");
+});
+
 test("a host that does not say reduced motion gets the page's: a demonstration and a lesson tap change at once", (context) => {
   context.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
   const original = (globalThis as { matchMedia?: unknown }).matchMedia;
