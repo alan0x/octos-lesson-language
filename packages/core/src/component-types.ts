@@ -1,0 +1,92 @@
+/**
+ * Component calls (decision 0032): the types a first-party component definition is written in. This file holds
+ * types only, so a plugin can import it while the core imports the plugin's definition.
+ */
+import type { JsonObject } from "./types.js";
+
+export type ComponentParameterType = "number" | "integer" | "boolean" | "choice" | "text" | "rows";
+
+export interface ComponentParameterAllowed {
+  min?: number;
+  max?: number;
+  choices?: readonly string[];
+  max_length?: number;
+  min_rows?: number;
+  max_rows?: number;
+}
+
+/** One parameter of a component's signature (decision 0032 §1). */
+export interface ComponentParameter {
+  /** Lower-case ASCII. */
+  name: string;
+  /** One line for the model: what the parameter is. */
+  meaning: string;
+  type: ComponentParameterType;
+  /** The model must write it (spec P6); a default never stands in for a required parameter. */
+  required: boolean;
+  /** For Studio previews and a parameter the lesson never set. Undefined: the body's own rule (bar chart `shown`: all). */
+  default?: unknown;
+  allowed?: ComponentParameterAllowed;
+  /** Adjustable: the lesson's `set` and the learner's control change it. Hidden: fixed once the component is called. */
+  access: "adjustable" | "hidden";
+  /** Type `rows`: each row's fields. A row also has `name`, a short ASCII id given by position when left out. */
+  rows?: { fields: readonly ComponentParameter[] };
+}
+
+/**
+ * A parameter's address in a call: `shown`, or a row's field `rows.r2.value`. The lesson's `set` names it after
+ * the card's alias (`chart.rows.r2.value`).
+ */
+export interface ParameterAddress {
+  /** As written, without the card's alias. */
+  path: string;
+  parameter: ComponentParameter;
+  /** A row's field: the row's name and the field. */
+  row?: { name: string; field: ComponentParameter };
+}
+
+/** What a control may set a parameter to now (decision 0032 §5), from the card's current arguments and frame. */
+export type ParameterLimits =
+  | { type: "number"; min: number; max: number; step: number }
+  | { type: "integer"; min: number; max: number }
+  | { type: "boolean" }
+  | { type: "choice"; choices: readonly string[] };
+
+/** A harmless change of bounds or layout `settle` made, recorded (spec D2): never a question fact. */
+export interface SettleRecord {
+  /** The frame field it changed (`axis`, `range`). */
+  field: string;
+  from: JsonObject;
+  to: JsonObject;
+  /** Why, in a few words. */
+  reason: string;
+}
+
+/**
+ * A first-party component (decision 0032 §1). The frame is the card's own layout state (a bar chart's axis, a
+ * solution line's range): planned when the component is called, widened only for a value the lesson sets, never
+ * re-planned from a learner's values, so nothing rescales under a slider.
+ */
+export interface ComponentDefinition {
+  /** `shared/bar_chart`. */
+  id: string;
+  major: number;
+  /** `plugin:shared/bar-chart@1`. */
+  feature: string;
+  /** The plugin that ships it, and the plugin version that introduced it. */
+  plugin: { id: string; version: string };
+  /** One line for the model: what the component shows. */
+  meaning: string;
+  signature: readonly ComponentParameter[];
+  /** The component's only validity rule: a combination the lesson itself could set (owner 2026-12-06). */
+  valid(args: JsonObject): true | { reason: string };
+  /**
+   * The frame for these arguments: `previous` kept, widened where a value leaves it. Never changes an argument
+   * (spec D2), so it takes none back.
+   */
+  settle(args: JsonObject, previous: JsonObject | undefined): { frame: JsonObject; records: SettleRecord[] };
+  /** What a control may set an adjustable parameter to now; undefined when the learner cannot change it now. */
+  limits(args: JsonObject, frame: JsonObject, address: ParameterAddress): ParameterLimits | undefined;
+  /** The picture's content, from the arguments and frame: pure, language-free (the view writes the words). */
+  derive(args: JsonObject, frame: JsonObject): JsonObject;
+}

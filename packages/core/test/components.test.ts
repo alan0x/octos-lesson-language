@@ -1,0 +1,347 @@
+// Component calls (decision 0032): signature checks, set addresses, one card recomputed per set, P7, the two
+// pilots' truth tables (spec D2), and execution requirements.
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  COMPONENT_KIND, FIRST_PARTY_COMPONENTS, OLL_EXECUTION_FEATURES, OLL_PLAYER_EXECUTION_VERSION,
+  adjustableAddresses, applyLearnerSet, assertAuthoringSchema, callComponent, checkComponentArgs, componentDefinition, componentSignature,
+  deriveExecutionRequirements, normalizeAuthoringLesson, parameterLimits, planLessonSet, reduceCanonicalEvents,
+  setComponentParameter, setLessonVariable, validateAuthoringLesson,
+  type AuthoringLesson, type ComponentCardState, type ComponentDefinition, type JsonObject,
+} from "../src/index.js";
+import { BAR_CHART_COMPONENT, planDataChart, validateDataChartContent } from "../../plugin-shared/src/index.js";
+import { NUMBER_LINE_SOLUTION_COMPONENT, SOLUTION_FORM_NAMES, SOLUTION_FORMS } from "../../plugin-math/src/number-line-solution-component.js";
+import { planNumberLineTicks, validateNumberLineContent } from "../../plugin-math/src/number-line.js";
+
+const host = { lessonId: "l", boardId: "b", baseRevision: 0, regionIntent: "new_topic" as const };
+const failing = (path: string, message: string): never => { throw new Error(`${path}: ${message}`); };
+
+const fruitCall = {
+  component: "shared/bar_chart@1",
+  args: { value_label: "Votes", rows: [{ label: "apples", value: 7 }, { label: "bananas", value: 9 }, { label: "oranges", value: 4 }], shown: 1 },
+};
+const solutionCall = { component: "math/number_line_solution@1", args: { relation: "a<x<b", a: 1, b: 5 } };
+
+function lesson(beats: unknown[], extraWrites: unknown[] = [], variables: unknown[] = []): AuthoringLesson {
+  return {
+    dsl: "octos.lesson", version: "0.1", profile: "authoring",
+    lesson: { mode: "explain", language: "en-US", title: "Charts", goals: ["Read a chart"], ...(variables.length ? { variables } : {}) },
+    steps: [{ key: "s", purpose: "Look", beats: [
+      { key: "show", say: "Here is the chart.", actions: [
+        { do: "write", as: "chart", kind: "component", role: "main_visual", content: fruitCall, place: { relation: "new_region" } },
+        ...extraWrites,
+      ] },
+      ...beats,
+    ] }],
+    close: { summary: "Done.", focus: ["chart"] },
+  } as unknown as AuthoringLesson;
+}
+const beat = (key: string, ...actions: unknown[]) => ({ key, say: "Look.", actions });
+const reduce = (document: AuthoringLesson) => reduceCanonicalEvents(normalizeAuthoringLesson(document, host));
+const cardOf = (state: ReturnType<typeof reduce>, id = "l:node:chart") => state.nodes[id]!.content as unknown as ComponentCardState;
+
+test("the static list holds the two pilots; each signature exports as JSON", () => {
+  assert.deepEqual(FIRST_PARTY_COMPONENTS.map((definition) => `${definition.id}@${definition.major}`), ["shared/bar_chart@1", "math/number_line_solution@1"]);
+  const signature = componentSignature(BAR_CHART_COMPONENT);
+  assert.equal(signature.component, "shared/bar_chart@1");
+  assert.deepEqual(JSON.parse(JSON.stringify(signature)), signature);
+  assert.throws(() => componentDefinition("shared/bar_chart@2"), /Unknown component 'shared\/bar_chart@2'/);
+  assert.throws(() => componentDefinition("bar chart"), /<plugin>\/<name>@<major>/);
+});
+
+test("a call is checked against its signature: required, type, allowed values, unknown names", () => {
+  const check = (args: unknown) => checkComponentArgs(BAR_CHART_COMPONENT, args, "args", failing);
+  // A required parameter is written: its default never stands in (spec P6).
+  assert.throws(() => check({ rows: fruitCall.args.rows }), /value_label' is required/);
+  assert.throws(() => check({ ...fruitCall.args, shown: 1.5 }), /'shown' is a whole number/);
+  assert.throws(() => check({ ...fruitCall.args, show_mean: "yes" }), /'show_mean' is true or false/);
+  assert.throws(() => check({ ...fruitCall.args, rows: [] }), /1 to 12 rows/);
+  assert.throws(() => check({ ...fruitCall.args, rows: [{ label: "a", value: 2e6 }] }), /at most 1000000/);
+  assert.throws(() => check({ ...fruitCall.args, colour: "red" }), /has no parameter 'colour'; its parameters: rows, value_label/);
+  assert.throws(() => check({ ...fruitCall.args, rows: [{ label: "a", value: 1, colour: "red" }] }), /has no 'colour'/);
+  // The component's own rule: as many bars shown as there are rows at most.
+  assert.throws(() => check({ ...fruitCall.args, shown: 4 }), /shown is at most the number of rows \(3\)/);
+  const solution = (args: unknown) => checkComponentArgs(NUMBER_LINE_SOLUTION_COMPONENT, args, "args", failing);
+  assert.throws(() => solution({ relation: "a<x<b", a: 1 }), /two bounds: give b/);
+  assert.throws(() => solution({ relation: "x>a|x<b", a: 1, b: 2 }), /'relation' is one of/);
+  assert.deepEqual(solution({ relation: "x>a", a: 1 }), { relation: "x>a", a: 1 });
+});
+
+test("rows are named by position when left out; a name is short ASCII and used once (owner 2026-12-06)", () => {
+  const check = (rows: unknown[]) => checkComponentArgs(BAR_CHART_COMPONENT, { value_label: "n", rows }, "args", failing).rows as JsonObject[];
+  assert.deepEqual(check([{ label: "a", value: 1 }, { label: "b", value: 2 }]).map((row) => row.name), ["r1", "r2"]);
+  assert.deepEqual(check([{ name: "apples", label: "a", value: 1 }, { label: "b", value: 2 }]).map((row) => row.name), ["apples", "r2"]);
+  assert.throws(() => check([{ name: "Äpfel", label: "a", value: 1 }]), /short lower-case ASCII/);
+  assert.throws(() => check([{ name: "x", label: "a", value: 1 }, { name: "x", label: "b", value: 2 }]), /'x' is used twice/);
+  // A row left unnamed whose place name is another row's own.
+  assert.throws(() => check([{ label: "a", value: 1 }, { name: "r1", label: "b", value: 2 }]), /Row 1 has no name, and 'r1' is another row's/);
+});
+
+test("a component lesson validates and normalizes to the call with every row named", () => {
+  const document = lesson([beat("more", { do: "set", target: "chart.shown", value: 2 }, { do: "set", target: "chart.rows.r2.value", value: 12 })]);
+  assertAuthoringSchema(document);
+  validateAuthoringLesson(document);
+  const events = normalizeAuthoringLesson(document, host);
+  const create = events[1]!.step!.beats[0]!.stage.during_speech[0]!;
+  assert.deepEqual(Object.keys(create.node!.content), ["component", "args"]);
+  assert.deepEqual((create.node!.content.args.rows as JsonObject[]).map((row) => row.name), ["r1", "r2", "r3"]);
+  const set = events[1]!.step!.beats[1]!.stage.during_speech[1]!;
+  assert.equal(set.op, "lesson.parameter.set");
+  assert.deepEqual(set.target, { node_id: "l:node:chart" });
+  assert.deepEqual(set.parameter, { path: "rows.r2.value", value: 12, easing: "linear", duration_intent: "normal" });
+  const card = cardOf(reduceCanonicalEvents(events));
+  assert.equal(card.args.shown, 2);
+  assert.equal((card.args.rows as JsonObject[])[1]!.value, 12);
+  assert.deepEqual(card.lesson_args, card.args);
+  assert.deepEqual(card.moved, []);
+  // 12 leaves the planned axis: the frame widened and the record says so (spec D2); the argument is the lesson's.
+  assert.equal(card.settled?.length, 1);
+  assert.equal(card.settled![0]!.field, "axis");
+  assert.ok((card.frame.axis as JsonObject).max >= 12);
+});
+
+test("a set names a component card of the lesson and an adjustable parameter", () => {
+  const refuses = (actions: unknown[], pattern: RegExp, extraWrites: unknown[] = []) =>
+    assert.throws(() => validateAuthoringLesson(lesson([beat("b", ...actions)], extraWrites)), pattern);
+  refuses([{ do: "set", target: "chart", value: 2 }], /names the card and its parameter/);
+  refuses([{ do: "set", target: "nothing.shown", value: 2 }], /'nothing' is not defined/);
+  refuses([{ do: "set", target: "note.text", value: 2 }], /'note' is not a component card/,
+    [{ do: "write", as: "note", kind: "text", role: "note", content: { text: "Hi" }, place: { relation: "below", anchor: "chart" } }]);
+  // Hidden parameters are fixed once the component is called (spec question 1).
+  refuses([{ do: "set", target: "chart.value_label", value: "Count" }], /fixed once the component is called/);
+  refuses([{ do: "set", target: "chart.rows.r2.label", value: "pears" }], /fixed once the component is called/);
+  refuses([{ do: "set", target: "chart.rows.r9.value", value: 3 }], /No row 'r9'/);
+  refuses([{ do: "set", target: "chart.colour", value: 3 }], /No parameter 'colour'/);
+  refuses([{ do: "set", target: "chart.shown", value: "two" }], /'shown' is a finite number/);
+  refuses([{ do: "set", target: "chart.shown", value: 4 }], /shown is at most the number of rows/);
+  // A component card is changed by its parameters only.
+  refuses([{ do: "revise", target: "chart", content: fruitCall, reason: "more" }], /not revised: set its parameters/);
+  assert.throws(() => validateAuthoringLesson(lesson([], [{ do: "write", as: "c2", kind: "component", role: "main_visual", content: { ...fruitCall, bindings: [] }, place: { relation: "new_region" } }])),
+    /content is its component and args, not 'bindings'/);
+});
+
+test("a set before its card is written is refused in playback order", () => {
+  const document = lesson([]);
+  (document.steps[0]!.beats[0]!.actions as unknown[]).push({ do: "set", when: "before_speech", target: "chart.shown", value: 2 });
+  assert.throws(() => validateAuthoringLesson(document), /set before it is written/);
+});
+
+test("a set recomputes its own card only; a lesson number leaves component cards as they are", () => {
+  const other = { do: "write", as: "line", kind: "component", role: "main_visual", content: solutionCall, place: { relation: "below", anchor: "chart" } };
+  const variables = [{ as: "n", initial: 1, min: 0, max: 5 }];
+  const before = reduce(lesson([], [other], variables));
+  const after = reduce(lesson([beat("b", { do: "set", target: "chart.show_mean", value: true })], [other], variables));
+  assert.deepEqual(after.nodes["l:node:line"], before.nodes["l:node:line"]);
+  assert.notDeepEqual(after.nodes["l:node:chart"], before.nodes["l:node:chart"]);
+  const moved = setLessonVariable(before, "n", 4);
+  assert.deepEqual(moved.nodes["l:node:chart"], before.nodes["l:node:chart"]);
+  assert.deepEqual(moved.nodes["l:node:line"], before.nodes["l:node:line"]);
+});
+
+test("the learner sets a parameter within its control's limits, through the same entry", () => {
+  const state = reduce(lesson([]));
+  const moved = setComponentParameter(state, "l:node:chart", "rows.r1.value", 3);
+  assert.equal((cardOf(moved).args.rows as JsonObject[])[0]!.value, 3);
+  assert.deepEqual(cardOf(moved).moved, ["rows.r1.value"]);
+  assert.equal((cardOf(moved).lesson_args.rows as JsonObject[])[0]!.value, 7);
+  // The axis is the frame: a learner's value never re-plans it.
+  assert.deepEqual(cardOf(moved).frame, cardOf(state).frame);
+  assert.equal(cardOf(state).args.shown, 1);
+  assert.throws(() => setComponentParameter(state, "l:node:chart", "shown", 4), /cannot be set to 4/);
+  assert.throws(() => setComponentParameter(state, "l:node:chart", "value_label", "n"), /fixed once the component is called/);
+  assert.throws(() => setComponentParameter(state, "l:node:chart", "rows.r1.value", 1000), /cannot be set to 1000/);
+  assert.equal(cardOf(setComponentParameter(state, "l:node:chart", "shown", 3)).args.shown, 3);
+  assert.deepEqual(parameterLimits(BAR_CHART_COMPONENT, cardOf(state), "shown"), { type: "integer", min: 0, max: 3 });
+  assert.deepEqual(adjustableAddresses(BAR_CHART_COMPONENT, cardOf(state).args).map((address) => address.path),
+    ["rows.r1.value", "rows.r2.value", "rows.r3.value", "shown", "show_values", "show_mean", "show_median"]);
+});
+
+/** A test component whose rule is a < b, for P7's branches. */
+const ORDERED: ComponentDefinition = {
+  id: "test/ordered", major: 1, feature: "plugin:test/ordered@1", plugin: { id: "test", version: "0.1.0" }, meaning: "two ordered numbers",
+  signature: [
+    { name: "a", meaning: "the smaller", type: "number", required: true, access: "adjustable" },
+    { name: "b", meaning: "the larger", type: "number", required: true, access: "adjustable" },
+  ],
+  valid: (args) => (Number(args.a) < Number(args.b) ? true : { reason: "a is smaller than b" }),
+  settle: (_args, previous) => ({ frame: previous ?? { min: 0, max: 10 }, records: [] }),
+  limits: () => ({ type: "number", min: 0, max: 10, step: 1 }),
+  derive: (args) => ({ a: args.a, b: args.b }),
+};
+const ordered = (a: number, b: number) => callComponent({ component: "test/ordered@1", args: { a, b } }, "content", failing, [ORDERED]);
+
+test("P7: with no learner values, the lesson's set starts from its own last values", () => {
+  const change = planLessonSet(ORDERED, ordered(2, 6), "a", 3);
+  assert.deepEqual(change.start, { a: 2, b: 6 });
+  assert.deepEqual(change.end, { a: 3, b: 6 });
+  assert.deepEqual(change.reset, []);
+});
+
+test("P7: a learner value the lesson's change leaves valid is kept", () => {
+  const card = applyLearnerSet(ORDERED, ordered(2, 6), "b", 8);
+  const change = planLessonSet(ORDERED, card, "a", 5);
+  assert.deepEqual(change.start, { a: 2, b: 8 });
+  assert.deepEqual(change.end, { a: 5, b: 8 });
+  assert.deepEqual(change.reset, []);
+  assert.deepEqual(change.card.moved, ["b"]);
+  assert.deepEqual(change.card.lesson_args, { a: 5, b: 6 });
+});
+
+test("P7: when the change with the learner's values is not valid, the learner's values return to the lesson's first", () => {
+  // The lesson has (2, 6); the learner moves b to 4 (valid); the lesson sets a = 5: (5, 4) is not valid.
+  const card = applyLearnerSet(ORDERED, ordered(2, 6), "b", 4);
+  const change = planLessonSet(ORDERED, card, "a", 5);
+  assert.deepEqual(change.reset, ["b"]);
+  assert.deepEqual(change.start, { a: 2, b: 6 });
+  assert.deepEqual(change.end, { a: 5, b: 6 });
+  assert.deepEqual(change.card.moved, []);
+  // The lesson setting the very parameter the learner moved takes it back as the lesson's.
+  const same = planLessonSet(ORDERED, applyLearnerSet(ORDERED, ordered(2, 6), "a", 1), "a", 3);
+  assert.deepEqual(same.end, { a: 3, b: 6 });
+  assert.deepEqual(same.card.moved, []);
+});
+
+test("the learner cannot set an invalid combination", () => {
+  assert.throws(() => applyLearnerSet(ORDERED, ordered(2, 6), "a", 7, failing), /a is smaller than b/);
+});
+
+// --- Bar chart truth table (spec D2) ---
+
+const rowSets: Record<string, number[]> = {
+  one: [5], three: [7, 9, 4], negative: [-3, 4, 0], decimals: [1.5, 2.25, 0.75], large: [1200, 5400, 300],
+  twelve: [3, 1, 4, 1, 5, 9, 2, 6, 5, 3, 5, 8],
+};
+
+test("bar chart: every shown count and switch draws a chart the data chart program accepts", () => {
+  let cases = 0;
+  for (const [name, values] of Object.entries(rowSets)) {
+    const rows = values.map((value, index) => ({ label: `${name} ${index + 1}`, value }));
+    for (const shown of [undefined, 0, 1, values.length]) {
+      for (const flags of [0, 1, 2, 3, 4, 5, 6, 7]) {
+        const args = {
+          value_label: "Count", rows, ...(shown === undefined ? {} : { shown }),
+          show_values: Boolean(flags & 1), show_mean: Boolean(flags & 2), show_median: Boolean(flags & 4),
+        };
+        const card = callComponent({ component: "shared/bar_chart@1", args }, "content", failing);
+        assert.deepEqual(card.args, checkComponentArgs(BAR_CHART_COMPONENT, args, "args", failing), "settle never changes the arguments");
+        const chart = card.derived.chart as JsonObject;
+        validateDataChartContent(chart, `${name}/${shown}/${flags}`, failing);
+        const plan = planDataChart(chart);
+        const drawn = shown ?? values.length;
+        assert.equal(plan.shown, drawn);
+        const partial = (flags & 6) !== 0 && drawn > 0 && drawn < values.length;
+        assert.equal(card.derived.statistics_of, partial ? drawn : undefined, `${name}/${shown}/${flags}`);
+        if (plan.chart === "bar" && drawn > 0 && flags & 2) assert.ok(plan.mean, "the mean of the bars drawn is shown");
+        cases += 1;
+      }
+    }
+  }
+  assert.equal(cases, 6 * 4 * 8);
+});
+
+test("bar chart: every value a row's control reaches stays on the axis and draws", () => {
+  for (const values of Object.values(rowSets)) {
+    const card = callComponent({ component: "shared/bar_chart@1", args: { value_label: "n", rows: values.map((value) => ({ label: "x", value })) } }, "content", failing);
+    const limits = parameterLimits(BAR_CHART_COMPONENT, card, "rows.r1.value");
+    assert.equal(limits?.type, "number");
+    for (const value of [limits!.type === "number" ? limits!.min : 0, limits!.type === "number" ? limits!.max : 0]) {
+      const moved = applyLearnerSet(BAR_CHART_COMPONENT, card, "rows.r1.value", value, failing);
+      assert.deepEqual(moved.frame, card.frame);
+      validateDataChartContent(moved.derived.chart, "moved", failing);
+    }
+  }
+});
+
+// --- Solution set truth table (spec D2): 4 one-bound forms + 8 two-bound forms × (a < b, a = b, a > b) = 28 rows ---
+
+type Drawn = "ray" | "interval" | "point" | "empty" | "two rays" | "hole" | "whole";
+function drawnAs(derived: JsonObject): Drawn {
+  if (derived.empty) return "empty";
+  const line = derived.line as JsonObject;
+  if (line.points?.length) return "point";
+  const intervals = line.intervals as JsonObject[];
+  if (intervals.length === 1) {
+    const [only] = intervals;
+    if (only!.from === null && only!.to === null) return "whole";
+    return only!.from === null || only!.to === null ? "ray" : "interval";
+  }
+  return intervals[0]!.to === intervals[1]!.from ? "hole" : "two rays";
+}
+
+test("solution set: the 28 rows draw what the form says, never an inverted bar", () => {
+  const expected: Record<string, Drawn> = {};
+  for (const form of ["x>a", "x>=a", "x<a", "x<=a"]) expected[`${form} one`] = "ray";
+  for (const form of ["a<x<b", "a<=x<=b", "a<x<=b", "a<=x<b"]) {
+    expected[`${form} a<b`] = "interval";
+    expected[`${form} a=b`] = form === "a<=x<=b" ? "point" : "empty";
+    expected[`${form} a>b`] = "empty";
+  }
+  for (const form of ["x<a|x>b", "x<=a|x>=b", "x<a|x>=b", "x<=a|x>b"]) {
+    expected[`${form} a<b`] = "two rays";
+    expected[`${form} a=b`] = form === "x<a|x>b" ? "hole" : "whole";
+    expected[`${form} a>b`] = "whole";
+  }
+  assert.equal(Object.keys(expected).length, 28);
+  for (const form of SOLUTION_FORM_NAMES) {
+    const cases: Array<[string, JsonObject]> = SOLUTION_FORMS[form]!.bounds === 1
+      ? [["one", { relation: form, a: 1.5 }]]
+      : [["a<b", { relation: form, a: -2, b: 3 }], ["a=b", { relation: form, a: 2, b: 2 }], ["a>b", { relation: form, a: 4, b: -1 }]];
+    for (const [order, args] of cases) {
+      const card = callComponent({ component: "math/number_line_solution@1", args }, "content", failing);
+      assert.equal(drawnAs(card.derived), expected[`${form} ${order}`], `${form} ${order}`);
+      validateNumberLineContent(card.derived.line, `${form} ${order}`, failing);
+      assert.ok(planNumberLineTicks(card.derived.line as never).length > 0);
+      // Every interval drawn runs from the smaller end to the larger, with its ends as the form says.
+      for (const interval of ((card.derived.line as JsonObject).intervals ?? []) as JsonObject[]) {
+        if (interval.from !== null && interval.to !== null) assert.ok(interval.from < interval.to);
+      }
+    }
+  }
+});
+
+test("solution set: the learner changes the form only to one with as many bounds; b only where the form has it", () => {
+  const one = callComponent({ component: "math/number_line_solution@1", args: { relation: "x>a", a: 1 } }, "content", failing);
+  assert.deepEqual(parameterLimits(NUMBER_LINE_SOLUTION_COMPONENT, one, "relation"), { type: "choice", choices: ["x>a", "x>=a", "x<a", "x<=a"] });
+  assert.equal(parameterLimits(NUMBER_LINE_SOLUTION_COMPONENT, one, "b"), undefined);
+  assert.throws(() => applyLearnerSet(NUMBER_LINE_SOLUTION_COMPONENT, one, "relation", "a<x<b", failing), /cannot be set/);
+  assert.throws(() => applyLearnerSet(NUMBER_LINE_SOLUTION_COMPONENT, one, "b", 3, failing), /cannot change 'b' now/);
+  const two = callComponent({ component: "math/number_line_solution@1", args: solutionCall.args }, "content", failing);
+  const relation = parameterLimits(NUMBER_LINE_SOLUTION_COMPONENT, two, "relation");
+  assert.equal(relation?.type === "choice" ? relation.choices.length : 0, 8);
+  // The learner drags a past b: the set is empty, drawn as "no solution", never as an inverted bar.
+  const range = (two.frame as JsonObject).range as JsonObject;
+  const past = applyLearnerSet(NUMBER_LINE_SOLUTION_COMPONENT, two, "a", range.max, failing);
+  assert.equal(past.derived.empty, true);
+  assert.deepEqual(past.frame, two.frame);
+  // The lesson may change the number of bounds; it gives b first.
+  const lessonTwo = planLessonSet(NUMBER_LINE_SOLUTION_COMPONENT, planLessonSet(NUMBER_LINE_SOLUTION_COMPONENT, one, "b", 4).card, "relation", "a<=x<b");
+  assert.equal(drawnAs(lessonTwo.card.derived), "interval");
+  assert.throws(() => planLessonSet(NUMBER_LINE_SOLUTION_COMPONENT, one, "relation", "a<x<b", failing), /two bounds: give b/);
+});
+
+test("solution set: a bound the lesson sets off the line, or between its ticks, re-plans the line with a record", () => {
+  const card = callComponent({ component: "math/number_line_solution@1", args: { relation: "x>=a", a: 2 } }, "content", failing);
+  const far = planLessonSet(NUMBER_LINE_SOLUTION_COMPONENT, card, "a", 40).card;
+  assert.equal(far.settled?.length, 1);
+  assert.ok(((far.frame as JsonObject).range as JsonObject).max >= 40);
+  const half = planLessonSet(NUMBER_LINE_SOLUTION_COMPONENT, card, "a", 2.5).card;
+  assert.equal(((half.frame as JsonObject).ticks as JsonObject).subdivisions, 2);
+  validateNumberLineContent(half.derived.line, "half", failing);
+  assert.equal(half.args.a, 2.5);
+});
+
+test("a component lesson requires player 0.26.0, the call's kind and action, and the component's plugin feature", () => {
+  const document = lesson([beat("more", { do: "set", target: "chart.shown", value: 2 })], [
+    { do: "write", as: "line", kind: "component", role: "main_visual", content: solutionCall, place: { relation: "below", anchor: "chart" } },
+  ]);
+  const requirements = deriveExecutionRequirements(normalizeAuthoringLesson(document, host));
+  for (const feature of ["node:component", "action:lesson.parameter.set", "plugin:shared/bar-chart@1", "plugin:math/number-line-solution@1"]) {
+    assert.ok(requirements.requiredCapabilities.includes(feature), feature);
+  }
+  assert.equal(requirements.minimumPlayerVersion, "0.26.0");
+  assert.deepEqual(requirements.requiredPlugins, { math: "0.17.0", shared: "0.3.0" });
+  assert.equal(OLL_EXECUTION_FEATURES["node:component"], "0.26.0");
+  assert.equal(COMPONENT_KIND, "component");
+  // The player cannot draw a component yet: the web runtime's view comes in the next change.
+  assert.equal(OLL_PLAYER_EXECUTION_VERSION, "0.25.0");
+});

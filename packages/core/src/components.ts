@@ -1,0 +1,284 @@
+/**
+ * Component calls (decision 0032): the static list of first-party components, the checks of a call against its
+ * signature, parameter addresses, and how a `set` changes a card (P7). The reducer and the web runtime both use
+ * these, so a lesson's change and a learner's control go through one entry.
+ */
+import type { ComponentDefinition, ComponentParameter, ParameterAddress, ParameterLimits, SettleRecord } from "./component-types.js";
+import type { JsonObject } from "./types.js";
+import { BAR_CHART_COMPONENT } from "../../plugin-shared/src/bar-chart-component.js";
+import { NUMBER_LINE_SOLUTION_COMPONENT } from "../../plugin-math/src/number-line-solution-component.js";
+
+export type { ComponentDefinition, ComponentParameter, ParameterAddress, ParameterLimits, SettleRecord } from "./component-types.js";
+
+export const COMPONENT_KIND = "component";
+export const SET_ACTION_OP = "lesson.parameter.set";
+
+/** Every first-party component (decision 0032 §1; within 0013 §3: shipped with OLL, no dynamic registration). */
+export const FIRST_PARTY_COMPONENTS: readonly ComponentDefinition[] = Object.freeze([BAR_CHART_COMPONENT, NUMBER_LINE_SOLUTION_COMPONENT]);
+
+const ROW_NAME = /^[a-z][a-z0-9_]{0,15}$/;
+const COMPONENT_REFERENCE = /^([a-z][a-z0-9_]*\/[a-z][a-z0-9_]*)@([1-9][0-9]*)$/;
+
+type Fail = (path: string, message: string) => never;
+
+export class ComponentError extends Error {
+  constructor(readonly path: string, message: string) { super(message); this.name = "ComponentError"; }
+}
+const throwing: Fail = (path, message) => { throw new ComponentError(path, message); };
+
+/** `shared/bar_chart@1` to its definition. */
+export function componentDefinition(reference: unknown, path = "component", fail: Fail = throwing, components: readonly ComponentDefinition[] = FIRST_PARTY_COMPONENTS): ComponentDefinition {
+  const match = typeof reference === "string" ? COMPONENT_REFERENCE.exec(reference) : null;
+  if (!match) fail(path, "A component is named as <plugin>/<name>@<major>, such as shared/bar_chart@1");
+  const definition = components.find((candidate) => candidate.id === match[1] && candidate.major === Number(match[2]));
+  if (!definition) fail(path, `Unknown component '${String(reference)}'; known: ${components.map((candidate) => `${candidate.id}@${candidate.major}`).join(", ")}`);
+  return definition;
+}
+
+/** A component's signature as JSON, for Coach's request text and Studio (decision 0032 §1: the one source). */
+export function componentSignature(definition: ComponentDefinition): JsonObject {
+  return {
+    component: `${definition.id}@${definition.major}`,
+    meaning: definition.meaning,
+    parameters: structuredClone(definition.signature) as unknown as JsonObject[],
+  };
+}
+
+function checkValue(parameter: ComponentParameter, value: unknown, path: string, fail: Fail): void {
+  const allowed = parameter.allowed ?? {};
+  switch (parameter.type) {
+    case "number":
+    case "integer": {
+      if (typeof value !== "number" || !Number.isFinite(value)) fail(path, `'${parameter.name}' is a finite number`);
+      if (parameter.type === "integer" && !Number.isInteger(value)) fail(path, `'${parameter.name}' is a whole number`);
+      if (allowed.min !== undefined && value < allowed.min) fail(path, `'${parameter.name}' is at least ${allowed.min}`);
+      if (allowed.max !== undefined && value > allowed.max) fail(path, `'${parameter.name}' is at most ${allowed.max}`);
+      return;
+    }
+    case "boolean":
+      if (typeof value !== "boolean") fail(path, `'${parameter.name}' is true or false`);
+      return;
+    case "choice":
+      if (typeof value !== "string" || !(allowed.choices ?? []).includes(value)) fail(path, `'${parameter.name}' is one of ${(allowed.choices ?? []).join(", ")}`);
+      return;
+    case "text":
+      if (typeof value !== "string" || !value.trim()) fail(path, `'${parameter.name}' is text`);
+      if (allowed.max_length !== undefined && value.length > allowed.max_length) fail(path, `'${parameter.name}' is at most ${allowed.max_length} characters`);
+      return;
+    case "rows":
+      fail(path, `'${parameter.name}' is a list of rows`);
+  }
+}
+
+function checkRows(parameter: ComponentParameter, value: unknown, path: string, fail: Fail): JsonObject[] {
+  const allowed = parameter.allowed ?? {};
+  if (!Array.isArray(value)) fail(path, `'${parameter.name}' is a list of rows`);
+  const min = allowed.min_rows ?? 1, max = allowed.max_rows ?? Infinity;
+  if (value.length < min || value.length > max) fail(path, `'${parameter.name}' has ${min} to ${max} rows`);
+  const fields = parameter.rows?.fields ?? [];
+  // A row without a name is named by its place (r1, r2 …), unless that name is another row's own (owner 2026-12-06).
+  const given = new Set<string>();
+  value.forEach((row, index) => {
+    if (row && typeof row === "object" && !Array.isArray(row) && row.name !== undefined) {
+      if (typeof row.name !== "string" || !ROW_NAME.test(row.name)) fail(`${path}/${index}/name`, "A row's name is short lower-case ASCII, such as r1");
+      if (given.has(row.name)) fail(`${path}/${index}/name`, `Row name '${row.name}' is used twice`);
+      given.add(row.name);
+    }
+  });
+  return value.map((row, index) => {
+    const rowPath = `${path}/${index}`;
+    if (!row || typeof row !== "object" || Array.isArray(row)) fail(rowPath, "A row is an object");
+    for (const key of Object.keys(row)) {
+      if (key !== "name" && !fields.some((field) => field.name === key)) fail(`${rowPath}/${key}`, `A row of '${parameter.name}' has no '${key}'`);
+    }
+    for (const field of fields) {
+      if (row[field.name] === undefined) {
+        if (field.required) fail(`${rowPath}/${field.name}`, `Each row of '${parameter.name}' has '${field.name}'`);
+        continue;
+      }
+      checkValue(field, row[field.name], `${rowPath}/${field.name}`, fail);
+    }
+    let name = row.name as string | undefined;
+    if (name === undefined) {
+      name = `r${index + 1}`;
+      if (given.has(name)) fail(`${rowPath}/name`, `Row ${index + 1} has no name, and 'r${index + 1}' is another row's: name every row`);
+    }
+    return { name, ...Object.fromEntries(fields.filter((field) => row[field.name] !== undefined).map((field) => [field.name, structuredClone(row[field.name])])) };
+  });
+}
+
+/**
+ * A call's arguments checked against the signature (decision 0032 §2): every required parameter written, each of
+ * its type and allowed values, no unknown one, and the component's own rule. Returns the arguments with each row
+ * named; nothing else is filled in.
+ */
+export function checkComponentArgs(definition: ComponentDefinition, args: unknown, path: string, fail: Fail = throwing): JsonObject {
+  if (!args || typeof args !== "object" || Array.isArray(args)) fail(path, "The arguments are an object");
+  const record = args as JsonObject;
+  for (const key of Object.keys(record)) {
+    if (!definition.signature.some((parameter) => parameter.name === key)) {
+      fail(`${path}/${key}`, `${definition.id}@${definition.major} has no parameter '${key}'; its parameters: ${definition.signature.map((parameter) => parameter.name).join(", ")}`);
+    }
+  }
+  const checked: JsonObject = {};
+  for (const parameter of definition.signature) {
+    const value = record[parameter.name];
+    if (value === undefined) {
+      if (parameter.required) fail(`${path}/${parameter.name}`, `'${parameter.name}' is required: ${parameter.meaning}`);
+      continue;
+    }
+    if (parameter.type === "rows") checked[parameter.name] = checkRows(parameter, value, `${path}/${parameter.name}`, fail);
+    else { checkValue(parameter, value, `${path}/${parameter.name}`, fail); checked[parameter.name] = structuredClone(value); }
+  }
+  const verdict = definition.valid(checked);
+  if (verdict !== true) fail(path, verdict.reason);
+  return checked;
+}
+
+/** The address `shown` or `rows.r2.value` in these arguments, if the parameter is adjustable (decision 0032 §3). */
+export function parameterAddress(definition: ComponentParameter[] | readonly ComponentParameter[], args: JsonObject, path: string, at = "target", fail: Fail = throwing): ParameterAddress {
+  const parts = path.split(".");
+  const parameter = definition.find((candidate) => candidate.name === parts[0]);
+  if (!parameter) fail(at, `No parameter '${parts[0]}'`);
+  if (parameter.type === "rows") {
+    if (parts.length !== 3) fail(at, `A row's field is addressed as ${parameter.name}.<row name>.<field>`);
+    const [, name, fieldName] = parts as [string, string, string];
+    if (!(args[parameter.name] as JsonObject[] | undefined)?.some((row) => row.name === name)) fail(at, `No row '${name}' in '${parameter.name}'`);
+    const field = parameter.rows?.fields.find((candidate) => candidate.name === fieldName);
+    if (!field) fail(at, `A row of '${parameter.name}' has no '${fieldName}'`);
+    if (field.access !== "adjustable") fail(at, `A row's '${fieldName}' is fixed once the component is called`);
+    return { path, parameter, row: { name, field } };
+  }
+  if (parts.length !== 1) fail(at, `'${parameter.name}' is addressed by its name alone`);
+  if (parameter.access !== "adjustable") fail(at, `'${parameter.name}' is fixed once the component is called`);
+  return { path, parameter };
+}
+
+/** The arguments with one parameter set. */
+export function withParameter(args: JsonObject, address: ParameterAddress, value: unknown): JsonObject {
+  const next = structuredClone(args);
+  if (address.row) {
+    const row = (next[address.parameter.name] as JsonObject[]).find((candidate) => candidate.name === address.row!.name)!;
+    row[address.row.field.name] = structuredClone(value);
+  } else next[address.parameter.name] = structuredClone(value);
+  return next;
+}
+
+/** A parameter's current value. */
+export function parameterValue(args: JsonObject, address: ParameterAddress): unknown {
+  if (!address.row) return args[address.parameter.name];
+  return (args[address.parameter.name] as JsonObject[]).find((row) => row.name === address.row!.name)?.[address.row.field.name];
+}
+
+/** Every adjustable address of these arguments, in signature order (the controls a card offers). */
+export function adjustableAddresses(definition: ComponentDefinition, args: JsonObject): ParameterAddress[] {
+  const addresses: ParameterAddress[] = [];
+  for (const parameter of definition.signature) {
+    if (parameter.type === "rows") {
+      for (const row of (args[parameter.name] as JsonObject[] | undefined) ?? []) {
+        for (const field of parameter.rows?.fields ?? []) {
+          if (field.access === "adjustable") addresses.push({ path: `${parameter.name}.${row.name}.${field.name}`, parameter, row: { name: String(row.name), field } });
+        }
+      }
+    } else if (parameter.access === "adjustable") addresses.push({ path: parameter.name, parameter });
+  }
+  return addresses;
+}
+
+/** A component card as the board holds it: the call, its frame and picture, and what P7 needs. */
+export interface ComponentCardState {
+  /** `shared/bar_chart@1`. */
+  component: string;
+  /** The current arguments, the learner's values included. */
+  args: JsonObject;
+  frame: JsonObject;
+  derived: JsonObject;
+  /** The arguments as the lesson last set them. */
+  lesson_args: JsonObject;
+  /** Addresses the learner moved since the lesson last set them. */
+  moved: string[];
+  /** What settle changed, oldest first. */
+  settled?: SettleRecord[];
+}
+
+/** A card for a call (decision 0032 §2): the arguments checked, the frame planned, the picture derived. */
+export function callComponent(content: JsonObject, path = "content", fail: Fail = throwing, components?: readonly ComponentDefinition[]): ComponentCardState {
+  const definition = componentDefinition(content.component, `${path}/component`, fail, components);
+  const args = checkComponentArgs(definition, content.args, `${path}/args`, fail);
+  const { frame } = definition.settle(args, undefined);
+  return { component: `${definition.id}@${definition.major}`, args, frame, derived: definition.derive(args, frame), lesson_args: structuredClone(args), moved: [] };
+}
+
+/** What a `set` does to a card (decision 0032 §4): where it starts, where it ends, and which learner values it resets. */
+export interface ParameterChange {
+  /** The arguments the change starts from: the current ones, or the lesson's last after a reset. */
+  start: JsonObject;
+  end: JsonObject;
+  /** Learner-moved addresses returned to the lesson's last values first. */
+  reset: string[];
+  card: ComponentCardState;
+}
+
+/**
+ * The lesson sets a parameter (P7, owner 2026-12-06). It starts from the current values, the learner's included,
+ * when the result is valid; otherwise every parameter the learner moved on this card first returns to the lesson's
+ * last value, and the change starts there. The lesson's own sequence is checked when it is written, so that result
+ * is valid. Learner values the change leaves valid are kept.
+ */
+export function planLessonSet(definition: ComponentDefinition, card: ComponentCardState, path: string, value: unknown, fail: Fail = throwing): ParameterChange {
+  const address = parameterAddress(definition.signature, card.args, path, "target", fail);
+  checkValue(address.row?.field ?? address.parameter, value, "value", fail);
+  let start = card.args;
+  let end = withParameter(start, address, value);
+  let reset: string[] = [];
+  if (card.moved.length && definition.valid(end) !== true) {
+    reset = [...card.moved];
+    start = card.lesson_args;
+    end = withParameter(start, address, value);
+  }
+  const verdict = definition.valid(end);
+  if (verdict !== true) fail("value", verdict.reason);
+  const lessonArgs = withParameter(card.lesson_args, address, value);
+  const { frame, records } = definition.settle(end, card.frame);
+  return {
+    start, end, reset,
+    card: {
+      ...card, args: end, frame, derived: definition.derive(end, frame), lesson_args: lessonArgs,
+      moved: reset.length ? [] : card.moved.filter((moved) => moved !== path),
+      ...(records.length || card.settled ? { settled: [...(card.settled ?? []), ...records] } : {}),
+    },
+  };
+}
+
+/** What a control may set this address to now; undefined when the learner cannot change it now. */
+export function parameterLimits(definition: ComponentDefinition, card: ComponentCardState, path: string): ParameterLimits | undefined {
+  const address = parameterAddress(definition.signature, card.args, path);
+  return definition.limits(card.args, card.frame, address);
+}
+
+function withinLimits(limits: ParameterLimits, value: unknown): boolean {
+  if (limits.type === "boolean") return typeof value === "boolean";
+  if (limits.type === "choice") return typeof value === "string" && limits.choices.includes(value);
+  if (typeof value !== "number" || !Number.isFinite(value) || value < limits.min - 1e-9 || value > limits.max + 1e-9) return false;
+  return limits.type !== "integer" || Number.isInteger(value);
+}
+
+/**
+ * The learner sets a parameter by its control (decision 0032 §3): within the control's current limits, to a valid
+ * combination. The lesson's last values stay as they were, for P7.
+ */
+export function applyLearnerSet(definition: ComponentDefinition, card: ComponentCardState, path: string, value: unknown, fail: Fail = throwing): ComponentCardState {
+  const address = parameterAddress(definition.signature, card.args, path, "target", fail);
+  const limits = definition.limits(card.args, card.frame, address);
+  if (!limits) fail("target", `The learner cannot change '${path}' now`);
+  if (!withinLimits(limits, value)) fail("value", `'${path}' cannot be set to ${JSON.stringify(value)} here`);
+  const end = withParameter(card.args, address, value);
+  const verdict = definition.valid(end);
+  if (verdict !== true) fail("value", verdict.reason);
+  const { frame, records } = definition.settle(end, card.frame);
+  return {
+    ...card, args: end, frame, derived: definition.derive(end, frame),
+    moved: card.moved.includes(path) ? card.moved : [...card.moved, path],
+    ...(records.length || card.settled ? { settled: [...(card.settled ?? []), ...records] } : {}),
+  };
+}

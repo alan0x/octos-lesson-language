@@ -8,7 +8,7 @@ export const CHEMISTRY_PLUGIN_MANIFEST = {
   id: "chemistry",
   version: "0.1.0",
   // Every subject plugin depends on the shared tools (decision 0012).
-  depends: { shared: "0.2.0" },
+  depends: { shared: "0.3.0" },
   ollCore: ">=0.10.0",
 } as const;
 
