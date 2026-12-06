@@ -816,8 +816,9 @@ export class BrowserLessonSession {
     if (
       this.playing &&
       this.scheduledBaseDelay === undefined &&
-      // A repeated or resumed start while a card's demonstration plays leaves it to its steps (owner, 2026-11-27).
-      !this.playingCardDemonstration() &&
+      // A repeated or resumed start while a lesson's animation plays leaves it to finish: a card's demonstration
+      // to its steps (owner, 2026-11-27), any other animation to its duration (owner, 2026-12-06).
+      !this.variableAnimation &&
       wasWaitingForStart
     ) {
       this.tick();
@@ -852,9 +853,10 @@ export class BrowserLessonSession {
       this.playing &&
       !this.parameterAnimation &&
       this.scheduledBaseDelay === undefined &&
-      // A card's demonstration is never cut short by audio that ends first: the sentence ends after its last step
-      // (owner, 2026-11-27); its end goes on to the narration's end.
-      !this.playingCardDemonstration() &&
+      // A lesson's animation is never cut short by audio that ends first: a card's demonstration plays its last
+      // step (owner, 2026-11-27), any other animation its full duration (owner, 2026-12-06); its end goes on to the
+      // narration's end.
+      !this.variableAnimation &&
       (nextOperation?.type === "narration.end" ||
         wasWaitingForStart)
     ) {
@@ -1079,11 +1081,6 @@ export class BrowserLessonSession {
     }
     this.demonstrationValues = { action_id: animation.action_id, from: animation.from, values };
     return values;
-  }
-
-  /** Whether a card's demonstration is playing now (an animation of a tap card's demonstration field). */
-  private playingCardDemonstration(): boolean {
-    return this.variableAnimation !== undefined && this.cardDemonstrationValues(this.variableAnimation) !== undefined;
   }
 
   /** How long an animation takes at the current speed: a card demonstration's steps, or its duration intent. */
