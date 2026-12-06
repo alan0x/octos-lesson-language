@@ -263,6 +263,32 @@ try {
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto(`http://127.0.0.1:${server.address().port}/`);
   await page.waitForFunction(() => window.BrowserLessonSession);
+  // On every render of every line below: the zoom buttons cover no part of the drawing (owner, 2026-12-06), with a
+  // title above or not.
+  await page.evaluate(() => {
+    window.zoomCovered = [];
+    const mount = window.mountInfiniteBoard;
+    window.mountInfiniteBoard = (...args) => {
+      const mounted = mount(...args);
+      const render = mounted.view.render.bind(mounted.view);
+      mounted.view.render = (...renderArgs) => {
+        const result = render(...renderArgs);
+        for (const view of document.querySelectorAll(".number-line-view")) {
+          const zoom = view.parentElement.querySelector(".number-line-zoom")?.getBoundingClientRect();
+          if (!zoom) continue;
+          for (const mark of view.querySelectorAll("svg line, svg path, svg circle, svg text, svg rect")) {
+            if (mark.closest(".number-line-overview")) continue;
+            const r = mark.getBoundingClientRect();
+            if (r.width + r.height > 0 && r.left < zoom.right && r.right > zoom.left && r.top < zoom.bottom && r.bottom > zoom.top) {
+              window.zoomCovered.push(`${mark.getAttribute("class")} ${mark.textContent}`.trim());
+            }
+          }
+        }
+        return result;
+      };
+      return mounted;
+    };
+  });
 
   // 1. Drag through the session, wired as apps/playback-harness/src/app.ts wires it.
   await page.evaluate((events) => {
@@ -764,6 +790,8 @@ try {
   check(afterPinch.width < beforePinch.width * 0.4, `a pinch on the card zooms the line: strip ${beforePinch.width} → ${afterPinch.width}`);
   check(sameCamera(afterPinch.camera, beforePinch.camera), `a pinch on the card never zooms the board: ${JSON.stringify([beforePinch.camera, afterPinch.camera])}`);
   await touchPage.close();
+  const covered = await page.evaluate(() => window.zoomCovered);
+  check(covered.length === 0, `the zoom buttons cover part of a line ${covered.length} times: ${[...new Set(covered)].slice(0, 6).join("; ")}`);
   check(errors.length === 0, `page errors: ${errors.join("; ")}`);
 } finally {
   await browser.close();

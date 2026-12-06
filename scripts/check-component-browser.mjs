@@ -109,6 +109,16 @@ try {
           open: card.querySelectorAll(".number-line-end-open").length,
           caption: card.querySelector(".number-line-caption")?.textContent ?? null,
           titles: [...card.querySelectorAll("*")].filter((element) => element.children.length === 0 && element.textContent.trim() === "Solutions").length,
+          // The drawing's marks the zoom buttons overlap (the overview strip under the line aside): none, ever.
+          covered: (() => {
+            const zoom = card.querySelector(".number-line-zoom")?.getBoundingClientRect();
+            if (!zoom) return ["no zoom buttons"];
+            const svg = card.querySelector(".number-line-view svg");
+            return [...svg.querySelectorAll("line, path, circle, text, rect")].filter((mark) => !mark.closest(".number-line-overview")).filter((mark) => {
+              const r = mark.getBoundingClientRect();
+              return r.width + r.height > 0 && r.left < zoom.right && r.right > zoom.left && r.top < zoom.bottom && r.bottom > zoom.top;
+            }).map((mark) => `${mark.getAttribute("class")} ${mark.textContent}`.trim());
+          })(),
         } : null,
         args: node?.content?.args ?? null, frame: node?.content?.frame ?? null,
         locked: window.session.lockedComponentCards,
@@ -277,6 +287,9 @@ try {
     ["empty", empty, "0,0,0,0"], ["interval", interval, "1,0,1,1"],
   ]) check(shape(state) === expected, `${name}: drawn as intervals, points, filled and open ends ${expected}: ${shape(state)}`);
   check(interval.line?.titles === 1, `interval: the line's title is written once: ${interval.line?.titles}`);
+  for (const [name, state] of Object.entries({ ray, whole, hole, point, empty, emptyZh, interval })) {
+    check(state.line?.covered.length === 0, `${name}: the zoom buttons cover no part of the line: ${state.line?.covered}`);
+  }
   // One height whatever the set is (the interval's card has a title, a row more).
   const lineSizes = [ray, whole, hole, point, empty].map((state) => Math.round(state.card.height));
   check(new Set(lineSizes).size === 1, `solution sets: one card height: ${lineSizes}`);
@@ -290,6 +303,7 @@ try {
     window.draw();
     return { max, state: window.read() };
   }, { events: events.ray });
+  check(atEnd.state.line?.covered.length === 0, `ray at the end: the zoom buttons cover no part of the line: ${atEnd.state.line?.covered}`);
   check(atEnd.state.args.a === atEnd.max && atEnd.state.kind === "number_line" && shape(atEnd.state) === "1,0,1,0", `ray: the learner's bound at the line's end draws with its filled end: ${JSON.stringify(atEnd.state.args)} ${shape(atEnd.state)}`);
   await shot("ray-at-end");
   await shot("ray-controls", "#controls");
