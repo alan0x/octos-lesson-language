@@ -38,7 +38,7 @@ export const SOLUTION_FORM_NAMES = Object.keys(SOLUTION_FORMS);
 const MAGNITUDE = 100_000;
 
 const SIGNATURE: readonly ComponentParameter[] = [
-  { name: "relation", meaning: "the solution set's form, with a and b its bounds (|x−3|<2 is a<x<b with a=1, b=5)", type: "choice", required: true, default: "a<x<b", allowed: { choices: SOLUTION_FORM_NAMES }, access: "adjustable" },
+  { name: "relation", meaning: "the solution set's form, with a and b its bounds", type: "choice", required: true, default: "a<x<b", allowed: { choices: SOLUTION_FORM_NAMES }, access: "adjustable" },
   { name: "a", meaning: "the first bound", type: "number", required: true, default: 2, allowed: { min: -MAGNITUDE, max: MAGNITUDE }, access: "adjustable" },
   { name: "b", meaning: "the second bound; needed by the forms with two bounds", type: "number", required: false, default: 6, allowed: { min: -MAGNITUDE, max: MAGNITUDE }, access: "adjustable" },
   { name: "title", meaning: "the line's title", type: "text", required: false, allowed: { max_length: 120 }, access: "hidden" },
