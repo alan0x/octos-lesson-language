@@ -270,3 +270,34 @@ test("a bar chart whose shown is left out reveals from all its bars", (context) 
   tickElapsed(context, 2_000);
   assert.equal(shown(), 1);
 });
+
+test("with the voice's own timing, the audio ending in the middle of a set's play lets the play finish", (context) => {
+  context.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
+  const authored = lesson({ ...fruit, args: { ...fruit.args, shown: 3 } }, [set("grow", "rows.r1.value", 10)]);
+  const session = new BrowserLessonSession(events("voice", authored), new MemoryStore(), "voice", { reducedMotion: false, narrationTiming: "external" });
+  session.play();
+  const started = new Set<string>();
+  const seen: number[] = [];
+  let completedMidway = false;
+  for (let elapsed = 0; elapsed < 30_000 && session.projection.status !== "completed"; elapsed += 16) {
+    const beat = session.projection.current_beat_id;
+    if (beat && session.projection.current_narration && !started.has(beat)) { started.add(beat); session.startNarration(beat); }
+    const board = session.projection.board;
+    const node = board ? Object.values(board.nodes)[0] : undefined;
+    const value = node ? ((node.content as unknown as ComponentCardState).args.rows as Array<{ value: number }>)[0]!.value : undefined;
+    if (value !== undefined) seen.push(value);
+    // The voice finishes while the set is still on its way.
+    if (!completedMidway && session.lockedComponentCards.length && value !== undefined && value > 7) {
+      completedMidway = true;
+      session.completeNarration(beat!);
+    }
+    // Every other beat's voice ends a moment after it starts.
+    if (beat && started.has(beat) && !session.lockedComponentCards.length && session.currentOperation?.type !== "action.apply") session.completeNarration(beat);
+    context.mock.timers.tick(16);
+  }
+  assert.ok(completedMidway, "the audio ended while the set played");
+  const after = seen.slice(seen.findIndex((value) => value > 7));
+  assert.ok(after.some((value) => value > 7 && value < 10) && after.filter((value) => value > 7 && value < 10).length > 5, `the play went on after the audio ended: ${[...new Set(after)].slice(0, 8)}`);
+  assert.equal(seen.at(-1), 10);
+  assert.equal(session.projection.status, "completed");
+});
