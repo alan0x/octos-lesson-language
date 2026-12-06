@@ -84,7 +84,7 @@ export const OLL_BINDING_CAPABILITIES = {
   make_ten: {},
   // The shared plugin's data chart (decision 0031): a category's or a value's `value`.
   data_chart: DATA_CHART_BINDINGS,
-  // The math plugin's Fourier drawing (decision 0032) is sealed: nothing on it is bound.
+  // The math plugin's Fourier drawing (decision 0033) is sealed: nothing on it is bound.
   fourier_drawing: FOURIER_DRAWING_BINDINGS,
 } as const;
 

@@ -1,5 +1,5 @@
 /**
- * The Fourier drawing card (decision 0032): the learner draws anything, the card turns the drawing into a Fourier
+ * The Fourier drawing card (decision 0033): the learner draws anything, the card turns the drawing into a Fourier
  * series, and a chain of turning circles draws it again. It is a sealed card: the lesson writes it with no content
  * at all, and every number on it comes from the learner's drawing (or one of the card's own example drawings).
  *
@@ -59,7 +59,7 @@ export function validateFourierDrawingContent(content: unknown, path: string, fa
     return;
   }
   for (const field of Object.keys(content)) {
-    fail(`${path}/${field}`, `A fourier drawing takes no content: '${field}' is not one of its fields (decision 0032)`);
+    fail(`${path}/${field}`, `A fourier drawing takes no content: '${field}' is not one of its fields (decision 0033)`);
   }
 }
 

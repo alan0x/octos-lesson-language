@@ -41,7 +41,7 @@ const EN: Readonly<Record<string, string>> = {
   "数轴缩放": "Number line zoom", "整条": "Whole line", "缩小数轴": "Zoom out", "放大数轴": "Zoom in", "显示整条数轴": "Show the whole line",
   // The data chart's own words (decision 0031): the mean and the median it computes, and a picture graph's key.
   "平均数 {value}": "Mean {value}", "中位数 {value}": "Median {value}", "每个 {icon} 代表 {count}": "Each {icon} stands for {count}",
-  // The Fourier drawing's own words (decision 0032).
+  // The Fourier drawing's own words (decision 0033).
   "用转动的圆画画": "Drawing with turning circles",
   "在框里画一幅画，一笔或几笔都行。停笔后，一串转动的圆会把它重新画出来：每个圆都匀速转，最后一个圆上的笔画出这幅画。":
     "Draw a picture in the box, in one stroke or several. When you stop, a chain of turning circles draws it again: each circle turns at a steady speed, and the pen on the last circle draws the picture.",

@@ -1,4 +1,4 @@
-// The Fourier drawing's test page (decision 0032): the card in a one-step lesson, played by the web runtime, once with
+// The Fourier drawing's test page (decision 0033): the card in a one-step lesson, played by the web runtime, once with
 // the board in English and once in Chinese. The lesson writes the card with empty content, as Coach will. One
 // self-contained HTML file, so the owner opens it without a server.
 //

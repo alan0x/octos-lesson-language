@@ -2599,7 +2599,7 @@ export function validateAuthoringLesson(document: AuthoringLesson, resourceConte
             dataChartNodes.add(action.as);
             validateDataChartContent(action.content, `${actionPath}/content`, (failPath, message) => fail("OLL_INVALID_OPERATION_PAYLOAD", failPath, message));
           }
-          // The math plugin's Fourier drawing (decision 0032) is sealed: its content is empty, and so is any revision of it.
+          // The math plugin's Fourier drawing (decision 0033) is sealed: its content is empty, and so is any revision of it.
           if (action.kind === FOURIER_DRAWING_KIND) {
             fourierDrawingNodes.add(action.as);
             validateFourierDrawingContent(action.content, `${actionPath}/content`, (failPath, message) => fail("OLL_INVALID_OPERATION_PAYLOAD", failPath, message));

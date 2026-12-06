@@ -220,7 +220,7 @@ export function measureSemanticNode(node: Record<string, any>, options: MeasureO
       return { width: 560, height: 360 };
     }
   }
-  // The Fourier drawing (decision 0032) is one size: its drawing area is 3 by 2, with its words and controls.
+  // The Fourier drawing (decision 0033) is one size: its drawing area is 3 by 2, with its words and controls.
   if (kind === "fourier_drawing") return { width: 660, height: 640 };
   // Sized from its plan: the mat keeps one size whatever the learner does (columns are fixed content).
   if (kind === "base_ten_trade") {

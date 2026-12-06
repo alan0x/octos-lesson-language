@@ -1,4 +1,4 @@
-// The Fourier drawing card (decision 0032): the series of a drawing (resampled along its length, then the discrete
+// The Fourier drawing card (decision 0033): the series of a drawing (resampled along its length, then the discrete
 // Fourier transform), the chain of circles, the card's own example drawings, its sealed content, and a lesson that
 // writes it: core validation, normalization, the reducer and the execution requirements.
 import test from "node:test";
@@ -117,8 +117,8 @@ test("the card is sealed: its content is empty, and any field is refused by name
   assert.deepEqual(faults, []);
   validateFourierDrawingContent({ title: "Draw", strokes: [] }, "/content", fail);
   assert.deepEqual(faults, [
-    "/content/title: A fourier drawing takes no content: 'title' is not one of its fields (decision 0032)",
-    "/content/strokes: A fourier drawing takes no content: 'strokes' is not one of its fields (decision 0032)",
+    "/content/title: A fourier drawing takes no content: 'title' is not one of its fields (decision 0033)",
+    "/content/strokes: A fourier drawing takes no content: 'strokes' is not one of its fields (decision 0033)",
   ]);
   faults.length = 0;
   validateFourierDrawingContent([], "/content", fail);

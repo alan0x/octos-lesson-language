@@ -1,5 +1,5 @@
 /**
- * Draws a `fourier_drawing` card (decision 0032). The card is sealed: it reads nothing from the lesson. It opens on
+ * Draws a `fourier_drawing` card (decision 0033). The card is sealed: it reads nothing from the lesson. It opens on
  * one of its own example drawings being drawn by turning circles, so a lesson watched on a large screen shows the
  * idea at once; the learner then draws their own picture and watches it drawn again.
  *

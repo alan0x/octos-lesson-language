@@ -2373,7 +2373,7 @@ function renderContent(
     });
     return;
   }
-  // The math plugin's Fourier drawing (decision 0032): sealed, it keeps its own drawing and animation while it stays on the board.
+  // The math plugin's Fourier drawing (decision 0033): sealed, it keeps its own drawing and animation while it stays on the board.
   if (node.kind === "fourier_drawing") {
     renderFourierDrawing(parent, content, {
       localize: (element, apply) => bindUi(parent, element, "fourier-drawing", () => apply((source) => ui(parent, source))),

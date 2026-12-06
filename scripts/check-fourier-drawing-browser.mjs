@@ -1,4 +1,4 @@
-// Browser checks for the Fourier drawing (decision 0032), on its test page (scripts/fourier-drawing-test-page.mjs),
+// Browser checks for the Fourier drawing (decision 0033), on its test page (scripts/fourier-drawing-test-page.mjs),
 // with the runtime's own stylesheet. The lesson writes the card with empty content, as Coach will.
 // - the card opens on its first example (the star) drawn by 30 turning circles, and it moves;
 // - its words follow the board's language (English and Chinese boards);

@@ -1,5 +1,5 @@
 /**
- * Builds a `fourier_drawing` card (decision 0032) for Coach's recipe and Studio's tool alike. The card is sealed:
+ * Builds a `fourier_drawing` card (decision 0033) for Coach's recipe and Studio's tool alike. The card is sealed:
  * the caller chooses only where it goes. There is nothing to pass, so there is nothing a lesson can get wrong.
  */
 import type { AuthoringAction, Placement } from "../../core/src/index.js";

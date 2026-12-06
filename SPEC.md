@@ -385,7 +385,7 @@ Lesson 可以声明供多个白板节点共同读取的数值变量：
 - 只做桌面（约 1024 像素宽以上）；每一格一开始就按这一对数最多的圆片留好地方，做的时候不会长高。卡片自己的操作说明 `cardHowTo("place_value_compare", content)`；卡片上题目正下方一行跟着表的状态变的说明（只在能点时显示）。后面几节可用的事实：`placeValueCompareFacts`（演示时孩子的事实是新表的）和 `placeValueCompareStepSentences`；选对以后的那句话 `placeValueCompareDoneText`；课里的小数（mantissa、scale）用 `placeValueCompareFromDecimal` 换成卡片的数。
 
 
-傅里叶画画（`fourier_drawing`，数学插件 0.17.0，特性 `plugin:math/fourier-drawing@1`，决定 0032）：孩子画一幅画，卡片把它变成傅里叶级数，一串匀速转动的圆把它重新画出来。
+傅里叶画画（`fourier_drawing`，数学插件 0.17.0，特性 `plugin:math/fourier-drawing@1`，决定 0033）：孩子画一幅画，卡片把它变成傅里叶级数，一串匀速转动的圆把它重新画出来。
 
 - **封装的卡片：** 内容只能是空的 `{}`，写和 `revise` 都一样；任何字段都被拒绝并说出名字。没有可以指到的部分，没有能绑定的字段。构建器 `buildFourierDrawing({ as, role, place })`。
 - 卡片自己有样图（星星、心形、小房子）、画框、「圆的个数」滑杆（1 到 255）、按钮和文字（中文写，按画板的语言显示）。画框带 `data-oll-board-input="ignore"` 和 `data-oll-ink-input="ignore"`：画画时画板不平移，也不当成墨迹。孩子在卡片里做的事不进课的状态。
