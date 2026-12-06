@@ -1,4 +1,6 @@
 import { bindUi, ui, setBoardUiLocale, disposeBoardUiLocale } from "./ui-localization.js";
+import { presentComponentCards } from "./component-cards.js";
+import { COMPONENT_KIND } from "../../core/src/components.js";
 import { regularPolygonGeometry } from "../../core/src/regular-polygon.js";
 import { disposePlotExplorer, renderPlotExplorer, updatePlotExplorer } from "./plot-explorer.js";
 import { disposeGeometryExplorer, renderGeometryExplorer } from "./geometry-explorer.js";
@@ -2368,6 +2370,8 @@ function renderContent(
   if (node.kind === "data_chart") {
     renderDataChart(parent, content, {
       applyEmphasis: (element, id) => applyEmphasisClass(element, latestEmphasis(node, id)),
+      // A bar chart component with some bars not drawn yet: its statistics say of how many (decision 0032).
+      ...(typeof node.statistics_of === "number" ? { statisticsOf: node.statistics_of } : {}),
       localize: (element, apply) => bindUi(parent, element, "data-chart", () => apply((source) => ui(parent, source))),
     });
     return;
@@ -2693,8 +2697,11 @@ export class InfiniteBoardView {
   render(semanticBoard: SemanticBoardState | null, operation?: PlaybackOperation): void {
     this.renderedSemanticBoard = semanticBoard;
     this.renderedOperation = operation;
-    // Hidden and replaced cards leave the board the learner sees.
-    const board = semanticBoard ? visibleBoard(semanticBoard) : semanticBoard;
+    // Hidden and replaced cards leave the board the learner sees; a component card is drawn as its picture's kind
+    // (decision 0032).
+    const board = semanticBoard
+      ? presentComponentCards(visibleBoard(semanticBoard), { noSolution: ui(this.viewport, "无解") })
+      : semanticBoard;
     const teachingCameraChanged = this.cameraAuthority.observeRender(
       board?.board_id,
       operation?.operation_id,
@@ -3170,7 +3177,13 @@ export class InfiniteBoardView {
   }
 
   /** Update UI labels in place without changing the camera, gestures, or lesson. */
-  setLocale(locale: string): void { setBoardUiLocale(this.viewport, locale); }
+  setLocale(locale: string): void {
+    setBoardUiLocale(this.viewport, locale);
+    // A component card's own words are in its drawing's content ("No solution"): draw it again in the new language.
+    if (Object.values(this.renderedSemanticBoard?.nodes ?? {}).some((node) => node.kind === COMPONENT_KIND)) {
+      this.render(this.renderedSemanticBoard, this.renderedOperation);
+    }
+  }
 
   setVariableInputHandler(handler: VariableInputHandler | undefined): void {
     if (!handler) this.finishVariableDrag();

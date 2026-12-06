@@ -402,7 +402,21 @@ export interface PlannedStat {
   at: number;
   /** Where its words are written (their middle on a dot plot; their start on a bar chart). */
   label: { x: number; y: number };
+  /**
+   * A bar chart component with some bars not drawn yet (decision 0032): of how many bars the value is, written as a
+   * second line on the outer side of the words ("of 3 shown"), so the two statistics' words never meet.
+   */
+  of?: { count: number; x: number; y: number };
 }
+
+/** How a chart is drawn beyond its content: a bar chart component's statistics of the first bars (decision 0032). */
+export interface DataChartPlanOptions {
+  /** The mean and the median are of this many bars, fewer than the chart has: the words say so. */
+  statisticsOf?: number;
+}
+
+/** The words for "of N shown", in both languages, as the view writes them; the plan keeps room for the longer. */
+export const DATA_CHART_STATISTICS_OF_WORDS = { source: "前 {count} 根", en: "of {count} shown" } as const;
 
 export interface PlannedBar {
   id: string;
@@ -517,7 +531,7 @@ function categoryLabel(fit: CategoryLabelFit, index: number, x: number, plotBott
   return { lines: fit.lines[index] ?? [], x, y: plotBottom + 8 + fit.fontSize, fontSize: fit.fontSize, lineHeight: fit.lineHeight };
 }
 
-function planBarChart(content: DataChartContent): BarChartPlan {
+function planBarChart(content: DataChartContent, options: DataChartPlanOptions = {}): BarChartPlan {
   const { min, max, step } = content.axis;
   const items = chartItems(content);
   const shown = shownCount(content, items.length);
@@ -529,7 +543,12 @@ function planBarChart(content: DataChartContent): BarChartPlan {
   // Room on the right for the words "Mean 6.25" and "Median 6.25", kept whenever either is asked for: as wide
   // as the longest number the axis can name, so it does not change as a slider moves.
   const longest = `${min < 0 ? "−" : ""}${"8".repeat(String(Math.trunc(Math.max(Math.abs(min), Math.abs(max)))).length)}.88`;
-  const statRoom = 6 + Math.ceil(Math.max(dataChartTextWidth(`Median ${longest}`, STAT_FONT), dataChartTextWidth(`中位数 ${longest}`, STAT_FONT)));
+  // A component's chart keeps room for "of 12 shown" too, whatever is shown now, so the plot never narrows as bars appear.
+  const most = String(DATA_CHART_LIMITS.categories);
+  const ofRoom = options.statisticsOf === undefined ? 0 : Math.max(
+    dataChartTextWidth(DATA_CHART_STATISTICS_OF_WORDS.en.replace("{count}", most), STAT_FONT),
+    dataChartTextWidth(DATA_CHART_STATISTICS_OF_WORDS.source.replace("{count}", most), STAT_FONT));
+  const statRoom = 6 + Math.ceil(Math.max(dataChartTextWidth(`Median ${longest}`, STAT_FONT), dataChartTextWidth(`中位数 ${longest}`, STAT_FONT), ofRoom));
   const x1 = DATA_CHART_VIEW_WIDTH - SIDE - (stats ? statRoom : 0);
   const top = 4 + (title ? 20 : 0) + 24;
   const bottom = top + PLOT_HEIGHT;
@@ -572,7 +591,11 @@ function planBarChart(content: DataChartContent): BarChartPlan {
     const value = computed![kind];
     const at = y(value);
     // The higher of the two has its words above its line, the other below, so they never share a place.
-    return { kind, value, text: formatDataChartNumber(value), at, label: { x: x1 + 6, y: higher ? at - 4 : at + 12 } };
+    const label = { x: x1 + 6, y: higher ? at - 4 : at + 12 };
+    const count = options.statisticsOf;
+    const of = count !== undefined && count > 0 && count < items.length
+      ? { count, x: label.x, y: higher ? label.y - 13 : label.y + 13 } : undefined;
+    return { kind, value, text: formatDataChartNumber(value), at, label, ...(of ? { of } : {}) };
   };
   const meanHigher = !computed || computed.mean >= computed.median;
   const height = bottom + zone.height + (content.category_label ? 22 : 0) + 4;
@@ -716,9 +739,9 @@ function planDotPlot(content: DataChartContent): DotPlotPlan {
  * card's size, its axis, its slots and the dots' size depend only on what is written, never on `shown` or
  * on a bound value, so the chart keeps one geometry while it is built up and while a slider moves.
  */
-export function planDataChart(raw: Record<string, unknown>): DataChartPlan {
+export function planDataChart(raw: Record<string, unknown>, options: DataChartPlanOptions = {}): DataChartPlan {
   const content = raw as unknown as DataChartContent;
   if (content.chart === "dot") return planDotPlot(content);
   if (content.chart === "picture") return planPictureGraph(content);
-  return planBarChart(content);
+  return planBarChart(content, options);
 }

@@ -8,7 +8,7 @@
  * the board's language.
  */
 import {
-  planDataChart, type BarChartPlan, type DotPlotPlan, type PictureGraphPlan, type PlannedCategoryLabel, type PlannedOverflow, type PlannedStat,
+  DATA_CHART_STATISTICS_OF_WORDS, planDataChart, type BarChartPlan, type DotPlotPlan, type PictureGraphPlan, type PlannedCategoryLabel, type PlannedOverflow, type PlannedStat,
   type PlannedText,
 } from "./data-chart.js";
 import { tickLabel } from "../../plugin-math/src/number-line-view.js";
@@ -23,6 +23,8 @@ export interface DataChartViewContext {
    * source text to the text to show, now and again when the language changes.
    */
   localize?(element: Element, apply: (text: (source: string) => string) => void): void;
+  /** A bar chart component's statistics are of this many bars, fewer than it has (decision 0032). */
+  statisticsOf?: number;
 }
 
 type Localize = NonNullable<DataChartViewContext["localize"]>;
@@ -80,6 +82,12 @@ function statGroup(stat: PlannedStat, anchor: string, localize: Localize): SVGGE
   const label = element("text", { x: stat.label.x, y: stat.label.y, "text-anchor": anchor }, "data-chart-stat-label");
   localize(label, (text) => { label.textContent = text(STAT_WORDS[stat.kind]).replace("{value}", stat.text); });
   group.append(label);
+  if (stat.of) {
+    const of = stat.of;
+    const note = element("text", { x: of.x, y: of.y, "text-anchor": anchor }, "data-chart-stat-of");
+    localize(note, (text) => { note.textContent = text(DATA_CHART_STATISTICS_OF_WORDS.source).replace("{count}", String(of.count)); });
+    group.append(note);
+  }
   return group;
 }
 
@@ -197,7 +205,7 @@ function drawDotPlot(svg: SVGSVGElement, plan: DotPlotPlan, context: DataChartVi
 
 /** The SVG for a data chart, with its categories and values marked for emphasis. */
 export function renderDataChart(parent: HTMLElement, raw: Record<string, unknown>, context: DataChartViewContext): void {
-  const plan = planDataChart(raw);
+  const plan = planDataChart(raw, context.statisticsOf === undefined ? {} : { statisticsOf: context.statisticsOf });
   const localize: Localize = context.localize ?? ((_element, apply) => apply((source) => source));
   const svg = element("svg", { viewBox: `0 0 ${plan.width} ${round(plan.height)}`, role: "img" }, "data-chart-preview", `data-chart-${plan.chart}`);
   if (plan.chart === "bar") drawBarChart(svg, plan, context, localize);

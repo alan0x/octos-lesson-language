@@ -264,6 +264,18 @@ function withinLimits(limits: ParameterLimits, value: unknown): boolean {
 }
 
 /**
+ * Whether the learner's control can set this value now: within its current limits, to a valid combination. A host
+ * asks first, so a value its own control should not have sent is left alone rather than failing the lesson.
+ */
+export function learnerCanSet(definition: ComponentDefinition, card: ComponentCardState, path: string, value: unknown): boolean {
+  let address: ParameterAddress;
+  try { address = parameterAddress(definition.signature, card.args, path); } catch { return false; }
+  const limits = definition.limits(card.args, card.frame, address);
+  if (!limits || !withinLimits(limits, value)) return false;
+  return definition.valid(withParameter(card.args, address, value)) === true;
+}
+
+/**
  * The learner sets a parameter by its control (decision 0032 §3): within the control's current limits, to a valid
  * combination. The frame stays as it is (the limits keep the value on it), so nothing rescales under a slider. The
  * lesson's last values stay as they were, for P7.
@@ -280,4 +292,13 @@ export function applyLearnerSet(definition: ComponentDefinition, card: Component
     ...card, args: end, derived: definition.derive(end, card.frame),
     moved: card.moved.includes(path) ? card.moved : [...card.moved, path],
   };
+}
+
+/**
+ * The card as drawn at these arguments, in its own frame: for a lesson's set as it plays, from where it starts to
+ * where it ends. The board keeps the card where the set ends; this is only what is shown meanwhile.
+ */
+export function componentCardAt(card: ComponentCardState, args: JsonObject, components: readonly ComponentDefinition[] = FIRST_PARTY_COMPONENTS): ComponentCardState {
+  const definition = componentDefinition(card.component, "component", throwing, components);
+  return { ...card, args: structuredClone(args), derived: definition.derive(args, card.frame) };
 }

@@ -41,6 +41,11 @@ const EN: Readonly<Record<string, string>> = {
   "数轴缩放": "Number line zoom", "整条": "Whole line", "缩小数轴": "Zoom out", "放大数轴": "Zoom in", "显示整条数轴": "Show the whole line",
   // The data chart's own words (decision 0031): the mean and the median it computes, and a picture graph's key.
   "平均数 {value}": "Mean {value}", "中位数 {value}": "Median {value}", "每个 {icon} 代表 {count}": "Each {icon} stands for {count}",
+  // Component cards (decision 0032): a bar chart's statistics of the first bars, an empty solution set, and the
+  // learner's controls.
+  "前 {count} 根": "of {count} shown", "无解": "No solution",
+  "画出的条数": "Bars shown", "显示数值": "Show values", "平均数": "Mean", "中位数": "Median", "每根条的数": "Bar values",
+  "解集形式": "Form", "或": "or", "边界 a": "Bound a", "边界 b": "Bound b",
 };
 
 /** Explicit UI bindings only: authored lesson text is never translated here. */

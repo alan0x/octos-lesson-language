@@ -157,7 +157,23 @@ export interface StudentRowOperation {
   input: StudentInputMethod;
 }
 
+/** The learner sets a component card's parameter by its control (decision 0032 §3). */
+export interface StudentParameterOperation {
+  profile: "octos.student.operation";
+  version: "0.1";
+  id: string;
+  sequence: number;
+  lesson_id: string;
+  kind: "parameter_change";
+  target: { kind: "component_parameter"; node_id: string; path: string };
+  before: { value: number | boolean | string };
+  after: { value: number | boolean | string };
+  control: "component_control";
+  input: StudentInputMethod;
+}
+
 export type StudentOperation =
+  | StudentParameterOperation
   | StudentRowOperation
   | StudentVariableOperation
   | StudentInkSelectionOperation
@@ -223,6 +239,39 @@ export function parseStudentOperationLog(
   for (const raw of value.operations) {
     if (!raw || typeof raw !== "object") return undefined;
     const candidateOperation = raw as Partial<StudentOperation>;
+    if (candidateOperation.kind === "parameter_change") {
+      const operation = raw as Partial<StudentParameterOperation>;
+      const value = (entry: { value?: unknown } | undefined) => entry !== undefined
+        && (typeof entry.value === "boolean" || typeof entry.value === "string" || (typeof entry.value === "number" && Number.isFinite(entry.value)));
+      if (
+        operation.profile !== "octos.student.operation"
+        || operation.version !== "0.1"
+        || operation.lesson_id !== lessonId
+        || typeof operation.id !== "string"
+        || !operation.id
+        || ids.has(operation.id)
+        || !Number.isInteger(operation.sequence)
+        || (operation.sequence ?? 0) <= lastSequence
+        || operation.target?.kind !== "component_parameter"
+        || typeof operation.target.node_id !== "string" || !operation.target.node_id
+        || typeof operation.target.path !== "string" || !operation.target.path
+        || !value(operation.before) || !value(operation.after)
+        || operation.control !== "component_control"
+        || !inputMethods.has(operation.input as StudentInputMethod)
+      ) {
+        return undefined;
+      }
+      ids.add(operation.id);
+      lastSequence = operation.sequence as number;
+      operations.push({
+        profile: "octos.student.operation", version: "0.1", id: operation.id, sequence: operation.sequence as number,
+        lesson_id: lessonId, kind: "parameter_change",
+        target: { kind: "component_parameter", node_id: operation.target.node_id, path: operation.target.path },
+        before: { value: operation.before!.value! }, after: { value: operation.after!.value! },
+        control: "component_control", input: operation.input as StudentInputMethod,
+      });
+      continue;
+    }
     if (candidateOperation.kind === "scene3d_view") {
       const operation = raw as Partial<StudentScene3dViewOperation>;
       const finiteView = (view: Partial<StudentScene3dViewState> | undefined) =>
@@ -408,6 +457,28 @@ export function parseStudentOperationLog(
     });
   }
   return { ...emptyStudentOperationLog(lessonId), operations };
+}
+
+export function createStudentParameterOperation(options: {
+  lessonId: string;
+  sequence: number;
+  nodeId: string;
+  path: string;
+  before: number | boolean | string;
+  after: number | boolean | string;
+  input: StudentInputMethod;
+}): StudentParameterOperation {
+  const operation: StudentParameterOperation = {
+    profile: "octos.student.operation", version: "0.1",
+    id: [options.lessonId, "parameter", options.sequence].join(":"),
+    sequence: options.sequence, lesson_id: options.lessonId, kind: "parameter_change",
+    target: { kind: "component_parameter", node_id: options.nodeId, path: options.path },
+    before: { value: options.before }, after: { value: options.after },
+    control: "component_control", input: options.input,
+  };
+  const parsed = parseStudentOperationLog({ ...emptyStudentOperationLog(options.lessonId), operations: [operation] }, options.lessonId);
+  if (!parsed || parsed.operations[0]?.kind !== "parameter_change") throw new Error("Invalid student parameter operation");
+  return parsed.operations[0];
 }
 
 export function createStudentScene3dViewOperation(options: {

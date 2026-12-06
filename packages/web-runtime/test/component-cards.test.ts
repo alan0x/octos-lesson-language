@@ -1,0 +1,272 @@
+import test, { type TestContext } from "node:test";
+import assert from "node:assert/strict";
+import { normalizeAuthoringLesson, reduceCanonicalEvents, type AuthoringLesson, type ComponentCardState, type SemanticBoardState } from "../../core/src/index.js";
+import type { PlaybackCheckpoint } from "../../player-core/src/index.js";
+import { componentControlModels, formatSolutionForm, presentComponentCards } from "../src/component-cards.js";
+import { BrowserLessonSession, type PlaybackStore } from "../src/runtime.js";
+import { parseStudentOperationLog, type StudentOperationLog } from "../src/student-operations.js";
+import type { StudentTaskProgressLog } from "../src/student-tasks.js";
+
+class MemoryStore implements PlaybackStore {
+  values = new Map<string, PlaybackCheckpoint>();
+  studentOperations = new Map<string, StudentOperationLog>();
+  studentTaskProgress = new Map<string, StudentTaskProgressLog>();
+  load(key: string): PlaybackCheckpoint | undefined { return structuredClone(this.values.get(key)); }
+  save(key: string, checkpoint: PlaybackCheckpoint): void { this.values.set(key, structuredClone(checkpoint)); }
+  remove(key: string): void { this.values.delete(key); }
+  loadStudentOperations(key: string): unknown { return structuredClone(this.studentOperations.get(key)); }
+  saveStudentOperations(key: string, log: StudentOperationLog): void { this.studentOperations.set(key, structuredClone(log)); }
+  removeStudentOperations(key: string): void { this.studentOperations.delete(key); }
+  loadStudentTaskProgress(key: string): unknown { return structuredClone(this.studentTaskProgress.get(key)); }
+  saveStudentTaskProgress(key: string, log: StudentTaskProgressLog): void { this.studentTaskProgress.set(key, structuredClone(log)); }
+  removeStudentTaskProgress(key: string): void { this.studentTaskProgress.delete(key); }
+}
+
+const place = { relation: "new_region" };
+function lesson(content: Record<string, unknown>, beats: unknown[] = []): AuthoringLesson {
+  return {
+    dsl: "octos.lesson", version: "0.1", profile: "authoring",
+    lesson: { mode: "explain", language: "en-US", title: "Components", goals: ["Look"] },
+    steps: [{ key: "s", purpose: "Look", beats: [
+      { key: "b", say: "Here it is.", actions: [{ do: "write", as: "card", kind: "component", role: "main_visual", content, place }] },
+      ...beats,
+    ] }],
+    close: { summary: "Done.", focus: ["card"] },
+  } as unknown as AuthoringLesson;
+}
+const set = (key: string, target: string, value: unknown, extra: Record<string, unknown> = {}) =>
+  ({ key, say: "Look.", actions: [{ do: "set", target: `card.${target}`, value, ...extra }] });
+const events = (name: string, authored: AuthoringLesson) =>
+  normalizeAuthoringLesson(authored, { lessonId: name, boardId: "b", baseRevision: 0, regionIntent: "new_topic" });
+
+const fruit = {
+  component: "shared/bar_chart@1",
+  args: {
+    title: "Fruit", value_label: "Children", shown: 2, show_mean: true,
+    rows: [{ label: "apples", value: 6 }, { label: "bananas", value: 9 }, { label: "grapes", value: 4 }],
+  },
+};
+const solution = (relation: string, a: number, b?: number) =>
+  ({ component: "math/number_line_solution@1", args: { relation, a, ...(b === undefined ? {} : { b }) } });
+const board = (content: Record<string, unknown>, beats: unknown[] = []): SemanticBoardState =>
+  reduceCanonicalEvents(events("board", lesson(content, beats)));
+const cardId = (state: SemanticBoardState) => Object.keys(state.nodes)[0]!;
+const words = { noSolution: "No solution" };
+
+test("a bar chart component is drawn as a data chart, its statistics of the bars drawn", () => {
+  const state = board(fruit);
+  const presented = presentComponentCards(state, words).nodes[cardId(state)]!;
+  assert.equal(presented.kind, "data_chart");
+  assert.equal((presented as { statistics_of?: number }).statistics_of, 2);
+  const chart = presented.content as { chart: string; categories: unknown[] };
+  assert.equal(chart.chart, "bar");
+  // The node on the board is untouched.
+  assert.equal(state.nodes[cardId(state)]!.kind, "component");
+  const all = board({ ...fruit, args: { ...fruit.args, shown: 3 } });
+  assert.equal((presentComponentCards(all, words).nodes[cardId(all)] as { statistics_of?: number }).statistics_of, undefined);
+});
+
+test("a solution set is drawn as a number line; the empty set says so, any other keeps the words row", () => {
+  const empty = board(solution("a<x<b", 4, 1));
+  const shown = presentComponentCards(empty, words).nodes[cardId(empty)]!;
+  assert.equal(shown.kind, "number_line");
+  assert.equal((shown.content as { caption: string }).caption, "No solution");
+  const ray = board(solution("x>=a", 2));
+  assert.equal((presentComponentCards(ray, words).nodes[cardId(ray)]!.content as { caption: string }).caption, " ");
+  // A board with no component card is the same object.
+  const plain = { ...ray, nodes: {} };
+  assert.equal(presentComponentCards(plain, words), plain);
+});
+
+test("controls: one per adjustable parameter, row values in their own section, named by the row", () => {
+  const state = board(fruit);
+  const id = cardId(state);
+  const models = componentControlModels(state);
+  assert.deepEqual(models.map((model) => model.path), ["rows.r1.value", "rows.r2.value", "rows.r3.value", "shown", "show_values", "show_mean", "show_median"]);
+  assert.deepEqual(models.map((model) => model.key), models.map((model) => `${id}|${model.path}`));
+  const shown = models.find((model) => model.path === "shown")!;
+  assert.deepEqual([shown.type, shown.value, shown.min, shown.max, shown.step, shown.section], ["integer", 2, 0, 3, 1, "main"]);
+  const values = models.find((model) => model.path === "show_values")!;
+  assert.deepEqual([values.type, values.value, values.label], ["boolean", false, { source: "显示数值" }]);
+  const row = models.find((model) => model.path === "rows.r2.value")!;
+  assert.deepEqual([row.type, row.value, row.section, row.label], ["number", 9, "rows", { text: "bananas" }]);
+  assert.ok(row.min! <= 0 && row.max! >= 9);
+  assert.ok(models.every((model) => !model.disabled && !model.hidden));
+  assert.ok(componentControlModels(state, { locked: (node) => node === id }).every((model) => model.disabled));
+  assert.deepEqual(componentControlModels(null), []);
+});
+
+test("controls: a one-bound form offers forms with one bound and no b; a two-bound form, forms with two", () => {
+  const ray = componentControlModels(board(solution("x>a", 2)));
+  const relation = ray.find((model) => model.path === "relation")!;
+  assert.deepEqual(relation.choices, ["x>a", "x>=a", "x<a", "x<=a"]);
+  assert.equal(ray.find((model) => model.path === "b")!.hidden, true);
+  const a = ray.find((model) => model.path === "a")!;
+  assert.deepEqual([a.value, a.min, a.max, a.step, a.hidden], [2, 0, 4, 1, false]);
+  const interval = componentControlModels(board(solution("a<=x<b", -1.5, 3)));
+  assert.equal(interval.find((model) => model.path === "relation")!.choices!.length, 8);
+  assert.equal(interval.find((model) => model.path === "a")!.step, 0.5);
+  assert.equal(interval.find((model) => model.path === "b")!.hidden, false);
+});
+
+test("a solution form reads as an inequality", () => {
+  assert.equal(formatSolutionForm("a<=x<b", "or"), "a ≤ x < b");
+  assert.equal(formatSolutionForm("x<a|x>=b", "or"), "x < a or x ≥ b");
+  assert.equal(formatSolutionForm("x>a", "或"), "x > a");
+});
+
+function playThrough(session: BrowserLessonSession): void {
+  while (session.projection.status !== "completed") session.advance();
+}
+
+test("a learner's gesture sets the parameter as it goes, keeps the frame, and is logged once with before and after", () => {
+  const store = new MemoryStore();
+  const session = new BrowserLessonSession(events("drag", lesson(fruit)), store, "drag");
+  playThrough(session);
+  const id = cardId(session.projection.board!);
+  const before = structuredClone(session.projection.board!.nodes[id]!.content as unknown as ComponentCardState);
+  session.handleStudentParameterInput(id, "rows.r1.value", 6, { phase: "start", input: "mouse" });
+  const top = (before.frame as { axis: { max: number } }).axis.max;
+  session.handleStudentParameterInput(id, "rows.r1.value", top, { phase: "update", input: "mouse" });
+  const moving = session.projection.board!.nodes[id]!.content as unknown as ComponentCardState;
+  assert.equal((moving.args.rows as Array<{ value: number }>)[0]!.value, top);
+  assert.deepEqual(moving.frame, before.frame, "a learner's value at the axis's end keeps the axis");
+  // A value past the control's limits (a host's own control should not send one) is left alone, and the lesson goes on.
+  session.handleStudentParameterInput(id, "rows.r1.value", top * 10, { phase: "update", input: "mouse" });
+  assert.equal(((session.projection.board!.nodes[id]!.content as unknown as ComponentCardState).args.rows as Array<{ value: number }>)[0]!.value, top);
+  assert.equal(session.failure, undefined);
+  assert.equal(session.studentOperations.length, 0, "nothing is logged mid-gesture");
+  const logged = session.handleStudentParameterInput(id, "rows.r1.value", 8, { phase: "commit", input: "mouse" });
+  assert.ok(logged);
+  assert.deepEqual([logged.kind, logged.target, logged.before, logged.after, logged.input],
+    ["parameter_change", { kind: "component_parameter", node_id: id, path: "rows.r1.value" }, { value: 6 }, { value: 8 }, "mouse"]);
+  assert.deepEqual((session.projection.board!.nodes[id]!.content as unknown as ComponentCardState).moved, ["rows.r1.value"]);
+  // The log reads back, and a session restored from the store has the learner's value.
+  assert.equal(parseStudentOperationLog(store.studentOperations.get("drag"), "drag")?.operations.length, 1);
+  const restored = new BrowserLessonSession(events("drag", lesson(fruit)), store, "drag");
+  assert.equal(((restored.projection.board!.nodes[id]!.content as unknown as ComponentCardState).args.rows as Array<{ value: number }>)[0]!.value, 8);
+  // A gesture that ends where it began logs nothing.
+  assert.equal(session.changeStudentParameter(id, "show_mean", true, "mouse"), undefined);
+  assert.equal(session.studentOperations.length, 1);
+});
+
+function tickElapsed(context: TestContext, duration: number): void {
+  for (let elapsed = 0; elapsed < duration; elapsed += 16) context.mock.timers.tick(16);
+}
+
+test("a lesson's set plays: the card on its way with its controls locked, the board and checkpoint already where it ends", (context) => {
+  context.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
+  const store = new MemoryStore();
+  const authored = lesson({ ...fruit, args: { ...fruit.args, shown: 3 } }, [set("grow", "rows.r1.value", 10, { duration_intent: "brief" })]);
+  const session = new BrowserLessonSession(events("grow", authored), store, "grow", { reducedMotion: false });
+  let frame;
+  do frame = session.advance(); while (frame && !(frame.operation.type === "action.apply" && frame.operation.action?.op === "lesson.parameter.set"));
+  assert.ok(frame, "the set applies");
+  const id = cardId(session.projection.board!);
+  const shownValue = () => ((session.projection.board!.nodes[id]!.content as unknown as ComponentCardState).args.rows as Array<{ value: number }>)[0]!.value;
+  const savedValue = () => ((store.values.get("grow")!.projection.board!.nodes[id]!.content as unknown as ComponentCardState).args.rows as Array<{ value: number }>)[0]!.value;
+  assert.equal(shownValue(), 6, "shown from where it starts");
+  assert.equal(savedValue(), 10, "the checkpoint holds where it ends");
+  session.play();
+  assert.deepEqual(session.lockedComponentCards, [id]);
+  tickElapsed(context, 900);
+  assert.ok(shownValue() > 6 && shownValue() < 10, `on its way: ${shownValue()}`);
+  // The learner's touch is refused while it plays.
+  assert.equal(session.changeStudentParameter(id, "rows.r1.value", 2), undefined);
+  assert.ok(shownValue() > 6);
+  tickElapsed(context, 1_000);
+  assert.equal(shownValue(), 10);
+  assert.deepEqual(session.lockedComponentCards, []);
+});
+
+test("paused mid-change, the controls are free and a touch shows the change done first", (context) => {
+  context.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
+  const authored = lesson({ ...fruit, args: { ...fruit.args, shown: 3 } }, [set("grow", "rows.r1.value", 10)]);
+  const session = new BrowserLessonSession(events("pause", authored), new MemoryStore(), "pause", { reducedMotion: false });
+  let frame;
+  do frame = session.advance(); while (frame && !(frame.operation.type === "action.apply" && frame.operation.action?.op === "lesson.parameter.set"));
+  const id = cardId(session.projection.board!);
+  session.play();
+  tickElapsed(context, 600);
+  session.pause();
+  assert.deepEqual(session.lockedComponentCards, []);
+  const operation = session.changeStudentParameter(id, "rows.r2.value", 3, "touch");
+  assert.ok(operation);
+  const card = session.projection.board!.nodes[id]!.content as unknown as ComponentCardState;
+  assert.deepEqual((card.args.rows as Array<{ value: number }>).map((row) => row.value), [10, 3, 4]);
+});
+
+test("with reduced motion a lesson's set shows at once", () => {
+  const authored = lesson({ ...fruit, args: { ...fruit.args, shown: 1 } }, [set("all", "shown", 3)]);
+  const session = new BrowserLessonSession(events("reduced", authored), new MemoryStore(), "reduced", { reducedMotion: true });
+  let frame;
+  do frame = session.advance(); while (frame && !(frame.operation.type === "action.apply" && frame.operation.action?.op === "lesson.parameter.set"));
+  const id = cardId(session.projection.board!);
+  assert.equal((session.projection.board!.nodes[id]!.content as unknown as ComponentCardState).args.shown, 3);
+  assert.deepEqual(session.lockedComponentCards, []);
+});
+
+function advanceToSet(session: BrowserLessonSession): void {
+  let frame;
+  do frame = session.advance(); while (frame && !(frame.operation.type === "action.apply" && frame.operation.action?.op === "lesson.parameter.set"));
+  assert.ok(frame, "the set applies");
+}
+const rowValue = (session: BrowserLessonSession, index: number) => {
+  const board = session.projection.board!;
+  return ((board.nodes[cardId(board)]!.content as unknown as ComponentCardState).args.rows as Array<{ value: number }>)[index]!.value;
+};
+
+test("a set's play goes on from where it was at a new speed, and ends where it ends", (context) => {
+  context.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
+  const authored = lesson({ ...fruit, args: { ...fruit.args, shown: 3 } }, [set("grow", "rows.r1.value", 10, { duration_intent: "brief" })]);
+  const session = new BrowserLessonSession(events("speed", authored), new MemoryStore(), "speed", { reducedMotion: false });
+  advanceToSet(session);
+  session.play();
+  tickElapsed(context, 450);
+  const before = rowValue(session, 0);
+  session.setSpeed(2);
+  assert.ok(Math.abs(rowValue(session, 0) - before) < 0.2, "no jump at the change of speed");
+  // Brief is 1.8 s; a quarter played at speed 1 leaves 1.35 s, 675 ms at speed 2.
+  tickElapsed(context, 720);
+  assert.equal(rowValue(session, 0), 10);
+  assert.deepEqual(session.lockedComponentCards, []);
+});
+
+test("a seek or a restart in the middle of a set's play shows the board as it is, with nothing locked", (context) => {
+  context.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
+  const authored = lesson({ ...fruit, args: { ...fruit.args, shown: 3 } }, [set("grow", "rows.r1.value", 10)]);
+  const session = new BrowserLessonSession(events("seek", authored), new MemoryStore(), "seek", { reducedMotion: false });
+  advanceToSet(session);
+  const end = session.cursor;
+  session.play();
+  tickElapsed(context, 600);
+  assert.ok(rowValue(session, 0) > 6 && rowValue(session, 0) < 10);
+  session.pause();
+  session.seek(end);
+  assert.equal(rowValue(session, 0), 10, "seeking to the set shows where it ends");
+  assert.deepEqual(session.lockedComponentCards, []);
+  // A restart while the set plays.
+  session.reset();
+  advanceToSet(session);
+  session.play();
+  tickElapsed(context, 600);
+  assert.deepEqual(session.lockedComponentCards, [cardId(session.projection.board!)]);
+  session.reset();
+  assert.deepEqual(session.lockedComponentCards, []);
+  assert.equal(Object.keys(session.projection.board?.nodes ?? {}).length, 0, "back before the write, no card");
+});
+
+test("a bar chart whose shown is left out reveals from all its bars", (context) => {
+  context.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
+  const { shown: _omit, ...args } = fruit.args;
+  const authored = lesson({ ...fruit, args }, [set("one", "shown", 1)]);
+  const session = new BrowserLessonSession(events("omit", authored), new MemoryStore(), "omit", { reducedMotion: false });
+  advanceToSet(session);
+  const shown = () => { const board = session.projection.board!; return (board.nodes[cardId(board)]!.content as unknown as ComponentCardState).args.shown; };
+  assert.equal(shown(), 3, "it starts at the row count");
+  session.play();
+  tickElapsed(context, 1_600);
+  assert.equal(shown(), 2, "one bar at a time");
+  tickElapsed(context, 2_000);
+  assert.equal(shown(), 1);
+});

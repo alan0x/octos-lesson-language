@@ -73,7 +73,7 @@ test("a chart lesson requires the chart's feature, its facts and the card-level 
   // The chart came with math 0.8.0 and player 0.16.0; the trade card (decision 0026) moved both on.
   // The trade card (0026), the make-ten card (0027), the times-ten card (0028) and the compare card (0029) moved both on since.
   assert.equal(MATH_PLUGIN_MANIFEST.version, "0.17.0");
-  assert.equal(OLL_PLAYER_EXECUTION_VERSION, "0.25.0"); // 0.25.0: a plot curve with no legend item (decision 0031)
+  assert.equal(OLL_PLAYER_EXECUTION_VERSION, "0.26.0"); // 0.26.0: component calls (decision 0032)
   const requirements = deriveExecutionRequirements(normalizeAuthoringLesson(build(), chartHost("pv")));
   for (const feature of [PLACE_VALUE_CHART_FEATURE, "student-tasks:card_fact:built", "value-bindings:card-field"]) assert.ok(requirements.requiredCapabilities.includes(feature), feature);
   assert.ok(!requirements.requiredCapabilities.includes("node:place_value_chart"));
