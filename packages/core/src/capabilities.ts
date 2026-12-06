@@ -28,6 +28,8 @@ export const OLL_NODE_KINDS = [
   "table",
   "note",
   "ink",
+  // A component call (decision 0032): the card is drawn by the named first-party component.
+  "component",
 ] as const;
 
 /**
@@ -52,6 +54,8 @@ export const OLL_ACTION_NAMES = [
   "hide",
   "view",
   "tap",
+  // Sets a component card's parameter (decision 0032 §3).
+  "set",
 ] as const;
 
 export type OllActionName = typeof OLL_ACTION_NAMES[number];

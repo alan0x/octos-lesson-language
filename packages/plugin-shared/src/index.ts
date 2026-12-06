@@ -10,9 +10,12 @@ export * from "./data-chart.js";
 export * from "./data-chart-plot.js";
 export * from "./data-chart-builder.js";
 
+export * from "./bar-chart-component.js";
+
 export const SHARED_PLUGIN_MANIFEST = {
   id: "shared",
-  version: "0.2.0",
+  // 0.3.0: the bar chart component `shared/bar_chart@1`, run by the player (decision 0032).
+  version: "0.3.0",
   depends: {},
   ollCore: ">=0.10.0",
 } as const;

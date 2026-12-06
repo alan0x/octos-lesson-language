@@ -329,6 +329,7 @@ test("authoring schema declares each action payload required by the validator", 
     hide: ["target"],
     view: ["target"],
     tap: ["target", "tap", "at"],
+    set: ["target", "value"],
   });
 });
 
