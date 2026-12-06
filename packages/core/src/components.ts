@@ -265,7 +265,8 @@ function withinLimits(limits: ParameterLimits, value: unknown): boolean {
 
 /**
  * The learner sets a parameter by its control (decision 0032 §3): within the control's current limits, to a valid
- * combination. The lesson's last values stay as they were, for P7.
+ * combination. The frame stays as it is (the limits keep the value on it), so nothing rescales under a slider. The
+ * lesson's last values stay as they were, for P7.
  */
 export function applyLearnerSet(definition: ComponentDefinition, card: ComponentCardState, path: string, value: unknown, fail: Fail = throwing): ComponentCardState {
   const address = parameterAddress(definition.signature, card.args, path, "target", fail);
@@ -275,10 +276,8 @@ export function applyLearnerSet(definition: ComponentDefinition, card: Component
   const end = withParameter(card.args, address, value);
   const verdict = definition.valid(end);
   if (verdict !== true) fail("value", verdict.reason);
-  const { frame, records } = definition.settle(end, card.frame);
   return {
-    ...card, args: end, frame, derived: definition.derive(end, frame),
+    ...card, args: end, derived: definition.derive(end, card.frame),
     moved: card.moved.includes(path) ? card.moved : [...card.moved, path],
-    ...(records.length || card.settled ? { settled: [...(card.settled ?? []), ...records] } : {}),
   };
 }

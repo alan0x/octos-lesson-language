@@ -86,6 +86,8 @@ function settle(args: JsonObject, previous: JsonObject | undefined): { frame: Js
   if (fits) return { frame: previous, records: [] };
   // A bound the lesson sets off the line, or between its ticks: the line is planned again around it and the old ends.
   const widened = planFrame([...values, frame.range.min + 2, frame.range.max - 2], style);
+  // A bound no tick can hold (a third, on decimal ticks) is planned the same again: nothing changed, nothing recorded.
+  if (JSON.stringify(widened) === JSON.stringify(frame)) return { frame: previous, records: [] };
   return {
     frame: widened as unknown as JsonObject,
     records: [{ field: "range", from: structuredClone(previous), to: widened as unknown as JsonObject, reason: "a bound the lesson set lies off the line or between its ticks" }],
@@ -99,7 +101,11 @@ function limits(args: JsonObject, frame: JsonObject, address: ParameterAddress) 
   if (name === "b" && formOf(args).bounds === 1) return undefined;
   if (name === "a" || name === "b") {
     const { range, ticks } = frame as unknown as Frame;
-    return { type: "number" as const, min: range.min, max: range.max, step: (ticks.step ?? 1) / (ticks.subdivisions ?? 1) };
+    // The smallest tick on a short line; a tenth of a step on a long one, so a lesson's 15 on a line counted in tens
+    // is reached again.
+    const subdivisions = ticks.subdivisions ?? 1;
+    const step = (ticks.step ?? 1) / (subdivisions > 1 ? subdivisions : (ticks.step ?? 1) > 1 ? 10 : 1);
+    return { type: "number" as const, min: range.min, max: range.max, step };
   }
   return undefined;
 }

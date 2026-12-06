@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  COMPONENT_KIND, FIRST_PARTY_COMPONENTS, OLL_EXECUTION_FEATURES, OLL_PLAYER_EXECUTION_VERSION,
+  COMPONENT_KIND, FIRST_PARTY_COMPONENTS, FIRST_PARTY_EXTENSIONS, OLL_EXECUTION_FEATURES, compareExecutionVersions, OLL_PLAYER_EXECUTION_VERSION,
   adjustableAddresses, applyLearnerSet, assertAuthoringSchema, callComponent, checkComponentArgs, componentDefinition, componentSignature,
   deriveExecutionRequirements, normalizeAuthoringLesson, parameterLimits, planLessonSet, reduceCanonicalEvents,
   setComponentParameter, setLessonVariable, validateAuthoringLesson,
@@ -328,6 +328,39 @@ test("solution set: a bound the lesson sets off the line, or between its ticks, 
   assert.equal(((half.frame as JsonObject).ticks as JsonObject).subdivisions, 2);
   validateNumberLineContent(half.derived.line, "half", failing);
   assert.equal(half.args.a, 2.5);
+});
+
+test("the learner never re-plans a frame: a bound no tick holds, and a long line counted in tens", () => {
+  for (const args of [{ relation: "a<x<b", a: 1, b: 3.3333 }, { relation: "a<x<b", a: 15, b: 100 }]) {
+    const card = callComponent({ component: "math/number_line_solution@1", args }, "content", failing);
+    const range = (card.frame as JsonObject).range as JsonObject;
+    for (const value of [range.min, range.max, range.min, args.a]) {
+      const moved = applyLearnerSet(NUMBER_LINE_SOLUTION_COMPONENT, card, "a", value, failing);
+      assert.deepEqual(moved.frame, card.frame);
+      assert.equal(moved.settled, undefined);
+    }
+    // A lesson set the line already holds, or cannot hold any better, changes and records nothing.
+    const again = planLessonSet(NUMBER_LINE_SOLUTION_COMPONENT, card, "b", args.b).card;
+    assert.deepEqual(again.frame, card.frame);
+    assert.equal(again.settled, undefined);
+  }
+  // The lesson's 15 on a line counted in tens is a step its slider reaches.
+  const long = callComponent({ component: "math/number_line_solution@1", args: { relation: "a<x<b", a: 15, b: 100 } }, "content", failing);
+  const limits = parameterLimits(NUMBER_LINE_SOLUTION_COMPONENT, long, "a");
+  assert.ok(limits?.type === "number" && Number.isInteger((15 - limits.min) / limits.step));
+});
+
+test("each component's feature and plugin version are the ones the execution check knows", () => {
+  for (const definition of FIRST_PARTY_COMPONENTS) {
+    const extension = FIRST_PARTY_EXTENSIONS.find((candidate) => candidate.plugin.id === definition.plugin.id);
+    assert.ok(extension, definition.id);
+    assert.equal(extension!.features[definition.feature], definition.plugin.version, definition.feature);
+    assert.ok(compareExecutionVersions(extension!.plugin.version, definition.plugin.version) >= 0);
+    // A call is detected as its own feature.
+    const used: string[] = [];
+    extension!.detect?.({ component: `${definition.id}@${definition.major}`, args: {} }, "component", (feature) => used.push(feature));
+    assert.deepEqual(used, [definition.feature]);
+  }
 });
 
 test("a component lesson requires player 0.26.0, the call's kind and action, and the component's plugin feature", () => {
