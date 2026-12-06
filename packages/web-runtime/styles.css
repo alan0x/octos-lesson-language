@@ -142,7 +142,8 @@
 .number-line-caption { margin-top: 6px; color: #5b6763; font-size: 13px; }
 /* The number line's own zoom (decision 0024): buttons at the card's top right, a strip under the line. */
 .number-line-view { position: static; }
-.number-line-view:first-child { padding-top: 16px; }
+/* With no title above, the zoom buttons get a row of their own, so they never cover the line (owner, 2026-12-06). */
+.number-line-view:first-child { padding-top: 44px; }
 .board-node:has(> .number-line-view) > .node-title { padding-right: 160px; }
 .number-line-zoom { position: absolute; top: 20px; right: 12px; z-index: 1; display: flex; gap: 4px; }
 .number-line-zoom button { min-width: 30px; height: 28px; padding: 0 8px; border: 1px solid #cec8bd; border-radius: 7px; background: #fffdf7; color: #214c48; cursor: pointer; font: 600 15px/1 ui-sans-serif, system-ui, sans-serif; }

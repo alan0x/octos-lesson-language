@@ -858,7 +858,7 @@ v0.1 表情 token：`neutral`、`encouraging`、`careful`、`celebrating`。表�
 {"action_id": "…", "op": "lesson.parameter.set", "target": {"node_id": "…"}, "parameter": {"path": "rows.r2.value", "value": 9, "duration_intent": "brief"}}
 ```
 
-课改变组件卡片（`kind: "component"`，内容 `{component, args}`）的一个可调参数。著作稿写成 `{"do": "set", "target": "chart.rows.r2.value", "value": 9}`。Reducer 只为这张卡片运行组件的 `valid`、`settle`、`derive`：板上保存最后的参数、框架（条形图的轴、数轴的范围和刻度）和画出的图。框架只在课设的值落在框架外时变宽，并留下记录；学生的改变不改框架。学生的控件按参数的类型和当前的 `limits` 生成，经 `setComponentParameter` 写入（Web Runtime：`handleStudentParameterInput`，记作 `parameter_change`）；超出 `limits` 的值不写入，课也不因此失败。P7：课的改变和学生的值一起无效时，学生动过的值先回到课的值（等待负责人确认）。
+课改变组件卡片（`kind: "component"`，内容 `{component, args}`）的一个可调参数。著作稿写成 `{"do": "set", "target": "chart.rows.r2.value", "value": 9}`。Reducer 只为这张卡片运行组件的 `valid`、`settle`、`derive`：板上保存最后的参数、框架（条形图的轴、数轴的范围和刻度）和画出的图。框架只在课设的值落在框架外时变宽，并留下记录；学生的改变不改框架。学生的控件按参数的类型和当前的 `limits` 生成，经 `setComponentParameter` 写入（Web Runtime：`handleStudentParameterInput`，记作 `parameter_change`）；超出 `limits` 的值不写入，课也不因此失败。P7：课的改变和学生的值一起无效时，学生动过的值先回到课的值（产品负责人 2026-12-06 确认：规则 a < b，课给 2 和 6，学生把 b 拖到 4，课再把 a 设成 5，b 回到 6，卡片停在 (5, 6)）。
 
 Web Runtime 把组件卡片画成它的图那一种卡片（`shared/bar_chart@1` 画成数据图，`math/number_line_solution@1` 画成数轴）。课的 `set` 设数字时，卡片从起点动到终点（整数一步一步），这期间这张卡片的控件锁住；暂停时控件可用，学生一碰，改变先画完。板和检查点一直保存终点。条形图只画出前几根时，平均数和中位数按画出的条算，并写明「前 N 根」。
 
