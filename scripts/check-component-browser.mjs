@@ -37,7 +37,7 @@ const fruit = {
     rows: [{ label: "apples", value: 6 }, { label: "bananas", value: 9 }, { label: "grapes", value: 4 }, { label: "oranges", value: 7 }],
   },
 };
-const solution = (relation, a, b) => ({ component: "math/number_line_solution@1", args: { relation, a, ...(b === undefined ? {} : { b }) } });
+const solution = (relation, a, b, extra = {}) => ({ component: "math/number_line_solution@1", args: { relation, a, ...(b === undefined ? {} : { b }), ...extra } });
 const cases = {
   reveal: lesson(fruit, [set("two", "shown", 2), set("three", "shown", 3), set("all", "shown", 4), set("values", "show_values", true), set("more", "rows.r3.value", 14)]),
   grow: lesson(fruit, [set("all", "shown", 4), set("grow", "rows.r1.value", 9, { duration_intent: "brief" })]),
@@ -46,7 +46,9 @@ const cases = {
   hole: lesson(solution("x<a|x>b", 3, 3)),
   point: lesson(solution("a<=x<=b", 3, 3)),
   empty: lesson(solution("a<x<b", 4, 1)),
-  interval: lesson(solution("a<x<=b", -1, 3)),
+  interval: lesson(solution("a<x<=b", -1, 3, { title: "Solutions" })),
+  // A bound set between the ticks (the line is cut into halves) and one off the line (the line is widened), played.
+  move: lesson(solution("a<x<b", 1, 5), [set("half", "a", 2.5), set("far", "b", 12)]),
 };
 const events = Object.fromEntries(Object.entries(cases).map(([name, authored]) => [name, normalizeAuthoringLesson(authored, host(name))]));
 
@@ -56,8 +58,8 @@ const bundle = await build({
     import { mountInfiniteBoard } from "./packages/web-runtime/src/board-view.ts";
     import { BrowserLessonSession, LocalPlaybackStore } from "./packages/web-runtime/src/runtime.ts";
     import { ComponentControlsView, componentControlModels } from "./packages/web-runtime/src/component-cards.ts";
-    import { ui } from "./packages/web-runtime/src/ui-localization.ts";
-    Object.assign(window, { mountInfiniteBoard, BrowserLessonSession, LocalPlaybackStore, ComponentControlsView, componentControlModels, ui });
+    import { setBoardUiLocale, ui } from "./packages/web-runtime/src/ui-localization.ts";
+    Object.assign(window, { mountInfiniteBoard, BrowserLessonSession, LocalPlaybackStore, ComponentControlsView, componentControlModels, setBoardUiLocale, ui });
   `, resolveDir: process.cwd(), loader: "ts" },
   bundle: true, format: "esm", platform: "browser", write: false, outdir: "/out",
   loader: { ".woff2": "empty", ".woff": "empty", ".ttf": "empty", ".svg": "text" },
@@ -100,10 +102,13 @@ try {
         bars: svg ? [...svg.querySelectorAll(".data-chart-bar")].map((group) => ({ value: Number(group.dataset.value), height: group.querySelector(".data-chart-bar-rect")?.getBoundingClientRect().height ?? 0, number: group.querySelector(".data-chart-value")?.textContent ?? null })) : [],
         ticks: svg ? [...svg.querySelectorAll(".data-chart-tick-label")].map((label) => label.textContent) : [],
         mean: stat("mean"), median: stat("median"),
-        line: document.querySelector(".number-line-preview, .number-line") ? {
-          intervals: document.querySelectorAll("#board [class*='number-line-interval']").length,
-          points: document.querySelectorAll("#board [class*='number-line-point']").length,
-          caption: document.querySelector("#board .number-line-caption")?.textContent ?? null,
+        line: card?.querySelector(".number-line-view") ? {
+          intervals: card.querySelectorAll("g.number-line-interval").length,
+          points: card.querySelectorAll("g.number-line-point").length,
+          closed: card.querySelectorAll(".number-line-end-closed").length,
+          open: card.querySelectorAll(".number-line-end-open").length,
+          caption: card.querySelector(".number-line-caption")?.textContent ?? null,
+          titles: [...card.querySelectorAll("*")].filter((element) => element.children.length === 0 && element.textContent.trim() === "Solutions").length,
         } : null,
         args: node?.content?.args ?? null, frame: node?.content?.frame ?? null,
         locked: window.session.lockedComponentCards,
@@ -116,6 +121,7 @@ try {
       window.mounted = window.mountInfiniteBoard(document.querySelector("#board"));
       window.mounted.view.setLocale(locale);
       const controls = document.querySelector("#controls");
+      window.setBoardUiLocale(controls, locale);
       window.controls = new window.ComponentControlsView(controls, (node, path, value, event) => window.session.handleStudentParameterInput(node, path, value, event), (source) => window.ui(controls, source));
       window.draw = () => {
         window.mounted.view.render(window.session.projection.board);
@@ -131,10 +137,10 @@ try {
       return { done: false, applied: frame?.operation.type === "action.apply" ? frame.operation.action.op : null, state: window.read() };
     };
   });
-  const shot = async (name) => {
+  const shot = async (name, selector = "#board .board-node") => {
     await page.waitForTimeout(500);
     const path = `${shots}/${name}.png`;
-    const card = await page.evaluate(() => { const r = document.querySelector("#board .board-node").getBoundingClientRect(); return { x: r.left, y: r.top, width: r.width, height: r.height }; });
+    const card = await page.evaluate((selector) => { const r = document.querySelector(selector).getBoundingClientRect(); return { x: r.left, y: r.top, width: r.width, height: r.height }; }, selector);
     const x = Math.max(0, card.x - 16), y = Math.max(0, card.y - 16);
     await page.screenshot({ path, clip: { x, y, width: Math.min(1000 - x, card.width + 32), height: Math.min(900 - y, card.height + 32) } });
     saved.push(path);
@@ -181,7 +187,12 @@ try {
     same: document.querySelector("#controls [data-key$='|rows.r2.value'] input")?.dataset.mark === "kept",
     focused: document.activeElement?.dataset?.mark === "kept",
     controls: [...document.querySelectorAll("#controls .oll-component-control")].map((control) => control.dataset.key.split("|")[1]),
+    labels: [...document.querySelectorAll("#controls .oll-component-control")].map((control) => control.querySelector(".oll-component-control-label").textContent),
+    section: document.querySelector("#controls summary").textContent,
   }));
+  check(JSON.stringify(kept.labels) === JSON.stringify(["Bars shown", "Show values", "Mean", "Median", "apples", "bananas", "grapes", "oranges"]) && kept.section === "Bar values",
+    `reveal: the controls' words in English, a row named by its label: ${kept.labels} / ${kept.section}`);
+  await shot("reveal-controls", "#controls");
   check(opened && kept.open && kept.same && kept.focused, `reveal: the row section stays open, the slider is the same element and keeps focus: ${JSON.stringify(kept)}`);
   check(JSON.stringify(kept.controls) === JSON.stringify(["shown", "show_values", "show_mean", "show_median", "rows.r1.value", "rows.r2.value", "rows.r3.value", "rows.r4.value"]), `reveal: a control per adjustable parameter: ${kept.controls}`);
   // The learner drags a row's value: the bar moves, the axis does not.
@@ -199,8 +210,34 @@ try {
   check(dragged.log.length === 1 && dragged.log[0].before.value === 6 && dragged.log[0].after.value === 12 && dragged.log[0].target.path === "rows.r1.value", `reveal: one logged change for the gesture: ${JSON.stringify(dragged.log)}`);
   await shot("reveal");
   // The same, in Chinese.
-  const zh = await play("reveal", "zh-CN");
+  const zh = await play("reveal", "zh-CN", async (state, index) => { if (index === 1) await shot("reveal-two-zh"); });
   check(zh[1].mean?.of === "前 2 根" && zh[1].mean?.text.startsWith("平均数"), `reveal-zh: the statistics' words in Chinese: ${JSON.stringify(zh[1].mean)}`);
+  const zhWords = await page.evaluate(() => ({
+    labels: [...document.querySelectorAll("#controls .oll-component-control-label")].slice(0, 4).map((label) => label.textContent),
+    section: document.querySelector("#controls summary").textContent,
+  }));
+  check(JSON.stringify(zhWords.labels) === JSON.stringify(["画出的条数", "显示数值", "平均数", "中位数"]) && zhWords.section === "每根条的数", `reveal-zh: the controls' words in Chinese: ${JSON.stringify(zhWords)}`);
+
+  // A learner's drag in progress when the lesson's set comes: the part before the set is logged as it stood, the
+  // slider stays the same element and goes on working, and the rest is logged as the drag ends.
+  const slide = (value, type) => page.evaluate(({ value, type }) => {
+    const slider = document.querySelector("#controls [data-key$='|rows.r2.value'] input");
+    if (type === "pointerdown") slider.dispatchEvent(new PointerEvent("pointerdown", { pointerType: "mouse", bubbles: true }));
+    if (value !== undefined) { slider.value = String(value); slider.dispatchEvent(new Event("input", { bubbles: true })); }
+    if (type === "pointerup") slider.dispatchEvent(new PointerEvent("pointerup", { pointerType: "mouse", bubbles: true }));
+    window.draw();
+    slider.dataset.mark ??= "drag";
+    return { same: slider.dataset.mark === "drag", value: window.read().args.rows[1].value };
+  }, { value, type });
+  const across = [];
+  await play("reveal", "en-US", async (state, index) => {
+    if (index === 0) { await page.evaluate(() => { document.querySelector("#controls details").open = true; }); across.push(await slide(undefined, "pointerdown"), await slide(8)); }
+    if (index === 1) { across.push(await slide(7), await slide(undefined, "pointerup")); }
+  });
+  const acrossLog = await page.evaluate(() => window.session.studentOperations.filter((operation) => operation.kind === "parameter_change").map((operation) => [operation.before.value, operation.after.value, operation.input]));
+  check(across.every((each) => each.same) && across[1].value === 8 && across[3].value === 7,
+    `drag across a set: the same slider sets 8, then 7 after the lesson's set: ${JSON.stringify(across)}`);
+  check(JSON.stringify(acrossLog) === JSON.stringify([[9, 8, "mouse"], [8, 7, "mouse"]]), `drag across a set: logged as it stood at the set, then as it ended: ${JSON.stringify(acrossLog)}`);
 
   // 2. The lesson's set of a number, played: the value on its way, the controls locked, then the end.
   await page.evaluate(({ events }) => { window.start(events, "grow", "en-US", {}); }, { events: events.grow });
@@ -234,7 +271,14 @@ try {
   for (const [name, state] of Object.entries({ ray, whole, hole, point, empty, interval })) check(state.kind === "number_line", `${name}: drawn as a number line`);
   check(empty.line?.caption === "No solution" && emptyZh.line?.caption === "无解", `empty: "No solution" in the board's language: ${empty.line?.caption} / ${emptyZh.line?.caption}`);
   check(ray.line?.caption?.trim() === "" && whole.line?.caption?.trim() === "", "a set that is not empty writes no words");
-  const lineSizes = [ray, whole, hole, point, empty, interval].map((state) => Math.round(state.card.height));
+  const shape = (state) => state.line ? [state.line.intervals, state.line.points, state.line.closed, state.line.open].join(",") : null;
+  for (const [name, state, expected] of [
+    ["ray", ray, "1,0,1,0"], ["whole", whole, "1,0,0,0"], ["hole", hole, "2,0,0,2"], ["point", point, "0,1,0,0"],
+    ["empty", empty, "0,0,0,0"], ["interval", interval, "1,0,1,1"],
+  ]) check(shape(state) === expected, `${name}: drawn as intervals, points, filled and open ends ${expected}: ${shape(state)}`);
+  check(interval.line?.titles === 1, `interval: the line's title is written once: ${interval.line?.titles}`);
+  // One height whatever the set is (the interval's card has a title, a row more).
+  const lineSizes = [ray, whole, hole, point, empty].map((state) => Math.round(state.card.height));
   check(new Set(lineSizes).size === 1, `solution sets: one card height: ${lineSizes}`);
   // The learner takes the ray's bound to the end of the line.
   const atEnd = await page.evaluate(({ events }) => {
@@ -246,8 +290,32 @@ try {
     window.draw();
     return { max, state: window.read() };
   }, { events: events.ray });
-  check(atEnd.state.args.a === atEnd.max && atEnd.state.kind === "number_line", `ray: the learner's bound at the line's end draws: ${JSON.stringify(atEnd.state.args)}`);
+  check(atEnd.state.args.a === atEnd.max && atEnd.state.kind === "number_line" && shape(atEnd.state) === "1,0,1,0", `ray: the learner's bound at the line's end draws with its filled end: ${JSON.stringify(atEnd.state.args)} ${shape(atEnd.state)}`);
   await shot("ray-at-end");
+  await shot("ray-controls", "#controls");
+  const form = await page.evaluate(() => [...document.querySelectorAll("#controls select option")].map((option) => option.textContent));
+  check(JSON.stringify(form) === JSON.stringify(["x > a", "x ≥ a", "x < a", "x ≤ a"]), `ray: the form offers the one-bound forms, written as inequalities: ${form}`);
+
+  // A solution's bounds set by the lesson, played: between the ticks, then off the line.
+  await page.evaluate(({ events }) => { window.start(events, "move", "en-US", {}); }, { events: events.move });
+  const moved = await page.evaluate(async () => {
+    window.session.setSpeed(2);
+    window.session.play();
+    const seen = [];
+    for (let index = 0; index < 1000 && window.session.projection.status !== "completed"; index += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      window.draw();
+      const state = window.read();
+      if (state.args) seen.push({ a: state.args.a, b: state.args.b, intervals: state.line?.intervals, max: state.frame?.range?.max });
+    }
+    return seen;
+  });
+  const between = moved.filter((state) => state.a > 1 && state.a < 2.5);
+  const farther = moved.filter((state) => state.b > 5 && state.b < 12);
+  check(between.length > 0 && farther.length > 0 && moved.every((state) => state.intervals === 1),
+    `move: each bound seen on its way, the interval drawn throughout: ${JSON.stringify([...new Set(moved.map((state) => `${state.a}/${state.b}`))].slice(0, 12))}`);
+  check(moved.at(-1)?.a === 2.5 && moved.at(-1)?.b === 12 && moved.at(-1)?.max >= 12, `move: ends at 2.5 and 12 on a widened line: ${JSON.stringify(moved.at(-1))}`);
+  await shot("move");
   check(errors.length === 0, `page errors: ${errors.join("; ")}`);
 } finally {
   await browser.close();

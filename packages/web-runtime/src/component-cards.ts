@@ -160,6 +160,10 @@ export class ComponentControlsView {
       this.update(control, model);
     }
     for (const [nodeId, card] of this.cards) {
+      // The words follow the board's language, which can change between renders.
+      const summary = card.rows.firstElementChild as HTMLElement;
+      const sectionLabel = this.words(COMPONENT_ROWS_SECTION_LABEL);
+      if (summary.textContent !== sectionLabel) summary.textContent = sectionLabel;
       const ofCard = models.filter((model) => model.nodeId === nodeId);
       card.rows.hidden = !ofCard.some((model) => model.section === "rows");
       card.group.hidden = ofCard.every((model) => model.hidden);
@@ -245,9 +249,13 @@ export class ComponentControlsView {
         input.replaceChildren(...choices.map((choice) => {
           const option = document.createElement("option");
           option.value = choice;
-          option.textContent = formatSolutionForm(choice, this.words("或"));
           return option;
         }));
+      }
+      const or = this.words("或");
+      for (const option of input.options) {
+        const text = formatSolutionForm(option.value, or);
+        if (option.textContent !== text) option.textContent = text;
       }
       input.value = String(model.value);
     } else if (input.type === "checkbox") {

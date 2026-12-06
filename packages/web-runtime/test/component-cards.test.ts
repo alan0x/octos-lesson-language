@@ -205,3 +205,68 @@ test("with reduced motion a lesson's set shows at once", () => {
   assert.equal((session.projection.board!.nodes[id]!.content as unknown as ComponentCardState).args.shown, 3);
   assert.deepEqual(session.lockedComponentCards, []);
 });
+
+function advanceToSet(session: BrowserLessonSession): void {
+  let frame;
+  do frame = session.advance(); while (frame && !(frame.operation.type === "action.apply" && frame.operation.action?.op === "lesson.parameter.set"));
+  assert.ok(frame, "the set applies");
+}
+const rowValue = (session: BrowserLessonSession, index: number) => {
+  const board = session.projection.board!;
+  return ((board.nodes[cardId(board)]!.content as unknown as ComponentCardState).args.rows as Array<{ value: number }>)[index]!.value;
+};
+
+test("a set's play goes on from where it was at a new speed, and ends where it ends", (context) => {
+  context.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
+  const authored = lesson({ ...fruit, args: { ...fruit.args, shown: 3 } }, [set("grow", "rows.r1.value", 10, { duration_intent: "brief" })]);
+  const session = new BrowserLessonSession(events("speed", authored), new MemoryStore(), "speed", { reducedMotion: false });
+  advanceToSet(session);
+  session.play();
+  tickElapsed(context, 450);
+  const before = rowValue(session, 0);
+  session.setSpeed(2);
+  assert.ok(Math.abs(rowValue(session, 0) - before) < 0.2, "no jump at the change of speed");
+  // Brief is 1.8 s; a quarter played at speed 1 leaves 1.35 s, 675 ms at speed 2.
+  tickElapsed(context, 720);
+  assert.equal(rowValue(session, 0), 10);
+  assert.deepEqual(session.lockedComponentCards, []);
+});
+
+test("a seek or a restart in the middle of a set's play shows the board as it is, with nothing locked", (context) => {
+  context.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
+  const authored = lesson({ ...fruit, args: { ...fruit.args, shown: 3 } }, [set("grow", "rows.r1.value", 10)]);
+  const session = new BrowserLessonSession(events("seek", authored), new MemoryStore(), "seek", { reducedMotion: false });
+  advanceToSet(session);
+  const end = session.cursor;
+  session.play();
+  tickElapsed(context, 600);
+  assert.ok(rowValue(session, 0) > 6 && rowValue(session, 0) < 10);
+  session.pause();
+  session.seek(end);
+  assert.equal(rowValue(session, 0), 10, "seeking to the set shows where it ends");
+  assert.deepEqual(session.lockedComponentCards, []);
+  // A restart while the set plays.
+  session.reset();
+  advanceToSet(session);
+  session.play();
+  tickElapsed(context, 600);
+  assert.deepEqual(session.lockedComponentCards, [cardId(session.projection.board!)]);
+  session.reset();
+  assert.deepEqual(session.lockedComponentCards, []);
+  assert.equal(Object.keys(session.projection.board?.nodes ?? {}).length, 0, "back before the write, no card");
+});
+
+test("a bar chart whose shown is left out reveals from all its bars", (context) => {
+  context.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
+  const { shown: _omit, ...args } = fruit.args;
+  const authored = lesson({ ...fruit, args }, [set("one", "shown", 1)]);
+  const session = new BrowserLessonSession(events("omit", authored), new MemoryStore(), "omit", { reducedMotion: false });
+  advanceToSet(session);
+  const shown = () => { const board = session.projection.board!; return (board.nodes[cardId(board)]!.content as unknown as ComponentCardState).args.shown; };
+  assert.equal(shown(), 3, "it starts at the row count");
+  session.play();
+  tickElapsed(context, 1_600);
+  assert.equal(shown(), 2, "one bar at a time");
+  tickElapsed(context, 2_000);
+  assert.equal(shown(), 1);
+});

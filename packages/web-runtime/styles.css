@@ -480,6 +480,22 @@
   .oll-variable-control.animating output { color: #176b62; }
 }
 
+/* A component card's controls (decision 0032): the host places the container; row values sit in a section the
+   learner opens. */
+.oll-component-controls { display: grid; gap: 8px; padding: 10px 14px; border: 1px solid rgba(183, 176, 164, .82); border-radius: 16px; background: rgba(255, 253, 248, .94); }
+.oll-component-controls[hidden], .oll-component-controls-rows[hidden], .oll-component-control[hidden] { display: none; }
+.oll-component-controls-main, .oll-component-controls-row-list { display: grid; gap: 8px; }
+.oll-component-controls-row-list { max-height: 240px; overflow-y: auto; padding-top: 8px; }
+.oll-component-controls-rows > summary { color: #4e4941; font-size: 13px; font-weight: 650; cursor: pointer; }
+.oll-component-control { display: grid; grid-template-columns: minmax(90px, auto) minmax(180px, 1fr) 78px; align-items: center; gap: 12px; }
+.oll-component-control[data-type="boolean"] { grid-template-columns: minmax(90px, auto) auto; justify-content: start; }
+.oll-component-control-label { overflow: hidden; color: #4e4941; font-size: 13px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
+.oll-component-control input[type="range"] { width: 100%; accent-color: #17877b; cursor: ew-resize; }
+.oll-component-control input[type="checkbox"] { accent-color: #17877b; }
+.oll-component-control select { font: 600 13px/1.2 ui-sans-serif, system-ui, sans-serif; }
+.oll-component-control output { color: #176b62; font: 700 12px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; text-align: right; }
+.oll-component-control.locked { opacity: .6; }
+
 .plot-secant { stroke: #b94735; stroke-width: 2; fill: none; }
 .plot-measurement, .plot-control-hint { font-size: 11px; line-height: 1.4; }
 .plot-measurement { margin-top: 5px; color: #3f554f; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
