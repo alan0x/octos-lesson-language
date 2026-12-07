@@ -64,10 +64,11 @@ export function dotPlotTallestStack(values: readonly number[], axis: DataChartAx
 }
 
 function settle(args: JsonObject, previous: JsonObject | undefined, lesson?: JsonObject): { frame: JsonObject; records: SettleRecord[] } {
-  const values = valuesOf(args);
+  // The frame is the lesson's: its values only, never a learner's (a replay without the learner's moves is the same).
+  const values = valuesOf(lesson ?? args);
   let frame: JsonObject, records: SettleRecord[] = [];
   if (!previous) {
-    const axis = dotPlotAxis(values, undefined, undefined, args.label_style);
+    const axis = dotPlotAxis(values, undefined, undefined, (lesson ?? args).label_style);
     frame = { axis: axis as unknown as JsonObject, stack: dotPlotTallestStack(values, axis) };
   } else {
     let axis = axisOf(previous);
@@ -75,8 +76,10 @@ function settle(args: JsonObject, previous: JsonObject | undefined, lesson?: Jso
       // A lesson's value past the line or between its ticks: a line that holds the old one and the values, else
       // (more ticks than the line holds) one for the values alone. `valid` has checked that the values fit one.
       const from = axis;
-      try { axis = dotPlotAxis(values, Math.min(axis.min, ...values), Math.max(axis.max, ...values), args.label_style); }
-      catch { axis = dotPlotAxis(values, undefined, undefined, args.label_style); }
+      // The old line's ticks stay ticks (a learner's value kept on the card stays on one): its first two join the values.
+      const style = (lesson ?? args).label_style;
+      try { axis = dotPlotAxis([...values, axis.min, axis.min + edgeOf(axis)], Math.min(axis.min, ...values), Math.max(axis.max, ...values), style); }
+      catch { axis = dotPlotAxis(values, undefined, undefined, style); }
       records.push({ field: "axis", from: { ...from }, to: { ...axis }, reason: "a value the lesson set lies beyond the line or between its ticks" });
     }
     const before = Number(previous.stack) || 1;

@@ -41,7 +41,8 @@ const axisOf = (frame: JsonObject): DataChartAxis => frame.axis as DataChartAxis
 const shownOf = (args: JsonObject) => args.shown === undefined ? pointsOf(args).length : Math.max(0, Math.min(pointsOf(args).length, Number(args.shown)));
 
 function settle(args: JsonObject, previous: JsonObject | undefined, lesson?: JsonObject): { frame: JsonObject; records: SettleRecord[] } {
-  const values = pointsOf(args).map((point) => point.value);
+  // The lesson's values only, never a learner's.
+  const values = pointsOf(lesson ?? args).map((point) => point.value);
   let frame: JsonObject, records: SettleRecord[] = [];
   if (!previous) frame = { axis: planLineAxis(Math.min(...values), Math.max(...values)) as unknown as JsonObject };
   else {

@@ -458,3 +458,38 @@ test("scatter plot: its facts are the points drawn and the line of best fit as i
   assert.throws(() => call("shared/scatter_plot@1", { x_label: "x", y_label: "y", pairs: [{ x: 1, y: 1 }] }), /2 to 16 rows/);
   assert.throws(() => call("shared/scatter_plot@1", { y_label: "y", pairs: pairSets.two! }), /x_label/);
 });
+
+// --- Every component: the frame is the lesson's ---
+
+test("each chart: a lesson's set after the learner's extremes gives the frame the same set gives an untouched card", () => {
+  const ends = (definition: ComponentDefinition, card: ComponentCardState, pick: (path: string) => boolean, end: "min" | "max") => {
+    let moved = card;
+    for (const address of adjustableAddresses(definition, card.args).filter((each) => pick(each.path))) {
+      const limits = parameterLimits(definition, moved, address.path)!;
+      if (limits.type === "number" || limits.type === "integer") moved = applyLearnerSet(definition, moved, address.path, limits[end], failing);
+    }
+    return moved;
+  };
+  const rows: Array<[ComponentDefinition, JsonObject, (path: string) => boolean, string, unknown]> = [
+    [LINE_GRAPH_COMPONENT, { value_label: "v", points: pointSets.week! }, (path) => path.startsWith("points."), "show_values", true],
+    [LINE_GRAPH_COMPONENT, { value_label: "v", points: pointSets.week! }, (path) => path.startsWith("points."), "points.r1.value", 30],
+    [PICTURE_GRAPH_COMPONENT, { value_label: "v", rows: rowsFrom([4, 6, 2]) }, (path) => path.startsWith("rows."), "show_table", true],
+    [PICTURE_GRAPH_COMPONENT, { value_label: "v", rows: rowsFrom([4, 6, 2]) }, (path) => path.startsWith("rows."), "rows.r3.value", 30],
+    [DOT_PLOT_COMPONENT, { value_label: "v", values: valueRows(valueSets.scores!) }, (path) => path.startsWith("values."), "show_mean", true],
+    [DOT_PLOT_COMPONENT, { value_label: "v", values: valueRows(valueSets.scores!) }, (path) => path.startsWith("values."), "values.r1.value", 120],
+    [DOT_PLOT_COMPONENT, { value_label: "v", values: valueRows(valueSets.whole!) }, (path) => path.startsWith("values."), "values.r1.value", 2.5],
+    [SCATTER_PLOT_COMPONENT, { x_label: "x", y_label: "y", pairs: pairSets.study! }, (path) => path.startsWith("pairs.") || path.startsWith("own_"), "show_own_line", true],
+    [SCATTER_PLOT_COMPONENT, { x_label: "x", y_label: "y", pairs: pairSets.study! }, (path) => path.startsWith("pairs.") || path.startsWith("own_"), "own_slope", 40],
+  ];
+  for (const [definition, args, pick, path, value] of rows) {
+    const card = call(`${definition.id}@1`, args);
+    const untouched = planLessonSet(definition, card, path, value, failing).card;
+    for (const end of ["min", "max"] as const) {
+      // Every learner value piled at one end (thirty dots on one tick), then the lesson's set.
+      const piled = ends(definition, card, pick, end);
+      const after = planLessonSet(definition, piled, path, value, failing).card;
+      assert.deepEqual(after.frame, untouched.frame, `${definition.id} ${path} after the learner's ${end}: the lesson's frame`);
+      assert.deepEqual(after.settled, untouched.settled, `${definition.id} ${path} after the learner's ${end}: the same records`);
+    }
+  }
+});

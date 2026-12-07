@@ -198,7 +198,17 @@ try {
       const named = [10, 11, 12, 20, 21, 22].map((index) => values[index]?.label);
       check(JSON.stringify(named) === JSON.stringify(["11th value", "12th value", "13th value", "21st value", "22nd value", "23rd value"]), `dot plot: values named by their place: ${named}`);
       check(JSON.stringify(english.filter((control) => !control.path.startsWith("values.")).map((control) => control.label)) === JSON.stringify(["Values shown", "Mean", "Median", "Show table"]), `dot plot: its controls' words: ${english.map((control) => control.label)}`);
-      await page.screenshot({ path: `${shots}/${width}-dot100-controls-en.png`, clip: { x: 0, y: 0, width: 520, height: Math.min(height, 760) } });
+      // The values' section open, the whole list in one picture.
+      await page.evaluate(() => { const controls = document.querySelector("#controls"); controls.style.position = "absolute"; controls.querySelector("details").open = true; });
+      await page.waitForTimeout(200);
+      await page.locator("#controls").screenshot({ path: `${shots}/${width}-dot100-controls-en.png` });
+      // The list scrolls: the 11th to 13th and the 21st to 23rd values in sight.
+      for (const row of [11, 21]) {
+        await page.evaluate((row) => document.querySelector(`#controls [data-key$='|values.r${row}.value']`).scrollIntoView({ block: "start" }), row);
+        await page.waitForTimeout(150);
+        await page.locator("#controls").screenshot({ path: `${shots}/${width}-dot100-controls-en-${row}.png` });
+        saved.push(`${shots}/${width}-dot100-controls-en-${row}.png`);
+      }
       saved.push(`${shots}/${width}-dot100-controls-en.png`);
       await open("dot100", "zh-CN");
       const chinese = (await page.evaluate(() => window.controlsFor("zh-CN"))).filter((control) => control.path.startsWith("values."));

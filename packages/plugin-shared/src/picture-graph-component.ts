@@ -49,7 +49,8 @@ export function pictureIconValue(high: number): number {
 const room = (high: number, iconValue: number): DataChartAxis => ({ min: 0, max: Math.max(iconValue, Math.ceil(high / iconValue - 1e-9) * iconValue), step: iconValue });
 
 function settle(args: JsonObject, previous: JsonObject | undefined, lesson?: JsonObject): { frame: JsonObject; records: SettleRecord[] } {
-  const high = Math.max(0, ...rowsOf(args).map((row) => row.value));
+  // The lesson's counts only, never a learner's.
+  const high = Math.max(0, ...rowsOf(lesson ?? args).map((row) => row.value));
   let frame: JsonObject, records: SettleRecord[] = [];
   if (!previous) {
     const iconValue = typeof args.icon_value === "number" ? args.icon_value : pictureIconValue(high);

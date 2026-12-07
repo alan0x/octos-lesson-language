@@ -67,7 +67,8 @@ function needs(args: JsonObject) {
 }
 
 function settle(args: JsonObject, previous: JsonObject | undefined, lesson?: JsonObject): { frame: JsonObject; records: SettleRecord[] } {
-  const { xs, ys, slope } = needs(args);
+  // The lesson's values only, never a learner's.
+  const { xs, ys, slope } = needs(lesson ?? args);
   let frame: Frame;
   const records: SettleRecord[] = [];
   if (!previous) {
