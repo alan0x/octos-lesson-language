@@ -133,15 +133,16 @@ const gcd = (a: number, b: number): number => (b === 0 ? Math.abs(a) : gcd(b, a 
 export function dotPlotValueText(value: number, axis: DataChartAxis, unit = edgeOf(axis)): string {
   // In parts of a unit: the line's, or the values' own when the line's ticks are coarser.
   const parts = axis.parts ?? (unit < 1 && Math.abs(1 / unit - Math.round(1 / unit)) < 1e-6 ? Math.round(1 / unit) : 1);
-  const fractions = parts > 1 && (axis.label_style ?? "fraction") === "fraction";
+  // A value between the parts (one with no step of its own, 0.3333) is written as given: never rounded to a part.
+  const fractions = parts > 1 && (axis.label_style ?? "fraction") === "fraction" && whole(Math.abs(value) * parts);
   const sign = value < 0 ? "−" : "";
   if (!fractions) return `${sign}${String(Number(Math.abs(value).toPrecision(12)))}`;
   const total = Math.round(Math.abs(value) * parts);
-  const whole = Math.floor(total / parts), rest = total % parts;
-  if (!rest) return `${sign}${whole}`;
+  const units = Math.floor(total / parts), rest = total % parts;
+  if (!rest) return `${sign}${units}`;
   const common = gcd(rest, parts);
   const fraction = `${rest / common}/${parts / common}`;
-  return `${sign}${whole ? `${whole} ${fraction}` : fraction}`;
+  return `${sign}${units ? `${units} ${fraction}` : fraction}`;
 }
 
 function derive(args: JsonObject, frame: JsonObject): JsonObject {

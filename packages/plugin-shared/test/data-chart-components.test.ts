@@ -381,6 +381,9 @@ test("dot plot: a lesson's value between ticks or past the line re-plans the lin
   const inside = planLessonSet(DOT_PLOT_COMPONENT, ownless, "values.r3.value", 0.3334, failing).card;
   assert.deepEqual([inside.frame, inside.settled ?? []], [{ ...ownless.frame, stack: 2 }, [{ field: "stack", from: { stack: 1 }, to: { stack: 2 }, reason: "the lesson's values stack higher than the room kept" }]]);
   checkDots(planDataChart(chartOf(inside)) as DotPlotPlan, "0.3333 and two of 0.3334");
+  // Its table writes them as given, also in fractions: never rounded to the line's parts.
+  const written = call("shared/dot_plot@1", { value_label: "v", label_style: "fraction", show_table: true, values: valueRows([0.3333, 0.3334, 2.5, 3.14159]) });
+  assert.deepEqual((written.derived.table as { values: string[] }).values, ["0.3333", "0.3334", "2 1/2", "3.14159"]);
   const past = planLessonSet(DOT_PLOT_COMPONENT, ownless, "values.r3.value", 7.123456, failing).card;
   assert.deepEqual(past.settled?.map((record) => record.field), ["axis"]);
   assert.ok((past.frame.axis as { max: number }).max >= 7.123456);
