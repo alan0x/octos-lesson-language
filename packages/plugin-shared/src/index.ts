@@ -31,7 +31,12 @@ export const SHARED_COMPONENT_LINES: Readonly<Record<string, string>> = {
   process_diagram: "A static flowchart of 2 to 8 ordered steps or stages, with no numbers or motion: the steps of a procedure, the stages of a cycle, or a sequence of events or ideas.",
   // The bar chart (decision 0032 amendment 3; owner, 2026-12-06): the line Coach's route B confirming run asked Jev with.
   // It names Jev's line `bar_chart`; Coach reads it as the route B component shared/bar_chart@1.
-  bar_chart: "A bar chart of data the lesson gives: one bar for each category, with each bar's value, the mean or the median marked; the bars can appear one at a time, and a bar's value can change.",
+  bar_chart: "A bar chart of data the lesson gives: one bar for each category, with each bar's value, the mean or the median marked; the bars can appear one at a time, and a bar's value can change.",  // The data-chart family (Phase 2B-1): after the bar chart's line, so every earlier line keeps its place. Jev's names;
+  // Coach reads each as its route B component (shared/dot_plot@1 and so on).
+  dot_plot: "A dot plot (line plot) of measurements the lesson gives: a dot for each value, stacked on a number line, with the mean or the median marked; the dots can appear one at a time, and a value can change.",
+  line_graph: "A line graph of values the lesson gives at named points in order, such as days or years, joined by straight lines; the points can appear one at a time, and a value can change.",
+  scatter_plot: "A scatter plot of x-y pairs the lesson gives, with the line of best fit and its equation, or a line fitted by eye; the points can appear one at a time, and a point's y value can change.",
+  picture_graph: "A picture graph of counts the lesson gives: a column of icons for each category, one icon standing for 1, 2, 5 or 10; the columns can appear one at a time, and a count can change.",
 };
 
 export interface BuiltRecipe {

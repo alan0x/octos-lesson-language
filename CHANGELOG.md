@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Jev lines of the data-chart family** (Phase 2B-1). `SHARED_COMPONENT_LINES` gains `dot_plot`, `line_graph`, `scatter_plot` and `picture_graph`, in the bar chart's style (what the learner sees, what can appear and change; no control named), and `COMPONENT_IDS` lists them after `bar_chart`, so every earlier line keeps its place: 34 lines plus `none`. The component question's pinned digest changes (7093 characters, sha256 3b1d2c2e…def7). Hosts take it only after the before-and-after Jev check, and not before the four components exist.
 - **A component card's controls assume nothing of the bar chart** (Phase 2B-1). Player only: no content, feature or version change; the bar chart and the solution set look and work as before.
   - **Words from the component.** A definition may give the learner's words for its controls (`labels`, in the runtime's source language, localized by the runtime): by parameter, its rows section by the rows parameter's name, and `<rows>.*` for a row with no label of its own. The bar chart's and the solution set's words moved there from the web runtime (the solution set's definition gains its words; the math plugin's version is unchanged). `ComponentControlModel.sectionLabel` names a row control's section; `componentRowsSectionLabel`. `COMPONENT_ROWS_SECTION_LABEL` stays, as the bar chart's.
   - **A row with no label** (a dot plot's value) is named by its place, "1st value" / 「第 1 个数」, never by its id (`r1`). English templates may write `{n|ordinal}`.
