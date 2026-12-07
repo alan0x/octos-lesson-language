@@ -3,7 +3,8 @@
 // component card changes:
 // - the lesson's sets: the line of best fit appears (two points), a y value moves, the line fitted by eye is switched
 //   on (a slope and its height at the middle of the x values), the best fit is switched off, both are off; the
-//   learner's own sets of its slope, its height and a point, and the learner opening the table (floating); separate
+//   learner's own sets of its slope, its height and a point, and the learner opening the table (under the plot, inside
+//   the card, which grows by it, decision 0034 修订 2) and closing it; separate
 //   calls with every point at one x and with a long equation;
 // - through all of it the plot is redrawn in place (the same body and drawing), so exploring, the learner's pan and
 //   zoom, and the drawing's focus stay; the learner's sets never change the card's frame;
@@ -12,7 +13,7 @@
 //   never the hidden-curve message; the card keeps one height, in English and in Chinese, the explore readout inside it;
 // - a lesson's own plot with two curves is unchanged: boxes to hide each, colours by position, the hidden-curve
 //   message, even when its content carries the component fields.
-// - a lesson that shows the table while the learner explores: the card grows once for its room (redrawn), and stays.
+// - a lesson that shows the table while the learner explores: the card grows by it, the table under the plot.
 // The data here is invented for the check. Screenshots are saved in dist/component-plot-check/
 // (OLL_COMPONENT_PLOT_SCREENSHOTS names another folder).
 import { chromium } from "playwright-core";
@@ -127,6 +128,8 @@ try {
       const table = card.querySelector(":scope > .component-table");
       return {
         table: table ? { float: table.classList.contains("component-table-float"), box: box(table), rows: table.querySelectorAll("tbody tr").length } : null,
+        // The lowest of the plot's own parts (its drawing, legend, readout and buttons): the table starts below it.
+        plotBottom: Math.max(...[...card.querySelectorAll(".plot-explorer-body, .plot-legend-item, .plot-probe-readout, .plot-toolbar button")].map((element) => element.getBoundingClientRect().bottom)),
         buttons: [...card.querySelectorAll(".plot-toolbar button")].filter((button) => !button.hidden).map((button) => box(button)),
         placement: card.dataset.tablePlacement ?? null, own: { width: card.offsetWidth, height: card.offsetHeight },
         bodyKept: body?.dataset.mark === "kept", svgKept: svg?.dataset.mark === "kept",
@@ -205,18 +208,21 @@ try {
       if (name === "own-only") await shot(`${tag}-own-only`);
     }
     check(await page.evaluate(() => window.frame()) === frame, `${tag}: the lesson's sets within the axes keep the frame`);
-    // The learner's own sets: the line by eye's slope and height, a point's y, and the table it opens (floating).
+    // The learner's own sets: the line by eye's slope and height, a point's y, and the table it opens and closes.
     await page.evaluate(() => { window.learner("show_own_line", true); window.learner("own_slope", -0.5); window.learner("own_height", 6); window.learner("pairs.r2.y", 6.5); });
     const learned = await settle("learner");
     check(await page.evaluate(() => window.frame()) === frame, `${tag}: the learner's sets never change the frame`);
     check(learned.rows[1].text.includes("y = −0.5x + 7.5"), `${tag}: the learner's line by eye, turned about the middle of x: ${learned.rows[1].text}`);
     await page.evaluate(() => window.learner("show_table", true));
-    const floating = await settle("learner-table");
-    check(floating.table?.float && floating.placement === null && floating.own.height === learned.own.height && floating.own.width === learned.own.width,
-      `${tag}: the learner's table floats over the card, which keeps its size: ${JSON.stringify([floating.table, floating.own, learned.own])}`);
-    const overlaps = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
-    check(floating.table && floating.buttons.length === 3 && !floating.buttons.some((button) => overlaps(button, floating.table.box)), `${tag}: the floating table covers none of the card's buttons: ${JSON.stringify([floating.table?.box, floating.buttons])}`);
-    await shot(`${tag}-table-float`);
+    const opened = await settle("learner-table");
+    check(opened.table && !opened.table.float && opened.own.width === learned.own.width && opened.own.height > learned.own.height,
+      `${tag}: the learner's table opens inside the card, which grows down by it: ${JSON.stringify([opened.table, opened.own, learned.own])}`);
+    check(opened.table && opened.table.box.top >= opened.plotBottom - 0.5 && opened.table.box.bottom <= opened.card.bottom + 1,
+      `${tag}: the table under the plot, its legend, readout and buttons, inside the card: ${JSON.stringify([opened.table?.box, opened.plotBottom, opened.card])}`);
+    await shot(`${tag}-table-learner`);
+    await page.evaluate(() => window.learner("show_table", false));
+    const closed = await settle("learner-table-closed");
+    check(!closed.table && closed.own.width === learned.own.width && closed.own.height === learned.own.height, `${tag}: the learner closes the table, the card is its own size: ${JSON.stringify([closed.own, learned.own])}`);
 
     // Every point at one x; a long equation: calls of their own, at rest.
     await page.evaluate(({ events, locale }) => window.start(events, locale), { events: sameX, locale });
@@ -234,7 +240,7 @@ try {
     }
     for (const [name, state] of Object.entries(states)) {
       // The first drawing is read as the board first lays the card out; `settled` is the same state at rest.
-      if (name in kept) check(Math.abs(state.card.height - settled.card.height) < 0.5, `${tag} ${name}: the card keeps one height: ${state.card.height} against ${settled.card.height}`);
+      if (name in kept && name !== "learner-table") check(Math.abs(state.card.height - settled.card.height) < 0.5, `${tag} ${name}: the card keeps one height: ${state.card.height} against ${settled.card.height}`);
       check(state.rows.length === 2 && state.rows.every((row) => !row.checkbox && row.oneLine) && state.rows.map((row) => row.line).join() === "best-fit,own-line",
         `${tag} ${name}: two legend rows in their places, each one line, no boxes: ${JSON.stringify(state.rows.map((row) => [row.line, row.checkbox, row.oneLine, row.text]))}`);
       check(state.rows[0].cls.includes("plot-series-0") && state.rows[1].cls.includes("plot-series-1"), `${tag} ${name}: each row keeps its line's colour: ${JSON.stringify(state.rows.map((row) => row.cls))}`);
@@ -262,7 +268,7 @@ try {
     if (tag === "zh") check(states.both.rows[0].text.startsWith("最佳拟合线") && states["same-x"].rows[0].text === "没有最佳拟合线：所有点的 x 都相同", `zh: the words in Chinese: ${JSON.stringify(states.both.rows.map((row) => row.text))}`);
   }
 
-  // A lesson that shows the table while the learner explores: the card grows once for the table's room, and stays.
+  // A lesson that shows the table while the learner explores: the card grows by it, the table under the plot.
   await page.evaluate(({ events }) => window.start(events, "en-US", true), { events: tabled });
   await page.waitForTimeout(500);
   const plainCard = await page.evaluate(() => window.read());
@@ -270,9 +276,9 @@ try {
   await page.evaluate(() => window.next());
   await page.waitForTimeout(500);
   const roomy = await page.evaluate(() => window.read());
-  check(roomy.table && !roomy.table.float && (roomy.placement === "beside" || roomy.placement === "below") && (roomy.own.width > plainCard.own.width || roomy.own.height > plainCard.own.height),
-    `the lesson's table: room kept, ${roomy.placement}: ${JSON.stringify([plainCard.own, roomy.own, roomy.table])}`);
-  report.push({ check: "a lesson's table while exploring", exploringAfter: roomy.exploring, placement: roomy.placement, card: [plainCard.own, roomy.own] });
+  check(roomy.table && !roomy.table.float && roomy.own.width === plainCard.own.width && roomy.own.height > plainCard.own.height && roomy.table.box.top >= roomy.plotBottom - 0.5,
+    `the lesson's table: under the plot, the card taller by it: ${JSON.stringify([plainCard.own, roomy.own, roomy.table, roomy.plotBottom])}`);
+  report.push({ check: "a lesson's table while exploring", exploringAfter: roomy.exploring, card: [plainCard.own, roomy.own] });
   await shot("en-table-kept");
 
   // A lesson's own plot: unchanged.
@@ -295,4 +301,4 @@ if (failures.length) {
   console.error(failures.map((failure) => `FAIL ${failure}`).join("\n"));
   process.exit(1);
 }
-console.log(`component plot browser checks passed: a real scatter plot call; its line of best fit appearing, following the points, switched off, and missing (one point, one x) with its reason; the line by eye on and off and with a long equation; redrawn in place with exploring, pan and zoom and focus kept; each line its own colour and legend row, one line high, no boxes, never the hidden-curve message; one card height in English and Chinese, the legend in each language's brackets; the learner's sets keep the frame; the learner's table floating, the lesson's with its room; a lesson's own plot unchanged. ${saved.length} screenshots in ${shots}`);
+console.log(`component plot browser checks passed: a real scatter plot call; its line of best fit appearing, following the points, switched off, and missing (one point, one x) with its reason; the line by eye on and off and with a long equation; redrawn in place with exploring, pan and zoom and focus kept; each line its own colour and legend row, one line high, no boxes, never the hidden-curve message; one card height in English and Chinese, the legend in each language's brackets; the learner's sets keep the frame; the learner's and the lesson's table under the plot inside the card, which grows by it and is its own size again when closed; a lesson's own plot unchanged. ${saved.length} screenshots in ${shots}`);

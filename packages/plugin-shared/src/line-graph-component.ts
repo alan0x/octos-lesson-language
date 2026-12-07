@@ -8,7 +8,7 @@ import type { ComponentDefinition, ComponentFact, ComponentParameter, ParameterA
 import type { JsonObject } from "../../core/src/types.js";
 import { DATA_CHART_LIMITS, type DataChartAxis, type DataChartContent } from "./data-chart.js";
 import { planLineAxis } from "./data-chart-builder.js";
-import { SHOW_TABLE_PARAMETER, formatTableNumber, settleTableRoom, tableDerived, tableHeading } from "./component-table.js";
+import { SHOW_TABLE_PARAMETER, formatTableNumber, tableDerived, tableHeading } from "./component-table.js";
 import { settleControlUnit } from "./component-steps.js";
 
 export const LINE_GRAPH_COMPONENT_ID = "shared/line_graph";
@@ -63,8 +63,7 @@ function settle(args: JsonObject, previous: JsonObject | undefined, lesson?: Jso
   }
   // The value controls' step when the lesson's values need a finer one than the axis's (review of #160).
   const unit = settleControlUnit(frame, previous, values, axisOf(frame).min, baseStep(axisOf(frame)), wasOf(previous));
-  const room = settleTableRoom(unit.frame, previous, lesson);
-  return { frame: room.frame, records: [...records, ...unit.records, ...room.records] };
+  return { frame: unit.frame, records: [...records, ...unit.records] };
 }
 
 function limits(args: JsonObject, frame: JsonObject, address: ParameterAddress) {
@@ -93,7 +92,7 @@ function derive(args: JsonObject, frame: JsonObject): JsonObject {
   };
   return {
     chart: chart as unknown as JsonObject,
-    ...tableDerived(args, frame, { kind: "rows", count: points.length }, () => ({
+    ...tableDerived(args, () => ({
       kind: "rows", headings: [tableHeading(args.category_label), tableHeading(args.value_label, args.unit)],
       rows: points.map((point, index): [string, string] => (index < shown ? [point.label, formatTableNumber(point.value)] : ["", ""])),
     })),

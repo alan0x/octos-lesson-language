@@ -13,7 +13,7 @@ import { DATA_CHART_ICON_VALUES, DATA_CHART_LIMITS, type DataChartAxis, type Dat
 
 /** What one icon may stand for when the lesson says so: any whole number from 1 to this. */
 export const PICTURE_GRAPH_MAX_ICON_VALUE = 100;
-import { SHOW_TABLE_PARAMETER, formatTableNumber, settleTableRoom, tableDerived, tableHeading } from "./component-table.js";
+import { SHOW_TABLE_PARAMETER, formatTableNumber, tableDerived, tableHeading } from "./component-table.js";
 
 export const PICTURE_GRAPH_COMPONENT_ID = "shared/picture_graph";
 export const PICTURE_GRAPH_COMPONENT_FEATURE = "plugin:shared/picture-graph@1";
@@ -76,8 +76,7 @@ function settle(args: JsonObject, previous: JsonObject | undefined, lesson?: Jso
       if (widened.counts !== undefined) records.push({ field: "counts", from: before === undefined ? {} : { counts: before }, to: { counts: widened.counts }, reason: "a count the lesson set is past the icons a column holds: its count is written over its column" });
     }
   }
-  const table = settleTableRoom(frame, previous, lesson);
-  return { frame: table.frame, records: [...records, ...table.records] };
+  return { frame, records };
 }
 
 /** The largest count past the icons a column holds that the lesson gave, if any. */
@@ -109,7 +108,7 @@ function derive(args: JsonObject, frame: JsonObject): JsonObject {
   };
   return {
     chart: chart as unknown as JsonObject,
-    ...tableDerived(args, frame, { kind: "rows", count: rows.length }, () => ({
+    ...tableDerived(args, () => ({
       kind: "rows", headings: [tableHeading(args.category_label), tableHeading(args.value_label, args.unit)],
       rows: rows.map((row, index): [string, string] => (index < shown ? [row.label, formatTableNumber(row.value)] : ["", ""])),
     })),

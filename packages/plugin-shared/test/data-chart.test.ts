@@ -312,7 +312,12 @@ test("a picture graph: whole icons and a part of one, never a refusal", () => {
   assert.equal(over.columns[0]!.icons.length, 10);
   assert.equal(over.columns[0]!.overflow!.side, "above");
   assert.ok(over.columns[0]!.overflow!.y > 0);
-  assert.equal(picture({ ...fruit, chart: "picture", unit: "books" }).key.unit, "books");
+  // The key writes the unit when one icon stands for more than one; for one it reads "Each ● stands for 1", never
+  // "1 books" (owner, 2026-12-07: the lesson's unit is a plural word and is never inflected).
+  assert.equal(picture({ ...fruit, chart: "picture", unit: "books", icon_value: 2 }).key.unit, "books");
+  assert.equal(picture({ ...fruit, chart: "picture", unit: "books", icon_value: 1 }).key.unit, undefined);
+  assert.equal(picture({ ...fruit, chart: "picture", unit: "books" }).key.iconValue, 1);
+  assert.equal(picture({ ...fruit, chart: "picture", unit: "books" }).key.unit, undefined);
 });
 
 test("a dot plot's line is the number line's: quarters named in lowest terms", () => {

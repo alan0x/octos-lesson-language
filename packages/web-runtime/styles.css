@@ -550,15 +550,11 @@
 .geometry-measurement-primary { color: #23877c; }
 .geometry-measurement-accent { color: #a86819; }
 
-/* A data-chart component's table (decision 0034 §2): beside the chart in a column of its own, under it, or floating
-   over a card that kept no room for it. Always visible while shown; it never covers the chart's controls. */
-.board-node[data-table-placement="beside"] { display: grid; grid-template-columns: minmax(0, 1fr) 200px; column-gap: 16px; align-content: start; }
-.board-node[data-table-placement="beside"] > * { grid-column: 1; min-width: 0; }
-.board-node[data-table-placement="beside"] > .component-table { grid-column: 2; grid-row: 1 / span 12; align-self: start; }
-.board-node[data-table-placement="below"] > .component-table { margin-top: 12px; }
+/* A data-chart component's table (decision 0034 修订 2): under the chart inside the card while it is shown, at the
+   card's width; the card is taller by it and covers nothing of the chart. */
+.board-node > .component-table { margin-top: 12px; }
 .component-table table { width: 100%; border-collapse: collapse; table-layout: fixed; color: #3b3a36; font: 500 14px/1.2 ui-sans-serif, system-ui, sans-serif; font-variant-numeric: tabular-nums; }
 .component-table th { height: 28px; padding: 0 6px; border-bottom: 1.5px solid #8f877b; color: #5d574f; font-weight: 650; text-align: left; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .component-table td { height: 24px; padding: 0 6px; border-bottom: 1px solid #ebe5da; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .component-table .component-table-number { text-align: right; }
 .component-table-grid td { text-align: right; }
-.component-table-float { position: absolute; z-index: 4; top: 54px; right: 14px; width: 200px; max-height: calc(100% - 68px); overflow: auto; padding: 4px 8px 8px; border: 1px solid #cfc5b4; border-radius: 10px; background: #fffdf7; box-shadow: 0 6px 18px rgba(68,57,41,.18); }

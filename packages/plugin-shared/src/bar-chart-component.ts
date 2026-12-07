@@ -7,7 +7,7 @@ import type { ComponentDefinition, ComponentFact, ComponentParameter, ParameterA
 import type { JsonObject } from "../../core/src/types.js";
 import { DATA_CHART_LIMITS, dataChartStats, formatDataChartNumber, type DataChartAxis, type DataChartContent } from "./data-chart.js";
 import { planBarAxis } from "./data-chart-builder.js";
-import { SHOW_TABLE_PARAMETER, formatTableNumber, settleTableRoom, tableDerived, tableHeading } from "./component-table.js";
+import { SHOW_TABLE_PARAMETER, formatTableNumber, tableDerived, tableHeading } from "./component-table.js";
 
 export const BAR_CHART_COMPONENT_ID = "shared/bar_chart";
 export const BAR_CHART_COMPONENT_FEATURE = "plugin:shared/bar-chart@1";
@@ -54,13 +54,12 @@ function settleAxis(args: JsonObject, previous: JsonObject | undefined): { frame
 }
 
 /**
- * The axis, and the table's room once the lesson has shown the table (decision 0034 §2). The value controls' step is
- * 0.3.0's (decision 0034 修订 1 item 5, option C): values off it are a recorded follow-up, not changed here.
+ * The axis (the table keeps no room in the frame: it opens inside the card's bottom while shown, decision 0034 修订 2).
+ * The value controls' step is 0.3.0's (decision 0034 修订 1 item 5, option C): values off it are a recorded
+ * follow-up, not changed here.
  */
-function settle(args: JsonObject, previous: JsonObject | undefined, lesson?: JsonObject): { frame: JsonObject; records: SettleRecord[] } {
-  const axis = settleAxis(args, previous);
-  const room = settleTableRoom(axis.frame, previous, lesson);
-  return { frame: room.frame, records: [...axis.records, ...room.records] };
+function settle(args: JsonObject, previous: JsonObject | undefined): { frame: JsonObject; records: SettleRecord[] } {
+  return settleAxis(args, previous);
 }
 
 function limits(args: JsonObject, frame: JsonObject, address: ParameterAddress) {
@@ -96,7 +95,7 @@ function derive(args: JsonObject, frame: JsonObject): JsonObject {
   return {
     chart, ...(statistics && shown > 0 && shown < rows.length ? { statistics_of: shown } : {}),
     // The table (decision 0034 §2): the bars' names and values; bars not drawn yet are blank rows.
-    ...tableDerived(args, frame, { kind: "rows", count: rows.length }, () => ({
+    ...tableDerived(args, () => ({
       kind: "rows", headings: [tableHeading(args.category_label), tableHeading(args.value_label, args.unit)],
       rows: rows.map((row, index): [string, string] => (index < shown ? [row.label, formatTableNumber(row.value)] : ["", ""])),
     })),

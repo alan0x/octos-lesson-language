@@ -12,7 +12,7 @@ import { DATA_CHART_LIMITS, dataChartStats, formatDataChartNumber, type DataChar
 import { planDotAxis } from "./data-chart-builder.js";
 import { niceStep } from "./data-chart-plot.js";
 import { controlStep } from "./component-steps.js";
-import { SHOW_TABLE_PARAMETER, formatTableNumber, settleTableRoom, tableDerived, tableHeading } from "./component-table.js";
+import { SHOW_TABLE_PARAMETER, formatTableNumber, tableDerived, tableHeading } from "./component-table.js";
 
 export const DOT_PLOT_COMPONENT_ID = "shared/dot_plot";
 export const DOT_PLOT_COMPONENT_FEATURE = "plugin:shared/dot-plot@1";
@@ -119,8 +119,7 @@ function settle(args: JsonObject, previous: JsonObject | undefined, lesson?: Jso
     if (stack > before) records.push({ field: "stack", from: { stack: before }, to: { stack }, reason: "the lesson's values stack higher than the room kept" });
     frame = records.length === 0 ? previous : { ...previous, axis: axis as unknown as JsonObject, unit, stack };
   }
-  const table = settleTableRoom(frame, previous, lesson);
-  return { frame: table.frame, records: [...records, ...table.records] };
+  return { frame, records };
 }
 
 function limits(args: JsonObject, frame: JsonObject, address: ParameterAddress) {
@@ -169,7 +168,7 @@ function derive(args: JsonObject, frame: JsonObject): JsonObject {
   };
   return {
     chart: chart as unknown as JsonObject,
-    ...tableDerived(args, frame, { kind: "grid", count: rows.length }, () => ({
+    ...tableDerived(args, () => ({
       kind: "grid", heading: tableHeading(args.value_label, args.unit),
       values: rows.map((row, index) => (index < shown ? dotPlotValueText(row.value, axis, unitOf(frame)) : "")),
     })),
