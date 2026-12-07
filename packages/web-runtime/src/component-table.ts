@@ -130,4 +130,13 @@ export function syncComponentTable(element: HTMLElement, node: Record<string, an
   grid.append(head, body);
   box.append(grid);
   element.append(box);
+  // Floating, it opens under the card's own buttons (a plot's Explore, Restore, Expand), never over them.
+  if (placement === "float") {
+    const toolbar = element.querySelector<HTMLElement>(".plot-toolbar");
+    if (toolbar) {
+      let top = toolbar.offsetHeight;
+      for (let at: HTMLElement | null = toolbar; at && at !== element; at = at.offsetParent as HTMLElement | null) top += at.offsetTop;
+      box.style.top = `${Math.round(top + 8)}px`;
+    }
+  }
 }
