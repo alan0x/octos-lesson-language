@@ -1,13 +1,18 @@
 /**
- * `shared/picture_graph@1` (decision 0034 §1): a picture graph as a component call. Its picture is the data chart's
- * (`chart: "picture"`): a column of icons per category, one icon standing for 1, 2, 5 or 10, a part of an icon for
- * what is left. What one icon stands for is the lesson's when it says so (a question's key often does), else the
- * body's; either way it is the card's frame and never changes: a column past 20 icons gets smaller icons instead.
+ * `shared/picture_graph@1` (decision 0034 §1, 修订 1): a picture graph as a component call. Its picture is the data
+ * chart's (`chart: "picture"`): a column of icons per category, a part of an icon for what is left. What one icon
+ * stands for is the lesson's when it says so, any whole number from 1 to 100 as the question's key states it, else
+ * the body's (1, 2, 5 or 10); either way it is the card's frame and never changes: a column past 20 icons gets smaller
+ * icons instead, and a count past `componentIcons` icons fills its column to the top with the over-mark and its count
+ * written. Nothing is refused for a count's size, at the call or by a set.
  * No numbers on the columns (0031: `show_values` is the bar chart's); they are read from the icons and the key.
  */
 import type { ComponentDefinition, ComponentFact, ComponentParameter, ParameterAddress, SettleRecord } from "../../core/src/component-types.js";
 import type { JsonObject } from "../../core/src/types.js";
 import { DATA_CHART_ICON_VALUES, DATA_CHART_LIMITS, formatDataChartNumber, type DataChartAxis, type DataChartContent } from "./data-chart.js";
+
+/** What one icon may stand for when the lesson says so: any whole number from 1 to this. */
+export const PICTURE_GRAPH_MAX_ICON_VALUE = 100;
 import { SHOW_TABLE_PARAMETER, settleTableRoom, tableDerived, tableHeading } from "./component-table.js";
 
 export const PICTURE_GRAPH_COMPONENT_ID = "shared/picture_graph";
@@ -26,7 +31,7 @@ const SIGNATURE: readonly ComponentParameter[] = [
     allowed: { min_rows: 1, max_rows: DATA_CHART_LIMITS.categories }, access: "hidden", rows: { fields: ROW_FIELDS },
   },
   { name: "value_label", meaning: "what the counts count", type: "text", required: true, default: "Count", allowed: { max_length: 64 }, access: "hidden" },
-  { name: "icon_value", meaning: "what one icon stands for: 1, 2, 5 or 10, as the question's key says; left out, the chart chooses", type: "integer", required: false, allowed: { min: 1, max: 10 }, access: "hidden" },
+  { name: "icon_value", meaning: "what one icon stands for, a whole number from 1 to 100, as the question's key states it (each icon stands for 4 books: 4); left out, the chart chooses 1, 2, 5 or 10", type: "integer", required: false, allowed: { min: 1, max: PICTURE_GRAPH_MAX_ICON_VALUE }, access: "hidden" },
   { name: "title", meaning: "the chart's title", type: "text", required: false, allowed: { max_length: 120 }, access: "hidden" },
   { name: "category_label", meaning: "what the categories are", type: "text", required: false, allowed: { max_length: 64 }, access: "hidden" },
   { name: "unit", meaning: "what is counted, written in the key (books)", type: "text", required: false, allowed: { max_length: 24 }, access: "hidden" },
@@ -52,20 +57,21 @@ function settle(args: JsonObject, previous: JsonObject | undefined, lesson?: Jso
   // The lesson's counts only, never a learner's.
   const high = Math.max(0, ...rowsOf(lesson ?? args).map((row) => row.value));
   let frame: JsonObject, records: SettleRecord[] = [];
+  // The room stops at the one bound: a count past it fills its column to the top, its count written over the mark
+  // (`counts`, kept once needed). The call is treated as a set: nothing is refused.
+  const bounded = (iconValue: number) => ({ axis: room(Math.min(high, DATA_CHART_LIMITS.componentIcons * iconValue), iconValue), counts: high > DATA_CHART_LIMITS.componentIcons * iconValue + 1e-9 });
   if (!previous) {
-    const iconValue = typeof args.icon_value === "number" ? args.icon_value : pictureIconValue(high);
-    frame = { axis: room(high, iconValue) as unknown as JsonObject };
+    const { axis, counts } = bounded(typeof (lesson ?? args).icon_value === "number" ? Number((lesson ?? args).icon_value) : pictureIconValue(high));
+    frame = { axis: axis as unknown as JsonObject, ...(counts ? { counts: true } : {}) };
   } else {
     const axis = axisOf(previous);
     if (high <= axis.max + 1e-9) frame = previous;
     else {
-      // The key stays: more icons of the same value, smaller where the column is past 20. With the body's key a
-      // lesson's count can need more icons than the one bound (valid() checks the key it would choose, not this
-      // frame's): the room stops at the bound and the count waits at the top with its mark, as past any axis.
-      const bound = DATA_CHART_LIMITS.componentIcons * axis.step;
-      const widened = room(Math.min(high, bound), axis.step);
-      frame = { ...previous, axis: widened as unknown as JsonObject };
-      records = [{ field: "axis", from: { ...axis }, to: { ...widened }, reason: "a count the lesson set needs more icons; what one icon stands for stays" }];
+      // The key stays: more icons of the same value, smaller where the column is past 20.
+      const widened = bounded(axis.step);
+      frame = { ...previous, ...(widened.axis.max > axis.max ? { axis: widened.axis as unknown as JsonObject } : {}), ...(widened.counts ? { counts: true } : {}) };
+      if (widened.axis.max > axis.max) records.push({ field: "axis", from: { ...axis }, to: { ...widened.axis }, reason: "a count the lesson set needs more icons; what one icon stands for stays" });
+      if (widened.counts && previous.counts !== true) records.push({ field: "counts", from: {}, to: { counts: true }, reason: "a count the lesson set is past the icons a column holds: its count is written over its column" });
     }
   }
   const table = settleTableRoom(frame, previous, lesson);
@@ -87,12 +93,13 @@ function derive(args: JsonObject, frame: JsonObject): JsonObject {
     ...(args.title !== undefined ? { title: args.title as string } : {}),
     chart: "picture",
     categories: rows.map((row) => ({ as: row.name, label: row.label, value: row.value })),
-    icon_value: axis.step as 1 | 2 | 5 | 10,
+    icon_value: axis.step,
     ...(args.value_label !== undefined ? { value_label: args.value_label as string } : {}),
     ...(args.category_label !== undefined ? { category_label: args.category_label as string } : {}),
     ...(args.unit !== undefined ? { unit: args.unit as string } : {}),
     axis: { ...axis },
     ...(args.shown !== undefined ? { shown: Number(args.shown) } : {}),
+    ...(frame.counts === true ? { room: { counts: true } } : {}),
   };
   return {
     chart: chart as unknown as JsonObject,
@@ -113,19 +120,12 @@ export const PICTURE_GRAPH_COMPONENT: ComponentDefinition = {
   major: 1,
   feature: PICTURE_GRAPH_COMPONENT_FEATURE,
   plugin: { id: "shared", version: PICTURE_GRAPH_COMPONENT_PLUGIN_VERSION },
-  meaning: "a picture graph: a column of icons per category, one icon standing for 1, 2, 5 or 10; columns can be drawn one by one",
+  meaning: "a picture graph: a column of icons per category, one icon standing for the key's number; columns can be drawn one by one",
   signature: SIGNATURE,
   labels: { shown: "画出的列数", show_table: "显示表格", rows: "每列的数" },
   valid(args) {
     const rows = rowsOf(args);
     if (args.shown !== undefined && Number(args.shown) > rows.length) return { reason: `shown is at most the number of rows (${rows.length})` };
-    if (args.icon_value !== undefined && !(DATA_CHART_ICON_VALUES as readonly number[]).includes(Number(args.icon_value))) return { reason: "icon_value is 1, 2, 5 or 10" };
-    // The one bound on a column (DATA_CHART_LIMITS.componentIcons), with the icon value the chart would use.
-    const high = Math.max(0, ...rows.map((row) => row.value));
-    const iconValue = typeof args.icon_value === "number" ? args.icon_value : pictureIconValue(high);
-    if (Math.ceil(high / iconValue - 1e-9) > DATA_CHART_LIMITS.componentIcons) {
-      return { reason: `a column holds at most ${DATA_CHART_LIMITS.componentIcons} icons: ${high} needs ${Math.ceil(high / iconValue)} icons of ${iconValue}` };
-    }
     return true;
   },
   settle,

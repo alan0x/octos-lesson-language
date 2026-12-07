@@ -147,6 +147,7 @@ function drawPictureGraph(svg: SVGSVGElement, plan: PictureGraphPlan, context: D
       group.append(circle);
     }
     overflowMark(group, column.overflow, "vertical");
+    if (column.count) words(group, column.count.text, column.count.x, column.count.y, "data-chart-value", "middle");
     categoryLabel(group, column.label);
     context.applyEmphasis(group, column.id);
     svg.append(group);

@@ -1,14 +1,16 @@
 /**
- * `shared/dot_plot@1` (decision 0034 §1): a dot plot as a component call. Its picture is the data chart's dot plot
- * (`chart: "dot"`): one dot per value over a number line, equal values stacked. The ticks are not a parameter: the
- * body picks them from the values (`planDotAxis`), the data's own resolution, so different values never share a
- * column; a wide range (0 to 100 scores) gets small dots and thinned tick labels. The frame keeps the line and the
- * room for the lesson's tallest stack and both marks, so the card keeps its size while dots move or marks switch.
+ * `shared/dot_plot@1` (decision 0034 §1, 修订 1): a dot plot as a component call. Its picture is the data chart's dot
+ * plot (`chart: "dot"`): one dot per value at its exact place over a number line, equal values stacked. The ticks are
+ * not a parameter: the body picks them from the values (`planDotAxis`, the data's own resolution); past
+ * `componentTicks` they get coarser and their labels thin, never refused. Dots have a smallest size; neighbours closer
+ * than it overlap a little and never stack into one column. The frame keeps the line, the values' own step (`unit`:
+ * the learner moves by it) and the room for the lesson's tallest stack and both marks, so the card keeps its size.
  */
 import type { ComponentDefinition, ComponentFact, ComponentParameter, ParameterAddress, SettleRecord } from "../../core/src/component-types.js";
 import type { JsonObject } from "../../core/src/types.js";
 import { DATA_CHART_LIMITS, dataChartStats, formatDataChartNumber, type DataChartAxis, type DataChartContent } from "./data-chart.js";
 import { planDotAxis } from "./data-chart-builder.js";
+import { niceStep } from "./data-chart-plot.js";
 import { SHOW_TABLE_PARAMETER, settleTableRoom, tableDerived, tableHeading } from "./component-table.js";
 
 export const DOT_PLOT_COMPONENT_ID = "shared/dot_plot";
@@ -39,25 +41,48 @@ type Row = { name: string; value: number };
 const rowsOf = (args: JsonObject): Row[] => (Array.isArray(args.values) ? args.values : []) as Row[];
 const valuesOf = (args: JsonObject) => rowsOf(args).map((row) => row.value);
 const axisOf = (frame: JsonObject): DataChartAxis => frame.axis as DataChartAxis;
+const unitOf = (frame: JsonObject) => Number(frame.unit) || edgeOf(axisOf(frame));
 const shownOf = (args: JsonObject) => args.shown === undefined ? rowsOf(args).length : Math.max(0, Math.min(rowsOf(args).length, Number(args.shown)));
 /** The smallest tick: where every value sits. */
 const edgeOf = (axis: DataChartAxis) => axis.step / (axis.parts ?? 1);
-const onGrid = (value: number, axis: DataChartAxis) => {
-  const steps = (value - axis.min) / edgeOf(axis);
-  return Math.abs(steps - Math.round(steps)) < 1e-6;
-};
+const whole = (value: number) => Math.abs(value - Math.round(value)) < 1e-6;
+const onGrid = (value: number, axis: DataChartAxis, unit: number) => whole((value - axis.min) / unit);
+const tidy = (value: number) => Number(value.toPrecision(12));
 
-/** The line for these values, as the body picks it (at most `componentTicks` smallest ticks), with the lesson's label style. */
-export function dotPlotAxis(values: readonly number[], low = Math.min(...values), high = Math.max(...values), labelStyle?: unknown): DataChartAxis {
-  const axis = planDotAxis(values, low, high, DATA_CHART_LIMITS.componentTicks);
-  return labelStyle === "fraction" || labelStyle === "decimal" ? { ...axis, label_style: labelStyle } : axis;
+/** The values' own step: a fraction of a unit (up to twelfths), tenths to thousandths, else none. */
+function resolution(values: readonly number[]): number | undefined {
+  for (let parts = 1; parts <= DATA_CHART_LIMITS.parts; parts += 1) if (values.every((value) => whole(value * parts))) return 1 / parts;
+  return [0.1, 0.01, 0.001].find((edge) => values.every((value) => whole(value / edge)));
+}
+
+/**
+ * The line for these values and the values' own step, as the body picks them, with the lesson's label style: the
+ * data's own ticks (`planDotAxis`) up to `componentTicks`; past it, round ticks that are a multiple of the values' step
+ * and as fine as the bound allows, the dots still at their exact values (修订 1). Never refused.
+ */
+export function dotPlotLine(values: readonly number[], low = Math.min(...values), high = Math.max(...values), labelStyle?: unknown): { axis: DataChartAxis; unit: number } {
+  const style: Pick<DataChartAxis, "label_style"> = labelStyle === "fraction" || labelStyle === "decimal" ? { label_style: labelStyle } : {};
+  try {
+    const axis = planDotAxis(values, low, high, DATA_CHART_LIMITS.componentTicks);
+    return { axis: { ...axis, ...style }, unit: edgeOf(axis) };
+  } catch { /* coarser ticks below */ }
+  const span = Math.max(high - low, 0);
+  const own = resolution(values);
+  // The smallest round step, a multiple of the values' own, that keeps the line to the bound.
+  let step = niceStep(Math.max(span / (DATA_CHART_LIMITS.componentTicks - 2), own ?? 0));
+  while (span / step + 2 > DATA_CHART_LIMITS.componentTicks + 1e-9 || (own !== undefined && !whole(step / own))) step = niceStep(step * 1.01);
+  let min = Math.floor(low / step + 1e-9) * step, max = Math.ceil(high / step - 1e-9) * step;
+  if (low - min < step * 0.5 && (low < 0 || min - step >= -1e-9)) min -= step;
+  if (max - high < step * 0.5) max += step;
+  const decimal = !Number.isInteger(step) ? { label_style: "decimal" as const } : {};
+  return { axis: { min: tidy(min), max: tidy(max), step: tidy(step), ...decimal, ...style }, unit: own ?? tidy(step) };
 }
 
 /** The tallest stack the values make: how many share the most common value. */
-export function dotPlotTallestStack(values: readonly number[], axis: DataChartAxis): number {
+export function dotPlotTallestStack(values: readonly number[], axis: DataChartAxis, unit = edgeOf(axis)): number {
   const counts = new Map<number, number>();
   for (const value of values) {
-    const at = Math.round((value - axis.min) / edgeOf(axis));
+    const at = Math.round((value - axis.min) / unit);
     counts.set(at, (counts.get(at) ?? 0) + 1);
   }
   return Math.max(1, ...counts.values());
@@ -67,25 +92,23 @@ function settle(args: JsonObject, previous: JsonObject | undefined, lesson?: Jso
   // The frame is the lesson's: its values only, never a learner's (a replay without the learner's moves is the same).
   const values = valuesOf(lesson ?? args);
   let frame: JsonObject, records: SettleRecord[] = [];
+  const style = (lesson ?? args).label_style;
   if (!previous) {
-    const axis = dotPlotAxis(values, undefined, undefined, (lesson ?? args).label_style);
-    frame = { axis: axis as unknown as JsonObject, stack: dotPlotTallestStack(values, axis) };
+    const { axis, unit } = dotPlotLine(values, undefined, undefined, style);
+    frame = { axis: axis as unknown as JsonObject, unit, stack: dotPlotTallestStack(values, axis, unit) };
   } else {
-    let axis = axisOf(previous);
-    if (!values.every((value) => value >= axis.min - 1e-9 && value <= axis.max + 1e-9 && onGrid(value, axis))) {
-      // A lesson's value past the line or between its ticks: a line that holds the old one and the values, else
-      // (more ticks than the line holds) one for the values alone. `valid` has checked that the values fit one.
-      const from = axis;
-      // The old line's ticks stay ticks (a learner's value kept on the card stays on one): its first two join the values.
-      const style = (lesson ?? args).label_style;
-      try { axis = dotPlotAxis([...values, axis.min, axis.min + edgeOf(axis)], Math.min(axis.min, ...values), Math.max(axis.max, ...values), style); }
-      catch { axis = dotPlotAxis(values, undefined, undefined, style); }
-      records.push({ field: "axis", from: { ...from }, to: { ...axis }, reason: "a value the lesson set lies beyond the line or between its ticks" });
+    let axis = axisOf(previous), unit = unitOf(previous);
+    if (!values.every((value) => value >= axis.min - 1e-9 && value <= axis.max + 1e-9 && onGrid(value, axis, unit))) {
+      // A lesson's value past the line or between the values' steps: a line that holds the old one and the values.
+      // The old steps stay steps (a learner's value kept on the card stays on one): the old line's first two join them.
+      const from = { axis: { ...axis }, unit };
+      ({ axis, unit } = dotPlotLine([...values, axis.min, axis.min + unit], Math.min(axis.min, ...values), Math.max(axis.max, ...values), style));
+      records.push({ field: "axis", from, to: { axis: { ...axis }, unit }, reason: "a value the lesson set lies beyond the line or between its steps" });
     }
     const before = Number(previous.stack) || 1;
-    const stack = Math.max(before, dotPlotTallestStack(values, axis));
+    const stack = Math.max(before, dotPlotTallestStack(values, axis, unit));
     if (stack > before) records.push({ field: "stack", from: { stack: before }, to: { stack }, reason: "the lesson's values stack higher than the room kept" });
-    frame = axis === axisOf(previous) && stack === before ? previous : { ...previous, axis: axis as unknown as JsonObject, stack };
+    frame = records.length === 0 ? previous : { ...previous, axis: axis as unknown as JsonObject, unit, stack };
   }
   const table = settleTableRoom(frame, previous, lesson);
   return { frame: table.frame, records: [...records, ...table.records] };
@@ -94,7 +117,7 @@ function settle(args: JsonObject, previous: JsonObject | undefined, lesson?: Jso
 function limits(args: JsonObject, frame: JsonObject, address: ParameterAddress) {
   if (address.row) {
     const axis = axisOf(frame);
-    return { type: "number" as const, min: axis.min, max: axis.max, step: edgeOf(axis) };
+    return { type: "number" as const, min: axis.min, max: axis.max, step: unitOf(frame) };
   }
   if (address.parameter.name === "shown") return { type: "integer" as const, min: 0, max: rowsOf(args).length };
   if (address.parameter.type === "boolean") return { type: "boolean" as const };
@@ -104,8 +127,9 @@ function limits(args: JsonObject, frame: JsonObject, address: ParameterAddress) 
 const gcd = (a: number, b: number): number => (b === 0 ? Math.abs(a) : gcd(b, a % b));
 
 /** A value as the table writes it: the line's own way (a mixed number on a line in fractions), never rounded. */
-export function dotPlotValueText(value: number, axis: DataChartAxis): string {
-  const parts = axis.parts ?? 1;
+export function dotPlotValueText(value: number, axis: DataChartAxis, unit = edgeOf(axis)): string {
+  // In parts of a unit: the line's, or the values' own when the line's ticks are coarser.
+  const parts = axis.parts ?? (unit < 1 && Math.abs(1 / unit - Math.round(1 / unit)) < 1e-6 ? Math.round(1 / unit) : 1);
   const fractions = parts > 1 && (axis.label_style ?? "fraction") === "fraction";
   const sign = value < 0 ? "−" : "";
   if (!fractions) return `${sign}${String(Number(Math.abs(value).toPrecision(12)))}`;
@@ -131,13 +155,13 @@ function derive(args: JsonObject, frame: JsonObject): JsonObject {
     ...(args.show_mean === true ? { show_mean: true } : {}),
     ...(args.show_median === true ? { show_median: true } : {}),
     ...(args.shown !== undefined ? { shown: Number(args.shown) } : {}),
-    room: { stack: Number(frame.stack) || 1 },
+    room: { stack: Number(frame.stack) || 1, unit: unitOf(frame) },
   };
   return {
     chart: chart as unknown as JsonObject,
     ...tableDerived(args, frame, { kind: "grid", count: rows.length }, () => ({
       kind: "grid", heading: tableHeading(args.value_label, args.unit),
-      values: rows.map((row, index) => (index < shown ? dotPlotValueText(row.value, axis) : "")),
+      values: rows.map((row, index) => (index < shown ? dotPlotValueText(row.value, axis, unitOf(frame)) : "")),
     })),
   };
 }
@@ -174,7 +198,6 @@ export const DOT_PLOT_COMPONENT: ComponentDefinition = {
   valid(args) {
     const values = valuesOf(args);
     if (args.shown !== undefined && Number(args.shown) > values.length) return { reason: `shown is at most the number of values (${values.length})` };
-    try { dotPlotAxis(values); } catch (error) { return { reason: (error as Error).message }; }
     return true;
   },
   settle,

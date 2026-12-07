@@ -48,8 +48,8 @@ export interface ComponentPlotLine {
   series: number;
   /** Its name in the legend, in the board's language. */
   name: string;
-  /** The line, y = slope * x + height, when it is drawn. */
-  line?: { slope: number; height: number };
+  /** The line, y = slope * x + height, when it is drawn; `equation`, as the component writes it (else `lineEquation`). */
+  line?: { slope: number; height: number; equation?: string };
   /** Why it is not drawn, in the board's language; none: its legend row is kept empty (the line is off). */
   missing?: string;
 }
@@ -69,7 +69,7 @@ export interface ComponentPlotPicture {
 export function componentPlotContent(picture: ComponentPlotPicture, lines: readonly ComponentPlotLine[], words: ComponentCardWords = { noSolution: "" }): Record<string, unknown> {
   const drawn = lines.filter((each) => each.line);
   const template = words.lineLabel ?? COMPONENT_PLOT_WORDS.lineLabel;
-  const label = (each: ComponentPlotLine) => template.replace("{name}", () => each.name).replace("{equation}", () => lineEquation(each.line!.slope, each.line!.height));
+  const label = (each: ComponentPlotLine) => template.replace("{name}", () => each.name).replace("{equation}", () => each.line!.equation ?? lineEquation(each.line!.slope, each.line!.height));
   return {
     ...(picture.title !== undefined ? { title: picture.title } : {}),
     axes: structuredClone(picture.axes),
@@ -80,13 +80,13 @@ export function componentPlotContent(picture: ComponentPlotPicture, lines: reado
 }
 
 /** A scatter plot's line of best fit: the line, why there is none, or off. */
-export type ScatterFit = { slope: number; height: number } | "few_points" | "same_x" | "off";
+export type ScatterFit = { slope: number; height: number; equation?: string } | "few_points" | "same_x" | "off";
 
 /**
  * A scatter plot's two lines in their fixed places and styles: the line of best fit first (series 0), the line fitted
  * by eye second (series 1), each named with the board's words. Either may be off; its row stays.
  */
-export function scatterPlotLines(fit: ScatterFit, own: { slope: number; height: number } | "off", words: ComponentCardWords): ComponentPlotLine[] {
+export function scatterPlotLines(fit: ScatterFit, own: { slope: number; height: number; equation?: string } | "off", words: ComponentCardWords): ComponentPlotLine[] {
   const bestFit: ComponentPlotLine = { id: "best-fit", series: 0, name: words.bestFit ?? COMPONENT_PLOT_WORDS.bestFit };
   if (typeof fit === "object") bestFit.line = fit;
   else if (fit === "few_points") bestFit.missing = words.noFitFewPoints ?? COMPONENT_PLOT_WORDS.noFitFewPoints;

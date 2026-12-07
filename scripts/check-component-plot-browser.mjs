@@ -246,9 +246,10 @@ try {
     const lines = (state) => state.curves.map((curve) => [curve.series, curve.stroke]);
     check(JSON.stringify(lines(states["two-points"])) === JSON.stringify([["plot-series-0", teal]]) && states["two-points"].rows[0].text === bracket(words.bestFit, "y = x + 1"),
       `${tag} two points: the line of best fit appears, teal, with its equation: ${JSON.stringify([lines(states["two-points"]), states["two-points"].rows[0].text])}`);
-    check(states["five-points"].rows[0].text.includes("y = 0.9x + 1.3") && states["y-moved"].rows[0].text.includes("y = 0.9x + 1.7"),
+    // Written by the owner's rule (decision 0034 修订 1): on a 0 to 7 axis labelled in 5s, the intercept to whole numbers.
+    check(/y = 0\.9x \+ 1[)）]$/u.test(states["five-points"].rows[0].text) && /y = 0\.9x \+ 2[)）]$/u.test(states["y-moved"].rows[0].text),
       `${tag}: the equation follows the points: ${JSON.stringify([states["five-points"].rows[0].text, states["y-moved"].rows[0].text])}`);
-    check(JSON.stringify(lines(states.both)) === JSON.stringify([["plot-series-0", teal], ["plot-series-1", pink]]) && states.both.rows[1].text === bracket(words.ownLine, "y = x + 0.5"),
+    check(JSON.stringify(lines(states.both)) === JSON.stringify([["plot-series-0", teal], ["plot-series-1", pink]]) && states.both.rows[1].text === bracket(words.ownLine, "y = x + 0.5") && states.both.rows[0].text === bracket(words.bestFit, "y = 0.9x + 1"),
       `${tag} both lines: best fit teal, the line by eye pink, in the language's brackets: ${JSON.stringify([lines(states.both), states.both.rows.map((row) => row.text)])}`);
     check(JSON.stringify(lines(states["own-only"])) === JSON.stringify([["plot-series-1", pink]]) && states["own-only"].rows[0].text.trim() === "" && states["own-only"].rows[0].swatch === "rgba(0, 0, 0, 0)",
       `${tag} the line by eye alone keeps its pink; the best fit's row stays, empty: ${JSON.stringify([lines(states["own-only"]), states["own-only"].rows[0]])}`);

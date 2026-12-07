@@ -48,17 +48,20 @@ export const DATA_CHART_LIMITS = {
   /**
    * Smallest ticks on the dot plot component's line (decision 0034 §1: the body picks the ticks; 0 to 100 scores need
    * 102): at most as many as the line holds dots of the smallest size (3 units across 452), so dots of different
-   * values never share a column. The one place this bound is set.
+   * values never share a column. Past it (修订 1) the component's ticks get coarser and their labels thin; the dots
+   * stay at their exact values. The one place this bound is set.
    */
   componentTicks: 150,
+  /** The dot plot component's smallest dot (修订 1): neighbours closer than this overlap a little, never stack. */
+  componentDot: 6,
   /** Icon places in one column of a picture graph a lesson writes (axis.max ÷ icon_value). */
   icons: 20,
   /**
-   * Icons in one column of the picture graph component (decision 0034 §1): past 20 they get smaller and the column may
-   * wrap within its slot (`pictureColumns`); a key of 1 with a count of 500 still draws. The one place this bound is
-   * set; it may get the owner's decision.
+   * Icons in one column of the picture graph component (decision 0034 §1, 修订 1: the owner, 2026-12-07): past 20
+   * they get smaller and the column may wrap within its slot (`pictureColumns`); a count needing more than 200 fills the
+   * column to the top, with the over-mark and its count written. Never refused. The one place this bound is set.
    */
-  componentIcons: 1000,
+  componentIcons: 200,
   /** Characters in a category's name. */
   label: 40,
   /** The largest size of a value or an axis end. */
@@ -104,8 +107,8 @@ export interface DataChartContent {
   chart: DataChartType;
   /** Bar chart and picture graph: 1 to 12 categories. */
   categories?: DataChartCategory[];
-  /** Picture graph: what one icon stands for (default 1). */
-  icon_value?: 1 | 2 | 5 | 10;
+  /** Picture graph: what one icon stands for (default 1): 1, 2, 5 or 10 in a lesson's chart, any whole number on the component's. */
+  icon_value?: number;
   /** Dot plot: 1 to 30 values. */
   values?: DataChartValue[];
   /** Line graph: 1 to 16 points, in order along the bottom, joined. */
@@ -133,7 +136,14 @@ export interface DataChartContent {
    * its frame keeps, the tallest stack and both marks' lanes, whatever is drawn or shown now, so the card keeps its
    * size while the learner moves dots or switches the marks. A stack taller than the room is pressed together.
    */
-  room?: { stack: number };
+  room?: {
+    /** Dot plot: the tallest stack the room keeps. */
+    stack?: number;
+    /** Dot plot: the values' own step (the line's ticks may be coarser): dots stack by it and are sized by it. */
+    unit?: number;
+    /** Picture graph: room above the columns for the count of a column past its icons. */
+    counts?: boolean;
+  };
 }
 
 type Fail = (path: string, message: string) => never;
@@ -486,6 +496,8 @@ export interface PlannedColumn {
   value: number;
   icons: PlannedIcon[];
   overflow?: PlannedOverflow;
+  /** The count of a column past its icons, over its mark (the picture graph component). */
+  count?: PlannedText;
   label: PlannedCategoryLabel;
 }
 
@@ -710,7 +722,7 @@ function planPictureGraph(content: DataChartContent): PictureGraphPlan {
   const places = Math.max(1, Math.ceil(max / iconValue - 1e-9));
   const slot = (x1 - x0) / Math.max(1, items.length);
   const { columns: across, rows, pitch } = pictureColumns(places, slot);
-  const top = 4 + (title ? 20 : 0) + 16;
+  const top = 4 + (title ? 20 : 0) + 16 + (content.room?.counts ? 18 : 0);
   const bottom = top + Math.max(52, rows * pitch);
   // Small icons keep a little space between them; the 20-or-fewer sizes are as before.
   const r = pitch >= 4 ? Math.max(2, pitch / 2 - (pitch > 12 ? 1.5 : 0.75)) : pitch * 0.38;
@@ -729,7 +741,9 @@ function planPictureGraph(content: DataChartContent): PictureGraphPlan {
     const filled = Math.ceil(icons.length / across);
     const overflow: PlannedOverflow | undefined = side
       ? { side, x, y: side === "above" ? bottom - 3 - pitch * filled - 9 : bottom - 2 } : undefined;
-    return { id: item.id, value: item.value, icons, ...(overflow ? { overflow } : {}), label };
+    // The component's column past its icons (修订 1) writes its count over the mark.
+    const count = overflow && side === "above" && content.room?.counts ? { text: formatDataChartNumber(item.value), x, y: overflow.y - 4 } : undefined;
+    return { id: item.id, value: item.value, icons, ...(overflow ? { overflow } : {}), ...(count ? { count } : {}), label };
   });
   const titleRow = content.category_label ? 22 : 0;
   const keyY = bottom + zone.height + titleRow + 16;
@@ -788,20 +802,25 @@ function planDotPlot(content: DataChartContent): DotPlotPlan {
   const still = items.filter((item) => !item.bound && Number.isFinite(item.value));
   const moving = items.filter((item) => item.bound).length;
   // The component's frame says the room (`room`): its lesson's tallest stack and both marks, never the current dots.
-  const kept = content.room;
+  // Its dots are sized by the values' own step, never under the smallest size, and stack by equal value (修订 1).
+  const kept = content.room?.stack !== undefined ? { stack: content.room.stack, unit: content.room.unit ?? smallest } : undefined;
+  const dotSize = kept ? Math.min(DOT_SIZE, Math.max(DATA_CHART_LIMITS.componentDot, (x1 - x0) * kept.unit / (max - min))) : natural;
   const capacity = kept ? Math.max(1, Math.floor(kept.stack))
     : Math.max(1, Math.max(0, ...stackDots(still.map((item) => x(item.value)), natural).map((level) => level + 1)) + moving);
-  const room = Math.min(STACK_ROOM.max, Math.max(STACK_ROOM.min, capacity * natural));
-  const diameter = Math.min(natural, room / capacity);
+  const room = Math.min(STACK_ROOM.max, Math.max(STACK_ROOM.min, capacity * dotSize));
+  const diameter = kept ? Math.max(DATA_CHART_LIMITS.componentDot, Math.min(dotSize, room / capacity)) : Math.min(natural, room / capacity);
   const medianLane = content.show_median || kept !== undefined, meanRow = content.show_mean || kept !== undefined;
   const top = 8 + (medianLane ? 18 : 0);
   const lineY = top + room + 8;
   const drawn = items.slice(0, shown).filter((item) => Number.isFinite(item.value));
   const xs = drawn.map((item) => x(item.value));
-  const levels = stackDots(xs, diameter);
+  // The component's dots stack by equal value only: neighbours may overlap a little, never share a column.
+  const keys = kept ? drawn.map((item) => Math.round((item.value - min) / kept.unit)) : [];
+  const levels = kept ? keys.map((key, index) => keys.slice(0, index).filter((other) => other === key).length) : stackDots(xs, diameter);
+  const together = (index: number, other: number) => kept ? keys[index] === keys[other] : Math.abs(xs[other]! - xs[index]!) < diameter - 0.5;
   // A stack taller than the room (a learner's, on the component) is pressed together: every dot still shows.
-  const pitches = xs.map((at) => {
-    const height = 1 + Math.max(...xs.map((other, index) => (Math.abs(other - at) < diameter - 0.5 ? levels[index]! : 0)));
+  const pitches = xs.map((_, index) => {
+    const height = 1 + Math.max(...xs.map((__, other) => (together(index, other) ? levels[other]! : 0)));
     return height > 1 && (height - 1) * diameter > room + 2 - diameter ? (room + 2 - diameter) / (height - 1) : diameter;
   });
   const dots = drawn.map((item, index): PlannedDot => {

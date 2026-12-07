@@ -8,7 +8,7 @@
 import type { ComponentDefinition, ComponentFact, ComponentParameter, ParameterAddress, SettleRecord } from "../../core/src/component-types.js";
 import type { JsonObject } from "../../core/src/types.js";
 import { DATA_CHART_LIMITS, formatDataChartNumber } from "./data-chart.js";
-import { PLOT_CHART_IDS, PLOT_CHART_LIMITS, fitLine, lineEquation, niceStep, planChartAxis } from "./data-chart-plot.js";
+import { PLOT_CHART_IDS, PLOT_CHART_LIMITS, niceStep, planChartAxis, writtenEquation, writtenFitLine } from "./data-chart-plot.js";
 import { SHOW_TABLE_PARAMETER, settleTableRoom, tableDerived, tableHeading } from "./component-table.js";
 
 export const SCATTER_PLOT_COMPONENT_ID = "shared/scatter_plot";
@@ -108,10 +108,18 @@ function limits(args: JsonObject, raw: JsonObject, address: ParameterAddress) {
 }
 
 /** The learner's own line as y = slope x + height (its height at x = 0), from its slope and its height at the pivot. */
-export function scatterOwnLine(args: JsonObject, raw: JsonObject): { slope: number; height: number } {
+export function scatterOwnLine(args: JsonObject, raw: JsonObject): { slope: number; height: number; equation: string } {
   const frame = frameOf(raw);
   const slope = typeof args.own_slope === "number" ? args.own_slope : 0;
-  return { slope, height: tidy(heightOf(args, frame) - slope * frame.pivot) };
+  // The learner's own numbers, on the controls' steps: written exactly.
+  const height = tidy(heightOf(args, frame) - slope * frame.pivot);
+  return { slope, height, equation: writtenEquation(slope, height) };
+}
+
+/** The line of best fit through the pairs drawn as the legend writes it and draws it (the owner's rule), or why none. */
+export function scatterBestFit(args: JsonObject, raw: JsonObject) {
+  const frame = frameOf(raw);
+  return writtenFitLine(pairsOf(args).slice(0, shownOf(args)), { x: frame.x, y: frame.y });
 }
 
 function derive(args: JsonObject, raw: JsonObject): JsonObject {
@@ -126,7 +134,7 @@ function derive(args: JsonObject, raw: JsonObject): JsonObject {
   };
   return {
     plot: plot as unknown as JsonObject,
-    best_fit: (args.show_best_fit === true ? fitLine(drawn) : "off") as unknown as JsonObject,
+    best_fit: (args.show_best_fit === true ? scatterBestFit(args, raw) : "off") as unknown as JsonObject,
     own_line: (args.show_own_line === true ? scatterOwnLine(args, raw) : "off") as unknown as JsonObject,
     ...tableDerived(args, raw, { kind: "rows", count: pairs.length }, () => ({
       kind: "rows", headings: [tableHeading(args.x_label), tableHeading(args.y_label)],
@@ -135,13 +143,13 @@ function derive(args: JsonObject, raw: JsonObject): JsonObject {
   };
 }
 
-function facts(args: JsonObject): ComponentFact[] {
+function facts(args: JsonObject, frame: JsonObject): ComponentFact[] {
   const pairs = pairsOf(args), drawn = shownOf(args);
-  const fit = fitLine(pairs.slice(0, drawn));
+  const fit = scatterBestFit(args, frame);
   return [
     { name: "drawn", value: drawn, text: String(drawn), meaning: `how many points are drawn, the first ones in order, of ${pairs.length}` },
     typeof fit === "object"
-      ? { name: "best_fit", value: lineEquation(fit.slope, fit.height), text: lineEquation(fit.slope, fit.height), meaning: `the line of best fit through the ${drawn} points drawn, as its legend writes it when show_best_fit is on` }
+      ? { name: "best_fit", value: fit.equation, text: fit.equation, meaning: `the line of best fit through the ${drawn} points drawn, as its legend writes it when show_best_fit is on` }
       : { name: "best_fit", value: null, text: "", meaning: fit === "few_points" ? "no line of best fit: fewer than two points are drawn" : "no line of best fit: every point drawn has the same x" },
   ];
 }

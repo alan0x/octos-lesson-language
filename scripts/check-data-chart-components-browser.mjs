@@ -1,8 +1,9 @@
 // Browser checks for the data-chart family as components (decision 0034), with the runtime's own stylesheet. Every
 // card here is drawn from a real component call, played by the player:
-// - the line graph, the picture graph (a key the lesson gives; a key of 1 with a count of 500; twelve columns near the
-//   one bound), the dot plot (quarters in fractions; thirty 0 to 100 scores) and the scatter plot, in English and in
-//   Chinese: drawn as their kinds, with their words in the board's language;
+// - the line graph, the picture graph (a key the lesson gives; a key of 4 with part icons; a key of 1 with a count of
+//   500: 200 icons, the over-mark and the count written; twelve columns near the bound), the dot plot (quarters in
+//   fractions; thirty 0 to 100 scores; 0, 1 and 200 on coarser ticks, 0 and 1 side by side) and the scatter plot, in
+//   English and in Chinese: drawn as their kinds, with their words in the board's language;
 // - the dot plot's thirty value controls, each named by its place ("11th value", 「第 11 个数」);
 // - a learner's thirty dots on one tick: the card keeps its size and every dot shows;
 // - each chart's table at 1024×768 and 1366×768: the room the lesson keeps (beside or under the chart, as the board's
@@ -44,11 +45,18 @@ const calls = {
   } },
   picture12: { component: "shared/picture_graph@1", args: {
     title: "Twelve columns near the bound", value_label: "Count", icon_value: 1,
-    rows: Array.from({ length: 12 }, (_, index) => ({ label: `C${index + 1}`, value: 1000 - index * 80 })),
+    rows: Array.from({ length: 12 }, (_, index) => ({ label: `C${index + 1}`, value: 260 - index * 20 })),
+  } },
+  picture4: { component: "shared/picture_graph@1", args: {
+    title: "Books read", value_label: "Books read", unit: "books", icon_value: 4,
+    rows: [["A", 10], ["B", 3], ["C", 16]].map(([label, value]) => ({ label, value })),
   } },
   dot: { component: "shared/dot_plot@1", args: {
     title: "Pencil lengths", value_label: "Length", unit: "in", show_mean: true, show_median: true,
     values: [2.25, 2.5, 2.5, 3, 1.75, 2.25, 2.5, 2.75].map((value) => ({ value })),
+  } },
+  dotWide: { component: "shared/dot_plot@1", args: {
+    title: "Three values far apart", value_label: "Value", show_mean: true, show_median: true, values: [0, 1, 200].map((value) => ({ value })),
   } },
   dot100: { component: "shared/dot_plot@1", args: {
     title: "Test scores", value_label: "Score", show_mean: true, show_median: true,
@@ -172,7 +180,7 @@ try {
     if (width === 1366) {
       for (const locale of ["en-US", "zh-CN"]) {
         const tag = locale.slice(0, 2);
-        for (const name of ["line", "picture", "picture500", "picture12", "dot", "dot100", "scatter"]) {
+        for (const name of ["line", "picture", "picture4", "picture500", "picture12", "dot", "dot100", "dotWide", "scatter"]) {
           const state = await open(name, locale);
           check(state.kind === (name === "scatter" ? "plot" : "data_chart"), `${tag} ${name}: drawn as its kind: ${state.kind}`);
           await shot(`${name}-${tag}`);
@@ -186,7 +194,19 @@ try {
             else check(state.legend[0].startsWith("最佳拟合线（y = ") && state.legend[1] === "目测拟合线（y = 4x + 51）", `zh scatter: the legend in Chinese: ${state.legend}`);
           }
           if (name === "dot") check(tag === "en" ? state.texts.some((text) => text.startsWith("Mean")) : state.texts.some((text) => text.startsWith("平均数")), `${tag} dot: the mean's word in the board's language: ${state.texts.slice(0, 20)}`);
-          if (name === "dot100" && tag === "en") report.push({ chart: "dot plot 0 to 100", dotRadius: Number(await page.evaluate(() => document.querySelector("svg.data-chart-preview .data-chart-dot-mark")?.getAttribute("r"))), frame: state.frame });
+          if (name === "picture500") {
+            const count = await page.evaluate(() => [...document.querySelectorAll("svg.data-chart-preview .data-chart-column")].map((column) => ({ icons: column.querySelectorAll(".data-chart-icon").length, over: Boolean(column.querySelector(".data-chart-overflow")), count: column.querySelector(".data-chart-value")?.textContent ?? null })));
+            check(JSON.stringify(count) === JSON.stringify([{ icons: 200, over: true, count: "500" }, { icons: 120, over: false, count: null }]), `${tag} picture500: 200 icons, the over-mark and the count: ${JSON.stringify(count)}`);
+          }
+          if (name === "picture4") {
+            const parts = await page.evaluate(() => [...document.querySelectorAll("svg.data-chart-preview .data-chart-icon-part")].map((icon) => icon.dataset.part));
+            check(JSON.stringify(parts) === JSON.stringify(["0.5", "0.75"]), `${tag} picture4: part icons of a key of 4: ${parts}`);
+          }
+          if (name === "dotWide") {
+            const dots = await page.evaluate(() => [...document.querySelectorAll("svg.data-chart-preview .data-chart-dot-mark")].map((dot) => ({ cx: Number(dot.getAttribute("cx")), cy: Number(dot.getAttribute("cy")), r: Number(dot.getAttribute("r")) })));
+            check(dots.length === 3 && dots[1].cx > dots[0].cx && dots[0].cy === dots[1].cy && dots.every((dot) => dot.r >= 2.5), `${tag} dotWide: 0 and 1 side by side at their values, never stacked: ${JSON.stringify(dots)}`);
+          }
+          if ((name === "dot100" || name === "dotWide") && tag === "en") report.push({ chart: name, dotRadius: Number(await page.evaluate(() => document.querySelector("svg.data-chart-preview .data-chart-dot-mark")?.getAttribute("r"))), frame: state.frame });
           if (name.startsWith("picture") && tag === "en") report.push({ chart: name, icons: state.icons, iconRadius: Number(await page.evaluate(() => document.querySelector("svg.data-chart-preview .data-chart-icon")?.getAttribute("r"))) });
         }
       }
@@ -267,4 +287,4 @@ if (failures.length) {
   console.error(failures.map((failure) => `FAIL ${failure}`).join("\n"));
   process.exit(1);
 }
-console.log(`data chart component browser checks passed: the line graph, picture graph (a key of 2; 500 icons of 1; twelve columns near the bound), dot plot (quarters; thirty 0 to 100 scores) and scatter plot drawn from real calls in English and Chinese; thirty value controls named by place; a learner's thirty dots on one tick in one card size; each chart's table kept beside or under it at 1366×768 and 1024×768, and floating when the learner opens it. ${saved.length} screenshots in ${shots}`);
+console.log(`data chart component browser checks passed: the line graph, picture graph (a key of 2; a key of 4 with part icons; 500 in icons of 1: 200 icons, the over-mark and the count; twelve columns near the bound), dot plot (quarters; thirty 0 to 100 scores; 0, 1 and 200) and scatter plot drawn from real calls in English and Chinese; thirty value controls named by place; a learner's thirty dots on one tick in one card size; each chart's table kept beside or under it at 1366×768 and 1024×768, and floating when the learner opens it. ${saved.length} screenshots in ${shots}`);
