@@ -335,6 +335,9 @@ export function deriveExecutionRequirements(events: readonly CanonicalEvent[], o
   // The component each component card calls, so a `set` of a parameter added later requires its plugin version.
   const components = options.components ?? FIRST_PARTY_COMPONENTS;
   const cardCalls = new Map<string, ComponentDefinition>();
+  // A practice task's parameters on component cards, by card: read once every card's call is known (a lesson's tasks
+  // come before its steps).
+  const taskParameters: Array<{ node: string; parameter: string; path: string }> = [];
   const definitionOf = (reference: unknown) => components.find((definition) => reference === `${definition.id}@${definition.major}`);
   // The lesson's variables, from its opening event, for detectors that read a card's bound controls; and its start
   // piles (the variables' initial values, each practice's and each replay's start over them), gathered before the
@@ -428,6 +431,11 @@ export function deriveExecutionRequirements(events: readonly CanonicalEvent[], o
       add(`student-tasks:${task.completion.kind}`, `${path}/lesson/tasks/${task.as}`);
       // Every fact after the first (no_trade_left) needs the player that introduced it.
       if (task.completion.kind === "card_fact" && task.completion.fact !== "no_trade_left") add(`student-tasks:card_fact:${String(task.completion.fact)}`, `${path}/lesson/tasks/${task.as}/completion/fact`);
+      // A target or an allowed change on a component's parameter uses that parameter, as a set does.
+      if (task.completion.kind === "component_target") taskParameters.push({ node: String(task.completion.node), parameter: String(task.completion.parameter), path: `${path}/lesson/tasks/${task.as}/completion/parameter` });
+      for (const [index, operation] of (task.allowed_operations as ReadonlyArray<{ kind: string; node?: unknown; parameter?: unknown }>).entries()) {
+        if (operation.kind === "parameter_change") taskParameters.push({ node: String(operation.node), parameter: String(operation.parameter), path: `${path}/lesson/tasks/${task.as}/allowed_operations/${index}/parameter` });
+      }
     }
     for (const beat of event.step?.beats ?? []) {
       if (beat.pace === "continuous") add("beat-pace:continuous", `${path}/step/beats/${beat.id}/pace`);
@@ -486,6 +494,10 @@ export function deriveExecutionRequirements(events: readonly CanonicalEvent[], o
         }
       }
     }
+  }
+  for (const use of taskParameters) {
+    const definition = cardCalls.get(use.node);
+    if (definition) for (const feature of componentParameterUses(definition, { path: use.parameter })) add(feature, use.path);
   }
   const requiredCapabilities = [...required].sort();
   // Core features set the player version; plugin features set their plugin's version.
