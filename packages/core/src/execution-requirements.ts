@@ -23,6 +23,8 @@ import {
   NUMBER_LINE_SOLUTION_COMPONENT_FEATURE, NUMBER_LINE_SOLUTION_COMPONENT_ID, NUMBER_LINE_SOLUTION_COMPONENT_PLUGIN_VERSION,
 } from "../../plugin-math/src/number-line-solution-component.js";
 import type { CanonicalEvent } from "./types.js";
+import type { ComponentDefinition } from "./component-types.js";
+import { FIRST_PARTY_COMPONENTS, SET_ACTION_OP, componentFeatures, componentParameterUses } from "./components.js";
 
 /** Executable feature versions, independent of the npm prerelease label. */
 export const OLL_PLAYER_EXECUTION_VERSION = "0.27.0";
@@ -171,6 +173,8 @@ export interface ExecutionLessonContext {
 }
 
 export interface ExecutionOptions {
+  /** The components a lesson's calls are looked up in (default: the first-party list); tests pass their own. */
+  components?: readonly ComponentDefinition[];
   /** Installed plugin extensions; their features join the core table. */
   extensions?: readonly ExecutionExtension[];
   /**
@@ -196,10 +200,16 @@ const looksLikeDataChart = (content: Readonly<Record<string, unknown>>) =>
   (content.chart === "bar" || content.chart === "picture" || content.chart === "dot")
   && typeof content.axis === "object" && content.axis !== null;
 
+/** The features of the first-party components a plugin ships (each component's own, and its later parameters'). */
+const pluginComponentFeatures = (plugin: string): Record<string, string> =>
+  Object.assign({}, ...FIRST_PARTY_COMPONENTS.filter((definition) => definition.plugin.id === plugin).map(componentFeatures));
+const sharedComponentFeatures = () => pluginComponentFeatures("shared");
+
 /** The shared plugin's runtime extension: the data chart (decision 0031). */
 const SHARED_EXTENSION: ExecutionExtension = {
   plugin: { id: SHARED_PLUGIN_INSTALLED.id, version: SHARED_PLUGIN_INSTALLED.version },
-  features: { [DATA_CHART_FEATURE]: DATA_CHART_PLUGIN_VERSION, [BAR_CHART_COMPONENT_FEATURE]: BAR_CHART_COMPONENT_PLUGIN_VERSION },
+  // Each component's feature, and one per parameter it gained later (decision 0032 §6).
+  features: { [DATA_CHART_FEATURE]: DATA_CHART_PLUGIN_VERSION, [BAR_CHART_COMPONENT_FEATURE]: BAR_CHART_COMPONENT_PLUGIN_VERSION, ...sharedComponentFeatures() },
   detect(content, kind, use) {
     // A chart built up by revisions: one of a card created elsewhere is known by its own fields.
     if (kind === DATA_CHART_KIND || (kind === undefined && looksLikeDataChart(content))) use(DATA_CHART_FEATURE);
@@ -211,7 +221,7 @@ const SHARED_EXTENSION: ExecutionExtension = {
 export const FIRST_PARTY_EXTENSIONS: readonly ExecutionExtension[] = Object.freeze([
   {
     plugin: { id: MATH_PLUGIN_MANIFEST.id, version: MATH_PLUGIN_MANIFEST.version },
-    features: { [NUMBER_LINE_FEATURE]: NUMBER_LINE_PLUGIN_VERSION, [NUMBER_LINE_JUMP_LANES_FEATURE]: NUMBER_LINE_JUMP_LANES_VERSION, [FRACTION_MODEL_FEATURE]: FRACTION_MODEL_PLUGIN_VERSION, [BASE_TEN_TRADE_FEATURE]: BASE_TEN_TRADE_PLUGIN_VERSION, [BASE_TEN_TRADE_LANGUAGE_FEATURE]: BASE_TEN_TRADE_LANGUAGE_VERSION, [BASE_TEN_TRADE_SLIDER_FEATURE]: BASE_TEN_TRADE_SLIDER_VERSION, [PLACE_VALUE_CHART_FEATURE]: PLACE_VALUE_CHART_PLUGIN_VERSION, [PLACE_VALUE_TRADE_FEATURE]: PLACE_VALUE_TRADE_PLUGIN_VERSION, [MAKE_TEN_FEATURE]: MAKE_TEN_PLUGIN_VERSION, [PLACE_VALUE_TIMES_TEN_FEATURE]: PLACE_VALUE_TIMES_TEN_PLUGIN_VERSION, [PLACE_VALUE_TIMES_TEN_DIGIT_ONE_TIMES_FEATURE]: PLACE_VALUE_TIMES_TEN_DIGIT_ONE_TIMES_VERSION, [PLACE_VALUE_COMPARE_FEATURE]: PLACE_VALUE_COMPARE_PLUGIN_VERSION, [NUMBER_LINE_SOLUTION_COMPONENT_FEATURE]: NUMBER_LINE_SOLUTION_COMPONENT_PLUGIN_VERSION },
+    features: { [NUMBER_LINE_FEATURE]: NUMBER_LINE_PLUGIN_VERSION, [NUMBER_LINE_JUMP_LANES_FEATURE]: NUMBER_LINE_JUMP_LANES_VERSION, [FRACTION_MODEL_FEATURE]: FRACTION_MODEL_PLUGIN_VERSION, [BASE_TEN_TRADE_FEATURE]: BASE_TEN_TRADE_PLUGIN_VERSION, [BASE_TEN_TRADE_LANGUAGE_FEATURE]: BASE_TEN_TRADE_LANGUAGE_VERSION, [BASE_TEN_TRADE_SLIDER_FEATURE]: BASE_TEN_TRADE_SLIDER_VERSION, [PLACE_VALUE_CHART_FEATURE]: PLACE_VALUE_CHART_PLUGIN_VERSION, [PLACE_VALUE_TRADE_FEATURE]: PLACE_VALUE_TRADE_PLUGIN_VERSION, [MAKE_TEN_FEATURE]: MAKE_TEN_PLUGIN_VERSION, [PLACE_VALUE_TIMES_TEN_FEATURE]: PLACE_VALUE_TIMES_TEN_PLUGIN_VERSION, [PLACE_VALUE_TIMES_TEN_DIGIT_ONE_TIMES_FEATURE]: PLACE_VALUE_TIMES_TEN_DIGIT_ONE_TIMES_VERSION, [PLACE_VALUE_COMPARE_FEATURE]: PLACE_VALUE_COMPARE_PLUGIN_VERSION, [NUMBER_LINE_SOLUTION_COMPONENT_FEATURE]: NUMBER_LINE_SOLUTION_COMPONENT_PLUGIN_VERSION, ...pluginComponentFeatures("math") },
     detect(content, kind, use, lesson) {
       if (calls(content, kind, NUMBER_LINE_SOLUTION_COMPONENT_ID)) use(NUMBER_LINE_SOLUTION_COMPONENT_FEATURE);
       if (kind === NUMBER_LINE_KIND || (kind === undefined && looksLikeNumberLine(content))) {
@@ -315,6 +325,10 @@ export function deriveExecutionRequirements(events: readonly CanonicalEvent[], o
   const required = new Set<string>();
   // Node kinds created in these events, so revisions reach detectors with their kind.
   const kinds = new Map<string, string>();
+  // The component each component card calls, so a `set` of a parameter added later requires its plugin version.
+  const components = options.components ?? FIRST_PARTY_COMPONENTS;
+  const cardCalls = new Map<string, ComponentDefinition>();
+  const definitionOf = (reference: unknown) => components.find((definition) => reference === `${definition.id}@${definition.major}`);
   // The lesson's variables, from its opening event, for detectors that read a card's bound controls; and its start
   // piles (the variables' initial values, each practice's and each replay's start over them), gathered before the
   // events are read because a task's start is declared before the card it lays.
@@ -433,6 +447,13 @@ export function deriveExecutionRequirements(events: readonly CanonicalEvent[], o
           if (action.node.source !== undefined) add("write-source", `${actionPath}/node/source`);
           kinds.set(action.node.id, String(action.node.kind));
           content(action.node.content, `${actionPath}/node/content`, String(action.node.kind));
+          if (action.node.kind === "component") {
+            const definition = definitionOf((action.node.content as { component?: unknown } | undefined)?.component);
+            if (definition) {
+              cardCalls.set(action.node.id, definition);
+              for (const feature of componentParameterUses(definition, { args: (action.node.content as { args?: unknown }).args })) add(feature, `${actionPath}/node/content/args`);
+            }
+          }
           if (action.node.kind === "scene3d") {
             const scene = action.node.content as { objects?: Array<Record<string, unknown>>; bindings?: Array<{ target?: string }> };
             if ((scene.objects ?? []).some((object) => MORE_SOLIDS.has(String(object.kind)) || object.base !== undefined || object.top_scale !== undefined)) {
@@ -442,6 +463,11 @@ export function deriveExecutionRequirements(events: readonly CanonicalEvent[], o
               add("scene3d:unfold", `${actionPath}/node/content`);
             }
           }
+        }
+        // A set of a parameter its component gained later needs that plugin version, though the card was called without it.
+        if (action.op === SET_ACTION_OP && action.parameter) {
+          const definition = action.target?.node_id === undefined ? undefined : cardCalls.get(action.target.node_id);
+          if (definition) for (const feature of componentParameterUses(definition, { path: action.parameter.path })) add(feature, `${actionPath}/parameter/path`);
         }
         if (action.revision) {
           const target = action.target?.node_id;

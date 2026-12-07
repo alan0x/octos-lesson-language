@@ -31,6 +31,11 @@ export interface ComponentParameter {
   access: "adjustable" | "hidden";
   /** Type `rows`: each row's fields. A row also has `name`, a short ASCII id given by position when left out. */
   rows?: { fields: readonly ComponentParameter[] };
+  /**
+   * The plugin version that added this parameter, when later than the component's own (`plugin.version`). A lesson
+   * that writes it or `set`s it needs that version: it is its own feature (`componentParameterFeature`).
+   */
+  since?: string;
 }
 
 /**

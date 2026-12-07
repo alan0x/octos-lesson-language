@@ -6,7 +6,7 @@ import {
   COMPONENT_KIND, FIRST_PARTY_COMPONENTS, FIRST_PARTY_EXTENSIONS, OLL_EXECUTION_FEATURES, compareExecutionVersions, OLL_PLAYER_EXECUTION_VERSION,
   adjustableAddresses, applyLearnerSet, assertAuthoringSchema, learnerCanSet, callComponent, checkComponentArgs, componentDefinition, componentSignature,
   deriveExecutionRequirements, normalizeAuthoringLesson, parameterLimits, planLessonSet, reduceCanonicalEvents,
-  setComponentParameter, setLessonVariable, validateAuthoringLesson,
+  setComponentParameter, setLessonVariable, validateAuthoringLesson, componentFeatures, componentParameterFeature, componentParameterUses,
   type AuthoringLesson, type ComponentCardState, type ComponentDefinition, type JsonObject,
 } from "../src/index.js";
 import { BAR_CHART_COMPONENT, planDataChart, validateDataChartContent } from "../../plugin-shared/src/index.js";
@@ -385,4 +385,54 @@ test("a component lesson requires player 0.26.0, the call's kind and action, and
   assert.equal(COMPONENT_KIND, "component");
   // The web runtime draws component cards and builds their controls (0.26.0); 0.27.0 adds practice targets on them.
   assert.equal(OLL_PLAYER_EXECUTION_VERSION, "0.27.0");
+});
+
+// A parameter a component gains after its first version (`since`) is its own feature, so a lesson that writes it, or
+// only `set`s it on a card called without it, needs the plugin version that added it.
+const laterMean: ComponentDefinition = {
+  ...BAR_CHART_COMPONENT,
+  plugin: { id: "shared", version: "0.3.0" },
+  signature: BAR_CHART_COMPONENT.signature.map((parameter) => (parameter.name === "show_mean" ? { ...parameter, since: "0.4.0" } : parameter)),
+};
+const laterRowField: ComponentDefinition = {
+  ...BAR_CHART_COMPONENT,
+  signature: BAR_CHART_COMPONENT.signature.map((parameter) => (parameter.name === "rows"
+    ? { ...parameter, rows: { fields: parameter.rows!.fields.map((field) => (field.name === "value" ? { ...field, since: "0.4.0" } : field)) } } : parameter)),
+};
+
+test("a parameter added later is a feature of its own, named after the component's", () => {
+  const mean = laterMean.signature.find((parameter) => parameter.name === "show_mean")!;
+  assert.equal(componentParameterFeature(laterMean, mean), "plugin:shared/bar-chart-show-mean@1");
+  assert.equal(componentParameterFeature(laterMean, laterMean.signature.find((parameter) => parameter.name === "shown")!), undefined);
+  assert.deepEqual(componentFeatures(laterMean), { "plugin:shared/bar-chart@1": "0.3.0", "plugin:shared/bar-chart-show-mean@1": "0.4.0" });
+  const rows = laterRowField.signature.find((parameter) => parameter.name === "rows")!;
+  assert.equal(componentParameterFeature(laterRowField, rows, rows.rows!.fields.find((field) => field.name === "value")), "plugin:shared/bar-chart-rows-value@1");
+  assert.deepEqual(componentParameterUses(laterMean, { args: { ...fruitCall.args, show_mean: false } }), ["plugin:shared/bar-chart-show-mean@1"]);
+  assert.deepEqual(componentParameterUses(laterMean, { args: fruitCall.args }), []);
+  assert.deepEqual(componentParameterUses(laterMean, { path: "show_mean" }), ["plugin:shared/bar-chart-show-mean@1"]);
+  assert.deepEqual(componentParameterUses(laterMean, { path: "shown" }), []);
+  assert.deepEqual(componentParameterUses(laterRowField, { path: "rows.r2.value" }), ["plugin:shared/bar-chart-rows-value@1"]);
+  assert.deepEqual(componentParameterUses(laterRowField, { args: fruitCall.args }), ["plugin:shared/bar-chart-rows-value@1"]);
+  // Today no first-party parameter is later than its component: every component's features are its one feature.
+  for (const definition of FIRST_PARTY_COMPONENTS) assert.deepEqual(componentFeatures(definition), { [definition.feature]: definition.plugin.version });
+});
+
+test("a lesson that only sets a parameter added later requires the plugin version that added it", () => {
+  const shared = FIRST_PARTY_EXTENSIONS.find((extension) => extension.plugin.id === "shared")!;
+  const options = { components: [laterMean], extensions: [{ ...shared, plugin: { id: "shared", version: "0.4.0" }, features: { ...shared.features, ...componentFeatures(laterMean) } }] };
+  // Called without show_mean; the lesson sets it later.
+  const setOnly = deriveExecutionRequirements(normalizeAuthoringLesson(lesson([beat("mean", { do: "set", target: "chart.show_mean", value: true })]), host), options);
+  assert.ok(setOnly.requiredCapabilities.includes("plugin:shared/bar-chart-show-mean@1"));
+  assert.equal(setOnly.requiredPlugins?.shared, "0.4.0");
+  // Another parameter's set needs only the component's own version.
+  const other = deriveExecutionRequirements(normalizeAuthoringLesson(lesson([beat("more", { do: "set", target: "chart.shown", value: 2 })]), host), options);
+  assert.ok(!other.requiredCapabilities.includes("plugin:shared/bar-chart-show-mean@1"));
+  assert.equal(other.requiredPlugins?.shared, "0.3.0");
+  // Written in the call itself.
+  const written = lesson([]);
+  ((written.steps[0]!.beats[0]!.actions[0] as unknown as { content: { args: JsonObject } }).content.args).show_mean = true;
+  const writtenRequirements = deriveExecutionRequirements(normalizeAuthoringLesson(written, host), options);
+  assert.equal(writtenRequirements.requiredPlugins?.shared, "0.4.0");
+  // A player whose shared plugin is older refuses such a lesson before playback.
+  assert.equal(compareExecutionVersions(setOnly.requiredPlugins!.shared!, "0.3.0") > 0, true);
 });
