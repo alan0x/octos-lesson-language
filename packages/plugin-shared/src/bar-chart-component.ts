@@ -3,9 +3,9 @@
  * (decision 0031), drawn from the call's rows; the axis is the card's frame, planned from the lesson's values and
  * widened only for a value the lesson sets.
  */
-import type { ComponentDefinition, ComponentParameter, ParameterAddress, SettleRecord } from "../../core/src/component-types.js";
+import type { ComponentDefinition, ComponentFact, ComponentParameter, ParameterAddress, SettleRecord } from "../../core/src/component-types.js";
 import type { JsonObject } from "../../core/src/types.js";
-import { DATA_CHART_LIMITS, type DataChartAxis, type DataChartContent } from "./data-chart.js";
+import { DATA_CHART_LIMITS, dataChartStats, formatDataChartNumber, type DataChartAxis, type DataChartContent } from "./data-chart.js";
 import { planBarAxis } from "./data-chart-builder.js";
 
 export const BAR_CHART_COMPONENT_ID = "shared/bar_chart";
@@ -83,6 +83,31 @@ function derive(args: JsonObject, frame: JsonObject): JsonObject {
   return { chart, ...(statistics && shown > 0 && shown < rows.length ? { statistics_of: shown } : {}) };
 }
 
+/**
+ * The mean and the median of the bars drawn, as the chart prints them (the plan's `formatDataChartNumber`), with how
+ * many are drawn; and of every bar when some are not drawn yet, for a section that draws the rest.
+ */
+function facts(args: JsonObject): ComponentFact[] {
+  const values = rowsOf(args).map((row) => row.value);
+  const drawn = args.shown === undefined ? values.length : Math.max(0, Math.min(values.length, Number(args.shown)));
+  const fact = (name: string, value: number | undefined, meaning: string, none: string): ComponentFact =>
+    value === undefined ? { name, value: null, text: "", meaning: none } : { name, value, text: formatDataChartNumber(value), meaning };
+  const shownStats = dataChartStats(values.slice(0, drawn));
+  const list: ComponentFact[] = [
+    { name: "drawn", value: drawn, text: String(drawn), meaning: `how many bars are drawn, the first ones in order, of ${values.length}` },
+    fact("mean", shownStats?.mean, `the mean of the ${drawn} bars drawn, as the chart writes it`, "no mean: no bar is drawn"),
+    fact("median", shownStats?.median, `the median of the ${drawn} bars drawn, as the chart writes it`, "no median: no bar is drawn"),
+  ];
+  if (drawn < values.length) {
+    const all = dataChartStats(values)!;
+    list.push(
+      fact("mean_all", all.mean, `the mean of all ${values.length} bars, which the chart writes once every bar is drawn`, ""),
+      fact("median_all", all.median, `the median of all ${values.length} bars, which the chart writes once every bar is drawn`, ""),
+    );
+  }
+  return list;
+}
+
 export const BAR_CHART_COMPONENT: ComponentDefinition = {
   id: BAR_CHART_COMPONENT_ID,
   major: 1,
@@ -99,4 +124,5 @@ export const BAR_CHART_COMPONENT: ComponentDefinition = {
   unset: (args, address) => address.parameter.name === "shown" ? rowsOf(args).length : undefined,
   limits,
   derive,
+  facts,
 };

@@ -68,6 +68,21 @@ export interface SettleRecord {
 }
 
 /**
+ * A value the component's body computes (a mean, a line of best fit), for the requests of a lesson's later sections
+ * (Phase 2B-1, owner decision 4). `text` is the value exactly as the card prints it, made by the same formatter.
+ */
+export interface ComponentFact {
+  /** `mean`, `median`, `drawn`, `mean_all`. */
+  name: string;
+  /** The value; null when there is none (no bars drawn). */
+  value: number | null;
+  /** As the card prints it ("6.25", "−1.5"); empty when the value is null. */
+  text: string;
+  /** One line for the model: what the value is of, or why there is none. */
+  meaning: string;
+}
+
+/**
  * A first-party component (decision 0032 §1). The frame is the card's own layout state (a bar chart's axis, a
  * solution line's range): planned when the component is called, widened only for a value the lesson sets, never
  * re-planned from a learner's values, so nothing rescales under a slider.
@@ -99,4 +114,9 @@ export interface ComponentDefinition {
   unset?(args: JsonObject, address: ParameterAddress): unknown;
   /** The picture's content, from the arguments and frame: pure, language-free (the view writes the words). */
   derive(args: JsonObject, frame: JsonObject): JsonObject;
+  /**
+   * The values the body computes from these arguments, whether or not the card shows them now (a mean with
+   * `show_mean` off). Undefined: the component computes nothing a lesson would state.
+   */
+  facts?(args: JsonObject, frame: JsonObject): ComponentFact[];
 }

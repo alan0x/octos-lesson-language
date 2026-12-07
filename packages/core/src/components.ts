@@ -3,12 +3,12 @@
  * signature, parameter addresses, and how a `set` changes a card (P7). The reducer and the web runtime both use
  * these, so a lesson's change and a learner's control go through one entry.
  */
-import type { ComponentDefinition, ComponentParameter, ParameterAddress, ParameterLimits, SettleRecord } from "./component-types.js";
+import type { ComponentDefinition, ComponentFact, ComponentParameter, ParameterAddress, ParameterLimits, SettleRecord } from "./component-types.js";
 import type { JsonObject } from "./types.js";
 import { BAR_CHART_COMPONENT } from "../../plugin-shared/src/bar-chart-component.js";
 import { NUMBER_LINE_SOLUTION_COMPONENT } from "../../plugin-math/src/number-line-solution-component.js";
 
-export type { ComponentDefinition, ComponentParameter, ParameterAddress, ParameterLimits, SettleRecord } from "./component-types.js";
+export type { ComponentDefinition, ComponentFact, ComponentParameter, ParameterAddress, ParameterLimits, SettleRecord } from "./component-types.js";
 
 export const COMPONENT_KIND = "component";
 export const SET_ACTION_OP = "lesson.parameter.set";
@@ -265,6 +265,17 @@ export function callComponent(content: JsonObject, path = "content", fail: Fail 
   const args = checkComponentArgs(definition, content.args, `${path}/args`, fail);
   const { frame } = definition.settle(args, undefined);
   return { component: `${definition.id}@${definition.major}`, args, frame, derived: definition.derive(args, frame), lesson_args: structuredClone(args), moved: [] };
+}
+
+/**
+ * The values a card's body computes, for a later section's request (Phase 2B-1, owner decision 4): of the card as
+ * the lesson left it (`lesson_args`, never a learner's values) in its own frame. Coach asks with the board as it
+ * stands when a section begins, so the facts are that section's starting point; a `set` the section writes changes
+ * them. Empty when the component computes nothing.
+ */
+export function componentCardFacts(card: ComponentCardState, components: readonly ComponentDefinition[] = FIRST_PARTY_COMPONENTS): ComponentFact[] {
+  const definition = componentDefinition(card.component, "component", throwing, components);
+  return definition.facts?.(card.lesson_args, card.frame) ?? [];
 }
 
 /** What a `set` does to a card (decision 0032 §4): where it starts, where it ends, and which learner values it resets. */

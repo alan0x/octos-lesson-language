@@ -210,8 +210,8 @@ export function plotChartContent(input: PlotChartInput): Record<string, unknown>
   };
 }
 
-/** y = a x + b as the legend writes it, each number to two decimals at most. */
-function lineEquation(slope: number, height: number): string {
+/** y = a x + b as the legend writes it, each number to two decimals at most (also a line's computed fact). */
+export function lineEquation(slope: number, height: number): string {
   const round = (value: number) => { const rounded = Math.round(Number(`${Number(value.toPrecision(12))}e2`)) / 100; return Object.is(rounded, -0) ? 0 : rounded; };
   const a = round(slope), b = round(height);
   const slopeText = a === 0 ? "" : a === 1 ? "x" : a === -1 ? "−x" : `${String(a).replace("-", "−")}x`;

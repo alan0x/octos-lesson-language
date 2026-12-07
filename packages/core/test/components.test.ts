@@ -6,7 +6,7 @@ import {
   COMPONENT_KIND, FIRST_PARTY_COMPONENTS, FIRST_PARTY_EXTENSIONS, OLL_EXECUTION_FEATURES, compareExecutionVersions, OLL_PLAYER_EXECUTION_VERSION,
   adjustableAddresses, applyLearnerSet, assertAuthoringSchema, learnerCanSet, callComponent, checkComponentArgs, componentDefinition, componentSignature,
   deriveExecutionRequirements, normalizeAuthoringLesson, parameterLimits, planLessonSet, reduceCanonicalEvents,
-  setComponentParameter, setLessonVariable, validateAuthoringLesson, componentFeatures, componentParameterFeature, componentParameterUses,
+  setComponentParameter, setLessonVariable, validateAuthoringLesson, componentFeatures, componentParameterFeature, componentParameterUses, componentCardFacts,
   type AuthoringLesson, type ComponentCardState, type ComponentDefinition, type JsonObject,
 } from "../src/index.js";
 import { BAR_CHART_COMPONENT, planDataChart, validateDataChartContent } from "../../plugin-shared/src/index.js";
@@ -435,4 +435,46 @@ test("a lesson that only sets a parameter added later requires the plugin versio
   assert.equal(writtenRequirements.requiredPlugins?.shared, "0.4.0");
   // A player whose shared plugin is older refuses such a lesson before playback.
   assert.equal(compareExecutionVersions(setOnly.requiredPlugins!.shared!, "0.3.0") > 0, true);
+});
+
+// Computed facts (Phase 2B-1, owner decision 4): the bar chart's mean and median as the chart prints them.
+test("a bar chart's facts are its mean and median of the bars drawn, printed as the chart prints them", () => {
+  const factsOf = (card: ComponentCardState) => Object.fromEntries(componentCardFacts(card).map((fact) => [fact.name, fact]));
+  const valueSets = [[7, 9, 4], [2.675, 1, 3.333], [-1.5, 2, -0.25, 8], [6], [1e6, -1e6, 3]];
+  let compared = 0;
+  for (const values of valueSets) {
+    for (let shown = 0; shown <= values.length; shown += 1) {
+      const card = callComponent({ component: "shared/bar_chart@1", args: { value_label: "n", rows: values.map((value, index) => ({ label: `c${index}`, value })), shown, show_mean: true, show_median: true } });
+      const facts = factsOf(card);
+      assert.equal(facts.drawn!.value, shown);
+      // What the chart prints: the plan's text, which the view writes after "Mean" / "Median".
+      const chart = card.derived.chart as JsonObject;
+      const plan = planDataChart(chart, typeof card.derived.statistics_of === "number" ? { statisticsOf: card.derived.statistics_of } : {}) as { mean?: { text: string }; median?: { text: string } };
+      if (shown === 0) {
+        assert.equal(facts.mean!.value, null); assert.equal(facts.mean!.text, ""); assert.equal(plan.mean, undefined);
+      } else {
+        assert.equal(facts.mean!.text, plan.mean!.text); assert.equal(facts.median!.text, plan.median!.text);
+        compared += 2;
+      }
+      // Of every bar too, while some are not drawn yet: what the chart prints once they all are.
+      if (shown < values.length) {
+        const all = planDataChart({ ...chart, shown: values.length }) as { mean: { text: string }; median: { text: string } };
+        assert.equal(facts.mean_all!.text, all.mean.text); assert.equal(facts.median_all!.text, all.median.text);
+      } else assert.equal(facts.mean_all, undefined);
+    }
+  }
+  assert.equal(compared, 28, "printed values compared");
+  // 2.675 rounds half up on the number as written, as the chart prints it.
+  assert.equal(factsOf(callComponent({ component: "shared/bar_chart@1", args: { value_label: "n", rows: [{ label: "a", value: 2.675 }] } })).mean!.text, "2.68");
+  assert.equal(factsOf(callComponent({ component: "shared/bar_chart@1", args: { value_label: "n", rows: [{ label: "a", value: -1.5 }] } })).mean!.text, "−1.5");
+});
+
+test("facts describe the card as the lesson left it, never a learner's values", () => {
+  const state = reduce(lesson([beat("all", { do: "set", target: "chart.shown", value: 3 })]));
+  const card = cardOf(state);
+  const moved = applyLearnerSet(BAR_CHART_COMPONENT, card, "rows.r1.value", 1);
+  assert.deepEqual(componentCardFacts(moved), componentCardFacts(card));
+  assert.equal(componentCardFacts(card).find((fact) => fact.name === "mean")!.text, "6.67");
+  // A component that computes nothing has no facts.
+  assert.deepEqual(componentCardFacts(callComponent(solutionCall)), []);
 });
