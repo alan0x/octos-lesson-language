@@ -6,6 +6,8 @@
 import type { ComponentDefinition, ComponentFact, ComponentParameter, ParameterAddress, ParameterLimits, SettleRecord } from "./component-types.js";
 import type { JsonObject } from "./types.js";
 import { BAR_CHART_COMPONENT } from "../../plugin-shared/src/bar-chart-component.js";
+import { LINE_GRAPH_COMPONENT } from "../../plugin-shared/src/line-graph-component.js";
+import { PICTURE_GRAPH_COMPONENT } from "../../plugin-shared/src/picture-graph-component.js";
 import { NUMBER_LINE_SOLUTION_COMPONENT } from "../../plugin-math/src/number-line-solution-component.js";
 
 export type { ComponentDefinition, ComponentFact, ComponentParameter, ParameterAddress, ParameterLimits, SettleRecord } from "./component-types.js";
@@ -14,7 +16,11 @@ export const COMPONENT_KIND = "component";
 export const SET_ACTION_OP = "lesson.parameter.set";
 
 /** Every first-party component (decision 0032 §1; within 0013 §3: shipped with OLL, no dynamic registration). */
-export const FIRST_PARTY_COMPONENTS: readonly ComponentDefinition[] = Object.freeze([BAR_CHART_COMPONENT, NUMBER_LINE_SOLUTION_COMPONENT]);
+export const FIRST_PARTY_COMPONENTS: readonly ComponentDefinition[] = Object.freeze([
+  BAR_CHART_COMPONENT, NUMBER_LINE_SOLUTION_COMPONENT,
+  // The data-chart family (decision 0034).
+  LINE_GRAPH_COMPONENT, PICTURE_GRAPH_COMPONENT,
+]);
 
 const ROW_NAME = /^[a-z][a-z0-9_]{0,15}$/;
 const COMPONENT_REFERENCE = /^([a-z][a-z0-9_]*\/[a-z][a-z0-9_]*)@([1-9][0-9]*)$/;

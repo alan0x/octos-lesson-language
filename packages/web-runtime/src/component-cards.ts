@@ -104,6 +104,9 @@ const PRESENTERS: Readonly<Record<string, ComponentPresenter>> = {
     kind: "data_chart", content: structuredClone(card.derived.chart),
     extra: typeof card.derived.statistics_of === "number" ? { statistics_of: card.derived.statistics_of } : {},
   }),
+  // The data-chart family (decision 0034): drawn by the data chart.
+  "shared/line_graph@1": (card) => ({ kind: "data_chart", content: structuredClone(card.derived.chart) }),
+  "shared/picture_graph@1": (card) => ({ kind: "data_chart", content: structuredClone(card.derived.chart) }),
   // The words row is always there, empty but for a no-break space when the set is not empty, so the card keeps one height.
   "math/number_line_solution@1": (card, words) => ({
     kind: "number_line", content: { ...structuredClone(card.derived.line as Record<string, unknown>), caption: card.derived.empty ? words.noSolution : " " },

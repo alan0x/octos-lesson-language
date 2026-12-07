@@ -45,8 +45,14 @@ export const DATA_CHART_LIMITS = {
   steps: 20,
   /** Smallest ticks on a dot plot's line. */
   ticks: 100,
-  /** Icon places in one column of a picture graph (axis.max ÷ icon_value). */
+  /** Icon places in one column of a picture graph a lesson writes (axis.max ÷ icon_value). */
   icons: 20,
+  /**
+   * Icons in one column of the picture graph component (decision 0034 §1): past 20 they get smaller and the column may
+   * wrap within its slot (`pictureColumns`); a key of 1 with a count of 500 still draws. The one place this bound is
+   * set; it may get the owner's decision.
+   */
+  componentIcons: 1000,
   /** Characters in a category's name. */
   label: 40,
   /** The largest size of a value or an axis end. */
@@ -662,8 +668,28 @@ function planBarChart(content: DataChartContent, options: DataChartPlanOptions =
   };
 }
 
+/**
+ * How a picture graph's column holds its icon places in a slot `slot` wide: up to 20 places, one column of icons as
+ * large as the room allows (at most 30 apart); past 20 (the picture graph component, decision 0034 §1) the icons get
+ * smaller, and the column wraps into narrow columns side by side within its slot, filled a row at a time from the
+ * bottom, wherever that keeps the icons larger. The key never changes. The one rule for the plan and the tests.
+ */
+export function pictureColumns(places: number, slot: number): { columns: number; rows: number; pitch: number } {
+  const single = Math.min(30, PLOT_HEIGHT / places, slot - 4);
+  let best = { columns: 1, rows: places, pitch: single };
+  if (places <= DATA_CHART_LIMITS.icons) return best;
+  for (let columns = 2; columns <= places; columns += 1) {
+    const rows = Math.ceil(places / columns);
+    const pitch = Math.min(30, PLOT_HEIGHT / rows, (slot - 4) / columns);
+    if (pitch > best.pitch + 1e-9) best = { columns, rows, pitch };
+    if ((slot - 4) / columns < best.pitch) break;
+  }
+  return best;
+}
+
 function planPictureGraph(content: DataChartContent): PictureGraphPlan {
-  const { max } = content.axis;
+  // Never more places than a column can hold: a count past them waits at the top with a mark.
+  const max = Math.min(content.axis.max, DATA_CHART_LIMITS.componentIcons * (content.icon_value ?? 1));
   const iconValue = content.icon_value ?? 1;
   const items = chartItems(content);
   const shown = shownCount(content, items.length);
@@ -671,10 +697,11 @@ function planPictureGraph(content: DataChartContent): PictureGraphPlan {
   const x0 = SIDE + 4, x1 = DATA_CHART_VIEW_WIDTH - SIDE - 4;
   const places = Math.max(1, Math.ceil(max / iconValue - 1e-9));
   const slot = (x1 - x0) / Math.max(1, items.length);
-  const pitch = Math.min(30, PLOT_HEIGHT / places, slot - 4);
+  const { columns: across, rows, pitch } = pictureColumns(places, slot);
   const top = 4 + (title ? 20 : 0) + 16;
-  const bottom = top + Math.max(52, places * pitch);
-  const r = Math.max(2, pitch / 2 - (pitch > 12 ? 1.5 : 0.75));
+  const bottom = top + Math.max(52, rows * pitch);
+  // Small icons keep a little space between them; the 20-or-fewer sizes are as before.
+  const r = pitch >= 4 ? Math.max(2, pitch / 2 - (pitch > 12 ? 1.5 : 0.75)) : pitch * 0.38;
   const zone = categoryZone(items, slot);
   const columns = items.slice(0, shown).map((item, index): PlannedColumn => {
     const x = x0 + slot * (index + 0.5);
@@ -684,10 +711,12 @@ function planPictureGraph(content: DataChartContent): PictureGraphPlan {
     const drawn = pictureIcons(Math.min(max, item.value), iconValue);
     const icons: PlannedIcon[] = [];
     for (let place = 0; place < drawn.whole + (drawn.part ? 1 : 0); place += 1) {
-      icons.push({ cx: x, cy: bottom - 3 - pitch * (place + 0.5), r, part: place < drawn.whole ? 1 : drawn.part });
+      const row = Math.floor(place / across), along = place % across;
+      icons.push({ cx: x + (along - (across - 1) / 2) * pitch, cy: bottom - 3 - pitch * (row + 0.5), r, part: place < drawn.whole ? 1 : drawn.part });
     }
+    const filled = Math.ceil(icons.length / across);
     const overflow: PlannedOverflow | undefined = side
-      ? { side, x, y: side === "above" ? bottom - 3 - pitch * icons.length - 9 : bottom - 2 } : undefined;
+      ? { side, x, y: side === "above" ? bottom - 3 - pitch * filled - 9 : bottom - 2 } : undefined;
     return { id: item.id, value: item.value, icons, ...(overflow ? { overflow } : {}), label };
   });
   const titleRow = content.category_label ? 22 : 0;

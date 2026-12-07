@@ -223,11 +223,11 @@ try {
     labels: [...document.querySelectorAll("#controls .oll-component-control")].map((control) => control.querySelector(".oll-component-control-label").textContent),
     section: document.querySelector("#controls summary").textContent,
   }));
-  check(JSON.stringify(kept.labels) === JSON.stringify(["Bars shown", "Show values", "Mean", "Median", "apples", "bananas", "grapes", "oranges"]) && kept.section === "Bar values",
+  check(JSON.stringify(kept.labels) === JSON.stringify(["Bars shown", "Show values", "Mean", "Median", "Show table", "apples", "bananas", "grapes", "oranges"]) && kept.section === "Bar values",
     `reveal: the controls' words in English, a row named by its label: ${kept.labels} / ${kept.section}`);
   await shot("reveal-controls", "#controls");
   check(opened && kept.open && kept.same && kept.focused, `reveal: the row section stays open, the slider is the same element and keeps focus: ${JSON.stringify(kept)}`);
-  check(JSON.stringify(kept.controls) === JSON.stringify(["shown", "show_values", "show_mean", "show_median", "rows.r1.value", "rows.r2.value", "rows.r3.value", "rows.r4.value"]), `reveal: a control per adjustable parameter: ${kept.controls}`);
+  check(JSON.stringify(kept.controls) === JSON.stringify(["shown", "show_values", "show_mean", "show_median", "show_table", "rows.r1.value", "rows.r2.value", "rows.r3.value", "rows.r4.value"]), `reveal: a control per adjustable parameter: ${kept.controls}`);
   // The learner drags a row's value: the bar moves, the axis does not.
   const dragged = await page.evaluate(() => {
     const before = window.read();

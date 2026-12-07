@@ -1,0 +1,132 @@
+/**
+ * `shared/picture_graph@1` (decision 0034 §1): a picture graph as a component call. Its picture is the data chart's
+ * (`chart: "picture"`): a column of icons per category, one icon standing for 1, 2, 5 or 10, a part of an icon for
+ * what is left. What one icon stands for is the lesson's when it says so (a question's key often does), else the
+ * body's; either way it is the card's frame and never changes: a column past 20 icons gets smaller icons instead.
+ * No numbers on the columns (0031: `show_values` is the bar chart's); they are read from the icons and the key.
+ */
+import type { ComponentDefinition, ComponentFact, ComponentParameter, ParameterAddress, SettleRecord } from "../../core/src/component-types.js";
+import type { JsonObject } from "../../core/src/types.js";
+import { DATA_CHART_ICON_VALUES, DATA_CHART_LIMITS, formatDataChartNumber, type DataChartAxis, type DataChartContent } from "./data-chart.js";
+import { SHOW_TABLE_PARAMETER, settleTableRoom, tableDerived, tableHeading } from "./component-table.js";
+
+export const PICTURE_GRAPH_COMPONENT_ID = "shared/picture_graph";
+export const PICTURE_GRAPH_COMPONENT_FEATURE = "plugin:shared/picture-graph@1";
+export const PICTURE_GRAPH_COMPONENT_PLUGIN_VERSION = "0.4.0";
+
+const ROW_FIELDS: readonly ComponentParameter[] = [
+  { name: "label", meaning: "the category's name, written under its column", type: "text", required: true, allowed: { max_length: DATA_CHART_LIMITS.label }, access: "hidden" },
+  { name: "value", meaning: "the category's count, a whole number", type: "integer", required: true, allowed: { min: 0, max: DATA_CHART_LIMITS.magnitude }, access: "adjustable" },
+];
+
+const SIGNATURE: readonly ComponentParameter[] = [
+  {
+    name: "rows", meaning: "the categories in order, each with its name and count", type: "rows", required: true,
+    default: [{ name: "r1", label: "A", value: 4 }, { name: "r2", label: "B", value: 6 }, { name: "r3", label: "C", value: 2 }],
+    allowed: { min_rows: 1, max_rows: DATA_CHART_LIMITS.categories }, access: "hidden", rows: { fields: ROW_FIELDS },
+  },
+  { name: "value_label", meaning: "what the counts count", type: "text", required: true, default: "Count", allowed: { max_length: 64 }, access: "hidden" },
+  { name: "icon_value", meaning: "what one icon stands for: 1, 2, 5 or 10, as the question's key says; left out, the chart chooses", type: "integer", required: false, allowed: { min: 1, max: 10 }, access: "hidden" },
+  { name: "title", meaning: "the chart's title", type: "text", required: false, allowed: { max_length: 120 }, access: "hidden" },
+  { name: "category_label", meaning: "what the categories are", type: "text", required: false, allowed: { max_length: 64 }, access: "hidden" },
+  { name: "unit", meaning: "what is counted, written in the key (books)", type: "text", required: false, allowed: { max_length: 24 }, access: "hidden" },
+  { name: "shown", meaning: "how many columns are drawn, the first ones in order; all when left out", type: "integer", required: false, allowed: { min: 0, max: DATA_CHART_LIMITS.categories }, access: "adjustable" },
+  SHOW_TABLE_PARAMETER,
+];
+
+type Row = { name: string; label: string; value: number };
+const rowsOf = (args: JsonObject): Row[] => (Array.isArray(args.rows) ? args.rows : []) as Row[];
+const axisOf = (frame: JsonObject): DataChartAxis => frame.axis as DataChartAxis;
+const shownOf = (args: JsonObject) => args.shown === undefined ? rowsOf(args).length : Math.max(0, Math.min(rowsOf(args).length, Number(args.shown)));
+
+/** What one icon stands for when the lesson does not say: the smallest that keeps the tallest column to 10 icons, else to 20, else 10. */
+export function pictureIconValue(high: number): number {
+  const places = (value: number) => Math.ceil(high / value - 1e-9);
+  return DATA_CHART_ICON_VALUES.find((value) => places(value) <= 10) ?? DATA_CHART_ICON_VALUES.find((value) => places(value) <= DATA_CHART_LIMITS.icons) ?? 10;
+}
+
+/** The room for counts up to `high` in icons of `iconValue`: whole icons, at least one. */
+const room = (high: number, iconValue: number): DataChartAxis => ({ min: 0, max: Math.max(iconValue, Math.ceil(high / iconValue - 1e-9) * iconValue), step: iconValue });
+
+function settle(args: JsonObject, previous: JsonObject | undefined, lesson?: JsonObject): { frame: JsonObject; records: SettleRecord[] } {
+  const high = Math.max(0, ...rowsOf(args).map((row) => row.value));
+  let frame: JsonObject, records: SettleRecord[] = [];
+  if (!previous) {
+    const iconValue = typeof args.icon_value === "number" ? args.icon_value : pictureIconValue(high);
+    frame = { axis: room(high, iconValue) as unknown as JsonObject };
+  } else {
+    const axis = axisOf(previous);
+    if (high <= axis.max + 1e-9) frame = previous;
+    else {
+      // The key stays: more icons of the same value, smaller where the column is past 20.
+      const widened = room(high, axis.step);
+      frame = { ...previous, axis: widened as unknown as JsonObject };
+      records = [{ field: "axis", from: { ...axis }, to: { ...widened }, reason: "a count the lesson set needs more icons; what one icon stands for stays" }];
+    }
+  }
+  const table = settleTableRoom(frame, previous, lesson);
+  return { frame: table.frame, records: [...records, ...table.records] };
+}
+
+function limits(args: JsonObject, frame: JsonObject, address: ParameterAddress) {
+  if (address.row) return { type: "integer" as const, min: 0, max: axisOf(frame).max };
+  if (address.parameter.name === "shown") return { type: "integer" as const, min: 0, max: rowsOf(args).length };
+  if (address.parameter.type === "boolean") return { type: "boolean" as const };
+  return undefined;
+}
+
+function derive(args: JsonObject, frame: JsonObject): JsonObject {
+  const rows = rowsOf(args);
+  const shown = shownOf(args);
+  const axis = axisOf(frame);
+  const chart: DataChartContent = {
+    ...(args.title !== undefined ? { title: args.title as string } : {}),
+    chart: "picture",
+    categories: rows.map((row) => ({ as: row.name, label: row.label, value: row.value })),
+    icon_value: axis.step as 1 | 2 | 5 | 10,
+    ...(args.value_label !== undefined ? { value_label: args.value_label as string } : {}),
+    ...(args.category_label !== undefined ? { category_label: args.category_label as string } : {}),
+    ...(args.unit !== undefined ? { unit: args.unit as string } : {}),
+    axis: { ...axis },
+    ...(args.shown !== undefined ? { shown: Number(args.shown) } : {}),
+  };
+  return {
+    chart: chart as unknown as JsonObject,
+    ...tableDerived(args, frame, { kind: "rows", count: rows.length }, () => ({
+      kind: "rows", headings: [tableHeading(args.category_label), tableHeading(args.value_label, args.unit)],
+      rows: rows.map((row, index): [string, string] => (index < shown ? [row.label, formatDataChartNumber(row.value)] : ["", ""])),
+    })),
+  };
+}
+
+function facts(args: JsonObject): ComponentFact[] {
+  const count = rowsOf(args).length, drawn = shownOf(args);
+  return [{ name: "drawn", value: drawn, text: String(drawn), meaning: `how many columns are drawn, the first ones in order, of ${count}` }];
+}
+
+export const PICTURE_GRAPH_COMPONENT: ComponentDefinition = {
+  id: PICTURE_GRAPH_COMPONENT_ID,
+  major: 1,
+  feature: PICTURE_GRAPH_COMPONENT_FEATURE,
+  plugin: { id: "shared", version: PICTURE_GRAPH_COMPONENT_PLUGIN_VERSION },
+  meaning: "a picture graph: a column of icons per category, one icon standing for 1, 2, 5 or 10; columns can be drawn one by one",
+  signature: SIGNATURE,
+  labels: { shown: "画出的列数", show_table: "显示表格", rows: "每列的数" },
+  valid(args) {
+    const rows = rowsOf(args);
+    if (args.shown !== undefined && Number(args.shown) > rows.length) return { reason: `shown is at most the number of rows (${rows.length})` };
+    if (args.icon_value !== undefined && !(DATA_CHART_ICON_VALUES as readonly number[]).includes(Number(args.icon_value))) return { reason: "icon_value is 1, 2, 5 or 10" };
+    // The one bound on a column (DATA_CHART_LIMITS.componentIcons), with the icon value the chart would use.
+    const high = Math.max(0, ...rows.map((row) => row.value));
+    const iconValue = typeof args.icon_value === "number" ? args.icon_value : pictureIconValue(high);
+    if (Math.ceil(high / iconValue - 1e-9) > DATA_CHART_LIMITS.componentIcons) {
+      return { reason: `a column holds at most ${DATA_CHART_LIMITS.componentIcons} icons: ${high} needs ${Math.ceil(high / iconValue)} icons of ${iconValue}` };
+    }
+    return true;
+  },
+  settle,
+  unset: (args, address) => address.parameter.name === "shown" ? rowsOf(args).length : undefined,
+  limits,
+  derive,
+  facts,
+};

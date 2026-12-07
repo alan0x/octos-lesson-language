@@ -41,8 +41,8 @@ const beat = (key: string, ...actions: unknown[]) => ({ key, say: "Look.", actio
 const reduce = (document: AuthoringLesson) => reduceCanonicalEvents(normalizeAuthoringLesson(document, host));
 const cardOf = (state: ReturnType<typeof reduce>, id = "l:node:chart") => state.nodes[id]!.content as unknown as ComponentCardState;
 
-test("the static list holds the two pilots; each signature exports as JSON", () => {
-  assert.deepEqual(FIRST_PARTY_COMPONENTS.map((definition) => `${definition.id}@${definition.major}`), ["shared/bar_chart@1", "math/number_line_solution@1"]);
+test("the static list holds the two pilots and the data-chart family; each signature exports as JSON", () => {
+  assert.deepEqual(FIRST_PARTY_COMPONENTS.map((definition) => `${definition.id}@${definition.major}`), ["shared/bar_chart@1", "math/number_line_solution@1", "shared/line_graph@1", "shared/picture_graph@1"]);
   const signature = componentSignature(BAR_CHART_COMPONENT);
   assert.equal(signature.component, "shared/bar_chart@1");
   assert.deepEqual(JSON.parse(JSON.stringify(signature)), signature);
