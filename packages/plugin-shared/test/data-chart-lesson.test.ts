@@ -162,6 +162,16 @@ test("a data chart requires the shared plugin's feature, not a core node feature
 
 test("a line graph requires the shared plugin 0.4.0; an older plugin's data chart refuses the lesson before playback", () => {
   const temps = { chart: "line", points: [{ as: "p1", label: "Mon", value: 14 }, { as: "p2", label: "Tue", value: 17 }], axis: { min: 10, max: 20, step: 2 } };
+  // The schema takes a line graph with every field it draws; its points are parts the lesson points at and binds.
+  const years = {
+    chart: "line", title: "Trees", value_label: "Trees", unit: "trees", category_label: "Year", show_values: true, shown: 1,
+    points: [{ as: "p1", label: "2000", value: 50, x: 2000 }, { as: "p2", label: "2010", value: 90, x: 2010 }], axis: { min: 40, max: 120, step: 10 },
+    bindings: [{ target: "p2.value", expression: "n" }],
+  };
+  const document = lesson(years, [beat("point", { do: "emphasize", target: "chart#p2", emphasis: "focus" })], [{ as: "n", initial: 90, min: 40, max: 120, label: "n" }]);
+  assertAuthoringSchema(document);
+  validateAuthoringLesson(document);
+  assert.throws(() => assertAuthoringSchema(lesson({ ...years, points: [{ as: "p1", label: "2000", value: 50, y: 1 }] })));
   const events = normalizeAuthoringLesson(lesson(temps), host);
   const requirements = deriveExecutionRequirements(events);
   assert.ok(requirements.requiredCapabilities.includes(DATA_CHART_FEATURE));

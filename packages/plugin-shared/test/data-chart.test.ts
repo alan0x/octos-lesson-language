@@ -515,6 +515,12 @@ test("names of points close together are thinned: the first and the last always,
   assert.equal(close.marks.length, 5, "every point keeps its mark on the bottom line");
 });
 
+test("a point with no number breaks the line: its neighbours are not joined across it", () => {
+  const plan = line({ ...temps, points: temps.points.map((point, index) => index === 2 ? { ...point, value: Number.NaN } : point) });
+  assert.deepEqual(plan.points.map((point) => point.id), ["p1", "p2", "p4", "p5"]);
+  assert.deepEqual(plan.segments.map((segment) => [segment.x1, segment.x2]), [[plan.points[0]!.cx, plan.points[1]!.cx], [plan.points[2]!.cx, plan.points[3]!.cx]]);
+});
+
 test("a bound point past an end of the axis waits at the edge with a mark; the chart keeps its size", () => {
   const bound = (value: number) => line({ ...temps, points: points(["Mon", 14], ["Tue", value]), bindings: [{ target: "p2.value", expression: "n1" }] });
   const start = bound(17);

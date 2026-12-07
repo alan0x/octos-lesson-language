@@ -226,7 +226,12 @@ function drawLineGraph(svg: SVGSVGElement, plan: LineGraphPlan, context: DataCha
   }
   svg.append(names);
   if (plan.segments.length) {
-    const d = plan.segments.map((segment, index) => `${index ? "" : `M${round(segment.x1)},${round(segment.y1)} `}L${round(segment.x2)},${round(segment.y2)}`).join(" ");
+    // A new piece starts where the line is broken (a point with no number).
+    const d = plan.segments.map((segment, index) => {
+      const before = plan.segments[index - 1];
+      const joined = before !== undefined && before.x2 === segment.x1 && before.y2 === segment.y1;
+      return `${joined ? "" : `M${round(segment.x1)},${round(segment.y1)} `}L${round(segment.x2)},${round(segment.y2)}`;
+    }).join(" ");
     svg.append(element("path", { d }, "data-chart-line-path"));
   }
   for (const point of plan.points) {

@@ -851,7 +851,10 @@ function planLineGraph(content: DataChartContent): LineGraphPlan {
     } : undefined;
     return [{ id: item.id, value: item.value, cx, cy, ...(overflow ? { overflow } : {}), ...(valueText ? { valueText } : {}) }];
   });
-  const segments = points.slice(1).map((point, index) => ({ x1: points[index]!.cx, y1: points[index]!.cy, x2: point.cx, y2: point.cy }));
+  // Neighbours are joined; a point with no number (a lesson number left undefined) breaks the line there, never bridged.
+  const indexOf = new Map(items.map((item, index) => [item.id, index]));
+  const segments = points.slice(1).flatMap((point, index) => indexOf.get(point.id)! - indexOf.get(points[index]!.id)! === 1
+    ? [{ x1: points[index]!.cx, y1: points[index]!.cy, x2: point.cx, y2: point.cy }] : []);
   const height = bottom + zone.height + (content.category_label ? 22 : 0) + 4;
   return {
     chart: "line", width: DATA_CHART_VIEW_WIDTH, height, shown,
