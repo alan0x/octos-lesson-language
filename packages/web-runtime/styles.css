@@ -168,6 +168,14 @@
 .data-chart-bar-rect { fill: #2a9386; }
 .data-chart-value { fill: #1d6f66; font-family: ui-sans-serif, system-ui, sans-serif; font-weight: 700; font-variant-numeric: tabular-nums; }
 .data-chart-icon, .data-chart-dot-mark { fill: #2a9386; stroke: #fffdf7; stroke-width: 1; }
+.data-chart-line-path { fill: none; stroke: #2a9386; stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+.data-chart-point-mark { fill: #2a9386; stroke: #fffdf7; stroke-width: 1.5; }
+/* A point's number stands on the card's colour where the line passes near it. */
+.data-chart-point .data-chart-value { paint-order: stroke; stroke: #fffdf7; stroke-width: 4px; stroke-linejoin: round; }
+.data-chart-point.emphasis-focus .data-chart-point-mark { fill: #e15d45; stroke: #8f3527; }
+.data-chart-point.emphasis-supporting .data-chart-point-mark { fill: #d79a29; }
+.data-chart-point.emphasis-warning .data-chart-point-mark { fill: #cc3447; }
+.data-chart-point.emphasis-resolved .data-chart-point-mark { fill: #2f8f80; opacity: .6; }
 .data-chart-overflow { fill: #8f3527; stroke: #fffdf7; stroke-width: 1.5; paint-order: stroke; stroke-linejoin: round; }
 .data-chart-key { fill: #374b47; font: 600 13px/1 ui-sans-serif, system-ui, sans-serif; }
 .data-chart-key-icon { fill: #2a9386; }

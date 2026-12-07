@@ -17,7 +17,7 @@ import {
   PLACE_VALUE_TIMES_TEN_PLUGIN_VERSION, placeValueTimesTenUsesDigitOneTimes,
 } from "../../plugin-math/src/place-value-times-ten.js";
 import { PLACE_VALUE_COMPARE_FEATURE, PLACE_VALUE_COMPARE_KIND, PLACE_VALUE_COMPARE_PLUGIN_VERSION } from "../../plugin-math/src/place-value-compare.js";
-import { DATA_CHART_FEATURE, DATA_CHART_KIND, DATA_CHART_PLUGIN_VERSION } from "../../plugin-shared/src/data-chart.js";
+import { DATA_CHART_FEATURE, DATA_CHART_KIND, DATA_CHART_LINE_FEATURE, DATA_CHART_LINE_PLUGIN_VERSION, DATA_CHART_PLUGIN_VERSION } from "../../plugin-shared/src/data-chart.js";
 import { BAR_CHART_COMPONENT_FEATURE, BAR_CHART_COMPONENT_ID, BAR_CHART_COMPONENT_PLUGIN_VERSION } from "../../plugin-shared/src/bar-chart-component.js";
 import {
   NUMBER_LINE_SOLUTION_COMPONENT_FEATURE, NUMBER_LINE_SOLUTION_COMPONENT_ID, NUMBER_LINE_SOLUTION_COMPONENT_PLUGIN_VERSION,
@@ -197,7 +197,7 @@ const looksLikeNumberLine = (content: Readonly<Record<string, unknown>>) =>
 export const SHARED_PLUGIN_INSTALLED = { id: "shared", version: "0.4.0" } as const;
 
 const looksLikeDataChart = (content: Readonly<Record<string, unknown>>) =>
-  (content.chart === "bar" || content.chart === "picture" || content.chart === "dot")
+  (content.chart === "bar" || content.chart === "picture" || content.chart === "dot" || content.chart === "line")
   && typeof content.axis === "object" && content.axis !== null;
 
 /** The features of the first-party components a plugin ships (each component's own, and its later parameters'). */
@@ -209,10 +209,14 @@ const sharedComponentFeatures = () => pluginComponentFeatures("shared");
 const SHARED_EXTENSION: ExecutionExtension = {
   plugin: { id: SHARED_PLUGIN_INSTALLED.id, version: SHARED_PLUGIN_INSTALLED.version },
   // Each component's feature, and one per parameter it gained later (decision 0032 §6).
-  features: { [DATA_CHART_FEATURE]: DATA_CHART_PLUGIN_VERSION, [BAR_CHART_COMPONENT_FEATURE]: BAR_CHART_COMPONENT_PLUGIN_VERSION, ...sharedComponentFeatures() },
+  features: { [DATA_CHART_FEATURE]: DATA_CHART_PLUGIN_VERSION, [DATA_CHART_LINE_FEATURE]: DATA_CHART_LINE_PLUGIN_VERSION, [BAR_CHART_COMPONENT_FEATURE]: BAR_CHART_COMPONENT_PLUGIN_VERSION, ...sharedComponentFeatures() },
   detect(content, kind, use) {
     // A chart built up by revisions: one of a card created elsewhere is known by its own fields.
-    if (kind === DATA_CHART_KIND || (kind === undefined && looksLikeDataChart(content))) use(DATA_CHART_FEATURE);
+    if (kind === DATA_CHART_KIND || (kind === undefined && looksLikeDataChart(content))) {
+      use(DATA_CHART_FEATURE);
+      // A line graph (Phase 2B-1): a data chart of an older plugin refuses it.
+      if (content.chart === "line") use(DATA_CHART_LINE_FEATURE);
+    }
     if (calls(content, kind, BAR_CHART_COMPONENT_ID)) use(BAR_CHART_COMPONENT_FEATURE);
   },
 };

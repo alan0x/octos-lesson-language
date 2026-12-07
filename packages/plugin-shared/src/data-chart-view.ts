@@ -1,5 +1,5 @@
 /**
- * Draws a `data_chart` card (decision 0031) as SVG from its plan (data-chart.ts). Values come from the
+ * Draws a `data_chart` card (decision 0031; a line graph, Phase 2B-1) as SVG from its plan (data-chart.ts). Values come from the
  * content as the board state holds it, with bindings already applied; a changed value redraws the card,
  * and the plan keeps its geometry, so only the bar, icon or dot that changed moves.
  *
@@ -8,7 +8,7 @@
  * the board's language.
  */
 import {
-  DATA_CHART_STATISTICS_OF_WORDS, planDataChart, type BarChartPlan, type DotPlotPlan, type PictureGraphPlan, type PlannedCategoryLabel, type PlannedOverflow, type PlannedStat,
+  DATA_CHART_STATISTICS_OF_WORDS, planDataChart, type BarChartPlan, type DotPlotPlan, type LineGraphPlan, type PictureGraphPlan, type PlannedCategoryLabel, type PlannedOverflow, type PlannedStat,
   type PlannedText,
 } from "./data-chart.js";
 import { tickLabel } from "../../plugin-math/src/number-line-view.js";
@@ -203,6 +203,49 @@ function drawDotPlot(svg: SVGSVGElement, plan: DotPlotPlan, context: DataChartVi
   title(svg, plan.valueTitle, "middle");
 }
 
+/**
+ * A line graph (Phase 2B-1): the value axis and its grid as a bar chart's, every point's name and a small mark along
+ * the bottom, and the points drawn joined by straight pieces. Each point is a group marked with its `data-id`.
+ */
+function drawLineGraph(svg: SVGSVGElement, plan: LineGraphPlan, context: DataChartViewContext): void {
+  const { x0, x1, top, bottom } = plan.plot;
+  for (const tick of plan.ticks) {
+    svg.append(element("line", { x1: x0, x2: x1, y1: tick.y, y2: tick.y }, "data-chart-grid"));
+    if (tick.label !== undefined) words(svg, tick.label, x0 - 6, tick.y + 4, "data-chart-tick-label", "end");
+  }
+  svg.append(element("line", { x1: x0, x2: x0, y1: top, y2: bottom }, "data-chart-axis"));
+  svg.append(element("line", { x1: x0, x2: x1, y1: bottom, y2: bottom }, "data-chart-axis"));
+  for (const mark of plan.marks) svg.append(element("line", { x1: mark.x, x2: mark.x, y1: bottom, y2: bottom + 5 }, "data-chart-tick"));
+  const names = element("g", {}, "data-chart-line-labels");
+  for (const name of plan.labels) {
+    if (!name.shown) continue;
+    const group = element("g", {}, "data-chart-line-label");
+    group.dataset.id = name.id;
+    categoryLabel(group, name.label);
+    names.append(group);
+  }
+  svg.append(names);
+  if (plan.segments.length) {
+    const d = plan.segments.map((segment, index) => `${index ? "" : `M${round(segment.x1)},${round(segment.y1)} `}L${round(segment.x2)},${round(segment.y2)}`).join(" ");
+    svg.append(element("path", { d }, "data-chart-line-path"));
+  }
+  for (const point of plan.points) {
+    const group = element("g", {}, "data-chart-point");
+    group.dataset.id = point.id;
+    group.dataset.value = String(point.value);
+    group.append(element("circle", { cx: point.cx, cy: point.cy, r: 5 }, "data-chart-point-mark"));
+    overflowMark(group, point.overflow, "vertical");
+    if (point.valueText) {
+      const value = words(group, point.valueText.text, point.valueText.x, point.valueText.y, "data-chart-value");
+      value.setAttribute("font-size", String(round(point.valueText.fontSize)));
+    }
+    context.applyEmphasis(group, point.id);
+    svg.append(group);
+  }
+  title(svg, plan.valueTitle, "start");
+  title(svg, plan.categoryTitle, "middle");
+}
+
 /** The SVG for a data chart, with its categories and values marked for emphasis. */
 export function renderDataChart(parent: HTMLElement, raw: Record<string, unknown>, context: DataChartViewContext): void {
   const plan = planDataChart(raw, context.statisticsOf === undefined ? {} : { statisticsOf: context.statisticsOf });
@@ -210,6 +253,7 @@ export function renderDataChart(parent: HTMLElement, raw: Record<string, unknown
   const svg = element("svg", { viewBox: `0 0 ${plan.width} ${round(plan.height)}`, role: "img" }, "data-chart-preview", `data-chart-${plan.chart}`);
   if (plan.chart === "bar") drawBarChart(svg, plan, context, localize);
   else if (plan.chart === "picture") drawPictureGraph(svg, plan, context, localize);
+  else if (plan.chart === "line") drawLineGraph(svg, plan, context);
   else drawDotPlot(svg, plan, context, localize);
   parent.append(svg);
 }

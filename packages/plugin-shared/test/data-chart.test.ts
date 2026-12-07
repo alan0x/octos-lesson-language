@@ -2,9 +2,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  DATA_CHART_BINDINGS, DATA_CHART_FEATURE, DATA_CHART_KIND, DATA_CHART_LIMITS, DATA_CHART_VIEW_WIDTH,
+  DATA_CHART_BINDINGS, DATA_CHART_FEATURE, DATA_CHART_KIND, DATA_CHART_LIMITS, DATA_CHART_LINE_FEATURE, DATA_CHART_VIEW_WIDTH,
   dataChartStats, dataChartTextWidth, fitCategoryLabels, formatDataChartNumber, pictureIcons, planDataChart, planDotPlotTicks, stackDots,
-  validateDataChartContent, type BarChartPlan, type DotPlotPlan, type PictureGraphPlan,
+  thinLineLabels, validateDataChartContent, type BarChartPlan, type DotPlotPlan, type LineGraphPlan, type PictureGraphPlan,
 } from "../src/data-chart.js";
 import type { TickLabel } from "../../plugin-math/src/number-line.js";
 
@@ -14,6 +14,7 @@ const invalid = (content: unknown, pattern: RegExp) => assert.throws(() => valid
 const bar = (content: Record<string, unknown>) => planDataChart(content) as BarChartPlan;
 const picture = (content: Record<string, unknown>) => planDataChart(content) as PictureGraphPlan;
 const dot = (content: Record<string, unknown>) => planDataChart(content) as DotPlotPlan;
+const line = (content: Record<string, unknown>) => planDataChart(content) as LineGraphPlan;
 const show = (label?: TickLabel) => !label ? "" : label.kind === "text" ? label.text
   : `${label.negative ? "-" : ""}${label.whole !== undefined ? `${label.whole} ` : ""}${label.numerator}/${label.denominator}`;
 
@@ -33,7 +34,8 @@ const outlier = { chart: "dot", values: values(2, 3, 3, 4, 4, 5, 21), axis: { mi
 test("the kind, its feature and what a lesson number may drive", () => {
   assert.equal(DATA_CHART_KIND, "data_chart");
   assert.equal(DATA_CHART_FEATURE, "plugin:shared/data-chart@1");
-  assert.deepEqual(DATA_CHART_BINDINGS, { categories: ["value"], values: ["value"] });
+  assert.deepEqual(DATA_CHART_BINDINGS, { categories: ["value"], values: ["value"], points: ["value"] });
+  assert.equal(DATA_CHART_LINE_FEATURE, "plugin:shared/data-chart-line@1");
 });
 
 test("the three charts are accepted", () => {
@@ -52,7 +54,7 @@ test("the three charts are accepted", () => {
 
 test("a field the chart does not draw is refused, by name", () => {
   invalid({ ...fruit, colour: "red" }, /\/content\/colour: Unknown data chart field 'colour'/);
-  invalid({ ...fruit, chart: "pie" }, /\/content\/chart: The chart is bar, picture or dot/);
+  invalid({ ...fruit, chart: "pie" }, /\/content\/chart: The chart is bar, picture, dot or line/);
   invalid({ ...fruit, values: values(1) }, /\/content\/values: A bar chart has no 'values'/);
   invalid({ ...fruit, icon_value: 2 }, /A bar chart has no 'icon_value'/);
   invalid({ ...fruit, chart: "picture", show_mean: true }, /A picture graph has no 'show_mean'/);
@@ -432,4 +434,96 @@ test("a bound dot: the axis and the dots keep their size wherever it goes", () =
   });
   assert.deepEqual(canonical.dots.map((each) => each.id), ["l:node:chart:fragment:v1", "l:node:chart:fragment:v2"]);
   assert.deepEqual(canonical.dots.map((each) => each.level), [0, 1]);
+});
+
+// A line graph (Phase 2B-1): named points along the bottom, joined in order.
+const points = (...rows: Array<[string, number, number?]>) => rows.map(([label, value, x], index) => ({ as: `p${index + 1}`, label, value, ...(x !== undefined ? { x } : {}) }));
+const temps = { chart: "line", points: points(["Mon", 14], ["Tue", 17], ["Wed", 16], ["Thu", 21], ["Fri", 19]), axis: { min: 10, max: 24, step: 2 }, value_label: "Temperature", unit: "°C", category_label: "Day" };
+const years = (...xs: number[]) => ({ chart: "line", points: points(...xs.map((x, index): [string, number, number] => [String(x), 100 + index * 10, x])), axis: { min: 90, max: 200, step: 10 } });
+
+test("a line graph: its points, their names and numbers; x on every point or none, increasing", () => {
+  valid(temps);
+  valid({ ...temps, show_values: true, shown: 2 });
+  valid(years(2000, 2005, 2010, 2020));
+  invalid({ ...temps, points: [] }, /1 to 16 points/);
+  invalid({ ...temps, points: points(...Array.from({ length: 17 }, (_, index): [string, number] => [`d${index}`, 12])) }, /1 to 16 points/);
+  invalid({ ...temps, show_mean: true }, /show_mean/);
+  invalid({ ...temps, points: [{ as: "p1", label: "", value: 12 }] }, /point's name is text/);
+  invalid({ ...temps, points: [{ as: "p1", label: "Mon", value: 12, y: 3 }] }, /y/);
+  invalid({ ...temps, points: [{ as: "p1", label: "Mon", value: 12, x: "soon" }] }, /\/points\/0\/x/);
+  // Some points with x and some without: no number is invented for the others.
+  invalid({ ...temps, points: points(["Mon", 14, 1], ["Tue", 17], ["Wed", 16, 3]) }, /\/points\/1\/x: Every point has an x, or none does/);
+  // Equal or decreasing x: the points are never re-ordered.
+  invalid(years(2000, 2005, 2005), /\/points\/2\/x: The points' x values increase left to right: point 3's is not more than point 2's/);
+  invalid(years(2000, 2010, 2005), /\/points\/2\/x: The points' x values increase/);
+  invalid({ ...temps, points: points(["Mon", 30]) }, /A written value lies on the axis \(10 to 24\)/);
+  invalid({ ...temps, axis: { min: 0, max: 100, step: 1 } }, /more than 20 steps/);
+});
+
+test("a line graph's axis need not start at 0; its points join in order", () => {
+  const plan = line(temps);
+  assert.equal(plan.spacing, "even");
+  assert.deepEqual(plan.ticks.map((tick) => tick.value), [10, 12, 14, 16, 18, 20, 22, 24]);
+  assert.equal(plan.ticks[0]!.y, plan.plot.bottom);
+  assert.equal(plan.ticks.at(-1)!.y, plan.plot.top);
+  // Evenly: one slot per point, the point in its middle.
+  const slot = (plan.plot.x1 - plan.plot.x0) / 5;
+  plan.points.forEach((point, index) => assert.ok(Math.abs(point.cx - (plan.plot.x0 + slot * (index + 0.5))) < 1e-9));
+  assert.deepEqual(plan.points.map((point) => point.cy), [14, 17, 16, 21, 19].map((value) => plan.plot.bottom - (value - 10) / 14 * (plan.plot.bottom - plan.plot.top)));
+  assert.equal(plan.segments.length, 4);
+  plan.segments.forEach((segment, index) => assert.deepEqual(segment, { x1: plan.points[index]!.cx, y1: plan.points[index]!.cy, x2: plan.points[index + 1]!.cx, y2: plan.points[index + 1]!.cy }));
+  assert.ok(plan.labels.every((label) => label.shown), "evenly spaced names are all written");
+  assert.equal(plan.valueTitle!.text, "Temperature (°C)");
+  assert.equal(plan.categoryTitle!.text, "Day");
+  assert.ok(plan.points.every((point) => !point.valueText));
+  const values = line({ ...temps, show_values: true });
+  assert.deepEqual(values.points.map((point) => point.valueText!.text), ["14", "17", "16", "21", "19"]);
+  // Away from the lines: under a point lower than its neighbours (Mon, Wed, and Fri after Thu), above the others.
+  assert.deepEqual(values.points.map((point) => point.valueText!.y > point.cy), [true, false, true, false, true]);
+  assert.deepEqual(line({ ...temps, show_values: true, shown: 3 }).points.map((point) => point.valueText!.y), values.points.slice(0, 3).map((point) => point.valueText!.y), "the place does not depend on shown");
+});
+
+test("a line graph's shown draws and joins the first N; the frame, the marks and the names do not move", () => {
+  const all = line(temps);
+  for (const shown of [0, 1, 2, 5]) {
+    const plan = line({ ...temps, shown });
+    assert.equal(plan.points.length, shown);
+    assert.equal(plan.segments.length, Math.max(0, shown - 1));
+    assert.deepEqual([plan.height, plan.plot, plan.ticks, plan.marks, plan.labels], [all.height, all.plot, all.ticks, all.marks, all.labels], `shown ${shown}`);
+    assert.deepEqual(plan.points, all.points.slice(0, shown));
+  }
+});
+
+test("points spaced by x: in proportion between the first and the last; evenly spaced x lands where even spacing does", () => {
+  const even = line(temps);
+  const byX = line({ ...temps, points: temps.points.map((point, index) => ({ ...point, x: 10 + index * 5 })) });
+  assert.equal(byX.spacing, "by_x");
+  byX.points.forEach((point, index) => assert.ok(Math.abs(point.cx - even.points[index]!.cx) < 1e-9));
+  const gaps = line(years(2000, 2001, 2010, 2020));
+  const [a, b, c, d] = gaps.points.map((point) => point.cx) as [number, number, number, number];
+  assert.ok(Math.abs((b - a) / (d - a) - 1 / 20) < 1e-9);
+  assert.ok(Math.abs((c - a) / (d - a) - 10 / 20) < 1e-9);
+  assert.deepEqual(gaps.marks.map((mark) => mark.x), [a, b, c, d]);
+});
+
+test("names of points close together are thinned: the first and the last always, then each that meets none kept", () => {
+  assert.deepEqual(thinLineLabels([0, 10, 50, 100], [30, 30, 30, 30]), [true, false, true, true]);
+  assert.deepEqual(thinLineLabels([0, 95, 100], [30, 30, 30]), [true, false, true]);
+  assert.deepEqual(thinLineLabels([50], [30]), [true]);
+  const close = line(years(2000, 2001, 2002, 2010, 2020));
+  assert.deepEqual(close.labels.map((label) => label.shown), [true, false, false, true, true]);
+  assert.equal(close.marks.length, 5, "every point keeps its mark on the bottom line");
+});
+
+test("a bound point past an end of the axis waits at the edge with a mark; the chart keeps its size", () => {
+  const bound = (value: number) => line({ ...temps, points: points(["Mon", 14], ["Tue", value]), bindings: [{ target: "p2.value", expression: "n1" }] });
+  const start = bound(17);
+  for (const value of [17, 30, 2]) {
+    const plan = bound(value);
+    assert.deepEqual([plan.height, plan.ticks, plan.marks], [start.height, start.ticks, start.marks]);
+  }
+  assert.equal(bound(30).points[1]!.cy, start.plot.top);
+  assert.equal(bound(30).points[1]!.overflow!.side, "above");
+  assert.equal(bound(2).points[1]!.cy, start.plot.bottom);
+  assert.equal(bound(2).points[1]!.overflow!.side, "below");
 });

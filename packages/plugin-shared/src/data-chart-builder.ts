@@ -92,6 +92,27 @@ export function planBarAxis(low: number, high: number): DataChartAxis {
 }
 
 /**
+ * A line graph's value axis (Phase 2B-1). A line need not start at 0, as a bar must: from 0 when the data sits near 0
+ * (within its own spread), else round numbers around the data, with room for a point at each end (the scatter plot's
+ * axis, `planChartAxis`), in at most 20 steps.
+ */
+export function planLineAxis(low: number, high: number): DataChartAxis {
+  if (!(high > low)) { low -= 1; high += 1; }
+  let step = niceStep((high - low) / 6);
+  const range = () => {
+    let min = Math.floor(low / step) * step, max = Math.ceil(high / step) * step;
+    if (low - min < step * 0.1) min -= step;
+    if (max - high < step * 0.1) max += step;
+    if (low >= 0 && low <= high - low) min = 0;
+    if (high <= 0 && -high <= high - low) max = 0;
+    return { min, max };
+  };
+  while ((range().max - range().min) / step > DATA_CHART_LIMITS.steps) step = niceStep(step * 1.5);
+  const { min, max } = range();
+  return { min: tidy(min), max: tidy(max), step };
+}
+
+/**
  * A dot plot's line. Every value sits on one of its smallest ticks, so equal values stack in one column and different
  * values never share one (review of #147): the ticks are the data's own resolution, a whole step cut into the parts
  * it is measured in (quarters for 2 1/4), tenths to thousandths for decimals, or a round whole step that every value is
