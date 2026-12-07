@@ -68,10 +68,11 @@ test("the Jev component question is the 2026-11-28 probe's question plus the fig
   // (right_triangle_leg, point_mirror_in_axis; owner, 2026-12-04): 6090 characters (sha256 bc10e666…594a). This one
   // adds the route B bar chart's line (decision 0032 amendment 3; owner, 2026-12-06): 6288 characters (sha256
   // 32c0d251…98b0). This one adds the data-chart family's four lines after it (Phase 2B-1: dot_plot, line_graph,
-  // scatter_plot, picture_graph), to be measured the same way before hosts take it.
+  // scatter_plot, picture_graph), to be measured the same way before hosts take it; picture_graph's key is described
+  // without a list (any whole number from 1 to 100, decision 0034 修订 1).
   const json = JSON.stringify(question);
-  assert.equal(json.length, 7093);
-  assert.equal(createHash("sha256").update(json).digest("hex"), "3b1d2c2eab9993ac57d4e633151a7aae6ec96912bb8803cae0fbf87a82c7def7");
+  assert.equal(json.length, 7105);
+  assert.equal(createHash("sha256").update(json).digest("hex"), "484756f4aed0c31a8a93b84d85151e9aaf44bfdb106db8b6c766d405a01c6686");
 });
 
 test("the component question is the same for every lesson language: the lines stay English", () => {

@@ -112,14 +112,14 @@ function facts(args: JsonObject): ComponentFact[] {
   const shownStats = dataChartStats(values.slice(0, drawn));
   const list: ComponentFact[] = [
     { name: "drawn", value: drawn, text: String(drawn), meaning: `how many bars are drawn, the first ones in order, of ${values.length}` },
-    fact("mean", shownStats?.mean, `the mean of the ${drawn} bars drawn, as the chart writes it`, "no mean: no bar is drawn"),
-    fact("median", shownStats?.median, `the median of the ${drawn} bars drawn, as the chart writes it`, "no median: no bar is drawn"),
+    fact("mean", shownStats?.mean, `the mean of the ${drawn} bars drawn, as the chart computes it and writes it when show_mean is on`, "no mean: no bar is drawn"),
+    fact("median", shownStats?.median, `the median of the ${drawn} bars drawn, as the chart computes it and writes it when show_median is on`, "no median: no bar is drawn"),
   ];
   if (drawn < values.length) {
     const all = dataChartStats(values)!;
     list.push(
-      fact("mean_all", all.mean, `the mean of all ${values.length} bars, which the chart writes once every bar is drawn`, ""),
-      fact("median_all", all.median, `the median of all ${values.length} bars, which the chart writes once every bar is drawn`, ""),
+      fact("mean_all", all.mean, `the mean of all ${values.length} bars, as the chart computes it and writes it once every bar is drawn and show_mean is on`, ""),
+      fact("median_all", all.median, `the median of all ${values.length} bars, as the chart computes it and writes it once every bar is drawn and show_median is on`, ""),
     );
   }
   return list;

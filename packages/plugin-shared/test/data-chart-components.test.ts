@@ -409,6 +409,14 @@ test("dot plot: its facts are what the chart writes; the table writes the values
   const all = planDataChart(chartOf(applyLearnerSet(DOT_PLOT_COMPONENT, card, "shown", 6, failing))) as DotPlotPlan;
   assert.equal(facts.mean_all!.text, all.mean!.text);
   assert.equal(facts.median_all!.text, all.median!.text);
+  // The marks off: the facts are the same numbers and texts, and their meanings say when the chart writes them.
+  const off = Object.fromEntries(componentCardFacts(call("shared/dot_plot@1", { value_label: "Length", unit: "in", values: valueRows(valueSets.quarters!), shown: 4 })).map((fact) => [fact.name, fact]));
+  assert.deepEqual(off, facts);
+  assert.match(facts.mean!.meaning, /^the mean of the 4 values drawn, as the chart computes it and writes it when show_mean is on$/);
+  assert.match(facts.median_all!.meaning, /once every value is drawn and show_median is on$/);
+  const bar = Object.fromEntries(componentCardFacts(call("shared/bar_chart@1", { value_label: "v", rows: rowsFrom([4, 6, 2]), shown: 2 })).map((fact) => [fact.name, fact.meaning]));
+  assert.equal(bar.median, "the median of the 2 bars drawn, as the chart computes it and writes it when show_median is on");
+  assert.equal(bar.mean_all, "the mean of all 3 bars, as the chart computes it and writes it once every bar is drawn and show_mean is on");
   assert.deepEqual(card.derived.table, { kind: "grid", heading: "Length (in)", values: ["2 1/4", "2 1/2", "2 1/2", "3", "", ""] });
   assert.equal(dotPlotValueText(-1.25, { min: -2, max: 0, step: 1, parts: 4 }), "−1 1/4");
   assert.equal(dotPlotValueText(0.125, { min: 0, max: 1, step: 0.001, label_style: "decimal" }), "0.125");
