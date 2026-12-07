@@ -210,6 +210,25 @@ export function plotChartContent(input: PlotChartInput): Record<string, unknown>
   };
 }
 
+/**
+ * The least-squares line through points with plain numbers (a component's picture, Phase 2B-1), or why there is none:
+ * fewer than two points, or every point at the same x.
+ */
+export function fitLine(points: ReadonlyArray<{ x: number; y: number }>): { slope: number; height: number } | "few_points" | "same_x" {
+  if (points.length < 2) return "few_points";
+  const n = points.length;
+  const mx = points.reduce((total, point) => total + point.x, 0) / n, my = points.reduce((total, point) => total + point.y, 0) / n;
+  const sxx = points.reduce((total, point) => total + (point.x - mx) ** 2, 0);
+  if (!(sxx > 1e-12 * Math.max(1, mx * mx))) return "same_x";
+  const slope = points.reduce((total, point) => total + (point.x - mx) * (point.y - my), 0) / sxx;
+  return { slope: tidy(slope), height: tidy(my - slope * mx) };
+}
+
+/** y = slope * x + height as a plot curve's expression. */
+export function lineExpression(slope: number, height: number): string {
+  return lineAt({ slope: text(slope), height: text(height) }, "x");
+}
+
 /** y = a x + b as the legend writes it, each number to two decimals at most (also a line's computed fact). */
 export function lineEquation(slope: number, height: number): string {
   const round = (value: number) => { const rounded = Math.round(Number(`${Number(value.toPrecision(12))}e2`)) / 100; return Object.is(rounded, -0) ? 0 : rounded; };

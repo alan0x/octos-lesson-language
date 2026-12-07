@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { callComponent, normalizeAuthoringLesson, reduceCanonicalEvents, type AuthoringLesson, type ComponentCardState, type ComponentDefinition, type JsonObject, type SemanticBoardState } from "../../core/src/index.js";
 import { BAR_CHART_COMPONENT } from "../../plugin-shared/src/bar-chart-component.js";
 import type { PlaybackCheckpoint } from "../../player-core/src/index.js";
-import { COMPONENT_ROWS_SECTION_LABEL, componentControlModels, formatSolutionForm, presentComponentCards, presentComponentNode } from "../src/component-cards.js";
+import { COMPONENT_PLOT_WORDS, COMPONENT_ROWS_SECTION_LABEL, componentControlModels, componentPlotContent, formatSolutionForm, presentComponentCards, presentComponentNode, scatterPlotLines } from "../src/component-cards.js";
 import { BrowserLessonSession, type PlaybackStore } from "../src/runtime.js";
 import { parseStudentOperationLog, type StudentOperationLog } from "../src/student-operations.js";
 import type { StudentTaskProgressLog } from "../src/student-tasks.js";
@@ -436,4 +436,28 @@ test("controls of a component that is not the bar chart: shown from the body's r
   // A component with no presenter is left as the call.
   const node = valuesBoard({ values: [{ value: 1 }] }).nodes["n:card"]!;
   assert.equal(presentComponentNode(node, words), node);
+});
+
+test("a scatter plot's two lines keep their places and styles, drawn or not, with the board's words", () => {
+  const words = { noSolution: "No solution", bestFit: "line of best fit", ownLine: "line fitted by eye", noFitSameX: "No line of best fit: every point has the same x", noFitFewPoints: "No line of best fit: fewer than two points" };
+  const picture = { title: "Hours and scores", axes: { x: { min: 0, max: 6, label: "hours" }, y: { min: 0, max: 8, label: "score" } }, points: [{ id: "p1", x: 1, y: 2 }, { id: "p2", x: 2, y: 3 }] };
+  const both = componentPlotContent(picture, scatterPlotLines({ slope: 0.9, height: 1.3 }, { slope: 1, height: 0.5 }, words)) as Record<string, any>;
+  assert.deepEqual(both.curves.map((curve: Record<string, unknown>) => [curve.id, curve.plotSeries, curve.label]), [
+    ["best-fit", 0, "line of best fit（y = 0.9x + 1.3）"], ["own-line", 1, "line fitted by eye（y = x + 0.5）"],
+  ]);
+  assert.deepEqual(both.legend_rows.map((row: Record<string, unknown>) => [row.id, row.series, row.drawn]), [["best-fit", 0, true], ["own-line", 1, true]]);
+  // The own line alone keeps its own style (series 1), not the first place's.
+  const own = componentPlotContent(picture, scatterPlotLines("off", { slope: 1, height: 0.5 }, words)) as Record<string, any>;
+  assert.deepEqual(own.curves.map((curve: Record<string, unknown>) => [curve.id, curve.plotSeries]), [["own-line", 1]]);
+  assert.deepEqual(own.legend_rows.map((row: Record<string, unknown>) => [row.id, row.drawn, row.text]), [["best-fit", false, ""], ["own-line", true, "line fitted by eye（y = x + 0.5）"]]);
+  // No line of best fit: the reason in its row.
+  const same = componentPlotContent(picture, scatterPlotLines("same_x", "off", words)) as Record<string, any>;
+  assert.deepEqual(same.curves, []);
+  assert.deepEqual(same.legend_rows.map((row: Record<string, unknown>) => [row.id, row.drawn, row.text]), [["best-fit", false, words.noFitSameX], ["own-line", false, ""]]);
+  assert.equal((componentPlotContent(picture, scatterPlotLines("few_points", "off", words)) as Record<string, any>).legend_rows[0].text, words.noFitFewPoints);
+  // A host that passes only the words it had gets the source texts, which the runtime localizes.
+  assert.equal(scatterPlotLines("same_x", "off", { noSolution: "无解" })[0]!.missing, COMPONENT_PLOT_WORDS.noFitSameX);
+  // The picture is copied, not shared.
+  assert.notEqual(both.points, picture.points);
+  assert.deepEqual(both.axes, picture.axes);
 });

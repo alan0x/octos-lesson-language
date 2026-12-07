@@ -44,6 +44,9 @@ const EN: Readonly<Record<string, string>> = {
   // Component cards (decision 0032): a bar chart's statistics of the first bars, an empty solution set, and the
   // learner's controls.
   "前 {count} 根": "of {count} shown", "无解": "No solution",
+  "最佳拟合线": "line of best fit", "目测拟合线": "line fitted by eye",
+  "没有最佳拟合线：所有点的 x 都相同": "No line of best fit: every point has the same x",
+  "没有最佳拟合线：少于两个点": "No line of best fit: fewer than two points",
   "画出的条数": "Bars shown", "显示数值": "Show values", "平均数": "Mean", "中位数": "Median", "每根条的数": "Bar values",
   "解集形式": "Form", "或": "or", "边界 a": "Bound a", "边界 b": "Bound b",
   // A component's rows with no label of their own are named by their place; a section with no name of its own.

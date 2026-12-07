@@ -1,5 +1,5 @@
 import { bindUi, ui, setBoardUiLocale, disposeBoardUiLocale } from "./ui-localization.js";
-import { presentComponentCards } from "./component-cards.js";
+import { COMPONENT_PLOT_WORDS, presentComponentCards } from "./component-cards.js";
 import { COMPONENT_KIND } from "../../core/src/components.js";
 import { regularPolygonGeometry } from "../../core/src/regular-polygon.js";
 import { disposePlotExplorer, renderPlotExplorer, updatePlotExplorer } from "./plot-explorer.js";
@@ -2704,7 +2704,10 @@ export class InfiniteBoardView {
     // Hidden and replaced cards leave the board the learner sees; a component card is drawn as its picture's kind
     // (decision 0032).
     const board = semanticBoard
-      ? presentComponentCards(visibleBoard(semanticBoard), { noSolution: ui(this.viewport, "无解") })
+      ? presentComponentCards(visibleBoard(semanticBoard), {
+        noSolution: ui(this.viewport, "无解"),
+        ...Object.fromEntries(Object.entries(COMPONENT_PLOT_WORDS).map(([key, source]) => [key, ui(this.viewport, source)])),
+      })
       : semanticBoard;
     const teachingCameraChanged = this.cameraAuthority.observeRender(
       board?.board_id,

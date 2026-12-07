@@ -7,6 +7,7 @@ import {
   COMPONENT_KIND, adjustableAddresses, componentDefinition, componentParameterValue,
   type ComponentCardState, type ComponentDefinition, type ParameterAddress, type SemanticBoardState,
 } from "../../core/src/index.js";
+import { lineEquation, lineExpression } from "../../plugin-shared/src/data-chart-plot.js";
 import { studentInputMethod, type StudentInputMethod } from "./student-operations.js";
 
 type BoardNode = SemanticBoardState["nodes"][string];
@@ -15,6 +16,80 @@ type BoardNode = SemanticBoardState["nodes"][string];
 export interface ComponentCardWords {
   /** An empty solution set. */
   noSolution: string;
+  /** A scatter plot's line of best fit, in its legend (default: the source text, 「最佳拟合线」). */
+  bestFit?: string;
+  /** A scatter plot's line fitted by eye, in its legend (default 「目测拟合线」). */
+  ownLine?: string;
+  /** Why a scatter plot has no line of best fit: every point has the same x (default 「没有最佳拟合线：所有点的 x 都相同」). */
+  noFitSameX?: string;
+  /** Why a scatter plot has no line of best fit: fewer than two points (default 「没有最佳拟合线：少于两个点」). */
+  noFitFewPoints?: string;
+}
+
+/** The source texts of a component plot's words; the runtime localizes them (`ui`). */
+export const COMPONENT_PLOT_WORDS = {
+  bestFit: "最佳拟合线",
+  ownLine: "目测拟合线",
+  noFitSameX: "没有最佳拟合线：所有点的 x 都相同",
+  noFitFewPoints: "没有最佳拟合线：少于两个点",
+} as const;
+
+/**
+ * One line across a component's plot (Phase 2B-1): a place of its own in the legend and a style of its own, whether
+ * or not it is drawn now, so a line that appears, goes or changes never moves the others or resizes the card.
+ */
+export interface ComponentPlotLine {
+  /** The line's place, fixed by the component ("best-fit", "own-line"); also the curve's id while it is drawn. */
+  id: string;
+  /** Its colour and stroke (`plot-series-N`), fixed by the component, never by which lines are drawn. */
+  series: number;
+  /** Its name in the legend, in the board's language. */
+  name: string;
+  /** The line, y = slope * x + height, when it is drawn. */
+  line?: { slope: number; height: number };
+  /** Why it is not drawn, in the board's language; none: its legend row is kept empty (the line is off). */
+  missing?: string;
+}
+
+/** What a component plot draws besides its lines: its frame (axes that stay put while values change) and points. */
+export interface ComponentPlotPicture {
+  title?: string;
+  axes: Record<string, unknown>;
+  points: ReadonlyArray<Record<string, unknown>>;
+}
+
+/**
+ * A component's plot as `plot` content: each line drawn as a curve with its own style (`plotSeries`), and one legend
+ * row per line (`legend_rows`) whether it is drawn or not. The player reads both only on a component card's plot
+ * (`node.component`); a lesson's plot card cannot write them.
+ */
+export function componentPlotContent(picture: ComponentPlotPicture, lines: readonly ComponentPlotLine[]): Record<string, unknown> {
+  const drawn = lines.filter((each) => each.line);
+  const label = (each: ComponentPlotLine) => `${each.name}（${lineEquation(each.line!.slope, each.line!.height)}）`;
+  return {
+    ...(picture.title !== undefined ? { title: picture.title } : {}),
+    axes: structuredClone(picture.axes),
+    points: structuredClone(picture.points as Array<Record<string, unknown>>),
+    curves: drawn.map((each) => ({ id: each.id, expression: lineExpression(each.line!.slope, each.line!.height), label: label(each), plotSeries: each.series })),
+    legend_rows: lines.map((each) => ({ id: each.id, series: each.series, drawn: each.line !== undefined, text: each.line ? label(each) : each.missing ?? "" })),
+  };
+}
+
+/** A scatter plot's line of best fit: the line, why there is none, or off. */
+export type ScatterFit = { slope: number; height: number } | "few_points" | "same_x" | "off";
+
+/**
+ * A scatter plot's two lines in their fixed places and styles: the line of best fit first (series 0), the line fitted
+ * by eye second (series 1), each named with the board's words. Either may be off; its row stays.
+ */
+export function scatterPlotLines(fit: ScatterFit, own: { slope: number; height: number } | "off", words: ComponentCardWords): ComponentPlotLine[] {
+  const bestFit: ComponentPlotLine = { id: "best-fit", series: 0, name: words.bestFit ?? COMPONENT_PLOT_WORDS.bestFit };
+  if (typeof fit === "object") bestFit.line = fit;
+  else if (fit === "few_points") bestFit.missing = words.noFitFewPoints ?? COMPONENT_PLOT_WORDS.noFitFewPoints;
+  else if (fit === "same_x") bestFit.missing = words.noFitSameX ?? COMPONENT_PLOT_WORDS.noFitSameX;
+  const ownLine: ComponentPlotLine = { id: "own-line", series: 1, name: words.ownLine ?? COMPONENT_PLOT_WORDS.ownLine };
+  if (own !== "off") ownLine.line = own;
+  return [bestFit, ownLine];
 }
 
 /**

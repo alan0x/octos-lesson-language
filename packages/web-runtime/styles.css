@@ -88,6 +88,14 @@
 .plot-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 3px; color: #625c53; font-size: 14px; }
 .plot-legend-item { display: flex; align-items: center; gap: 5px; }
 .plot-legend-item::before { content: ""; width: 15px; border-top: 3px solid var(--plot-series-color); border-radius: 999px; }
+/* A component plot's legend (Phase 2B-1): a row per line, drawn or not, never wrapped, so the card keeps one height. */
+.plot-legend.plot-legend-rows { flex-direction: column; flex-wrap: nowrap; gap: 2px; }
+.plot-legend-rows .plot-legend-item { min-width: 0; line-height: 1.35; }
+.plot-legend-rows .plot-legend-item::before { flex: none; }
+.plot-legend-rows .plot-legend-text { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.plot-legend-item.plot-legend-off::before, .plot-legend-item.plot-legend-missing::before { border-top-color: transparent; }
+.plot-legend-item.plot-legend-missing { color: #8a837a; }
+.plot-probe-readout.plot-probe-readout-idle { visibility: hidden; }
 .geometry-preview { display: block; width: 100%; height: auto; min-height: 0; overflow: hidden; }
 .geometry-grid { stroke: #e7e1d6; stroke-width: .75; }
 .geometry-grid-minor { stroke: #f0ece3; stroke-width: .5; }

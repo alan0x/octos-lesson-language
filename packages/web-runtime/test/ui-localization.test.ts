@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { bindUi, disposeBoardUiLocale, inheritUiLocale, setBoardUiLocale, ui } from "../src/ui-localization.js";
 import { FIRST_PARTY_COMPONENTS } from "../../core/src/index.js";
+import { COMPONENT_PLOT_WORDS } from "../src/component-cards.js";
 
 function element(parentElement: Element | null = null): Element {
   return { parentElement, ownerDocument: parentElement?.ownerDocument ?? {}, isConnected: true } as Element;
@@ -77,4 +78,6 @@ test("every component's control words have English", () => {
       assert.doesNotMatch(ui(root, source, { n: 1 }), /[\u2e80-\u9fff]/u, `${definition.id} ${name}`);
     }
   }
+  // A component plot's line names and reasons.
+  for (const [name, source] of Object.entries(COMPONENT_PLOT_WORDS)) assert.doesNotMatch(ui(root, source), /[\u2e80-\u9fff]/u, name);
 });

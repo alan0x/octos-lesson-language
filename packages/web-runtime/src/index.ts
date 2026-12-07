@@ -163,6 +163,7 @@ export {
 } from "./variable-controls.js";
 export { cardSliderTarget, type CardSliderTarget } from "./card-slider.js";
 export {
+  COMPONENT_PLOT_WORDS,
   COMPONENT_ROWS_SECTION_LABEL,
   ComponentControlsView,
   componentControlModels,
@@ -170,7 +171,12 @@ export {
   formatSolutionForm,
   presentComponentCards,
   presentComponentNode,
+  componentPlotContent,
+  scatterPlotLines,
   type ComponentCardWords,
+  type ComponentPlotLine,
+  type ComponentPlotPicture,
+  type ScatterFit,
   type ComponentControlLabel,
   type ComponentControlModel,
   type ComponentControlOptions,
