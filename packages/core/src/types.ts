@@ -326,7 +326,7 @@ export interface AuthoringComponentStudentTask extends AuthoringStudentTaskBase 
     node: Alias;
     /** The parameter's address, as a `set` names it after the card's alias: `shown`, `rows.r2.value`. */
     parameter: string;
-    /** The value asked for; a number counts within half its control's step. */
+    /** The value asked for; a number counts less than half its control's step away. */
     value: number | boolean | string;
   };
 }

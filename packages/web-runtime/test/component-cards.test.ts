@@ -341,3 +341,43 @@ test("a practice target: the card opens at the lesson's values, only the targete
   assert.deepEqual(restored.studentTasks.map((task) => task.status), ["succeeded", "succeeded"]);
   assert.equal((restored.projection.board!.nodes[id]!.content as unknown as ComponentCardState).args.show_mean, false);
 });
+
+test("a practice target on a parameter the lesson leaves unset is logged from the value the card shows; a retry reopens where the task opens; a gesture lost to a reload is logged on restore", (context: TestContext) => {
+  // Review of #158: `shown` unset (every row) and `show_mean` at its default read as undefined, so the change threw.
+  const store = new MemoryStore();
+  const target = (as: string, parameter: string, value: unknown) => ({
+    as, prompt: "Make it so.", availability: { kind: "after_lesson" }, hints: ["Use the chart."], hint_after_attempts: 2,
+    allowed_operations: [{ kind: "parameter_change", node: "card", parameter }],
+    completion: { kind: "component_target", node: "card", parameter, value },
+  });
+  const { shown: _shown, show_mean: _mean, ...unset } = fruit.args;
+  const authored = lesson({ ...fruit, args: unset });
+  (authored.lesson as { tasks?: unknown[] }).tasks = [target("mean", "show_mean", true), target("fewer", "shown", 2), target("bananas", "rows.r2.value", 5)];
+  const session = new BrowserLessonSession(events("unset", authored), store, "unset");
+  playThrough(session);
+  const id = cardId(session.projection.board!);
+  const card = () => session.projection.board!.nodes[id]!.content as unknown as ComponentCardState;
+  const operation = session.changeStudentParameter(id, "show_mean", true, "mouse");
+  assert.deepEqual([operation?.before, operation?.after], [{ value: false }, { value: true }]);
+  assert.equal(session.studentTasks[0]!.status, "succeeded");
+  const fewer = session.changeStudentParameter(id, "shown", 2, "mouse");
+  assert.deepEqual([fewer?.before, fewer?.after], [{ value: 3 }, { value: 2 }]);
+  assert.equal(session.studentTasks[1]!.status, "succeeded");
+  // A retry of a done task reopens it where it opened, not on its own target.
+  session.retryStudentTask("fewer");
+  assert.equal(card().args.shown, undefined);
+  assert.equal(card().args.show_mean, true, "the earlier task's target stays");
+  assert.equal(session.studentTasks[1]!.status, "not_started");
+  session.changeStudentParameter(id, "shown", 2, "mouse");
+  assert.equal(session.studentTasks[1]!.status, "succeeded");
+  // A drag reaches the target, is saved on the drag's own timer, and the page reloads before it ends: the restored
+  // session logs it.
+  context.mock.timers.enable({ apis: ["setTimeout"] });
+  session.handleStudentParameterInput(id, "rows.r2.value", 9, { phase: "start", input: "mouse" });
+  session.handleStudentParameterInput(id, "rows.r2.value", 5, { phase: "update", input: "mouse" });
+  context.mock.timers.tick(5_000);
+  assert.equal(session.studentTasks[2]!.attempts.length, 0);
+  const restored = new BrowserLessonSession(events("unset", authored), store, "unset");
+  assert.deepEqual(restored.studentTasks.map((task) => task.status), ["succeeded", "succeeded", "succeeded"]);
+  assert.equal(restored.studentTasks[2]!.attempts.length, 1);
+});

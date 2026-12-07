@@ -51,16 +51,21 @@ test("the shared check: an adjustable parameter, a value of its type within the 
   // A one-bound form has no control for b.
   const oneBound = callComponent({ component: "math/number_line_solution@1", args: { relation: "x<a", a: 3 } });
   assert.equal((checkComponentTarget(oneBound, "b", 4) as { code: string }).code, "range");
+  // A lesson value halfway between two steps shows neither (review of #158).
+  const halfway = callComponent({ ...fruitCall, args: { ...fruitCall.args, rows: [{ label: "apples", value: 7 }, { label: "bananas", value: 9.5 }] } });
+  assert.equal(checkComponentTarget(halfway, "rows.r2.value", 9), true);
+  assert.equal(checkComponentTarget(halfway, "rows.r2.value", 10), true);
   // An unset shown stands for every row: all three is already shown.
   const all = callComponent({ ...fruitCall, args: { ...fruitCall.args, shown: undefined } });
   assert.equal((checkComponentTarget(all, "shown", 3) as { code: string }).code, "already");
 });
 
-test("a number counts as met within half its control's step; anything else exactly", () => {
+test("a number counts as met less than half its control's step away; anything else exactly", () => {
   const card = chart();
   const moved = (value: number) => ({ ...card, args: { ...card.args, rows: (card.args.rows as Array<Record<string, unknown>>).map((row) => row.name === "r2" ? { ...row, value } : row) } }) as ComponentCardState;
   assert.equal(componentTargetMet(moved(6.4), "rows.r2.value", 6), true);
   assert.equal(componentTargetMet(moved(6.6), "rows.r2.value", 6), false);
+  assert.equal(componentTargetMet(moved(6.5), "rows.r2.value", 6), false);
   assert.equal(componentTargetMet(card, "show_mean", false), true);
   assert.equal(componentTargetMet(card, "shown", 2), false);
   assert.equal(componentTargetMet(card, "rows.r9.value", 9), false);

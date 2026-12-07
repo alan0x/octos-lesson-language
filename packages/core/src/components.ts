@@ -330,8 +330,18 @@ function effectiveValue(definition: ComponentDefinition, args: JsonObject, addre
 }
 
 /**
- * Whether the card shows the target (decision 0032 amendment 3): a number within half its control's step, anything
- * else exactly. A hidden or absent parameter never does.
+ * A parameter's value as the card shows it (set, else its default, else the body's rule for an unset one), for
+ * the learner's change of it to be logged from and to (review of #158: an unset parameter read as undefined).
+ */
+export function componentParameterValue(card: ComponentCardState, path: string, components: readonly ComponentDefinition[] = FIRST_PARTY_COMPONENTS): unknown {
+  const definition = componentDefinition(card.component, "component", throwing, components);
+  return effectiveValue(definition, card.args, parameterAddress(definition.signature, card.args, path));
+}
+
+/**
+ * Whether the card shows the target (decision 0032 amendment 3): a number less than half its control's step away,
+ * anything else exactly. A lesson value halfway between two steps shows neither (review of #158). A hidden or absent
+ * parameter never does.
  */
 export function componentTargetMet(card: ComponentCardState, path: string, value: unknown, components: readonly ComponentDefinition[] = FIRST_PARTY_COMPONENTS): boolean {
   const definition = componentDefinition(card.component, "component", throwing, components);
@@ -341,7 +351,7 @@ export function componentTargetMet(card: ComponentCardState, path: string, value
   if (typeof current === "number" && typeof value === "number") {
     const limits = definition.limits(card.args, card.frame, address);
     const half = limits?.type === "number" ? limits.step / 2 : 0;
-    return Math.abs(current - value) <= half + 1e-9;
+    return Math.abs(current - value) < half - 1e-9 || current === value;
   }
   return current === value;
 }
