@@ -103,7 +103,11 @@ function settle(args: JsonObject, previous: JsonObject | undefined, lesson?: Jso
     frame = { axis: axis as unknown as JsonObject, unit, stack: dotPlotTallestStack(values) };
   } else {
     let axis = axisOf(previous), unit = unitOf(previous);
-    if (!values.every((value) => value >= axis.min - 1e-9 && value <= axis.max + 1e-9 && onGrid(value, axis, unit))) {
+    // A value between the steps plans the line again only when a step can hold it: one finer than the finest step a
+    // control holds (CONTROL_STEP_COUNT) stays between two, and the line stays.
+    const finer = resolution([...values, axis.min, axis.min + unit]);
+    const between = (value: number) => !onGrid(value, axis, unit) && finer !== undefined && onGrid(value, axis, finer);
+    if (values.some((value) => value < axis.min - 1e-9 || value > axis.max + 1e-9 || between(value))) {
       // A lesson's value past the line or between the values' steps: a line that holds the old one and the values.
       // The old steps stay steps (a learner's value kept on the card stays on one): the old line's first two join them.
       const from = { axis: { ...axis }, unit };

@@ -14,21 +14,33 @@ export function onControlStep(value: number, origin: number, step: number): bool
 }
 
 /**
+ * A control holds at most this many steps between its start and the farthest value: a count of steps a double still
+ * places exactly (the core's step check allows a millionth of a step). Values needing finer steps (3.14159265359,
+ * a computed 1/3) get the finest step within it and sit less than one step from a step.
+ */
+export const CONTROL_STEP_COUNT = 1e8;
+
+/**
  * The largest step, `start` or a finer nice step (5, 2, 1 times a power of ten), that puts every value a whole number
- * of steps from `origin`. Every finite decimal of up to twelve significant digits has one.
+ * of steps from `origin`; past `CONTROL_STEP_COUNT` steps, the finest nice step within it. Every decimal of up to eight
+ * significant digits, measured from the origin, is on its step.
  */
 export function controlStep(values: readonly number[], origin: number, start: number): number {
   const finite = values.filter((value) => Number.isFinite(value));
   if (finite.every((value) => onControlStep(value, origin, start))) return start;
+  const floor = Math.max(...finite.map((value) => Math.abs(value - origin)), start) / CONTROL_STEP_COUNT;
   const top = Math.floor(Math.log10(start) + 1e-9);
+  let finest = start;
   for (let exponent = top; exponent >= top - 24; exponent -= 1) {
     for (const multiple of [5, 2, 1]) {
       const step = Number((multiple * 10 ** exponent).toPrecision(12));
       if (step >= start - start * 1e-12) continue;
+      if (step < floor) return finest;
+      finest = step;
       if (finite.every((value) => onControlStep(value, origin, step))) return step;
     }
   }
-  return start;
+  return finest;
 }
 
 /**

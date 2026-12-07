@@ -7,7 +7,7 @@ import {
   type ComponentCardState, type ComponentDefinition, type JsonObject,
 } from "../../core/src/index.js";
 import {
-  BAR_CHART_COMPONENT, DATA_CHART_LIMITS, DOT_PLOT_COMPONENT, LINE_GRAPH_COMPONENT, formatTableNumber, onControlStep, PICTURE_GRAPH_COMPONENT, SCATTER_PLOT_COMPONENT, dotPlotValueText, fitLine, lineEquation,
+  BAR_CHART_COMPONENT, CONTROL_STEP_COUNT, DATA_CHART_LIMITS, DOT_PLOT_COMPONENT, LINE_GRAPH_COMPONENT, formatTableNumber, onControlStep, PICTURE_GRAPH_COMPONENT, SCATTER_PLOT_COMPONENT, dotPlotValueText, fitLine, lineEquation,
   pictureColumns, pictureIconValue, planDataChart, plotLabelStep, scatterOwnLine, writtenEquation, writtenFitLine,
   validateDataChartContent, type BarChartPlan, type DotPlotPlan, type LineGraphPlan, type PictureGraphPlan,
 } from "../src/index.js";
@@ -700,5 +700,26 @@ test("every chart: a lesson's set keeps the learner's values on steps: a finer s
     const set = planLessonSet(definition, held, lessonPath, lessonValue, failing).card;
     assert.equal(componentParameterValue(set, learnerPath), learnerValue, `${at}: the learner's value stays`);
     checkReachable(definition, set, at);
+  }
+});
+
+test("every chart: values finer than a control can hold (3.14159265359, a computed 1/3) get its finest step, within one step, and an unrelated set records nothing", () => {
+  for (const value of [3.14159265359, 0.1 + 0.2, 1 / 3, 123456.789012]) {
+    const values = [value, 1, 2];
+    const rows = values.map((each, index) => ({ label: `C${index + 1}`, value: each }));
+    for (const [definition, card, path] of [
+      [BAR_CHART_COMPONENT, call("shared/bar_chart@1", { value_label: "v", rows }), "rows.r1.value"],
+      [LINE_GRAPH_COMPONENT, call("shared/line_graph@1", { value_label: "v", points: rows }), "points.r1.value"],
+      [DOT_PLOT_COMPONENT, call("shared/dot_plot@1", { value_label: "v", values: valueRows(values) }), "values.r1.value"],
+      [SCATTER_PLOT_COMPONENT, call("shared/scatter_plot@1", { x_label: "x", y_label: "y", pairs: values.map((y, x) => ({ x, y })) }), "pairs.r1.y"],
+    ] as Array<[ComponentDefinition, ComponentCardState, string]>) {
+      const at = `${definition.id} ${value}`;
+      const limits = parameterLimits(definition, card, path)!;
+      assert.ok(limits.type === "number" && (limits.max - limits.min) / limits.step <= 2 * CONTROL_STEP_COUNT, `${at}: ${JSON.stringify(limits)}`);
+      const count = (value - limits.min) / limits.step;
+      assert.ok(Math.abs(count - Math.round(count)) <= 0.5, `${at}: within half a step of a step`);
+      const again = planLessonSet(definition, card, "shown", 2, failing).card;
+      assert.deepEqual([again.frame, again.settled ?? []], [card.frame, []], `${at}: an unrelated set changes nothing`);
+    }
   }
 });
