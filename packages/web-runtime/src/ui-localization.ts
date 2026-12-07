@@ -46,6 +46,16 @@ const EN: Readonly<Record<string, string>> = {
   "前 {count} 根": "of {count} shown", "无解": "No solution",
   "画出的条数": "Bars shown", "显示数值": "Show values", "平均数": "Mean", "中位数": "Median", "每根条的数": "Bar values",
   "解集形式": "Form", "或": "or", "边界 a": "Bound a", "边界 b": "Bound b",
+  // The Fourier drawing's own words (decision 0033).
+  "用转动的圆画画": "Drawing with turning circles",
+  "在框里画一幅画，一笔或几笔都行。停笔后，一串转动的圆会把它重新画出来：每个圆都匀速转，最后一个圆上的笔画出这幅画。":
+    "Draw a picture in the box, in one stroke or several. When you stop, a chain of turning circles draws it again: each circle turns at a steady speed, and the pen on the last circle draws the picture.",
+  "在这里画画": "Draw here", "画长一点，再试一次": "Draw a longer line and try again", "画好了就停笔……": "Stop when you are done…",
+  "换一幅样图": "Another example", "清空": "Clear", "暂停": "Pause", "继续": "Play", "显示圆": "Show circles", "圆的个数": "Circles",
+  "样图：{name}": "Example: {name}", "你的画": "Your drawing", "心形": "a heart", "星星": "a star", "小房子": "a house",
+  "{count} 个圆。最大的三个：{list}。": "{count} circles. The three largest: {list}.", "1 个圆：{list}。": "1 circle: {list}.", "2 个圆：{list}。": "2 circles: {list}.", "半径 {radius}、转速 {speed}": "radius {radius}, speed {speed}",
+  "转速是画一遍的时间里这个圆转几圈；负数是反着转。圆越多，画得越像。":
+    "A circle's speed is how many times it turns while the picture is drawn once; a negative speed turns the other way. The more circles, the closer the copy.",
 };
 
 /** Explicit UI bindings only: authored lesson text is never translated here. */

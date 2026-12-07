@@ -9,6 +9,7 @@ import { visibleBoard } from "./visible-board.js";
 import { numberLineZoomControl, renderNumberLine, type NumberLineViewContext, type NumberLineZoomControl } from "../../plugin-math/src/number-line-view.js";
 import { renderFractionModel } from "../../plugin-math/src/fraction-model-view.js";
 import { renderDataChart } from "../../plugin-shared/src/data-chart-view.js";
+import { renderFourierDrawing } from "../../plugin-math/src/fourier-drawing-view.js";
 import { baseTenStepDelay, baseTenStepFrames, renderBaseTenTrade, updateBaseTenTrade, type BaseTenTradeViewContext } from "../../plugin-math/src/base-ten-trade-view.js";
 import { demonstrationStepMs } from "../../plugin-math/src/demonstration-pace.js";
 import { baseTenMat, type BaseTenMat, type BaseTenStep, type BaseTenTap } from "../../plugin-math/src/base-ten-trade.js";
@@ -2373,6 +2374,13 @@ function renderContent(
       // A bar chart component with some bars not drawn yet: its statistics say of how many (decision 0032).
       ...(typeof node.statistics_of === "number" ? { statisticsOf: node.statistics_of } : {}),
       localize: (element, apply) => bindUi(parent, element, "data-chart", () => apply((source) => ui(parent, source))),
+    });
+    return;
+  }
+  // The math plugin's Fourier drawing (decision 0033): sealed, it keeps its own drawing and animation while it stays on the board.
+  if (node.kind === "fourier_drawing") {
+    renderFourierDrawing(parent, content, {
+      localize: (element, apply) => bindUi(parent, element, "fourier-drawing", () => apply((source) => ui(parent, source))),
     });
     return;
   }

@@ -415,7 +415,7 @@ test("publishes only the executable node, action, binding, control, and task cap
   assert.deepEqual(OLL_EXECUTION_CAPABILITIES, {
     version: "0.1",
     node_kinds: OLL_NODE_KINDS,
-    plugin_node_kinds: ["number_line", "fraction_model", "base_ten_trade", "place_value_chart", "place_value_trade", "make_ten", "place_value_times_ten", "place_value_compare", "data_chart"],
+    plugin_node_kinds: ["number_line", "fraction_model", "base_ten_trade", "place_value_chart", "place_value_trade", "make_ten", "place_value_times_ten", "place_value_compare", "data_chart", "fourier_drawing"],
     action_names: OLL_ACTION_NAMES,
     value_bindings: OLL_BINDING_CAPABILITIES,
     card_value_bindings: { place_value_chart: ["target"], place_value_trade: ["a", "b", "finished"], make_ten: ["a", "b", "filled", "moved"], place_value_times_ten: ["amount", "target", "counted_in", "moved_once", "moved_twice"], place_value_compare: ["a", "b", "a_decimals", "b_decimals", "compared", "marked", "signed"] },

@@ -23,6 +23,7 @@ import { PLACE_VALUE_TIMES_TEN_KIND, validatePlaceValueTimesTenContent } from ".
 import { PLACE_VALUE_COMPARE_KIND, validatePlaceValueCompareContent } from "../../plugin-math/src/place-value-compare.js";
 import { DATA_CHART_KIND, validateDataChartContent } from "../../plugin-shared/src/data-chart.js";
 import { COMPONENT_KIND, SET_ACTION_OP, applyLearnerSet, callComponent, checkComponentArgs, checkComponentTarget, componentDefinition, componentTaskStart, parameterAddress, planLessonSet, type ComponentCardState } from "./components.js";
+import { FOURIER_DRAWING_KIND, validateFourierDrawingContent } from "../../plugin-math/src/fourier-drawing.js";
 import { BASE_TEN_TRADE_CARD, TAP_CARD_KIND_NAMES, TAP_CARD_KINDS, lessonTapCardKindList, tapCardKind, tapCardKindList, type TapCardKind } from "./cards.js";
 import {
   bindingCapabilitiesForNodeKind,
@@ -2473,6 +2474,7 @@ export function validateAuthoringLesson(document: AuthoringLesson, resourceConte
   /** Component cards (decision 0032) as the lesson's own calls and sets leave them, in playback order. */
   const componentCalls = new Map<string, JsonObject>();
   const componentCards = new Map<string, ComponentCardState>();
+  const fourierDrawingNodes = new Set<string>();
   // Geometry cards as written, so a revision is checked as the card it replaces (decision 0030 amendment 1).
   const geometryWrites = new Map<string, WriteAction>();
   /** A geometry point the learner turns by drag makes its variable's "geometry_point" control available. */
@@ -2669,6 +2671,11 @@ export function validateAuthoringLesson(document: AuthoringLesson, resourceConte
             dataChartNodes.add(action.as);
             validateDataChartContent(action.content, `${actionPath}/content`, (failPath, message) => fail("OLL_INVALID_OPERATION_PAYLOAD", failPath, message));
           }
+          // The math plugin's Fourier drawing (decision 0033) is sealed: its content is empty, and so is any revision of it.
+          if (action.kind === FOURIER_DRAWING_KIND) {
+            fourierDrawingNodes.add(action.as);
+            validateFourierDrawingContent(action.content, `${actionPath}/content`, (failPath, message) => fail("OLL_INVALID_OPERATION_PAYLOAD", failPath, message));
+          }
           const tapCard = tapCardKind(action.kind);
           if (tapCard) {
             tapCards.set(action.as, { kind: tapCard, content: action.content });
@@ -2815,6 +2822,9 @@ export function validateAuthoringLesson(document: AuthoringLesson, resourceConte
           // A data chart is built up by revising it with a larger `shown` (decision 0031).
           if (dataChartNodes.has(resolved.alias)) {
             validateDataChartContent(action.content, `${actionPath}/content`, (failPath, message) => fail("OLL_INVALID_OPERATION_PAYLOAD", failPath, message));
+          }
+          if (fourierDrawingNodes.has(resolved.alias)) {
+            validateFourierDrawingContent(action.content, `${actionPath}/content`, (failPath, message) => fail("OLL_INVALID_OPERATION_PAYLOAD", failPath, message));
           }
           const revisedCard = tapCards.get(resolved.alias);
           if (revisedCard) {
