@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { normalizeAuthoringLesson, parseAuthoringLessonJson } from "../../core/src/index.js";
-import { planBarAxis, planDotAxis, dataChartCard } from "../src/data-chart-builder.js";
+import { planBarAxis, planDotAxis, planLineAxis, dataChartCard } from "../src/data-chart-builder.js";
 import { DATA_CHART_EXAMPLES, exampleLesson, exampleStepCount } from "./data-chart-examples.js";
 
 test("every example question's lesson passes the lesson check and normalizes", () => {
@@ -71,4 +71,21 @@ test("review of #147: every dot on a tick, room under a negative bar, means roun
     steps: [{ key: "s", purpose: "Look", beats: [{ key: "show", say: "Here.", actions: [{ do: "write", as: "card", kind: "table", role: "main_visual", content: { columns: ["a", "b"], rows: [["1", "2"]], ...extra }, place: { relation: "new_region" } }] },
       { key: "e", say: "x", actions: [{ do: "emphasize", target: "card#a", emphasis: "focus" }] }] }], close: { summary: "Done.", focus: ["card"] } });
   assert.throws(() => parseAuthoringLessonJson(table({ categories: [{ as: "a", label: "x" }] })), /Fragment 'a' does not exist on 'card'/u);
+});
+
+test("a line graph's axis: round numbers around the data, from 0 only when the data sits near 0", () => {
+  // Temperatures 14 to 21: not forced down to 0.
+  assert.deepEqual(planLineAxis(14, 21), { min: 12, max: 22, step: 2 });
+  // Data near 0 within its own spread starts at 0.
+  assert.deepEqual(planLineAxis(3, 40), { min: 0, max: 50, step: 10 });
+  // Below 0 near 0: ends at 0.
+  assert.deepEqual(planLineAxis(-40, -3), { min: -50, max: 0, step: 10 });
+  // One value: a step each side.
+  const flat = planLineAxis(5, 5);
+  assert.ok(flat.min < 5 && flat.max > 5);
+  for (const [low, high] of [[0.1, 0.4], [1200, 1450], [-3, 7], [98.2, 99.9], [0, 1e5]] as const) {
+    const axis = planLineAxis(low, high);
+    assert.ok(axis.min < low && axis.max > high || axis.min === 0 && low === 0, `${low}..${high}: room at each end`);
+    assert.ok((axis.max - axis.min) / axis.step <= 20 + 1e-9, `${low}..${high}: at most 20 steps`);
+  }
 });

@@ -88,6 +88,14 @@
 .plot-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 3px; color: #625c53; font-size: 14px; }
 .plot-legend-item { display: flex; align-items: center; gap: 5px; }
 .plot-legend-item::before { content: ""; width: 15px; border-top: 3px solid var(--plot-series-color); border-radius: 999px; }
+/* A component plot's legend (Phase 2B-1): a row per line, drawn or not, never wrapped, so the card keeps one height. */
+.plot-legend.plot-legend-rows { flex-direction: column; flex-wrap: nowrap; gap: 2px; }
+.plot-legend-rows .plot-legend-item { min-width: 0; line-height: 1.35; }
+.plot-legend-rows .plot-legend-item::before { flex: none; }
+.plot-legend-rows .plot-legend-text { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.plot-legend-item.plot-legend-off::before, .plot-legend-item.plot-legend-missing::before { border-top-color: transparent; }
+.plot-legend-item.plot-legend-missing { color: #8a837a; }
+.plot-probe-readout.plot-probe-readout-idle { visibility: hidden; }
 .geometry-preview { display: block; width: 100%; height: auto; min-height: 0; overflow: hidden; }
 .geometry-grid { stroke: #e7e1d6; stroke-width: .75; }
 .geometry-grid-minor { stroke: #f0ece3; stroke-width: .5; }
@@ -168,6 +176,14 @@
 .data-chart-bar-rect { fill: #2a9386; }
 .data-chart-value { fill: #1d6f66; font-family: ui-sans-serif, system-ui, sans-serif; font-weight: 700; font-variant-numeric: tabular-nums; }
 .data-chart-icon, .data-chart-dot-mark { fill: #2a9386; stroke: #fffdf7; stroke-width: 1; }
+.data-chart-line-path { fill: none; stroke: #2a9386; stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+.data-chart-point-mark { fill: #2a9386; stroke: #fffdf7; stroke-width: 1.5; }
+/* A point's number stands on the card's colour where the line passes near it. */
+.data-chart-point .data-chart-value { paint-order: stroke; stroke: #fffdf7; stroke-width: 4px; stroke-linejoin: round; }
+.data-chart-point.emphasis-focus .data-chart-point-mark { fill: #e15d45; stroke: #8f3527; }
+.data-chart-point.emphasis-supporting .data-chart-point-mark { fill: #d79a29; }
+.data-chart-point.emphasis-warning .data-chart-point-mark { fill: #cc3447; }
+.data-chart-point.emphasis-resolved .data-chart-point-mark { fill: #2f8f80; opacity: .6; }
 .data-chart-overflow { fill: #8f3527; stroke: #fffdf7; stroke-width: 1.5; paint-order: stroke; stroke-linejoin: round; }
 .data-chart-key { fill: #374b47; font: 600 13px/1 ui-sans-serif, system-ui, sans-serif; }
 .data-chart-key-icon { fill: #2a9386; }
@@ -533,3 +549,16 @@
 .geometry-measurements { display: grid; gap: 5px; padding: 8px 4px; font-size: 12px; line-height: 1.5; font-variant-numeric: tabular-nums; }
 .geometry-measurement-primary { color: #23877c; }
 .geometry-measurement-accent { color: #a86819; }
+
+/* A data-chart component's table (decision 0034 §2): beside the chart in a column of its own, under it, or floating
+   over a card that kept no room for it. Always visible while shown; it never covers the chart's controls. */
+.board-node[data-table-placement="beside"] { display: grid; grid-template-columns: minmax(0, 1fr) 200px; column-gap: 16px; align-content: start; }
+.board-node[data-table-placement="beside"] > * { grid-column: 1; min-width: 0; }
+.board-node[data-table-placement="beside"] > .component-table { grid-column: 2; grid-row: 1 / span 12; align-self: start; }
+.board-node[data-table-placement="below"] > .component-table { margin-top: 12px; }
+.component-table table { width: 100%; border-collapse: collapse; table-layout: fixed; color: #3b3a36; font: 500 14px/1.2 ui-sans-serif, system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+.component-table th { height: 28px; padding: 0 6px; border-bottom: 1.5px solid #8f877b; color: #5d574f; font-weight: 650; text-align: left; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.component-table td { height: 24px; padding: 0 6px; border-bottom: 1px solid #ebe5da; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.component-table .component-table-number { text-align: right; }
+.component-table-grid td { text-align: right; }
+.component-table-float { position: absolute; z-index: 4; top: 54px; right: 14px; width: 200px; max-height: calc(100% - 68px); overflow: auto; padding: 4px 8px 8px; border: 1px solid #cfc5b4; border-radius: 10px; background: #fffdf7; box-shadow: 0 6px 18px rgba(68,57,41,.18); }

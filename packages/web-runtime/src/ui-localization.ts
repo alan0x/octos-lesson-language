@@ -44,9 +44,23 @@ const EN: Readonly<Record<string, string>> = {
   // Component cards (decision 0032): a bar chart's statistics of the first bars, an empty solution set, and the
   // learner's controls.
   "前 {count} 根": "of {count} shown", "无解": "No solution",
-  "画出的条数": "Bars shown", "显示数值": "Show values", "平均数": "Mean", "中位数": "Median", "每根条的数": "Bar values",
+  "最佳拟合线": "line of best fit", "目测拟合线": "line fitted by eye", "{name}（{equation}）": "{name} ({equation})",
+  "显示最佳拟合线": "Line of best fit", "显示目测拟合线": "Line fitted by eye", "斜率": "Slope", "中间的高度": "Height at the middle", "每个点的 y": "Point y values",
+  "没有最佳拟合线：所有点的 x 都相同": "No line of best fit: every point has the same x",
+  "没有最佳拟合线：少于两个点": "No line of best fit: fewer than two points",
+  "画出的条数": "Bars shown", "画出的点数": "Points shown", "画出的列数": "Columns shown", "画出的数": "Values shown", "每个数": "Values", "每列的数": "Column counts", "每个点的数": "Point values", "显示表格": "Show table", "名称": "Name", "数值": "Value", "显示数值": "Show values", "平均数": "Mean", "中位数": "Median", "每根条的数": "Bar values",
   "解集形式": "Form", "或": "or", "边界 a": "Bound a", "边界 b": "Bound b",
+  // A component's rows with no label of their own are named by their place; a section with no name of its own.
+  "第 {n} 个数": "{n|ordinal} value", "每一行的数": "Row values",
 };
+
+/** 1st, 2nd, 3rd, 4th … 11th, 12th, 13th, 21st. */
+function englishOrdinal(value: string | number): string {
+  const n = Number(value);
+  if (!Number.isInteger(n)) return String(value);
+  const tens = Math.abs(n) % 100, ones = Math.abs(n) % 10;
+  return `${n}${tens >= 11 && tens <= 13 ? "th" : ones === 1 ? "st" : ones === 2 ? "nd" : ones === 3 ? "rd" : "th"}`;
+}
 
 /** Explicit UI bindings only: authored lesson text is never translated here. */
 class UiLocalization {
@@ -91,7 +105,9 @@ export function setBoardUiLocale(root: Element, locale: string): void {
 export function disposeBoardUiLocale(root: Element): void { scopes.get(root)?.bindings.clear(); scopes.delete(root); }
 export function ui(parent: Element, source: string, values: Record<string, string | number> = {}): string {
   const message = scope(parent).locale === "en-US" ? EN[source] ?? source : source;
-  return message.replace(/\{(\w+)\}/g, (token, name: string) => String(values[name] ?? token));
+  // `{n|ordinal}` writes a number as an English ordinal (1st, 2nd); only English templates use it.
+  return message.replace(/\{(\w+)(\|ordinal)?\}/g, (token, name: string, ordinal?: string) =>
+    values[name] == null ? token : ordinal ? englishOrdinal(values[name]!) : String(values[name]));
 }
 export function bindUi(parent: Element, element: Element, property: string, update: () => void): void {
   const localization = scope(parent);

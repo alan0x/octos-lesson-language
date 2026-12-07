@@ -9,6 +9,7 @@ import { planMakeTen } from "../../plugin-math/src/make-ten.js";
 import { planPlaceValueTimesTen } from "../../plugin-math/src/place-value-times-ten.js";
 import { planPlaceValueCompare } from "../../plugin-math/src/place-value-compare.js";
 import { numberLineZoomable } from "../../plugin-math/src/number-line-view.js";
+import { measureWithTable } from "./component-table.js";
 
 export interface Rect { x: number; y: number; width: number; height: number }
 export interface BoardLayout {
@@ -91,10 +92,12 @@ export interface BoardLayoutOptions {
    * margins and a card's frame). A place-value chart too wide for it wraps its periods into rows (decision 0025).
    */
   cardFitWidth?: number;
+  /** The height in screen pixels a card can take at most, as `cardFitWidth`: a component's table goes beside or under its chart by both (decision 0034 §2). */
+  cardFitHeight?: number;
 }
 
-/** What sizing a card may read besides its content: the screen's width for a card (`BoardLayoutOptions`). */
-export type MeasureOptions = Pick<BoardLayoutOptions, "cardFitWidth">;
+/** What sizing a card may read besides its content: the screen's room for a card (`BoardLayoutOptions`). */
+export type MeasureOptions = Pick<BoardLayoutOptions, "cardFitWidth" | "cardFitHeight">;
 
 /** A card's frame around its content: the board node's padding and border, each side. */
 export const CARD_FRAME = { x: 19, y: 17 } as const;
@@ -194,7 +197,19 @@ function hasNumberLineRange(content: Record<string, any>): boolean {
   return Boolean(range) && Number.isFinite(range.min) && Number.isFinite(range.max) && range.max > range.min;
 }
 
+/** The room the camera has for a card on this screen (its viewport less margins), when the host knows it. */
+export function cardFit(options: MeasureOptions): { width: number; height: number } | undefined {
+  return options.cardFitWidth !== undefined && options.cardFitHeight !== undefined
+    ? { width: options.cardFitWidth + 2 * CARD_FRAME.x, height: options.cardFitHeight + 2 * CARD_FRAME.y } : undefined;
+}
+
 export function measureSemanticNode(node: Record<string, any>, options: MeasureOptions = {}): Pick<Rect, "width" | "height"> {
+  const size = measureNodeAlone(node, options);
+  // A data-chart component whose lesson has shown its table keeps room for it (decision 0034 §2).
+  return node.table_space ? measureWithTable(node, size, cardFit(options)) : size;
+}
+
+function measureNodeAlone(node: Record<string, any>, options: MeasureOptions): Pick<Rect, "width" | "height"> {
   const content = node.content ?? {};
   const length = visibleContentLength(content);
   const kind = String(node.kind ?? "text");

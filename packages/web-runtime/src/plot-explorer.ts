@@ -17,7 +17,23 @@ interface PlotController {
   update: (node: Record<string,any>, variables: Record<string,number>, animation?: PlotSampleAnimation) => void;
 }
 const controllers = new WeakMap<HTMLElement, PlotController>();
+/**
+ * A component card's plot (decision 0032, Phase 2B-1): its lines have fixed places and styles (`legend_rows`,
+ * `plotSeries`), the learner never hides one, and a value change redraws it in place. Only the player's presenter
+ * makes one; a lesson's plot card is never one.
+ */
+type LegendRow = { id: string; series: number; drawn: boolean; text: string };
+function componentRows(node: Record<string,any>): LegendRow[] | undefined {
+  return typeof node.component === "string" && Array.isArray(node.content?.legend_rows) ? node.content.legend_rows : undefined;
+}
+/**
+ * What a redraw in place keeps. A lesson's plot is rebuilt when a curve's formula changes; a component's only when its
+ * frame or its line places change, never when a value moves a line or a line appears or goes, so the learner's
+ * exploring, pan, zoom and focus stay.
+ */
 function controllerSignature(node: Record<string,any>): string {
+  const rows = componentRows(node);
+  if (rows) return JSON.stringify([node.kind, node.role, node.component, node.content?.title, node.content?.label, node.content?.axes, rows.map((row) => [row.id, row.series])]);
   return JSON.stringify([node.kind, node.role, node.content?.title, node.content?.label,
     node.content?.axes, node.content?.curves?.map((curve: Record<string,any>) => [curve.id, curve.expression, curve.kind])]);
 }
@@ -78,7 +94,8 @@ export function renderPlotExplorer(parent:HTMLElement,node:Record<string,any>,va
   let curves:any[]=node.content?.curves??[];
   const xLabel=String(axes.x?.label||"x"),yLabel=String(axes.y?.label||"y");
   const defaultAxisNames=xLabel==="x"&&yLabel==="y";
-  const signature=JSON.stringify({axes,curves:curves.map(c=>[c.id,c.expression])});
+  const rows=componentRows(node);
+  const signature=rows?JSON.stringify({axes,component:node.component,rows:rows.map(row=>[row.id,row.series])}):JSON.stringify({axes,curves:curves.map(c=>[c.id,c.expression])});
   const storageKey=parent.dataset.plotViewScope?`oll.plot.view.v1:${parent.dataset.plotViewScope}:${node.id}`:undefined;
   let state=states.get(parent);
   if(!state||state.signature!==signature){
@@ -156,14 +173,27 @@ export function renderPlotExplorer(parent:HTMLElement,node:Record<string,any>,va
     ranges = fitRanges(requested);
     const frame=plotFrame(width,height,ranges.x,ranges.y,axes.equal_scale===true);
     // Pieces of one piecewise function share a series: one colour, one legend entry, shown and hidden together.
-    const seriesOf=curveSeriesIndices(curves);
+    // A component's lines keep the styles their places give them, whichever are drawn.
+    const legendRows=componentRows(node);
+    const seriesOf=legendRows?curves.map((c,i)=>Number.isInteger(c.plotSeries)?c.plotSeries as number:curveSeriesIndices(curves)[i]!):curveSeriesIndices(curves);
     const content={...node.content,axes:{...axes,x:{...axes.x,...ranges.x},y:{...axes.y,...ranges.y}},curves:curves.map((c,i)=>({...c,plotSeries:seriesOf[i]})).filter((_,i)=>!current.hidden.has(i))};
     inheritUiLocale(host,parent);
     draw(host,{...node,content},variables,width,height);
     host.querySelector('.plot-legend')?.remove();
     const legend=document.createElement('div');legend.className='plot-legend';legend.dataset.ollBoardInput='ignore';legend.dataset.ollInkInput='ignore';
+    if(legendRows){
+      // One row per line, drawn or not, each on its own line: the legend, and so the card, keeps one height. No boxes
+      // to hide a line: a component's lines are shown or not by its parameters.
+      legend.classList.add('plot-legend-rows');
+      for(const row of legendRows){
+        const item=document.createElement('div');item.className=`plot-legend-item plot-series-${Number(row.series)%6}`;item.dataset.line=String(row.id);
+        if(!row.drawn)item.classList.add(row.text?'plot-legend-missing':'plot-legend-off');
+        const words=document.createElement('span');words.className='plot-legend-text';words.textContent=row.text||'\u00a0';item.append(words);legend.append(item);
+      }
+      host.append(legend);
+    }
     // A curve with `legend: false` (a line graph's pieces, decision 0031) has no legend item and no show/hide box.
-    const listed=[...new Set(seriesOf.filter((_,i)=>curves[i].legend!==false))];
+    const listed=legendRows?[]:[...new Set(seriesOf.filter((_,i)=>curves[i].legend!==false))];
     const seriesCount=listed.length;
     listed.forEach(series=>{const members=curves.flatMap((c,i)=>seriesOf[i]===series&&c.legend!==false?[i]:[]);
       const label=document.createElement('label');label.className=`plot-legend-item plot-series-${series%6}`;
@@ -175,7 +205,9 @@ export function renderPlotExplorer(parent:HTMLElement,node:Record<string,any>,va
     const readout=document.createElement('output');readout.className='plot-probe-readout';bindUi(parent,readout,'text',()=>{readout.textContent=ui(parent,current.hidden.size
       ? '部分曲线已隐藏；练习前请恢复课程视图。'
       : current.exploring?'探索中：拖动空白平移，滚轮/双指缩放。':'指向曲线查看坐标');});
-    readout.hidden=!current.exploring&&!current.hidden.size;host.append(readout);
+    // A component's plot keeps the readout's line while it is empty, so exploring or pointing never resizes its card.
+    const showReadout=(shown:boolean)=>{if(legendRows){readout.hidden=false;readout.classList.toggle('plot-probe-readout-idle',!shown);}else readout.hidden=!shown;};
+    showReadout(current.exploring||current.hidden.size>0);host.append(readout);
     const svg=host.querySelector('svg') as SVGSVGElement|null;if(!svg)return;
     // The large view draws at its planned size; CSS must not stretch a narrowed equal-unit surface.
     if(large){svg.style.maxWidth=`${width}px`;svg.style.marginInline='auto';}
@@ -245,7 +277,7 @@ export function renderPlotExplorer(parent:HTMLElement,node:Record<string,any>,va
       } else {
         bindUi(parent,readout,'text',()=>{readout.textContent=ui(parent,'当前位置没有可读曲线');});
       }
-      readout.hidden=false;
+      showReadout(true);
     };
     host.onpointerup=event=>{current.gesture?.pointers.delete(event.pointerId);if(host.hasPointerCapture(event.pointerId))host.releasePointerCapture(event.pointerId);};host.onpointercancel=host.onpointerup;
     svg.onkeydown=event=>{if(!['+','=','-','0','ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key))return;event.preventDefault();event.stopPropagation();

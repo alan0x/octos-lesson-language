@@ -4,9 +4,10 @@
  * its learner controls are built from the signature's adjustable parameters and their current limits.
  */
 import {
-  COMPONENT_KIND, adjustableAddresses, componentDefinition, parameterValue,
-  type ComponentCardState, type ParameterAddress, type SemanticBoardState,
+  COMPONENT_KIND, adjustableAddresses, componentDefinition, componentParameterValue,
+  type ComponentCardState, type ComponentDefinition, type ParameterAddress, type SemanticBoardState,
 } from "../../core/src/index.js";
+import { lineEquation, lineExpression } from "../../plugin-shared/src/data-chart-plot.js";
 import { studentInputMethod, type StudentInputMethod } from "./student-operations.js";
 
 type BoardNode = SemanticBoardState["nodes"][string];
@@ -15,27 +16,127 @@ type BoardNode = SemanticBoardState["nodes"][string];
 export interface ComponentCardWords {
   /** An empty solution set. */
   noSolution: string;
+  /** A scatter plot's line of best fit, in its legend (default: the source text, 「最佳拟合线」). */
+  bestFit?: string;
+  /** A scatter plot's line fitted by eye, in its legend (default 「目测拟合线」). */
+  ownLine?: string;
+  /** Why a scatter plot has no line of best fit: every point has the same x (default 「没有最佳拟合线：所有点的 x 都相同」). */
+  noFitSameX?: string;
+  /** Why a scatter plot has no line of best fit: fewer than two points (default 「没有最佳拟合线：少于两个点」). */
+  noFitFewPoints?: string;
+  /** A drawn line's legend row, its name and its equation in the language's own brackets (default 「{name}（{equation}）」). */
+  lineLabel?: string;
 }
+
+/** The source texts of a component plot's words; the runtime localizes them (`ui`). */
+export const COMPONENT_PLOT_WORDS = {
+  bestFit: "最佳拟合线",
+  ownLine: "目测拟合线",
+  noFitSameX: "没有最佳拟合线：所有点的 x 都相同",
+  noFitFewPoints: "没有最佳拟合线：少于两个点",
+  lineLabel: "{name}（{equation}）",
+} as const;
+
+/**
+ * One line across a component's plot (Phase 2B-1): a place of its own in the legend and a style of its own, whether
+ * or not it is drawn now, so a line that appears, goes or changes never moves the others or resizes the card.
+ */
+export interface ComponentPlotLine {
+  /** The line's place, fixed by the component ("best-fit", "own-line"); also the curve's id while it is drawn. */
+  id: string;
+  /** Its colour and stroke (`plot-series-N`), fixed by the component, never by which lines are drawn. */
+  series: number;
+  /** Its name in the legend, in the board's language. */
+  name: string;
+  /** The line, y = slope * x + height, when it is drawn; `equation`, as the component writes it (else `lineEquation`). */
+  line?: { slope: number; height: number; equation?: string };
+  /** Why it is not drawn, in the board's language; none: its legend row is kept empty (the line is off). */
+  missing?: string;
+}
+
+/** What a component plot draws besides its lines: its frame (axes that stay put while values change) and points. */
+export interface ComponentPlotPicture {
+  title?: string;
+  axes: Record<string, unknown>;
+  points: ReadonlyArray<Record<string, unknown>>;
+}
+
+/**
+ * A component's plot as `plot` content: each line drawn as a curve with its own style (`plotSeries`), and one legend
+ * row per line (`legend_rows`) whether it is drawn or not. The player reads both only on a component card's plot
+ * (`node.component`); a lesson's plot card cannot write them.
+ */
+export function componentPlotContent(picture: ComponentPlotPicture, lines: readonly ComponentPlotLine[], words: ComponentCardWords = { noSolution: "" }): Record<string, unknown> {
+  const drawn = lines.filter((each) => each.line);
+  const template = words.lineLabel ?? COMPONENT_PLOT_WORDS.lineLabel;
+  const label = (each: ComponentPlotLine) => template.replace("{name}", () => each.name).replace("{equation}", () => each.line!.equation ?? lineEquation(each.line!.slope, each.line!.height));
+  return {
+    ...(picture.title !== undefined ? { title: picture.title } : {}),
+    axes: structuredClone(picture.axes),
+    points: structuredClone(picture.points as Array<Record<string, unknown>>),
+    curves: drawn.map((each) => ({ id: each.id, expression: lineExpression(each.line!.slope, each.line!.height), label: label(each), plotSeries: each.series })),
+    legend_rows: lines.map((each) => ({ id: each.id, series: each.series, drawn: each.line !== undefined, text: each.line ? label(each) : each.missing ?? "" })),
+  };
+}
+
+/** A scatter plot's line of best fit: the line, why there is none, or off. */
+export type ScatterFit = { slope: number; height: number; equation?: string } | "few_points" | "same_x" | "off";
+
+/**
+ * A scatter plot's two lines in their fixed places and styles: the line of best fit first (series 0), the line fitted
+ * by eye second (series 1), each named with the board's words. Either may be off; its row stays.
+ */
+export function scatterPlotLines(fit: ScatterFit, own: { slope: number; height: number; equation?: string } | "off", words: ComponentCardWords): ComponentPlotLine[] {
+  const bestFit: ComponentPlotLine = { id: "best-fit", series: 0, name: words.bestFit ?? COMPONENT_PLOT_WORDS.bestFit };
+  if (typeof fit === "object") bestFit.line = fit;
+  else if (fit === "few_points") bestFit.missing = words.noFitFewPoints ?? COMPONENT_PLOT_WORDS.noFitFewPoints;
+  else if (fit === "same_x") bestFit.missing = words.noFitSameX ?? COMPONENT_PLOT_WORDS.noFitSameX;
+  const ownLine: ComponentPlotLine = { id: "own-line", series: 1, name: words.ownLine ?? COMPONENT_PLOT_WORDS.ownLine };
+  if (own !== "off") ownLine.line = own;
+  return [bestFit, ownLine];
+}
+
+/**
+ * How one component's card is drawn: as an existing kind, from the card's derived picture. A presenter returns the
+ * kind, its content and any drawing context the kind reads from the node (a bar chart's `statistics_of`).
+ */
+type ComponentPresenter = (card: ComponentCardState, words: ComponentCardWords) => { kind: string; content: unknown; extra?: Record<string, unknown> };
+
+/** Each component's presenter, by the call's reference. A component with none is drawn as the call itself. */
+const PRESENTERS: Readonly<Record<string, ComponentPresenter>> = {
+  "shared/bar_chart@1": (card) => ({
+    kind: "data_chart", content: structuredClone(card.derived.chart),
+    extra: typeof card.derived.statistics_of === "number" ? { statistics_of: card.derived.statistics_of } : {},
+  }),
+  // The data-chart family (decision 0034): drawn by the data chart.
+  "shared/line_graph@1": (card) => ({ kind: "data_chart", content: structuredClone(card.derived.chart) }),
+  "shared/picture_graph@1": (card) => ({ kind: "data_chart", content: structuredClone(card.derived.chart) }),
+  "shared/dot_plot@1": (card) => ({ kind: "data_chart", content: structuredClone(card.derived.chart) }),
+  // A scatter plot is drawn as a component's plot: its frame's axes, the points drawn, and its two lines in their places.
+  "shared/scatter_plot@1": (card, words) => ({
+    kind: "plot",
+    content: componentPlotContent(card.derived.plot as unknown as ComponentPlotPicture, scatterPlotLines(card.derived.best_fit as unknown as ScatterFit, card.derived.own_line as unknown as { slope: number; height: number } | "off", words), words),
+  }),
+  // The words row is always there, empty but for a no-break space when the set is not empty, so the card keeps one height.
+  "math/number_line_solution@1": (card, words) => ({
+    kind: "number_line", content: { ...structuredClone(card.derived.line as Record<string, unknown>), caption: card.derived.empty ? words.noSolution : " " },
+  }),
+};
 
 /** A component card as the kind its picture is drawn as, or the node itself. */
 export function presentComponentNode(node: BoardNode, words: ComponentCardWords): BoardNode {
   if (node.kind !== COMPONENT_KIND) return node;
   const card = node.content as unknown as ComponentCardState;
+  const presenter = PRESENTERS[card.component];
+  if (!presenter) return node;
   const derived = card.derived ?? {};
-  if (card.component === "shared/bar_chart@1") {
-    return {
-      ...node, kind: "data_chart", content: structuredClone(derived.chart), component: card.component,
-      ...(typeof derived.statistics_of === "number" ? { statistics_of: derived.statistics_of } : {}),
-    };
-  }
-  if (card.component === "math/number_line_solution@1") {
-    // The words row is always there, empty but for a space when the set is not empty, so the card keeps one height.
-    return {
-      ...node, kind: "number_line", component: card.component,
-      content: { ...structuredClone(derived.line), caption: derived.empty ? words.noSolution : " " },
-    };
-  }
-  return node;
+  const drawn = presenter({ ...card, derived }, words);
+  return {
+    ...node, kind: drawn.kind, content: drawn.content as BoardNode["content"], component: card.component, ...(drawn.extra ?? {}),
+    // Every data-chart component's table (decision 0034 §2): its room, and the table while it is shown.
+    ...(derived.table_space ? { table_space: structuredClone(derived.table_space) } : {}),
+    ...(derived.table ? { component_table: structuredClone(derived.table) } : {}),
+  };
 }
 
 /** The board with every component card drawn as its picture's kind. */
@@ -44,8 +145,11 @@ export function presentComponentCards(board: SemanticBoardState, words: Componen
   return { ...board, nodes: Object.fromEntries(Object.entries(board.nodes).map(([id, node]) => [id, presentComponentNode(node, words)])) };
 }
 
-/** A learner's words for a parameter's control: a source text the UI localizes, or the lesson's own text (a row's label). */
-export type ComponentControlLabel = { source: string } | { text: string };
+/**
+ * A learner's words for a parameter's control: a source text the UI localizes (with values for its `{n}`), or the
+ * lesson's own text (a row's label).
+ */
+export type ComponentControlLabel = { source: string; values?: Readonly<Record<string, string | number>> } | { text: string };
 
 export interface ComponentControlModel {
   /** `<node id>|<path>`: one control per card and parameter, whatever else changes. */
@@ -63,30 +167,43 @@ export interface ComponentControlModel {
   choices?: readonly string[];
   /** Under the picture, or in the section the learner opens (a bar chart's row values). */
   section: "main" | "rows";
+  /** The rows section's name, from the component's words (a bar chart's "Bar values"); on its row controls. */
+  sectionLabel?: ComponentControlLabel;
   /** Locked while the lesson changes this card. */
   disabled: boolean;
   /** No control now (a one-bound form's b): kept, so a host's controls keep their places. */
   hidden: boolean;
 }
 
-/** The learner's words for each component's own parameters; a row field is named by the row's label. */
-const LABELS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
-  "shared/bar_chart@1": { shown: "画出的条数", show_values: "显示数值", show_mean: "平均数", show_median: "中位数" },
-  "math/number_line_solution@1": { relation: "解集形式", a: "边界 a", b: "边界 b" },
-};
+/** The bar chart's rows section name; each component names its own (`componentRowsSectionLabel`). */
 export const COMPONENT_ROWS_SECTION_LABEL = "每根条的数";
+/** A rows section's name when its component gives none. */
+const ROWS_SECTION_FALLBACK = "每一行的数";
+/** A row with no label of its own, when its component gives no words for it: its place. */
+const ROW_FALLBACK = "第 {n} 个数";
 
-function labelOf(component: string, card: ComponentCardState, address: ParameterAddress): ComponentControlLabel {
+/** The name of a component's rows section, as a source text the UI localizes. */
+export function componentRowsSectionLabel(definition: ComponentDefinition, rowsParameter: string): ComponentControlLabel {
+  return { source: definition.labels?.[rowsParameter] ?? ROWS_SECTION_FALLBACK };
+}
+
+function labelOf(definition: ComponentDefinition, card: ComponentCardState, address: ParameterAddress): ComponentControlLabel {
   if (address.row) {
-    const row = (card.args[address.parameter.name] as Array<Record<string, unknown>>).find((candidate) => candidate.name === address.row!.name);
-    return { text: String(row?.label ?? address.row.name) };
+    const rows = card.args[address.parameter.name] as Array<Record<string, unknown>>;
+    const index = rows.findIndex((candidate) => candidate.name === address.row!.name);
+    const label = rows[index]?.label;
+    if (typeof label === "string" && label.trim()) return { text: label };
+    // A row with no label of its own (a dot plot's value) is named by its place, never by its id (r2).
+    return { source: definition.labels?.[`${address.parameter.name}.*`] ?? ROW_FALLBACK, values: { n: index + 1 } };
   }
-  return { source: LABELS[component]?.[address.parameter.name] ?? address.parameter.name };
+  return { source: definition.labels?.[address.parameter.name] ?? address.parameter.name };
 }
 
 export interface ComponentControlOptions {
   /** Whether the lesson is changing this card now: its controls are locked until it ends. */
   locked?(nodeId: string): boolean;
+  /** The components calls are looked up in (default: the first-party list); tests pass their own. */
+  components?: readonly ComponentDefinition[];
 }
 
 /** Every visible component card's controls, in board order and signature order. */
@@ -95,22 +212,23 @@ export function componentControlModels(board: SemanticBoardState | null, options
   return Object.values(board.nodes).flatMap((node): ComponentControlModel[] => {
     if (node.kind !== COMPONENT_KIND || node.hidden) return [];
     const card = node.content as unknown as ComponentCardState;
-    const definition = componentDefinition(card.component);
+    const definition = options.components ? componentDefinition(card.component, "component", undefined, options.components) : componentDefinition(card.component);
     const locked = options.locked?.(node.id) ?? false;
     return adjustableAddresses(definition, card.args).map((address): ComponentControlModel => {
       const limits = definition.limits(card.args, card.frame, address);
       const type = (address.row?.field ?? address.parameter).type as ComponentControlModel["type"];
-      const value = parameterValue(card.args, address);
-      const fallback = type === "boolean" ? false : type === "choice" ? "" : type === "integer" && address.parameter.name === "shown"
-        ? ((card.args.rows as unknown[] | undefined)?.length ?? 0) : 0;
+      // As the card shows it: set, else its default, else the body's rule for an unset one (a chart's `shown`: all).
+      const value = componentParameterValue(card, address.path, options.components);
+      const fallback = type === "boolean" ? false : type === "choice" ? "" : 0;
       return {
         key: `${node.id}|${address.path}`, nodeId: node.id, path: address.path, component: card.component, type,
-        label: labelOf(card.component, card, address),
-        value: (value ?? (address.parameter.default as never) ?? fallback) as number | boolean | string,
+        label: labelOf(definition, card, address),
+        value: (value ?? fallback) as number | boolean | string,
         ...(limits?.type === "number" ? { min: limits.min, max: limits.max, step: limits.step } : {}),
         ...(limits?.type === "integer" ? { min: limits.min, max: limits.max, step: 1 } : {}),
         ...(limits?.type === "choice" ? { choices: limits.choices } : {}),
         section: address.row ? "rows" : "main",
+        ...(address.row ? { sectionLabel: componentRowsSectionLabel(definition, address.parameter.name) } : {}),
         disabled: locked,
         hidden: limits === undefined,
       };
@@ -160,11 +278,12 @@ export class ComponentControlsView {
       this.update(control, model);
     }
     for (const [nodeId, card] of this.cards) {
-      // The words follow the board's language, which can change between renders.
-      const summary = card.rows.firstElementChild as HTMLElement;
-      const sectionLabel = this.words(COMPONENT_ROWS_SECTION_LABEL);
-      if (summary.textContent !== sectionLabel) summary.textContent = sectionLabel;
       const ofCard = models.filter((model) => model.nodeId === nodeId);
+      // The words follow the board's language, which can change between renders; each component names its section.
+      const summary = card.rows.firstElementChild as HTMLElement;
+      const named = ofCard.find((model) => model.sectionLabel)?.sectionLabel;
+      const sectionLabel = named ? this.labelWords(named) : "";
+      if (summary.textContent !== sectionLabel) summary.textContent = sectionLabel;
       card.rows.hidden = !ofCard.some((model) => model.section === "rows");
       card.group.hidden = ofCard.every((model) => model.hidden);
     }
@@ -195,7 +314,6 @@ export class ComponentControlsView {
     const rows = document.createElement("details");
     rows.className = "oll-component-controls-rows";
     const summary = document.createElement("summary");
-    summary.textContent = this.words(COMPONENT_ROWS_SECTION_LABEL);
     const rowList = document.createElement("div");
     rowList.className = "oll-component-controls-row-list";
     rows.append(summary, rowList);
@@ -206,8 +324,12 @@ export class ComponentControlsView {
     return card;
   }
 
+  private labelWords(label: ComponentControlLabel): string {
+    return "text" in label ? label.text : this.words(label.source, label.values as Record<string, string | number> | undefined);
+  }
+
   private labelText(model: ComponentControlModel): string {
-    return "text" in model.label ? model.label.text : this.words(model.label.source);
+    return this.labelWords(model.label);
   }
 
   private create(model: ComponentControlModel) {

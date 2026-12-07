@@ -1,6 +1,6 @@
 /**
  * The data chart (decision 0031): a `data_chart` card of the shared plugin. A list of numbers drawn as a
- * shape you can read: a bar chart, a picture graph or a dot plot (line plot).
+ * shape you can read: a bar chart, a picture graph, a dot plot (line plot) or a line graph (Phase 2B-1).
  *
  * This module is the card's program: its content rules and where everything is drawn (the scale, the bars,
  * the icons, the stacks, the mean and the median). It draws nothing itself and needs no browser. At run
@@ -17,15 +17,19 @@ export const DATA_CHART_KIND = "data_chart";
 export const DATA_CHART_FEATURE = "plugin:shared/data-chart@1";
 /** The shared plugin version that introduced the data chart. */
 export const DATA_CHART_PLUGIN_VERSION = "0.2.0";
+/** A line graph (`chart: "line"`), Phase 2B-1: an older plugin's data chart refuses it. */
+export const DATA_CHART_LINE_FEATURE = "plugin:shared/data-chart-line@1";
+export const DATA_CHART_LINE_PLUGIN_VERSION = "0.4.0";
 
-/** Numeric fields of a data chart that lesson variables may drive: a category's or a value's `value`, nothing else. */
+/** Numeric fields of a data chart that lesson variables may drive: a category's, a value's or a point's `value`, nothing else. */
 export const DATA_CHART_BINDINGS = {
   categories: ["value"],
   values: ["value"],
+  points: ["value"],
 } as const;
 
 /** Content fields whose items are addressable parts (`chart#c1`). */
-export const DATA_CHART_PART_FIELDS = ["categories", "values"] as const;
+export const DATA_CHART_PART_FIELDS = ["categories", "values", "points"] as const;
 
 /** What one icon of a picture graph may stand for. */
 export const DATA_CHART_ICON_VALUES = [1, 2, 5, 10] as const;
@@ -33,21 +37,38 @@ export const DATA_CHART_ICON_VALUES = [1, 2, 5, 10] as const;
 export const DATA_CHART_LIMITS = {
   categories: 12,
   values: 30,
+  /** A line graph's points. */
+  points: 16,
   /** Equal parts of one unit on a dot plot's line. */
   parts: 12,
   /** Tick steps on a bar chart's value axis. */
   steps: 20,
   /** Smallest ticks on a dot plot's line. */
   ticks: 100,
-  /** Icon places in one column of a picture graph (axis.max ÷ icon_value). */
+  /**
+   * Smallest ticks on the dot plot component's line (decision 0034 §1: the body picks the ticks; 0 to 100 scores need
+   * 102): at most as many as the line holds dots of the smallest size (3 units across 452), so dots of different
+   * values never share a column. Past it (修订 1) the component's ticks get coarser and their labels thin; the dots
+   * stay at their exact values. The one place this bound is set.
+   */
+  componentTicks: 150,
+  /** The dot plot component's smallest dot (修订 1): neighbours closer than this overlap a little, never stack. */
+  componentDot: 6,
+  /** Icon places in one column of a picture graph a lesson writes (axis.max ÷ icon_value). */
   icons: 20,
+  /**
+   * Icons in one column of the picture graph component (decision 0034 §1, 修订 1: the owner, 2026-12-07): past 20
+   * they get smaller and the column may wrap within its slot (`pictureColumns`); a count needing more than 200 fills the
+   * column to the top, with the over-mark and its count written. Never refused. The one place this bound is set.
+   */
+  componentIcons: 200,
   /** Characters in a category's name. */
   label: 40,
   /** The largest size of a value or an axis end. */
   magnitude: 1e6,
 } as const;
 
-export type DataChartType = "bar" | "picture" | "dot";
+export type DataChartType = "bar" | "picture" | "dot" | "line";
 
 export interface DataChartCategory {
   as: string;
@@ -59,6 +80,15 @@ export interface DataChartCategory {
 export interface DataChartValue {
   as: string;
   value: number;
+}
+
+/** A line graph's point: its name along the bottom, its value, and where it lies along the bottom when spaced by number. */
+export interface DataChartPoint {
+  as: string;
+  label: string;
+  value: number;
+  /** Every point has one, or none does: then the points are spaced by it, else evenly. Increasing. */
+  x?: number;
 }
 
 export interface DataChartAxis {
@@ -77,19 +107,21 @@ export interface DataChartContent {
   chart: DataChartType;
   /** Bar chart and picture graph: 1 to 12 categories. */
   categories?: DataChartCategory[];
-  /** Picture graph: what one icon stands for (default 1). */
-  icon_value?: 1 | 2 | 5 | 10;
+  /** Picture graph: what one icon stands for (default 1): 1, 2, 5 or 10 in a lesson's chart, any whole number on the component's. */
+  icon_value?: number;
   /** Dot plot: 1 to 30 values. */
   values?: DataChartValue[];
+  /** Line graph: 1 to 16 points, in order along the bottom, joined. */
+  points?: DataChartPoint[];
   /** The name of what the values count or measure. */
   value_label?: string;
-  /** Bar chart and picture graph: the name of what the categories are. */
+  /** Bar chart, picture graph and line graph: the name of what the categories (points) are. */
   category_label?: string;
   /** The values' unit ("mm"), written with the value's name and in a picture graph's key. */
   unit?: string;
   /** The value axis, the number line, or (picture graph) the room: given, never rescaled. */
   axis: DataChartAxis;
-  /** Bar chart: the number above each bar. */
+  /** Bar chart and line graph: the number above each bar or point. */
   show_values?: boolean;
   /** Bar chart and dot plot: a mark at the mean of the values drawn, with its value. */
   show_mean?: boolean;
@@ -99,6 +131,19 @@ export interface DataChartContent {
   shown?: number;
   /** Lesson numbers driving a `value` (`{ target: "c2.value", expression: "n1" }`). */
   bindings?: unknown[];
+  /**
+   * Dot plot drawn for the dot plot component only (decision 0034 §1; a lesson's content cannot write it): the room
+   * its frame keeps, the tallest stack and both marks' lanes, whatever is drawn or shown now, so the card keeps its
+   * size while the learner moves dots or switches the marks. A stack taller than the room is pressed together.
+   */
+  room?: {
+    /** Dot plot: the tallest stack the room keeps. */
+    stack?: number;
+    /** Dot plot: the values' own step (the line's ticks may be coarser): dots stack by it and are sized by it. */
+    unit?: number;
+    /** Picture graph: room above the columns for the count of a column past its icons. */
+    counts?: boolean;
+  };
 }
 
 type Fail = (path: string, message: string) => never;
@@ -130,13 +175,14 @@ function finite(raw: unknown, path: string, fail: Fail): number {
 const near = (a: number, b: number) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
 const whole = (value: number) => near(value, Math.round(value));
 
-const CHART_NAMES: Readonly<Record<DataChartType, string>> = { bar: "bar chart", picture: "picture graph", dot: "dot plot" };
+const CHART_NAMES: Readonly<Record<DataChartType, string>> = { bar: "bar chart", picture: "picture graph", dot: "dot plot", line: "line graph" };
 
 /** The fields each chart draws; any other field is refused, so nothing is written that does nothing. */
 const CHART_FIELDS: Readonly<Record<DataChartType, readonly string[]>> = {
   bar: ["categories", "category_label", "show_values", "show_mean", "show_median"],
   picture: ["categories", "category_label", "icon_value"],
   dot: ["values", "show_mean", "show_median"],
+  line: ["points", "category_label", "show_values"],
 };
 const COMMON_FIELDS = ["title", "chart", "value_label", "unit", "axis", "shown", "bindings"] as const;
 
@@ -158,7 +204,7 @@ function boundItems(content: { bindings?: unknown }): Set<string> {
  */
 export function validateDataChartContent(raw: unknown, path: string, fail: Fail): void {
   const content = record(raw, path, fail);
-  if (content.chart !== "bar" && content.chart !== "picture" && content.chart !== "dot") fail(`${path}/chart`, "The chart is bar, picture or dot");
+  if (content.chart !== "bar" && content.chart !== "picture" && content.chart !== "dot" && content.chart !== "line") fail(`${path}/chart`, "The chart is bar, picture, dot or line");
   const chart = content.chart as DataChartType;
   const name = CHART_NAMES[chart];
   const every = Object.values(CHART_FIELDS).flat();
@@ -185,7 +231,7 @@ export function validateDataChartContent(raw: unknown, path: string, fail: Fail)
   if (!(step > 0)) fail(`${axisPath}/step`, "The tick step is a positive number");
   const steps = (max - min) / step;
   let iconValue = 1;
-  if (chart === "bar" && steps > DATA_CHART_LIMITS.steps + 1e-9) {
+  if ((chart === "bar" || chart === "line") && steps > DATA_CHART_LIMITS.steps + 1e-9) {
     fail(`${axisPath}/step`, `The axis holds more than ${DATA_CHART_LIMITS.steps} steps; use a larger step`);
   }
   if (chart === "picture") {
@@ -214,7 +260,7 @@ export function validateDataChartContent(raw: unknown, path: string, fail: Fail)
     }
   }
 
-  const field = chart === "dot" ? "values" : "categories";
+  const field = chart === "dot" ? "values" : chart === "line" ? "points" : "categories";
   const limit = DATA_CHART_LIMITS[field];
   const itemsPath = `${path}/${field}`;
   const list = content[field];
@@ -223,14 +269,28 @@ export function validateDataChartContent(raw: unknown, path: string, fail: Fail)
   const items = (list as unknown[]).map((item, index) => record(item, `${itemsPath}/${index}`, fail));
   for (const [index, item] of items.entries()) {
     const itemPath = `${itemsPath}/${index}`;
-    only(item, chart === "dot" ? ["as", "value"] : ["as", "label", "value"], itemPath, fail);
+    only(item, chart === "dot" ? ["as", "value"] : chart === "line" ? ["as", "label", "value", "x"] : ["as", "label", "value"], itemPath, fail);
     if (typeof item.as !== "string" || !item.as) fail(`${itemPath}/as`, "Each item has a name (as), so the lesson can point at it");
     if (chart !== "dot" && (typeof item.label !== "string" || !item.label.trim() || item.label.length > DATA_CHART_LIMITS.label)) {
-      fail(`${itemPath}/label`, `A category's name is text of 1 to ${DATA_CHART_LIMITS.label} characters`);
+      fail(`${itemPath}/label`, `A ${chart === "line" ? "point" : "category"}'s name is text of 1 to ${DATA_CHART_LIMITS.label} characters`);
     }
+    if (item.x !== undefined) finite(item.x, `${itemPath}/x`, fail);
     const value = finite(item.value, `${itemPath}/value`, fail);
     if (bound.has(item.as as string)) continue;
     if (value < min - 1e-9 || value > max + 1e-9) fail(`${itemPath}/value`, `A written value lies on the axis (${min} to ${max})`);
+  }
+  // A line graph's points are spaced by their numbers only when every point has one, increasing left to right: no
+  // number can be invented for a point without one, and no point re-ordered (the first `shown` are drawn).
+  if (chart === "line") {
+    const numbered = items.filter((item) => item.x !== undefined).length;
+    if (numbered && numbered < items.length) {
+      fail(`${itemsPath}/${items.findIndex((item) => item.x === undefined)}/x`, "Every point has an x, or none does");
+    }
+    for (let index = 1; numbered && index < items.length; index += 1) {
+      if (!((items[index]!.x as number) > (items[index - 1]!.x as number))) {
+        fail(`${itemsPath}/${index}/x`, `The points' x values increase left to right: point ${index + 1}'s is not more than point ${index}'s`);
+      }
+    }
   }
   if (content.shown !== undefined && (!Number.isInteger(content.shown) || (content.shown as number) < 0 || (content.shown as number) > items.length)) {
     fail(`${path}/shown`, `shown is a whole number from 0 to ${items.length}, the number of ${field}`);
@@ -436,6 +496,8 @@ export interface PlannedColumn {
   value: number;
   icons: PlannedIcon[];
   overflow?: PlannedOverflow;
+  /** The count of a column past its icons, over its mark (the picture graph component). */
+  count?: PlannedText;
   label: PlannedCategoryLabel;
 }
 
@@ -489,19 +551,40 @@ export interface DotPlotPlan extends PlanBase {
   top: number;
 }
 
-export type DataChartPlan = BarChartPlan | PictureGraphPlan | DotPlotPlan;
+/** A line graph's point: where it is drawn, and its number above it (`show_values`). */
+export interface PlannedLinePoint { id: string; value: number; cx: number; cy: number; overflow?: PlannedOverflow; valueText?: PlannedText & { fontSize: number } }
 
-type Item = { id: string; label: string; value: number; bound: boolean };
+export interface LineGraphPlan extends PlanBase {
+  chart: "line";
+  plot: { x0: number; x1: number; top: number; bottom: number };
+  /** One grid line per tick step; `label` on those whose number is written. */
+  ticks: Array<{ value: number; y: number; label?: string }>;
+  /** Spaced by the points' own numbers (`x`), or evenly. */
+  spacing: "even" | "by_x";
+  /** Where every point lies along the bottom, drawn or not: a small tick on the bottom line. */
+  marks: Array<{ id: string; x: number }>;
+  /** The points drawn (the first `shown`), in order. */
+  points: PlannedLinePoint[];
+  /** The straight pieces joining the points drawn, in order. */
+  segments: Array<{ x1: number; y1: number; x2: number; y2: number }>;
+  /** Every point's name, drawn or not; a name that would meet one kept before it is left out (`shown: false`). */
+  labels: Array<{ id: string; shown: boolean; label: PlannedCategoryLabel }>;
+}
+
+export type DataChartPlan = BarChartPlan | PictureGraphPlan | DotPlotPlan | LineGraphPlan;
+
+type Item = { id: string; label: string; value: number; bound: boolean; x?: number };
 
 function chartItems(content: DataChartContent): Item[] {
   const bound = boundItems(content);
-  const raw = (content.chart === "dot" ? content.values : content.categories) ?? [];
+  const raw = (content.chart === "dot" ? content.values : content.chart === "line" ? content.points : content.categories) ?? [];
   return (raw as unknown as Array<Record<string, unknown>>).map((item) => {
     const id = String(item.id ?? item.as ?? "");
     return {
       id, label: typeof item.label === "string" ? item.label : "",
       value: typeof item.value === "number" ? item.value : Number.NaN,
       bound: bound.has(id) || (typeof item.as === "string" && bound.has(item.as)),
+      ...(typeof item.x === "number" && Number.isFinite(item.x) ? { x: item.x } : {}),
     };
   });
 }
@@ -609,8 +692,28 @@ function planBarChart(content: DataChartContent, options: DataChartPlanOptions =
   };
 }
 
+/**
+ * How a picture graph's column holds its icon places in a slot `slot` wide: up to 20 places, one column of icons as
+ * large as the room allows (at most 30 apart); past 20 (the picture graph component, decision 0034 §1) the icons get
+ * smaller, and the column wraps into narrow columns side by side within its slot, filled a row at a time from the
+ * bottom, wherever that keeps the icons larger. The key never changes. The one rule for the plan and the tests.
+ */
+export function pictureColumns(places: number, slot: number): { columns: number; rows: number; pitch: number } {
+  const single = Math.min(30, PLOT_HEIGHT / places, slot - 4);
+  let best = { columns: 1, rows: places, pitch: single };
+  if (places <= DATA_CHART_LIMITS.icons) return best;
+  for (let columns = 2; columns <= places; columns += 1) {
+    const rows = Math.ceil(places / columns);
+    const pitch = Math.min(30, PLOT_HEIGHT / rows, (slot - 4) / columns);
+    if (pitch > best.pitch + 1e-9) best = { columns, rows, pitch };
+    if ((slot - 4) / columns < best.pitch) break;
+  }
+  return best;
+}
+
 function planPictureGraph(content: DataChartContent): PictureGraphPlan {
-  const { max } = content.axis;
+  // Never more places than a column can hold: a count past them waits at the top with a mark.
+  const max = Math.min(content.axis.max, DATA_CHART_LIMITS.componentIcons * (content.icon_value ?? 1));
   const iconValue = content.icon_value ?? 1;
   const items = chartItems(content);
   const shown = shownCount(content, items.length);
@@ -618,10 +721,11 @@ function planPictureGraph(content: DataChartContent): PictureGraphPlan {
   const x0 = SIDE + 4, x1 = DATA_CHART_VIEW_WIDTH - SIDE - 4;
   const places = Math.max(1, Math.ceil(max / iconValue - 1e-9));
   const slot = (x1 - x0) / Math.max(1, items.length);
-  const pitch = Math.min(30, PLOT_HEIGHT / places, slot - 4);
-  const top = 4 + (title ? 20 : 0) + 16;
-  const bottom = top + Math.max(52, places * pitch);
-  const r = Math.max(2, pitch / 2 - (pitch > 12 ? 1.5 : 0.75));
+  const { columns: across, rows, pitch } = pictureColumns(places, slot);
+  const top = 4 + (title ? 20 : 0) + 16 + (content.room?.counts ? 18 : 0);
+  const bottom = top + Math.max(52, rows * pitch);
+  // Small icons keep a little space between them; the 20-or-fewer sizes are as before.
+  const r = pitch >= 4 ? Math.max(2, pitch / 2 - (pitch > 12 ? 1.5 : 0.75)) : pitch * 0.38;
   const zone = categoryZone(items, slot);
   const columns = items.slice(0, shown).map((item, index): PlannedColumn => {
     const x = x0 + slot * (index + 0.5);
@@ -631,11 +735,15 @@ function planPictureGraph(content: DataChartContent): PictureGraphPlan {
     const drawn = pictureIcons(Math.min(max, item.value), iconValue);
     const icons: PlannedIcon[] = [];
     for (let place = 0; place < drawn.whole + (drawn.part ? 1 : 0); place += 1) {
-      icons.push({ cx: x, cy: bottom - 3 - pitch * (place + 0.5), r, part: place < drawn.whole ? 1 : drawn.part });
+      const row = Math.floor(place / across), along = place % across;
+      icons.push({ cx: x + (along - (across - 1) / 2) * pitch, cy: bottom - 3 - pitch * (row + 0.5), r, part: place < drawn.whole ? 1 : drawn.part });
     }
+    const filled = Math.ceil(icons.length / across);
     const overflow: PlannedOverflow | undefined = side
-      ? { side, x, y: side === "above" ? bottom - 3 - pitch * icons.length - 9 : bottom - 2 } : undefined;
-    return { id: item.id, value: item.value, icons, ...(overflow ? { overflow } : {}), label };
+      ? { side, x, y: side === "above" ? bottom - 3 - pitch * filled - 9 : bottom - 2 } : undefined;
+    // The component's column past its icons (修订 1) writes its count over the mark.
+    const count = overflow && side === "above" && content.room?.counts ? { text: formatDataChartNumber(item.value), x, y: overflow.y - 4 } : undefined;
+    return { id: item.id, value: item.value, icons, ...(overflow ? { overflow } : {}), ...(count ? { count } : {}), label };
   });
   const titleRow = content.category_label ? 22 : 0;
   const keyY = bottom + zone.height + titleRow + 16;
@@ -693,22 +801,38 @@ function planDotPlot(content: DataChartContent): DotPlotPlan {
   // keep one size while a slider moves and while the chart is built up.
   const still = items.filter((item) => !item.bound && Number.isFinite(item.value));
   const moving = items.filter((item) => item.bound).length;
-  const capacity = Math.max(1, Math.max(0, ...stackDots(still.map((item) => x(item.value)), natural).map((level) => level + 1)) + moving);
-  const room = Math.min(STACK_ROOM.max, Math.max(STACK_ROOM.min, capacity * natural));
-  const diameter = Math.min(natural, room / capacity);
-  const top = 8 + (content.show_median ? 18 : 0);
+  // The component's frame says the room (`room`): its lesson's tallest stack and both marks, never the current dots.
+  // Its dots are sized by the values' own step, never under the smallest size, and stack by equal value (修订 1).
+  const kept = content.room?.stack !== undefined ? { stack: content.room.stack, unit: content.room.unit ?? smallest } : undefined;
+  const dotSize = kept ? Math.min(DOT_SIZE, Math.max(DATA_CHART_LIMITS.componentDot, (x1 - x0) * kept.unit / (max - min))) : natural;
+  const capacity = kept ? Math.max(1, Math.floor(kept.stack))
+    : Math.max(1, Math.max(0, ...stackDots(still.map((item) => x(item.value)), natural).map((level) => level + 1)) + moving);
+  const room = Math.min(STACK_ROOM.max, Math.max(STACK_ROOM.min, capacity * dotSize));
+  const diameter = kept ? Math.max(DATA_CHART_LIMITS.componentDot, Math.min(dotSize, room / capacity)) : Math.min(natural, room / capacity);
+  const medianLane = content.show_median || kept !== undefined, meanRow = content.show_mean || kept !== undefined;
+  const top = 8 + (medianLane ? 18 : 0);
   const lineY = top + room + 8;
   const drawn = items.slice(0, shown).filter((item) => Number.isFinite(item.value));
-  const levels = stackDots(drawn.map((item) => x(item.value)), diameter);
+  const xs = drawn.map((item) => x(item.value));
+  // The component's dots stack by equal value only: neighbours may overlap a little, never share a column.
+  // Equal is equal as written (to 12 digits): values between the ticks (0.3333 and 0.3334) never stack as one.
+  const keys = kept ? drawn.map((item) => Number(item.value.toPrecision(12))) : [];
+  const levels = kept ? keys.map((key, index) => keys.slice(0, index).filter((other) => other === key).length) : stackDots(xs, diameter);
+  const together = (index: number, other: number) => kept ? keys[index] === keys[other] : Math.abs(xs[other]! - xs[index]!) < diameter - 0.5;
+  // A stack taller than the room (a learner's, on the component) is pressed together: every dot still shows.
+  const pitches = xs.map((_, index) => {
+    const height = 1 + Math.max(...xs.map((__, other) => (together(index, other) ? levels[other]! : 0)));
+    return height > 1 && (height - 1) * diameter > room + 2 - diameter ? (room + 2 - diameter) / (height - 1) : diameter;
+  });
   const dots = drawn.map((item, index): PlannedDot => {
-    const cx = x(item.value);
-    // A state the reserve did not foresee still stays inside the card: its dots are pressed together.
-    const cy = Math.max(top + diameter / 2, lineY - 6 - diameter / 2 - levels[index]! * diameter);
+    const cx = xs[index]!;
+    // A state the reserve did not foresee still stays inside the card.
+    const cy = Math.max(top + diameter / 2, lineY - 6 - diameter / 2 - levels[index]! * pitches[index]!);
     const side = item.value > max + 1e-9 ? "above" : item.value < min - 1e-9 ? "below" : undefined;
     const overflow: PlannedOverflow | undefined = side ? { side, x: side === "above" ? cx + diameter / 2 + 9 : cx - diameter / 2 - 9, y: cy } : undefined;
     return { id: item.id, value: item.value, cx, cy, r: Math.max(1.5, diameter / 2 - (diameter > 8 ? 1 : 0.5)), level: levels[index]!, ...(overflow ? { overflow } : {}) };
   });
-  const meanLane = content.show_mean ? 12 : 0;
+  const meanLane = meanRow ? 12 : 0;
   const labelled = planned.filter((tick) => tick.label);
   const labelPlan = planTickLabels(labelled.map((tick) => ({ x: x(tick.value), width: tickLabelWidth(tick.label!), major: tick.major, value: tick.value })), step, []);
   const labelY = lineY + 10 + meanLane;
@@ -719,7 +843,7 @@ function planDotPlot(content: DataChartContent): DotPlotPlan {
   const wordsX = (at: number) => Math.min(x1 - 24, Math.max(x0 + 24, at));
   const mean: PlannedStat | undefined = computed && content.show_mean
     ? { kind: "mean", value: computed.mean, text: formatDataChartNumber(computed.mean), at: x(computed.mean), label: { x: wordsX(x(computed.mean)), y: below + 12 } } : undefined;
-  if (content.show_mean) below += 18;
+  if (meanRow) below += 18;
   const median: PlannedStat | undefined = computed && content.show_median
     ? { kind: "median", value: computed.median, text: formatDataChartNumber(computed.median), at: x(computed.median), label: { x: wordsX(x(computed.median)), y: top - 5 } } : undefined;
   const title = valueTitleText(content);
@@ -735,6 +859,86 @@ function planDotPlot(content: DataChartContent): DotPlotPlan {
 }
 
 /**
+ * Which names along the bottom are written: the first and the last, then each other in order where it meets none
+ * written before it (points spaced by their numbers can lie close together). Each name is `widths[i]` wide, its
+ * middle at `xs[i]`.
+ */
+export function thinLineLabels(xs: readonly number[], widths: readonly number[], gap = 4): boolean[] {
+  const shown = xs.map(() => false);
+  const kept: Array<{ left: number; right: number }> = [];
+  const order = xs.length > 1 ? [0, xs.length - 1, ...xs.map((_, index) => index).slice(1, -1)] : xs.map((_, index) => index);
+  for (const index of order) {
+    const left = xs[index]! - widths[index]! / 2, right = xs[index]! + widths[index]! / 2;
+    if (kept.some((other) => left < other.right + gap && right > other.left - gap)) continue;
+    kept.push({ left, right });
+    shown[index] = true;
+  }
+  return shown;
+}
+
+function planLineGraph(content: DataChartContent): LineGraphPlan {
+  const { min, max, step } = content.axis;
+  const items = chartItems(content);
+  const shown = shownCount(content, items.length);
+  const planned = planNumberLineTicks({ range: { min, max }, ticks: { step } });
+  const labelWidth = Math.max(8, ...planned.map((tick) => tick.label ? tickLabelWidth(tick.label) : 0));
+  const title = valueTitleText(content);
+  const x0 = SIDE + labelWidth + 8, x1 = DATA_CHART_VIEW_WIDTH - SIDE;
+  const top = 4 + (title ? 20 : 0) + 24;
+  const bottom = top + PLOT_HEIGHT;
+  const y = (value: number) => bottom - (Math.min(max, Math.max(min, value)) - min) / (max - min) * PLOT_HEIGHT;
+  const spacing = PLOT_HEIGHT * step / (max - min);
+  const stride = [1, 2, 5, 10, 20].find((each) => each * spacing >= 14) ?? 20;
+  const ticks = planned.map((tick) => ({
+    value: tick.value, y: y(tick.value),
+    ...(tick.label?.kind === "text" && Math.round(tick.value / step) % stride === 0 ? { label: tick.label.text } : {}),
+  }));
+  // Evenly, a slot per point with the point in its middle, as a bar chart's; by number, the first and the last point
+  // where they would be evenly and the others in proportion, so points whose numbers are evenly spaced sit exactly
+  // where they would without numbers.
+  const slot = (x1 - x0) / Math.max(1, items.length);
+  const byX = items.length > 0 && items.every((item) => item.x !== undefined);
+  const first = items[0]?.x ?? 0, last = items.at(-1)?.x ?? 0;
+  const at = (index: number) => !byX || items.length < 2 || !(last > first)
+    ? x0 + slot * (index + 0.5)
+    : x0 + slot / 2 + (items[index]!.x! - first) / (last - first) * (x1 - x0 - slot);
+  const xs = items.map((_, index) => at(index));
+  const zone = categoryZone(items, slot);
+  const widths = zone.fit.lines.map((lines) => Math.max(0, ...lines.map((line) => dataChartTextWidth(line, zone.fit.fontSize))));
+  const written = byX ? thinLineLabels(xs, widths) : items.map(() => true);
+  const widest = Math.max(1, ...items.map((item) => Number.isFinite(item.value) ? dataChartTextWidth(formatDataChartNumber(item.value), 12) : 0));
+  const valueFont = Math.max(8, Math.min(12, 12 * (slot - 2) / widest));
+  const points = items.slice(0, shown).flatMap((item, index): PlannedLinePoint[] => {
+    if (!Number.isFinite(item.value)) return [];
+    const cx = xs[index]!, cy = y(item.value);
+    const side = item.value > max + 1e-9 ? "above" : item.value < min - 1e-9 ? "below" : undefined;
+    const overflow: PlannedOverflow | undefined = side ? { side, x: cx, y: side === "above" ? top - 10 : bottom - 2 } : undefined;
+    // The number away from the lines that meet the point: under a point lower than every neighbour (a valley), else
+    // above; above too where there is no room under it. Its place depends on the values, never on `shown`.
+    const neighbours = [items[index - 1], items[index + 1]].filter((other) => other && Number.isFinite(other.value)) as Item[];
+    const valley = neighbours.length > 0 && neighbours.every((other) => other.value > item.value) && cy + 17 <= bottom - 2;
+    const valueText = content.show_values ? {
+      text: formatDataChartNumber(item.value), x: cx, fontSize: valueFont, y: side === "above" ? top - 13 : valley ? cy + 17 : cy - 8,
+    } : undefined;
+    return [{ id: item.id, value: item.value, cx, cy, ...(overflow ? { overflow } : {}), ...(valueText ? { valueText } : {}) }];
+  });
+  // Neighbours are joined; a point with no number (a lesson number left undefined) breaks the line there, never bridged.
+  const indexOf = new Map(items.map((item, index) => [item.id, index]));
+  const segments = points.slice(1).flatMap((point, index) => indexOf.get(point.id)! - indexOf.get(points[index]!.id)! === 1
+    ? [{ x1: points[index]!.cx, y1: points[index]!.cy, x2: point.cx, y2: point.cy }] : []);
+  const height = bottom + zone.height + (content.category_label ? 22 : 0) + 4;
+  return {
+    chart: "line", width: DATA_CHART_VIEW_WIDTH, height, shown,
+    plot: { x0, x1, top, bottom }, ticks, spacing: byX ? "by_x" : "even",
+    marks: items.map((item, index) => ({ id: item.id, x: xs[index]! })),
+    points, segments,
+    labels: items.map((item, index) => ({ id: item.id, shown: written[index]!, label: categoryLabel(zone.fit, index, xs[index]!, bottom) })),
+    ...(title ? { valueTitle: { text: title, x: SIDE, y: 4 + 13 } } : {}),
+    ...(content.category_label ? { categoryTitle: { text: content.category_label, x: (x0 + x1) / 2, y: bottom + zone.height + 14 } } : {}),
+  };
+}
+
+/**
  * Where a data chart draws everything, from its content as the board holds it (bindings applied). The
  * card's size, its axis, its slots and the dots' size depend only on what is written, never on `shown` or
  * on a bound value, so the chart keeps one geometry while it is built up and while a slider moves.
@@ -743,5 +947,6 @@ export function planDataChart(raw: Record<string, unknown>, options: DataChartPl
   const content = raw as unknown as DataChartContent;
   if (content.chart === "dot") return planDotPlot(content);
   if (content.chart === "picture") return planPictureGraph(content);
+  if (content.chart === "line") return planLineGraph(content);
   return planBarChart(content, options);
 }

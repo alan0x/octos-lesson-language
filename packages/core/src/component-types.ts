@@ -31,6 +31,11 @@ export interface ComponentParameter {
   access: "adjustable" | "hidden";
   /** Type `rows`: each row's fields. A row also has `name`, a short ASCII id given by position when left out. */
   rows?: { fields: readonly ComponentParameter[] };
+  /**
+   * The plugin version that added this parameter, when later than the component's own (`plugin.version`). A lesson
+   * that writes it or `set`s it needs that version: it is its own feature (`componentParameterFeature`).
+   */
+  since?: string;
 }
 
 /**
@@ -63,6 +68,21 @@ export interface SettleRecord {
 }
 
 /**
+ * A value the component's body computes (a mean, a line of best fit), for the requests of a lesson's later sections
+ * (Phase 2B-1, owner decision 4). `text` is the value exactly as the card prints it, made by the same formatter.
+ */
+export interface ComponentFact {
+  /** `mean`, `median`, `drawn`, `mean_all`. */
+  name: string;
+  /** The value (a number, or text such as a line's equation); null when there is none (no bars drawn). */
+  value: number | string | null;
+  /** As the card prints it ("6.25", "−1.5"); empty when the value is null. */
+  text: string;
+  /** One line for the model: what the value is of, or why there is none. */
+  meaning: string;
+}
+
+/**
  * A first-party component (decision 0032 §1). The frame is the card's own layout state (a bar chart's axis, a
  * solution line's range): planned when the component is called, widened only for a value the lesson sets, never
  * re-planned from a learner's values, so nothing rescales under a slider.
@@ -78,20 +98,34 @@ export interface ComponentDefinition {
   /** One line for the model: what the component shows. */
   meaning: string;
   signature: readonly ComponentParameter[];
+  /**
+   * The learner's words for its controls, in the runtime's source language (Chinese), which the runtime localizes;
+   * never shown to the model. By parameter name (`shown`); a rows parameter's name for the section its rows' values
+   * sit in (`rows`); `<rows>.*` for a row with no label of its own, with `{n}` its place (`第 {n} 个数`). A row's
+   * own label wins. A parameter with no words is named by its name.
+   */
+  labels?: Readonly<Record<string, string>>;
   /** The component's only validity rule: a combination the lesson itself could set (owner 2026-12-06). */
   valid(args: JsonObject): true | { reason: string };
   /**
    * The frame for these arguments: `previous` kept, widened where a value leaves it. Never changes an argument
-   * (spec D2), so it takes none back.
+   * (spec D2), so it takes none back. `lesson` is the lesson's own arguments after its set (`args` may carry the
+   * learner's values): what the frame keeps for the lesson's sake (a table's room, decision 0034 §2) is read from it,
+   * so a learner's action never changes the frame and replay and seeking give the same card. At a call it is `args`.
    */
-  settle(args: JsonObject, previous: JsonObject | undefined): { frame: JsonObject; records: SettleRecord[] };
+  settle(args: JsonObject, previous: JsonObject | undefined, lesson?: JsonObject): { frame: JsonObject; records: SettleRecord[] };
   /** What a control may set an adjustable parameter to now; undefined when the learner cannot change it now. */
   limits(args: JsonObject, frame: JsonObject, address: ParameterAddress): ParameterLimits | undefined;
   /**
    * What an unset parameter with no default stands for, by the body's own rule (bar chart `shown`: every row). A
    * practice target compares against it (decision 0032 amendment 3). Undefined: nothing.
    */
-  unset?(args: JsonObject, address: ParameterAddress): unknown;
+  unset?(args: JsonObject, address: ParameterAddress, frame: JsonObject): unknown;
   /** The picture's content, from the arguments and frame: pure, language-free (the view writes the words). */
   derive(args: JsonObject, frame: JsonObject): JsonObject;
+  /**
+   * The values the body computes from these arguments, whether or not the card shows them now (a mean with
+   * `show_mean` off). Undefined: the component computes nothing a lesson would state.
+   */
+  facts?(args: JsonObject, frame: JsonObject): ComponentFact[];
 }

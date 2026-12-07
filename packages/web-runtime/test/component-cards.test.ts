@@ -1,8 +1,9 @@
 import test, { type TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { normalizeAuthoringLesson, reduceCanonicalEvents, type AuthoringLesson, type ComponentCardState, type SemanticBoardState } from "../../core/src/index.js";
+import { callComponent, componentCardFacts, normalizeAuthoringLesson, reduceCanonicalEvents, type AuthoringLesson, type ComponentCardState, type ComponentDefinition, type JsonObject, type SemanticBoardState } from "../../core/src/index.js";
+import { BAR_CHART_COMPONENT } from "../../plugin-shared/src/bar-chart-component.js";
 import type { PlaybackCheckpoint } from "../../player-core/src/index.js";
-import { componentControlModels, formatSolutionForm, presentComponentCards } from "../src/component-cards.js";
+import { COMPONENT_PLOT_WORDS, COMPONENT_ROWS_SECTION_LABEL, componentControlModels, componentPlotContent, formatSolutionForm, presentComponentCards, presentComponentNode, scatterPlotLines } from "../src/component-cards.js";
 import { BrowserLessonSession, type PlaybackStore } from "../src/runtime.js";
 import { parseStudentOperationLog, type StudentOperationLog } from "../src/student-operations.js";
 import type { StudentTaskProgressLog } from "../src/student-tasks.js";
@@ -82,7 +83,7 @@ test("controls: one per adjustable parameter, row values in their own section, n
   const state = board(fruit);
   const id = cardId(state);
   const models = componentControlModels(state);
-  assert.deepEqual(models.map((model) => model.path), ["rows.r1.value", "rows.r2.value", "rows.r3.value", "shown", "show_values", "show_mean", "show_median"]);
+  assert.deepEqual(models.map((model) => model.path), ["rows.r1.value", "rows.r2.value", "rows.r3.value", "shown", "show_values", "show_mean", "show_median", "show_table"]);
   assert.deepEqual(models.map((model) => model.key), models.map((model) => `${id}|${model.path}`));
   const shown = models.find((model) => model.path === "shown")!;
   assert.deepEqual([shown.type, shown.value, shown.min, shown.max, shown.step, shown.section], ["integer", 2, 0, 3, 1, "main"]);
@@ -389,4 +390,106 @@ test("a practice target on a parameter the lesson leaves unset is logged from th
   const restored = new BrowserLessonSession(events("unset", authored), store, "unset");
   assert.deepEqual(restored.studentTasks.map((task) => task.status), ["succeeded", "succeeded", "succeeded"]);
   assert.equal(restored.studentTasks[2]!.attempts.length, 1);
+});
+
+// A component whose rows have no label and are not named `rows` (a dot plot's values), with no words of its own for
+// its rows section: the controls assume nothing of the bar chart (Phase 2B-1).
+const valuesComponent: ComponentDefinition = {
+  ...BAR_CHART_COMPONENT,
+  id: "test/values",
+  signature: [
+    { name: "values", meaning: "the values", type: "rows", required: true, access: "hidden", allowed: { min_rows: 1, max_rows: 30 },
+      rows: { fields: [{ name: "value", meaning: "a value", type: "number", required: true, access: "adjustable" }] } },
+    { name: "shown", meaning: "how many are drawn", type: "integer", required: false, access: "adjustable", allowed: { min: 0, max: 30 } },
+  ],
+  labels: { shown: "画出的点数", "values.*": "第 {n} 个值" },
+  valid: () => true,
+  settle: () => ({ frame: { axis: { min: 0, max: 10, step: 1 } }, records: [] }),
+  limits: (args, _frame, address) => address.row ? { type: "number", min: 0, max: 10, step: 1 }
+    : { type: "integer", min: 0, max: (args.values as unknown[]).length },
+  unset: (args, address) => address.parameter.name === "shown" ? (args.values as unknown[]).length : undefined,
+  derive: () => ({}),
+};
+const valuesBoard = (args: JsonObject, definition = valuesComponent): SemanticBoardState => {
+  const card = callComponent({ component: "test/values@1", args }, "content", undefined, [definition]);
+  return { board_id: "b", nodes: { "n:card": { id: "n:card", kind: "component", content: card as unknown as JsonObject } }, variables: {}, focus: [] } as unknown as SemanticBoardState;
+};
+
+test("controls of a component that is not the bar chart: shown from the body's rule, rows named by place", () => {
+  const models = componentControlModels(valuesBoard({ values: [{ value: 3 }, { value: 5 }, { value: 5 }] }), { components: [valuesComponent] });
+  // `shown` left unset shows every value, by the body's own rule (it used to read a bar chart's `rows`: 0).
+  assert.equal(models.find((model) => model.path === "shown")!.value, 3);
+  assert.deepEqual(models.find((model) => model.path === "shown")!.label, { source: "画出的点数" });
+  // A row with no label is named by its place, never by its id (r2).
+  const second = models.find((model) => model.path === "values.r2.value")!;
+  assert.deepEqual(second.label, { source: "第 {n} 个值", values: { n: 2 } });
+  // With no words for its rows section, the section has a general name, not the bar chart's.
+  assert.deepEqual(second.sectionLabel, { source: "每一行的数" });
+  // With no words for a row either, the general one.
+  const bare = { ...valuesComponent, labels: {} };
+  const bareModels = componentControlModels(valuesBoard({ values: [{ value: 1 }] }, bare), { components: [bare] });
+  assert.deepEqual(bareModels.find((model) => model.path === "values.r1.value")!.label, { source: "第 {n} 个数", values: { n: 1 } });
+  assert.deepEqual(bareModels.find((model) => model.path === "shown")!.label, { source: "shown" });
+  // The bar chart names its own section, from its definition.
+  const barRow = componentControlModels(board(fruit)).find((model) => model.section === "rows")!;
+  assert.deepEqual(barRow.sectionLabel, { source: COMPONENT_ROWS_SECTION_LABEL });
+  // A component with no presenter is left as the call.
+  const node = valuesBoard({ values: [{ value: 1 }] }).nodes["n:card"]!;
+  assert.equal(presentComponentNode(node, words), node);
+});
+
+test("a scatter plot's two lines keep their places and styles, drawn or not, with the board's words", () => {
+  const words = { noSolution: "No solution", bestFit: "line of best fit", ownLine: "line fitted by eye", noFitSameX: "No line of best fit: every point has the same x", noFitFewPoints: "No line of best fit: fewer than two points" };
+  const picture = { title: "Hours and scores", axes: { x: { min: 0, max: 6, label: "hours" }, y: { min: 0, max: 8, label: "score" } }, points: [{ id: "p1", x: 1, y: 2 }, { id: "p2", x: 2, y: 3 }] };
+  const both = componentPlotContent(picture, scatterPlotLines({ slope: 0.9, height: 1.3 }, { slope: 1, height: 0.5 }, words)) as Record<string, any>;
+  assert.deepEqual(both.curves.map((curve: Record<string, unknown>) => [curve.id, curve.plotSeries, curve.label]), [
+    ["best-fit", 0, "line of best fit（y = 0.9x + 1.3）"], ["own-line", 1, "line fitted by eye（y = x + 0.5）"],
+  ]);
+  assert.deepEqual(both.legend_rows.map((row: Record<string, unknown>) => [row.id, row.series, row.drawn]), [["best-fit", 0, true], ["own-line", 1, true]]);
+  // The own line alone keeps its own style (series 1), not the first place's.
+  const own = componentPlotContent(picture, scatterPlotLines("off", { slope: 1, height: 0.5 }, words)) as Record<string, any>;
+  assert.deepEqual(own.curves.map((curve: Record<string, unknown>) => [curve.id, curve.plotSeries]), [["own-line", 1]]);
+  assert.deepEqual(own.legend_rows.map((row: Record<string, unknown>) => [row.id, row.drawn, row.text]), [["best-fit", false, ""], ["own-line", true, "line fitted by eye（y = x + 0.5）"]]);
+  // No line of best fit: the reason in its row.
+  const same = componentPlotContent(picture, scatterPlotLines("same_x", "off", words)) as Record<string, any>;
+  assert.deepEqual(same.curves, []);
+  assert.deepEqual(same.legend_rows.map((row: Record<string, unknown>) => [row.id, row.drawn, row.text]), [["best-fit", false, words.noFitSameX], ["own-line", false, ""]]);
+  assert.equal((componentPlotContent(picture, scatterPlotLines("few_points", "off", words)) as Record<string, any>).legend_rows[0].text, words.noFitFewPoints);
+  // A host that passes only the words it had gets the source texts, which the runtime localizes.
+  assert.equal(scatterPlotLines("same_x", "off", { noSolution: "无解" })[0]!.missing, COMPONENT_PLOT_WORDS.noFitSameX);
+  // The picture is copied, not shared.
+  assert.notEqual(both.points, picture.points);
+  assert.deepEqual(both.axes, picture.axes);
+});
+
+test("a scatter plot component is drawn as a component's plot: its legend in the language's brackets, its best fit the fact's", () => {
+  const card = callComponent({ component: "shared/scatter_plot@1", args: {
+    x_label: "Hours", y_label: "Score", show_best_fit: true, show_own_line: true, own_slope: 2,
+    pairs: [[1, 52], [2, 58], [3, 61], [4, 70], [5, 74], [6, 79]].map(([x, y]) => ({ x: x!, y: y! })),
+  } }, "content", (path, message) => { throw new Error(`${path}: ${message}`); });
+  const node = { id: "n:card", kind: "component", content: card as unknown as JsonObject } as unknown as SemanticBoardState["nodes"][string];
+  const english = { noSolution: "No solution", bestFit: "line of best fit", ownLine: "line fitted by eye", lineLabel: "{name} ({equation})" };
+  const drawn = presentComponentNode(node, english) as Record<string, any>;
+  assert.equal(drawn.kind, "plot");
+  assert.equal(drawn.component, "shared/scatter_plot@1");
+  assert.deepEqual(drawn.content.axes, { x: { min: 0, max: 7, label: "Hours" }, y: { min: 50, max: 80, label: "Score" } });
+  assert.equal(drawn.content.points.length, 6);
+  const fact = componentCardFacts(card).find((each) => each.name === "best_fit")!;
+  assert.deepEqual(drawn.content.legend_rows.map((row: Record<string, unknown>) => row.text), [`line of best fit (${fact.text})`, "line fitted by eye (y = 2x + 58)"]);
+  assert.ok(!JSON.stringify(drawn.content.legend_rows).includes("（"), "no full-width bracket in English");
+  // Chinese: the source words, in full-width brackets.
+  const chinese = presentComponentNode(node, { noSolution: "无解" }) as Record<string, any>;
+  assert.equal(chinese.content.legend_rows[1].text, "目测拟合线（y = 2x + 58）");
+});
+
+test("a scatter plot component writes its equation to the label step its card shows at rest", async () => {
+  const { planAxisTicks } = await import("../src/axis-ticks.js");
+  const { plotSurfaceSize, PLOT_FRAME_MARGIN } = await import("../src/plot.js");
+  const { plotLabelStep } = await import("../../plugin-shared/src/data-chart-plot.js");
+  for (const y of [{ min: 0, max: 7 }, { min: 5, max: 8 }, { min: 49, max: 56 }, { min: -10, max: 10 }, { min: 0, max: 0.045 }, { min: 0, max: 900000 }, { min: 40, max: 100 }]) {
+    const x = { min: 0, max: 10 };
+    const surface = plotSurfaceSize({ large: false, adaptive: false, viewport: { width: 1366, height: 768 }, x, y });
+    const card = planAxisTicks(y, surface.height - PLOT_FRAME_MARGIN.y, { minMajorPixelSpacing: 34 });
+    assert.equal(plotLabelStep(y), card.step, `${y.min}..${y.max}`);
+  }
 });

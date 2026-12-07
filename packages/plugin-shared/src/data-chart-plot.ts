@@ -48,7 +48,7 @@ const text = (value: number) => {
 const inside = (value: string) => value.startsWith("-") ? `(${value})` : value;
 
 /** The smallest of 1, 2 or 5 times a power of ten that is at least `raw`. */
-function niceStep(raw: number): number {
+export function niceStep(raw: number): number {
   if (!Number.isFinite(raw) || raw <= 0) return 1;
   const power = 10 ** Math.floor(Math.log10(raw));
   const normalized = raw / power;
@@ -210,13 +210,73 @@ export function plotChartContent(input: PlotChartInput): Record<string, unknown>
   };
 }
 
-/** y = a x + b as the legend writes it, each number to two decimals at most. */
-function lineEquation(slope: number, height: number): string {
+/**
+ * The least-squares line through points with plain numbers (a component's picture, Phase 2B-1), or why there is none:
+ * fewer than two points, or every point at the same x.
+ */
+export function fitLine(points: ReadonlyArray<{ x: number; y: number }>): { slope: number; height: number } | "few_points" | "same_x" {
+  if (points.length < 2) return "few_points";
+  const n = points.length;
+  const mx = points.reduce((total, point) => total + point.x, 0) / n, my = points.reduce((total, point) => total + point.y, 0) / n;
+  const sxx = points.reduce((total, point) => total + (point.x - mx) ** 2, 0);
+  if (!(sxx > 1e-12 * Math.max(1, mx * mx))) return "same_x";
+  const slope = points.reduce((total, point) => total + (point.x - mx) * (point.y - my), 0) / sxx;
+  return { slope: tidy(slope), height: tidy(my - slope * mx) };
+}
+
+/** y = slope * x + height as a plot curve's expression. */
+export function lineExpression(slope: number, height: number): string {
+  return lineAt({ slope: text(slope), height: text(height) }, "x");
+}
+
+/** y = a x + b as the legend writes it, each number to two decimals at most (also a line's computed fact). */
+export function lineEquation(slope: number, height: number): string {
   const round = (value: number) => { const rounded = Math.round(Number(`${Number(value.toPrecision(12))}e2`)) / 100; return Object.is(rounded, -0) ? 0 : rounded; };
   const a = round(slope), b = round(height);
   const slopeText = a === 0 ? "" : a === 1 ? "x" : a === -1 ? "−x" : `${String(a).replace("-", "−")}x`;
   const heightText = b === 0 ? (slopeText ? "" : "0") : slopeText ? (b < 0 ? ` − ${String(-b)}` : ` + ${String(b)}`) : String(b).replace("-", "−");
   return `y = ${slopeText}${heightText}`;
+}
+
+/** y = a x + b as a component's legend writes it, its numbers as given (already rounded by the body): never re-rounded. */
+export function writtenEquation(slope: number, height: number): string {
+  const write = (value: number) => String(Number(value.toPrecision(12))).replace("-", "−");
+  const a = Number(slope.toPrecision(12)), b = Number(height.toPrecision(12));
+  const slopeText = a === 0 ? "" : a === 1 ? "x" : a === -1 ? "−x" : `${write(a)}x`;
+  const heightText = b === 0 ? (slopeText ? "" : "0") : slopeText ? (b < 0 ? ` − ${write(-b)}` : ` + ${write(b)}`) : write(b);
+  return `y = ${slopeText}${heightText}`;
+}
+
+/**
+ * The y axis's label step on a plot card at rest, as the card's own ticks (`planAxisTicks`): a 404 × 235 surface leaves
+ * 201 units of height, labels at least 34 apart, so five intervals. A web runtime test pins this to the card's ticks.
+ */
+export const PLOT_LABEL_INTERVALS = 5;
+export function plotLabelStep(y: { min: number; max: number }): number {
+  return niceStep((y.max - y.min) / PLOT_LABEL_INTERVALS);
+}
+
+/**
+ * A component's line of best fit as it is written (decision 0034 修订 1, the owner's rule): the slope rounded to
+ * enough digits that its rounding error times the frame's largest x reach stays under half the y axis's finest label
+ * step (half of that, for the intercept's share), then the intercept through the mean point with the rounded slope,
+ * rounded to the y precision that keeps its own error under a quarter of the label step. Evaluated at any x on the
+ * frame, the written line is within half a label step of the exact fit. The legend, the line drawn and the computed
+ * fact all use it.
+ */
+export function writtenFitLine(points: ReadonlyArray<{ x: number; y: number }>, axes: { x: { min: number; max: number }; y: { min: number; max: number } }): { slope: number; height: number; equation: string } | "few_points" | "same_x" {
+  const fit = fitLine(points);
+  if (typeof fit !== "object") return fit;
+  const n = points.length;
+  const mx = points.reduce((total, point) => total + point.x, 0) / n, my = points.reduce((total, point) => total + point.y, 0) / n;
+  const tolerance = plotLabelStep(axes.y) / 2;
+  const reach = Math.max(Math.abs(axes.x.min), Math.abs(axes.x.max), axes.x.max - axes.x.min, 1e-12);
+  const slopeDigits = Math.min(12, Math.max(0, Math.ceil(Math.log10(reach / tolerance) - 1e-9)));
+  const heightDigits = Math.min(12, Math.max(0, Math.ceil(-Math.log10(tolerance / 2) - 1e-9)));
+  const round = (value: number, digits: number) => { const rounded = Number(value.toFixed(digits)); return Object.is(rounded, -0) ? 0 : rounded; };
+  const slope = round(fit.slope, slopeDigits);
+  const height = round(my - slope * mx, heightDigits);
+  return { slope, height, equation: writtenEquation(slope, height) };
 }
 
 /** The line's value at x with every lesson number at its starting value (the card's static baseline). */

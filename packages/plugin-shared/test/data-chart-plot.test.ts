@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { compileMathExpression, validateAuthoringLesson, type AuthoringLesson } from "../../core/src/index.js";
-import { bestFitLine, planChartAxis, plotChartContent, type PlotChartInput } from "../src/data-chart-plot.js";
+import { bestFitLine, fitLine, lineEquation, lineExpression, planChartAxis, plotChartContent, type PlotChartInput } from "../src/data-chart-plot.js";
 
 function lessonWith(content: Record<string, unknown>, variables: unknown[] = []): AuthoringLesson {
   return {
@@ -97,4 +97,17 @@ test("review of #147: names x and y, an x on a slider under the line of best fit
   const still = plotChartContent({ chart: "scatter", pairs: PRACTICE.map(([x, y]) => ({ x, y })), show: ["tilt_line"], tilt: { slope: 3.5, height: 58 }, line_label: "直线" }) as Record<string, any>;
   validateAuthoringLesson(lessonWith(still));
   assert.deepEqual(still.curves, [{ as: "tilt-line", expression: "3.5*x+58", label: "直线（y = 3.5x + 58）" }]);
+});
+
+test("a component's line of best fit from plain numbers, or why there is none; its expression draws it", () => {
+  assert.deepEqual(fitLine([{ x: 1, y: 3 }, { x: 2, y: 5 }, { x: 3, y: 8 }, { x: 4, y: 10 }]), { slope: 2.4, height: 0.5 });
+  assert.equal(fitLine([]), "few_points");
+  assert.equal(fitLine([{ x: 2, y: 3 }]), "few_points");
+  assert.equal(fitLine([{ x: 2, y: 3 }, { x: 2, y: 9 }, { x: 2, y: 1 }]), "same_x");
+  for (const [slope, height] of [[2.4, 0.5], [-0.5, -2], [0, 3], [1e-7, -123.45], [-123.45, -678.9]] as const) {
+    const expression = lineExpression(slope, height);
+    assert.ok(!/e[-+]?\d/u.test(expression) && !expression.includes("--") && !expression.includes("+-"), expression);
+    for (const x of [-3, 0, 2.5]) assert.ok(Math.abs(value(expression, { x }) - (slope * x + height)) < 1e-9, `${expression} at ${x}`);
+  }
+  assert.equal(lineEquation(-123.45, -678.9), "y = −123.45x − 678.9");
 });

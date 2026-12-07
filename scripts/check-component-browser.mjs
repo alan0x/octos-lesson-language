@@ -1,6 +1,6 @@
 // Browser checks for component cards (decision 0032), with the runtime's own stylesheet:
 // - a bar chart component revealed bar by bar by the lesson's `set`, its mean and median of the bars drawn with
-//   "of N shown", one card size throughout, in English and Chinese;
+//   "of N shown", one card size throughout, in English and Chinese; its computed facts' text is what it prints;
 // - its controls: one element per card and parameter, kept through every change (the open row section, focus on a
 //   row's slider while the lesson switches the values on); a learner's drag of a row value moves the bar and
 //   never the axis;
@@ -69,8 +69,9 @@ const bundle = await build({
     import { mountInfiniteBoard } from "./packages/web-runtime/src/board-view.ts";
     import { BrowserLessonSession, LocalPlaybackStore } from "./packages/web-runtime/src/runtime.ts";
     import { ComponentControlsView, componentControlModels } from "./packages/web-runtime/src/component-cards.ts";
+    import { componentCardFacts } from "./packages/core/src/components.ts";
     import { setBoardUiLocale, ui } from "./packages/web-runtime/src/ui-localization.ts";
-    Object.assign(window, { mountInfiniteBoard, BrowserLessonSession, LocalPlaybackStore, ComponentControlsView, componentControlModels, setBoardUiLocale, ui });
+    Object.assign(window, { mountInfiniteBoard, BrowserLessonSession, LocalPlaybackStore, ComponentControlsView, componentControlModels, componentCardFacts, setBoardUiLocale, ui });
   `, resolveDir: process.cwd(), loader: "ts" },
   bundle: true, format: "esm", platform: "browser", write: false, outdir: "/out",
   loader: { ".woff2": "empty", ".woff": "empty", ".ttf": "empty", ".svg": "text" },
@@ -206,6 +207,14 @@ try {
   check(reveal[3].mean?.value === 6.5 && reveal[3].mean?.of === null, `reveal: all bars drawn, no "of": ${JSON.stringify(reveal[3].mean)}`);
   check(reveal[4].bars.every((bar) => bar.number !== null), "reveal: the lesson switches the values on");
   check(reveal[5].bars[2].value === 14 && reveal[5].ticks.some((tick) => Number(tick) >= 14), `reveal: a value beyond the axis widens it: ${reveal[5].ticks}`);
+  // The card's computed facts (Phase 2B-1) are what its view prints: the mean and the median after their words.
+  const printed = await page.evaluate(() => {
+    const card = Object.values(window.session.projection.board.nodes)[0].content;
+    const facts = Object.fromEntries(window.componentCardFacts(card).map((fact) => [fact.name, fact.text]));
+    const label = (kind) => document.querySelector(`.data-chart-${kind} .data-chart-stat-label`)?.textContent ?? "";
+    return { facts, mean: label("mean"), median: label("median") };
+  });
+  check(printed.mean === `Mean ${printed.facts.mean}` && printed.median === `Median ${printed.facts.median}`, `reveal: the facts' text is what the chart prints: ${JSON.stringify(printed)}`);
   const kept = await page.evaluate(() => ({
     open: document.querySelector("#controls details").open,
     same: document.querySelector("#controls [data-key$='|rows.r2.value'] input")?.dataset.mark === "kept",
@@ -214,11 +223,11 @@ try {
     labels: [...document.querySelectorAll("#controls .oll-component-control")].map((control) => control.querySelector(".oll-component-control-label").textContent),
     section: document.querySelector("#controls summary").textContent,
   }));
-  check(JSON.stringify(kept.labels) === JSON.stringify(["Bars shown", "Show values", "Mean", "Median", "apples", "bananas", "grapes", "oranges"]) && kept.section === "Bar values",
+  check(JSON.stringify(kept.labels) === JSON.stringify(["Bars shown", "Show values", "Mean", "Median", "Show table", "apples", "bananas", "grapes", "oranges"]) && kept.section === "Bar values",
     `reveal: the controls' words in English, a row named by its label: ${kept.labels} / ${kept.section}`);
   await shot("reveal-controls", "#controls");
   check(opened && kept.open && kept.same && kept.focused, `reveal: the row section stays open, the slider is the same element and keeps focus: ${JSON.stringify(kept)}`);
-  check(JSON.stringify(kept.controls) === JSON.stringify(["shown", "show_values", "show_mean", "show_median", "rows.r1.value", "rows.r2.value", "rows.r3.value", "rows.r4.value"]), `reveal: a control per adjustable parameter: ${kept.controls}`);
+  check(JSON.stringify(kept.controls) === JSON.stringify(["shown", "show_values", "show_mean", "show_median", "show_table", "rows.r1.value", "rows.r2.value", "rows.r3.value", "rows.r4.value"]), `reveal: a control per adjustable parameter: ${kept.controls}`);
   // The learner drags a row's value: the bar moves, the axis does not.
   const dragged = await page.evaluate(() => {
     const before = window.read();

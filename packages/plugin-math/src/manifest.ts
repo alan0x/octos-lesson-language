@@ -26,6 +26,6 @@ export const MATH_PLUGIN_MANIFEST = {
   // `math/number_line_solution@1`, run by the player (decision 0032); its lessons require player 0.26.0.
   version: "0.17.0",
   // Every subject plugin depends on the shared tools (decision 0012).
-  depends: { shared: "0.3.0" },
+  depends: { shared: "0.4.0" },
   ollCore: ">=0.10.0",
 } as const;

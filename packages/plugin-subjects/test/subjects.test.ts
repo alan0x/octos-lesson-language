@@ -18,7 +18,7 @@ import {
 
 test("the five subject plugins are listed in a fixed order with their subject lines", () => {
   assert.deepEqual(SUBJECT_PLUGINS.map((plugin) => plugin.manifest.id), ["math", "physics", "chemistry", "biology", "earth_space"]);
-  for (const plugin of SUBJECT_PLUGINS) assert.deepEqual(plugin.manifest.depends, { shared: "0.3.0" });
+  for (const plugin of SUBJECT_PLUGINS) assert.deepEqual(plugin.manifest.depends, { shared: "0.4.0" });
   assert.match(subjectDescription("earth_space", "zh-CN")!, /水循环/);
   assert.match(subjectDescription("biology", "en-US")!, /cells/);
   assert.match(subjectDescription("chemistry", "fr-FR")!, /Chemistry/);
@@ -44,7 +44,7 @@ test("plugins are selected from Jev's probabilities with T1 0.6 and T2 0.05", ()
   assert.equal(selectSubjectPlugins(undefined, installed), undefined);
 });
 
-test("the Jev component question is the 2026-11-28 probe's question plus the figure's line, its two components' lines and the bar chart's, key for key and byte for byte", () => {
+test("the Jev component question is the 2026-11-28 probe's question plus the figure's line, its two components' lines, the bar chart's and the data-chart family's, key for key and byte for byte", () => {
   const question = componentQuestion("en-US");
   assert.equal(COMPONENT_QUESTION_NAME, "component");
   assert.deepEqual(Object.keys(question.criteria), [
@@ -53,7 +53,7 @@ test("the Jev component question is the 2026-11-28 probe's question plus the fig
     "geometric_rearrangement", "circle_area_rearrangement", "process_diagram", "number_line", "number_line_compare",
     "number_line_solution", "number_line_rounding", "number_line_steps", "solid_3d", "base_ten_trade", "place_value_chart",
     "constant_speed_motion", "fraction_model", "place_value_trade", "make_ten", "place_value_times_ten", "place_value_compare",
-    "figure", "right_triangle_leg", "point_mirror_in_axis", "bar_chart", "none",
+    "figure", "right_triangle_leg", "point_mirror_in_axis", "bar_chart", "dot_plot", "line_graph", "scatter_plot", "picture_graph", "none",
   ]);
   assert.equal(question.type, "choice");
   assert.equal(question.instructions, "Which interactive component best helps teach this request? Choose none when no component fits.");
@@ -66,11 +66,13 @@ test("the Jev component question is the 2026-11-28 probe's question plus the fig
   // docs/INSTRUMENT_PLAN.md section 7 step 3; evidence in the handoff folder's jev-components/figure-line-2026-12-01):
   // 5702 characters (sha256 63cfe127…9769). This one adds the lines of the two components built on the figure
   // (right_triangle_leg, point_mirror_in_axis; owner, 2026-12-04): 6090 characters (sha256 bc10e666…594a). This one
-  // adds the route B bar chart's line (decision 0032 amendment 3; owner, 2026-12-06), to be measured the same way before
-  // hosts take it.
+  // adds the route B bar chart's line (decision 0032 amendment 3; owner, 2026-12-06): 6288 characters (sha256
+  // 32c0d251…98b0). This one adds the data-chart family's four lines after it (Phase 2B-1: dot_plot, line_graph,
+  // scatter_plot, picture_graph), to be measured the same way before hosts take it; picture_graph's key is described
+  // without a list (any whole number from 1 to 100, decision 0034 修订 1).
   const json = JSON.stringify(question);
-  assert.equal(json.length, 6288);
-  assert.equal(createHash("sha256").update(json).digest("hex"), "32c0d2519a11ab628c55380c8f805d572cedeeffd51e9cf2dbeff5c6cf4698b0");
+  assert.equal(json.length, 7105);
+  assert.equal(createHash("sha256").update(json).digest("hex"), "484756f4aed0c31a8a93b84d85151e9aaf44bfdb106db8b6c766d405a01c6686");
 });
 
 test("the component question is the same for every lesson language: the lines stay English", () => {
@@ -83,7 +85,7 @@ test("each component line is owned by exactly one plugin, and every owned line i
   assert.equal(new Set(owned).size, owned.length);
   assert.deepEqual([...owned].sort(), [...COMPONENT_IDS].sort());
   assert.deepEqual(Object.keys(PHYSICS_COMPONENT_LINES), ["spring_and_mass", "constant_speed_motion"]);
-  assert.deepEqual(Object.keys(SHARED_COMPONENT_LINES), ["process_diagram", "bar_chart"]);
+  assert.deepEqual(Object.keys(SHARED_COMPONENT_LINES), ["process_diagram", "bar_chart", "dot_plot", "line_graph", "scatter_plot", "picture_graph"]);
   for (const id of COMPONENT_IDS) {
     assert.ok(COMPONENT_LINES[id]!.length <= 200, `${id} line is at most 200 characters`);
     assert.doesNotMatch(COMPONENT_LINES[id]!, /\bslider\b|\bbutton\b|\btap\b/i, `${id} line names no control`);

@@ -8,7 +8,7 @@ import type { AuthoringAction, Placement } from "../../core/src/index.js";
 export const PHYSICS_PLUGIN_MANIFEST = {
   id: "physics",
   version: "0.1.0",
-  depends: { shared: "0.3.0" },
+  depends: { shared: "0.4.0" },
   ollCore: ">=0.10.0",
 } as const;
 

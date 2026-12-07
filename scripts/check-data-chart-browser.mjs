@@ -9,7 +9,10 @@
 // - thirty values with a stack of nine, every dot inside the card and none on another;
 // - a bar whose lesson number takes it past the top of the axis: it stops at the edge with a mark;
 // - a bar chart's mean and median as lines across it, their words apart; long category names wrapped under
-//   their own bars, in a picture graph too.
+//   their own bars, in a picture graph too;
+// - a line graph (Phase 2B-1) built up point by point on an axis that does not start at 0, each point joined to the
+//   one before; years spaced by their numbers, the names of close years thinned; a bound point past the top of its
+//   axis waiting at the edge with a mark and its true number.
 // The data here is invented for the check. A screenshot of every chart is saved in dist/data-chart-check/
 // (OLL_DATA_CHART_SCREENSHOTS names another folder).
 import { chromium } from "playwright-core";
@@ -47,6 +50,10 @@ const outlier = {
   title: "Pets at home", chart: "dot", values: values(...outlierValues), axis: { min: 0, max: 22, step: 1 }, value_label: "Pets",
   show_mean: true, show_median: true, bindings: [{ target: "v7.value", expression: "last" }],
 };
+const weekTemps = {
+  title: "Noon temperature", chart: "line", axis: { min: 10, max: 24, step: 2 }, value_label: "Temperature", unit: "°C", category_label: "Day",
+  points: [["Mon", 14], ["Tue", 17], ["Wed", 16], ["Thu", 21], ["Fri", 19]].map(([label, value], index) => ({ as: `p${index + 1}`, label, value })),
+};
 const stackValues = [...Array.from({ length: 9 }, () => 5), ...Array.from({ length: 6 }, () => 4), ...Array.from({ length: 5 }, () => 6), 1, 2, 2, 3, 3, 3, 7, 7, 8, 9];
 const cases = {
   // 1. Built up bar by bar, then one bar pointed at.
@@ -78,6 +85,19 @@ const cases = {
     title: "How we come to school", chart: "bar", axis: { min: 0, max: 12, step: 2 }, value_label: "Children", category_label: "Way",
     categories: categories(["On foot", 7], ["By bicycle", 3], ["By school bus", 11], ["By car with a parent", 5], ["By underground train", 2], ["On a scooter", 1], ["By ferry", 0], ["Another way", 4]),
   }),
+  // A line graph built up point by point, one point pointed at.
+  line: lesson({ ...weekTemps, shown: 1 }, [
+    ...[2, 3, 4, 5].map((shown) => revise(`show-${shown}`, { ...weekTemps, shown })),
+    { key: "focus", say: "Thursday was the warmest.", actions: [{ do: "emphasize", target: "chart#p4", emphasis: "focus" }] },
+  ]),
+  // Years spaced by their numbers; 2001 and 2002 too close to name.
+  "line-years": lesson({
+    title: "Trees in the park", chart: "line", axis: { min: 40, max: 120, step: 10 }, value_label: "Trees", category_label: "Year",
+    points: [[2000, 50], [2001, 55], [2002, 62], [2010, 90], [2020, 110]].map(([x, value], index) => ({ as: `p${index + 1}`, label: String(x), value, x })),
+  }),
+  // A point taken past the top of its axis by its lesson number.
+  "line-over": lesson({ ...weekTemps, show_values: true, bindings: [{ target: "p2.value", expression: "t" }] }, [animate("warm", "t", 30)],
+    [{ as: "t", initial: 17, min: 10, max: 30, label: "Tuesday", control: { kind: "slider", step: 1 } }]),
   "names-zh": lesson({
     title: "我们喜欢的水果", chart: "picture", icon_value: 5, axis: { min: 0, max: 40, step: 5 }, unit: "人", category_label: "水果",
     categories: categories(["苹果", 20], ["香蕉", 35], ["火龙果和猕猴桃", 12.5], ["西瓜", 40], ["葡萄", 5], ["橙子", 0]),
@@ -194,6 +214,14 @@ try {
           box: rect(group.querySelector(".data-chart-dot-mark")), overflow: overflow(group),
         })),
         mean: stat("mean"), median: stat("median"),
+        points: [...svg.querySelectorAll(".data-chart-point")].map((group) => ({
+          id: group.dataset.id, value: Number(group.dataset.value), focused: group.classList.contains("emphasis-focus"),
+          box: rect(group.querySelector(".data-chart-point-mark")), overflow: overflow(group),
+          number: group.querySelector(".data-chart-value") ? { text: group.querySelector(".data-chart-value").textContent, box: rect(group.querySelector(".data-chart-value")) } : null,
+        })),
+        // The joining line's corners, in the chart's units (its view box).
+        path: svg.querySelector(".data-chart-line-path") ? [...svg.querySelector(".data-chart-line-path").getAttribute("d").matchAll(/[ML](-?[\d.]+),(-?[\d.]+)/g)].map((m) => ({ x: Number(m[1]), y: Number(m[2]) })) : [],
+        pointNames: [...svg.querySelectorAll(".data-chart-line-label")].map((group) => ({ id: group.dataset.id, text: group.textContent, box: rect(group) })),
       };
     };
     window.start = (events, name, locale) => {
@@ -407,6 +435,51 @@ try {
   check(namesZh.key?.text === "每个 ● 代表 5 人", `names-zh: the key in Chinese: ${JSON.stringify(namesZh.key?.text)}`);
   check(JSON.stringify(namesZh.columns.map((column) => column.icons.map((icon) => icon.part).reduce((sum, part) => sum + part, 0))) === "[4,7,2.5,8,1,0]", `names-zh: 4, 7, 2½, 8, 1 and no icons: ${JSON.stringify(namesZh.columns.map((column) => column.icons.length))}`);
   check(allApart(namesZh.columns.map((column) => column.label.box)) && namesZh.columns.every((column) => inside(column.label.box, namesZh.card) && column.icons.every((icon) => inside(icon.box, namesZh.card))), "names-zh: names apart, everything inside the card");
+  // A line graph, built up point by point.
+  const line = await play("line", { picture: (state) => `step-${state.points.length}` });
+  const lineEnd = line.at(-1);
+  check(JSON.stringify([...new Set(line.map((state) => state.points.length))]) === "[1,2,3,4,5]", `line: one more point at each step: ${JSON.stringify(line.map((state) => state.points.length))}`);
+  check(JSON.stringify(lineEnd.tickLabels.map((label) => label.text)) === JSON.stringify(["10", "12", "14", "16", "18", "20", "22", "24"]), `line: the axis runs 10 to 24, not from 0: ${JSON.stringify(lineEnd.tickLabels.map((label) => label.text))}`);
+  [14, 17, 16, 21, 19].forEach((value, index) => {
+    const point = lineEnd.points[index];
+    // Between two grid lines when the value is odd.
+    const at = (value - 10) / 2, y = gridY(lineEnd, Math.floor(at)) + (at % 1) * (gridY(lineEnd, Math.ceil(at)) - gridY(lineEnd, Math.floor(at)));
+    check(point && Math.abs(centre(point.box).y - y) < 1, `line: point ${index + 1} sits at ${value} on the scale: ${JSON.stringify(point?.box)}`);
+  });
+  for (const state of line) {
+    const corners = state.points.length > 1 ? state.path : [];
+    check(corners.length === (state.points.length > 1 ? state.points.length : 0) && corners.every((corner, index) => Math.hypot(corner.x - centre(state.points[index].box).x, corner.y - centre(state.points[index].box).y) < 1),
+      `line: with ${state.points.length} shown, the line joins exactly the points drawn, in order: ${JSON.stringify(corners)}`);
+    check(state.points.every((each, index) => same(each.box, lineEnd.points[index].box)) && same(state.grid[0], lineEnd.grid[0]), `line: with ${state.points.length} shown, each point and the scale are where they stay`);
+    check(state.pointNames.length === 5 && state.ticks.length === 5, `line: every day's name and mark from the start: ${state.pointNames.length}`);
+  }
+  check(oneSize(line).size === 1, `line: the card keeps one size as it is built up: ${[...oneSize(line)].join(" | ")}`);
+  const xs = lineEnd.points.map((each) => centre(each.box).x);
+  check(xs.slice(1).every((x, index) => Math.abs(x - xs[index] - (xs[1] - xs[0])) < 1), `line: the days evenly spaced: ${JSON.stringify(xs)}`);
+  check(lineEnd.pointNames.every((name, index) => Math.abs(middle(name.box) - xs[index]) < 1.5 && name.box.top >= lineEnd.axes[1].bottom - 1) && allApart(lineEnd.pointNames.map((name) => name.box)), "line: each day's name under its point, apart");
+  check(JSON.stringify(lineEnd.points.map((each) => each.focused)) === "[false,false,false,true,false]", `line: emphasizing chart#p4 marks Thursday only: ${JSON.stringify(lineEnd.points.map((each) => each.focused))}`);
+  check(JSON.stringify(lineEnd.titles.map((title) => title.text)) === JSON.stringify(["Temperature (°C)", "Day"]), `line: the names of the value and the days: ${JSON.stringify(lineEnd.titles.map((title) => title.text))}`);
+  check([...lineEnd.points.map((each) => each.box), ...lineEnd.pointNames.map((name) => name.box)].every((box) => inside(box, lineEnd.card)), "line: everything inside the card");
+
+  // Years spaced by their numbers.
+  const years = (await play("line-years")).at(-1);
+  const yx = years.points.map((each) => centre(each.box).x);
+  const span = yx[4] - yx[0];
+  check(Math.abs((yx[1] - yx[0]) / span - 1 / 20) < 0.01 && Math.abs((yx[3] - yx[0]) / span - 10 / 20) < 0.01, `line-years: 2001 and 2010 lie in proportion: ${JSON.stringify(yx)}`);
+  check(JSON.stringify(years.pointNames.map((name) => name.text)) === JSON.stringify(["2000", "2010", "2020"]) || JSON.stringify(years.pointNames.map((name) => name.text)) === JSON.stringify(["2000", "2002", "2010", "2020"]),
+    `line-years: the close years' names thinned, the first and last kept: ${JSON.stringify(years.pointNames.map((name) => name.text))}`);
+  check(allApart(years.pointNames.map((name) => name.box)) && years.pointNames.every((name) => inside(name.box, years.card)), "line-years: the names written are apart, inside the card");
+  check(years.ticks.length === 5, `line-years: every year keeps its mark: ${years.ticks.length}`);
+
+  // A point past the top of its axis.
+  const lineOver = await play("line-over");
+  const lineOverEnd = lineOver.at(-1);
+  const tuesday = lineOverEnd.points[1];
+  check(lineOverEnd.variables.t === 30 && tuesday.overflow?.side === "above" && Math.abs(centre(tuesday.box).y - gridY(lineOverEnd, 7)) < 1, `line-over: at 30 Tuesday waits on the top line, marked: ${JSON.stringify(tuesday)}`);
+  check(tuesday.number?.text === "30" && inside(tuesday.number.box, lineOverEnd.card), `line-over: its true number is written: ${JSON.stringify(tuesday.number)}`);
+  check(JSON.stringify(lineOverEnd.points.map((each) => each.number?.text)) === JSON.stringify(["14", "30", "16", "21", "19"]), `line-over: every point's number: ${JSON.stringify(lineOverEnd.points.map((each) => each.number?.text))}`);
+  check(oneSize(lineOver).size === 1 && lineOver.every((state) => state.points.every((each, index) => index === 1 || same(each.box, lineOver[0].points[index].box))), "line-over: the card and the other points do not move");
+
   // A line graph's pieces have no legend item; the line of best fit keeps its one.
   for (const [name, want] of [["line-built", []], ["line-whole", []], ["best-fit", ["line of best fit"]]]) {
     await page.evaluate(({ events, name }) => window.start(events, name, "en-US"), { events: plotEvents[name], name });
@@ -431,4 +504,4 @@ if (failures.length) {
   console.error(failures.map((failure) => `FAIL ${failure}`).join("\n"));
   process.exit(1);
 }
-console.log(`data chart browser checks passed: a bar chart built up bar by bar on a fixed scale, one bar pointed at; the same data in icons of 1 and of 2 with half icons and a key; twelve monthly bars with their names apart; a quarter-inch dot plot built up with fraction labels and stacks; an outlier pulled in while the mean moves and the median stays; thirty dots with a stack of nine; a bar stopped at the top of its axis; a line graph with no legend for its pieces and a line of best fit with its own. ${saved.length} screenshots in ${shots}`);
+console.log(`data chart browser checks passed: a bar chart built up bar by bar on a fixed scale, one bar pointed at; the same data in icons of 1 and of 2 with half icons and a key; twelve monthly bars with their names apart; a quarter-inch dot plot built up with fraction labels and stacks; an outlier pulled in while the mean moves and the median stays; thirty dots with a stack of nine; a bar stopped at the top of its axis; a line graph built up point by point off 0, years spaced by number with close names thinned, a point stopped at the top of its axis; a plot line graph with no legend for its pieces and a line of best fit with its own. ${saved.length} screenshots in ${shots}`);

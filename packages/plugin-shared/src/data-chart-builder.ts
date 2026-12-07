@@ -92,15 +92,36 @@ export function planBarAxis(low: number, high: number): DataChartAxis {
 }
 
 /**
+ * A line graph's value axis (Phase 2B-1). A line need not start at 0, as a bar must: from 0 when the data sits near 0
+ * (within its own spread), else round numbers around the data, with room for a point at each end (the scatter plot's
+ * axis, `planChartAxis`), in at most 20 steps.
+ */
+export function planLineAxis(low: number, high: number): DataChartAxis {
+  if (!(high > low)) { low -= 1; high += 1; }
+  let step = niceStep((high - low) / 6);
+  const range = () => {
+    let min = Math.floor(low / step) * step, max = Math.ceil(high / step) * step;
+    if (low - min < step * 0.1) min -= step;
+    if (max - high < step * 0.1) max += step;
+    if (low >= 0 && low <= high - low) min = 0;
+    if (high <= 0 && -high <= high - low) max = 0;
+    return { min, max };
+  };
+  while ((range().max - range().min) / step > DATA_CHART_LIMITS.steps) step = niceStep(step * 1.5);
+  const { min, max } = range();
+  return { min: tidy(min), max: tidy(max), step };
+}
+
+/**
  * A dot plot's line. Every value sits on one of its smallest ticks, so equal values stack in one column and different
  * values never share one (review of #147): the ticks are the data's own resolution, a whole step cut into the parts
  * it is measured in (quarters for 2 1/4), tenths to thousandths for decimals, or a round whole step that every value is
  * a multiple of. With room for a dot at each end. Data the line cannot hold on 100 ticks is refused, with the fact.
  */
-export function planDotAxis(values: readonly number[], low: number, high: number): DataChartAxis {
+export function planDotAxis(values: readonly number[], low: number, high: number, ticks: number = DATA_CHART_LIMITS.ticks): DataChartAxis {
   const whole = (value: number) => Math.abs(value - Math.round(value)) < 1e-9;
   const span = Math.max(high - low, 0);
-  const fits = (edge: number) => span / edge + 2 <= DATA_CHART_LIMITS.ticks;
+  const fits = (edge: number) => span / edge + 2 <= ticks;
   let step: number | undefined, parts = 1, decimal = false;
   for (let candidate = 1; candidate <= DATA_CHART_LIMITS.parts && step === undefined; candidate += 1) {
     if (values.every((value) => whole(value * candidate))) { step = 1; parts = candidate; }
@@ -115,7 +136,7 @@ export function planDotAxis(values: readonly number[], low: number, high: number
     step = steps.find((each) => values.every((value) => whole(value / each)) && fits(each)) ?? 1;
   }
   const edge = step / parts;
-  if (!fits(edge)) throw new Error(`a dot plot shows its values on at most ${DATA_CHART_LIMITS.ticks} ticks: these values need ${Math.ceil(span / edge) + 1}`);
+  if (!fits(edge)) throw new Error(`a dot plot shows its values on at most ${ticks} ticks: these values need ${Math.ceil(span / edge) + 1}`);
   // Room for the dot at each end: one of the smallest ticks, but never below 0 for data that is not negative.
   let min = Math.floor(low / edge + 1e-9) * edge, max = Math.ceil(high / edge - 1e-9) * edge;
   if (low - min < edge * 0.5 && (low < 0 || min - edge >= -1e-9)) min -= edge;

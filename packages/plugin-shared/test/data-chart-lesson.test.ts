@@ -8,7 +8,7 @@ import {
   validateAuthoringLesson, type AuthoringLesson,
 } from "../../core/src/index.js";
 import { measureSemanticNode } from "../../web-runtime/src/layout.js";
-import { DATA_CHART_BINDINGS, DATA_CHART_FEATURE, DATA_CHART_KIND, DATA_CHART_PLUGIN_VERSION, SHARED_PLUGIN_MANIFEST, planDataChart } from "../src/index.js";
+import { DATA_CHART_BINDINGS, DATA_CHART_FEATURE, DATA_CHART_KIND, DATA_CHART_LINE_FEATURE, DATA_CHART_PLUGIN_VERSION, SHARED_PLUGIN_MANIFEST, planDataChart } from "../src/index.js";
 
 const host = { lessonId: "l", boardId: "b", baseRevision: 0, regionIntent: "new_topic" as const };
 
@@ -158,6 +158,34 @@ test("a data chart requires the shared plugin's feature, not a core node feature
   const bound = deriveExecutionRequirements(normalizeAuthoringLesson(lesson(outlier, [], [last]), host));
   assert.ok(bound.requiredCapabilities.includes("value-bindings"));
   assert.deepEqual(bound.requiredPlugins, { shared: "0.2.0" });
+});
+
+test("a line graph requires the shared plugin 0.4.0; an older plugin's data chart refuses the lesson before playback", () => {
+  const temps = { chart: "line", points: [{ as: "p1", label: "Mon", value: 14 }, { as: "p2", label: "Tue", value: 17 }], axis: { min: 10, max: 20, step: 2 } };
+  // The schema takes a line graph with every field it draws; its points are parts the lesson points at and binds.
+  const years = {
+    chart: "line", title: "Trees", value_label: "Trees", unit: "trees", category_label: "Year", show_values: true, shown: 1,
+    points: [{ as: "p1", label: "2000", value: 50, x: 2000 }, { as: "p2", label: "2010", value: 90, x: 2010 }], axis: { min: 40, max: 120, step: 10 },
+    bindings: [{ target: "p2.value", expression: "n" }],
+  };
+  const document = lesson(years, [beat("point", { do: "emphasize", target: "chart#p2", emphasis: "focus" })], [{ as: "n", initial: 90, min: 40, max: 120, label: "n" }]);
+  assertAuthoringSchema(document);
+  validateAuthoringLesson(document);
+  assert.throws(() => assertAuthoringSchema(lesson({ ...years, points: [{ as: "p1", label: "2000", value: 50, y: 1 }] })));
+  const events = normalizeAuthoringLesson(lesson(temps), host);
+  const requirements = deriveExecutionRequirements(events);
+  assert.ok(requirements.requiredCapabilities.includes(DATA_CHART_FEATURE));
+  assert.ok(requirements.requiredCapabilities.includes(DATA_CHART_LINE_FEATURE));
+  assert.deepEqual(requirements.requiredPlugins, { shared: "0.4.0" });
+  assert.doesNotThrow(() => assertExecutionSupported(events));
+  // The shared plugin as 0.3.0 shipped it: the same detection, without the line feature.
+  const shared = FIRST_PARTY_EXTENSIONS.find((extension) => extension.plugin.id === "shared")!;
+  const features = Object.fromEntries(Object.entries(shared.features).filter(([, version]) => version !== "0.4.0"));
+  assert.ok(!(DATA_CHART_LINE_FEATURE in features));
+  const older = { ...shared, plugin: { id: "shared", version: "0.3.0" }, features };
+  assert.throws(() => assertExecutionSupported(events, undefined, undefined, { extensions: [older] }), /requires the 'shared' plugin 0.4.0; installed 0.3.0/);
+  // A bar chart still needs only 0.2.0.
+  assert.deepEqual(deriveExecutionRequirements(normalizeAuthoringLesson(lesson(fruit), host)).requiredPlugins, { shared: "0.2.0" });
 });
 
 test("a revision of a chart written in an earlier event still requires the feature", () => {

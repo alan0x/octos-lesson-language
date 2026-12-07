@@ -3,18 +3,26 @@
  * signature, parameter addresses, and how a `set` changes a card (P7). The reducer and the web runtime both use
  * these, so a lesson's change and a learner's control go through one entry.
  */
-import type { ComponentDefinition, ComponentParameter, ParameterAddress, ParameterLimits, SettleRecord } from "./component-types.js";
+import type { ComponentDefinition, ComponentFact, ComponentParameter, ParameterAddress, ParameterLimits, SettleRecord } from "./component-types.js";
 import type { JsonObject } from "./types.js";
 import { BAR_CHART_COMPONENT } from "../../plugin-shared/src/bar-chart-component.js";
+import { LINE_GRAPH_COMPONENT } from "../../plugin-shared/src/line-graph-component.js";
+import { PICTURE_GRAPH_COMPONENT } from "../../plugin-shared/src/picture-graph-component.js";
+import { DOT_PLOT_COMPONENT } from "../../plugin-shared/src/dot-plot-component.js";
+import { SCATTER_PLOT_COMPONENT } from "../../plugin-shared/src/scatter-plot-component.js";
 import { NUMBER_LINE_SOLUTION_COMPONENT } from "../../plugin-math/src/number-line-solution-component.js";
 
-export type { ComponentDefinition, ComponentParameter, ParameterAddress, ParameterLimits, SettleRecord } from "./component-types.js";
+export type { ComponentDefinition, ComponentFact, ComponentParameter, ParameterAddress, ParameterLimits, SettleRecord } from "./component-types.js";
 
 export const COMPONENT_KIND = "component";
 export const SET_ACTION_OP = "lesson.parameter.set";
 
 /** Every first-party component (decision 0032 §1; within 0013 §3: shipped with OLL, no dynamic registration). */
-export const FIRST_PARTY_COMPONENTS: readonly ComponentDefinition[] = Object.freeze([BAR_CHART_COMPONENT, NUMBER_LINE_SOLUTION_COMPONENT]);
+export const FIRST_PARTY_COMPONENTS: readonly ComponentDefinition[] = Object.freeze([
+  BAR_CHART_COMPONENT, NUMBER_LINE_SOLUTION_COMPONENT,
+  // The data-chart family (decision 0034).
+  LINE_GRAPH_COMPONENT, PICTURE_GRAPH_COMPONENT, DOT_PLOT_COMPONENT, SCATTER_PLOT_COMPONENT,
+]);
 
 const ROW_NAME = /^[a-z][a-z0-9_]{0,15}$/;
 const COMPONENT_REFERENCE = /^([a-z][a-z0-9_]*\/[a-z][a-z0-9_]*)@([1-9][0-9]*)$/;
@@ -154,6 +162,64 @@ export function parameterAddress(definition: ComponentParameter[] | readonly Com
   return { path, parameter };
 }
 
+/**
+ * The feature of a parameter (or a row's field) added after its component (`since`), named after the component's
+ * own: `plugin:shared/bar-chart@1` and `show_table` give `plugin:shared/bar-chart-show-table@1`. Undefined for a
+ * parameter as old as its component.
+ */
+export function componentParameterFeature(definition: ComponentDefinition, parameter: ComponentParameter, field?: ComponentParameter): string | undefined {
+  const since = field?.since ?? parameter.since;
+  if (since === undefined) return undefined;
+  const match = /^plugin:([a-z][a-z0-9-]*)\/([a-z0-9][a-z0-9-]*)@([1-9][0-9]*)$/.exec(definition.feature);
+  if (!match) throw new ComponentError("feature", `A component's feature is plugin:<plugin>/<name>@<major>, not '${definition.feature}'`);
+  const name = [parameter.name, ...(field?.since !== undefined ? [field.name] : [])].join("-").replace(/_/g, "-");
+  return `plugin:${match[1]}/${match[2]}-${name}@${match[3]}`;
+}
+
+/** A component's features with the plugin version that introduced each: its own, and one per later parameter. */
+export function componentFeatures(definition: ComponentDefinition): Record<string, string> {
+  const features: Record<string, string> = { [definition.feature]: definition.plugin.version };
+  for (const parameter of definition.signature) {
+    const own = componentParameterFeature(definition, parameter);
+    if (own) features[own] = parameter.since!;
+    for (const field of parameter.rows?.fields ?? []) {
+      const feature = field.since !== undefined ? componentParameterFeature(definition, parameter, field) : undefined;
+      if (feature) features[feature] = field.since!;
+    }
+  }
+  return features;
+}
+
+/**
+ * The later parameters' features a lesson uses on one card: those its call writes (`args`), or the one a `set`
+ * names (`path`, as `show_table` or `rows.r2.x`). Unknown names give none; the validator refuses them.
+ */
+export function componentParameterUses(definition: ComponentDefinition, use: { args?: unknown; path?: string }): string[] {
+  const used = new Set<string>();
+  const add = (parameter: ComponentParameter | undefined, field?: ComponentParameter) => {
+    if (!parameter) return;
+    const feature = componentParameterFeature(definition, parameter, field?.since !== undefined ? field : undefined);
+    if (feature) used.add(feature);
+  };
+  const args = use.args && typeof use.args === "object" && !Array.isArray(use.args) ? use.args as JsonObject : undefined;
+  for (const parameter of args ? definition.signature : []) {
+    const value = args![parameter.name];
+    if (value === undefined) continue;
+    add(parameter);
+    if (parameter.type === "rows" && Array.isArray(value)) {
+      for (const field of parameter.rows?.fields ?? []) {
+        if (value.some((row) => row && typeof row === "object" && (row as JsonObject)[field.name] !== undefined)) add(parameter, field);
+      }
+    }
+  }
+  if (use.path !== undefined) {
+    const [name, , fieldName] = use.path.split(".");
+    const parameter = definition.signature.find((candidate) => candidate.name === name);
+    add(parameter, fieldName === undefined ? undefined : parameter?.rows?.fields.find((candidate) => candidate.name === fieldName));
+  }
+  return [...used];
+}
+
 /** The arguments with one parameter set. */
 export function withParameter(args: JsonObject, address: ParameterAddress, value: unknown): JsonObject {
   const next = structuredClone(args);
@@ -205,8 +271,19 @@ export interface ComponentCardState {
 export function callComponent(content: JsonObject, path = "content", fail: Fail = throwing, components?: readonly ComponentDefinition[]): ComponentCardState {
   const definition = componentDefinition(content.component, `${path}/component`, fail, components);
   const args = checkComponentArgs(definition, content.args, `${path}/args`, fail);
-  const { frame } = definition.settle(args, undefined);
+  const { frame } = definition.settle(args, undefined, args);
   return { component: `${definition.id}@${definition.major}`, args, frame, derived: definition.derive(args, frame), lesson_args: structuredClone(args), moved: [] };
+}
+
+/**
+ * The values a card's body computes, for a later section's request (Phase 2B-1, owner decision 4): of the card as
+ * the lesson left it (`lesson_args`, never a learner's values) in its own frame. Coach asks with the board as it
+ * stands when a section begins, so the facts are that section's starting point; a `set` the section writes changes
+ * them. Empty when the component computes nothing.
+ */
+export function componentCardFacts(card: ComponentCardState, components: readonly ComponentDefinition[] = FIRST_PARTY_COMPONENTS): ComponentFact[] {
+  const definition = componentDefinition(card.component, "component", throwing, components);
+  return definition.facts?.(card.lesson_args, card.frame) ?? [];
 }
 
 /** What a `set` does to a card (decision 0032 §4): where it starts, where it ends, and which learner values it resets. */
@@ -239,7 +316,7 @@ export function planLessonSet(definition: ComponentDefinition, card: ComponentCa
   const verdict = definition.valid(end);
   if (verdict !== true) fail("value", verdict.reason);
   const lessonArgs = withParameter(card.lesson_args, address, value);
-  const { frame, records } = definition.settle(end, card.frame);
+  const { frame, records } = definition.settle(end, card.frame, lessonArgs);
   return {
     start, end, reset,
     card: {
@@ -322,11 +399,11 @@ function onStep(limits: ParameterLimits, value: number): boolean {
 }
 
 /** A parameter's value as the card shows it: as set, else its default, else the body's rule for an unset one. */
-function effectiveValue(definition: ComponentDefinition, args: JsonObject, address: ParameterAddress): unknown {
+function effectiveValue(definition: ComponentDefinition, args: JsonObject, address: ParameterAddress, frame: JsonObject): unknown {
   const value = parameterValue(args, address);
   if (value !== undefined) return value;
   const field = address.row?.field ?? address.parameter;
-  return field.default !== undefined ? field.default : definition.unset?.(args, address);
+  return field.default !== undefined ? field.default : definition.unset?.(args, address, frame);
 }
 
 /**
@@ -335,7 +412,7 @@ function effectiveValue(definition: ComponentDefinition, args: JsonObject, addre
  */
 export function componentParameterValue(card: ComponentCardState, path: string, components: readonly ComponentDefinition[] = FIRST_PARTY_COMPONENTS): unknown {
   const definition = componentDefinition(card.component, "component", throwing, components);
-  return effectiveValue(definition, card.args, parameterAddress(definition.signature, card.args, path));
+  return effectiveValue(definition, card.args, parameterAddress(definition.signature, card.args, path), card.frame);
 }
 
 /**
@@ -347,7 +424,7 @@ export function componentTargetMet(card: ComponentCardState, path: string, value
   const definition = componentDefinition(card.component, "component", throwing, components);
   let address: ParameterAddress;
   try { address = parameterAddress(definition.signature, card.args, path); } catch { return false; }
-  const current = effectiveValue(definition, card.args, address);
+  const current = effectiveValue(definition, card.args, address, card.frame);
   if (typeof current === "number" && typeof value === "number") {
     const limits = definition.limits(card.args, card.frame, address);
     const half = limits?.type === "number" ? limits.step / 2 : 0;
