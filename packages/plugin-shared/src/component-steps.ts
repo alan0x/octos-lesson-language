@@ -32,20 +32,26 @@ export function controlStep(values: readonly number[], origin: number, start: nu
 }
 
 /**
- * The frame's `unit`, the step of a value control, kept only where the chart's own step (`base`) does not hold the
- * lesson's values (so a chart whose values are on its steps keeps its frame as before). It only gets finer: a lesson's
- * set that needs a finer one records it.
+ * The values a control's new step must hold on a lesson's set, besides the lesson's: the old control's start and its
+ * first step, so every value on the old steps (a learner's, kept on the card) stays on the new ones, and the step
+ * never gets coarser when the axis widens.
  */
-export function settleControlUnit(frame: JsonObject, previous: JsonObject | undefined, values: readonly number[], origin: number, base: number): { frame: JsonObject; records: SettleRecord[] } {
+export const oldSteps = (origin: number, step: number): number[] => [origin, Number((origin + step).toPrecision(12))];
+
+/**
+ * The frame's `unit`, the step of a value control, kept only where the chart's own step (`base`) does not hold the
+ * lesson's values (so a chart whose values are on its steps keeps its frame as before). On a lesson's set the old
+ * steps stay steps (`was`: the old control's start and step): it only gets finer, recorded.
+ */
+export function settleControlUnit(frame: JsonObject, previous: JsonObject | undefined, values: readonly number[], origin: number, base: number, was?: { origin: number; step: number }): { frame: JsonObject; records: SettleRecord[] } {
   const before = previous && typeof previous.unit === "number" ? previous.unit : undefined;
-  const unit = controlStep(values, origin, Math.min(base, before ?? base));
+  const unit = controlStep([...values, ...(was ? oldSteps(was.origin, was.step) : [])], origin, Math.min(base, was?.step ?? base));
   const { unit: _old, ...rest } = frame;
   if (unit === base && before === undefined) return { frame: rest, records: [] };
-  const next = { ...rest, unit };
   return {
-    frame: next,
-    records: previous && unit !== (before ?? base)
-      ? [{ field: "unit", from: { unit: before ?? base }, to: { unit }, reason: "a value the lesson set lies between the control's steps" }]
+    frame: { ...rest, unit },
+    records: was && unit !== was.step
+      ? [{ field: "unit", from: { unit: was.step }, to: { unit }, reason: "a value the lesson set lies between the control's steps" }]
       : [],
   };
 }

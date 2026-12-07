@@ -10,7 +10,7 @@ import type { JsonObject } from "../../core/src/types.js";
 import { DATA_CHART_LIMITS } from "./data-chart.js";
 import { PLOT_CHART_IDS, PLOT_CHART_LIMITS, niceStep, planChartAxis, writtenEquation, writtenFitLine } from "./data-chart-plot.js";
 import { SHOW_TABLE_PARAMETER, formatTableNumber, settleTableRoom, tableDerived, tableHeading } from "./component-table.js";
-import { controlStep } from "./component-steps.js";
+import { controlStep, oldSteps } from "./component-steps.js";
 
 export const SCATTER_PLOT_COMPONENT_ID = "shared/scatter_plot";
 export const SCATTER_PLOT_COMPONENT_FEATURE = "plugin:shared/scatter-plot@1";
@@ -65,10 +65,11 @@ function steps(x: Range, y: Range): { slope: number; step: number } {
  * nice step below it that puts each lesson value on it (the data's own resolution); the slope's, a fiftieth of its
  * reach or finer, so 0 and the lesson's slope are on it.
  */
-function controlSteps(frame: Omit<Frame, "step" | "slope_step">, ys: readonly number[], slope: number | undefined, start: { step: number; slope_step: number }) {
+function controlSteps(frame: Omit<Frame, "step" | "slope_step">, ys: readonly number[], slope: number | undefined, start: { step: number; slope_step: number }, old?: Frame) {
+  // On a lesson's set the old steps stay steps (a learner's value kept on the card stays on one): never coarser.
   return {
-    step: controlStep(ys, frame.y.min, start.step),
-    slope_step: controlStep([0, ...(slope === undefined ? [] : [slope])], -frame.slope, start.slope_step),
+    step: controlStep([...ys, ...(old ? oldSteps(old.y.min, old.step) : [])], frame.y.min, old ? Math.min(start.step, old.step) : start.step),
+    slope_step: controlStep([0, ...(slope === undefined ? [] : [slope]), ...(old ? oldSteps(-old.slope, slopeStepOf(old)) : [])], -frame.slope, old ? Math.min(start.slope_step, slopeStepOf(old)) : start.slope_step),
   };
 }
 
@@ -102,18 +103,19 @@ function settle(args: JsonObject, previous: JsonObject | undefined, lesson?: Jso
     const x = widen(old.x, xs), y = widen(old.y, ys);
     if (x !== old.x || y !== old.y) {
       // The point the line turns about stays where the call put it.
-      frame = { ...frame, x, y, slope: Math.max(old.slope, steps(x, y).slope), step: Math.max(old.step, steps(x, y).step) };
+      // The steps never get coarser (below): a learner's value on the old ones stays on a step.
+      frame = { ...frame, x, y, slope: Math.max(old.slope, steps(x, y).slope) };
       records.push({ field: "axes", from: { x: { ...old.x }, y: { ...old.y } }, to: { x: { ...x }, y: { ...y } }, reason: "a value the lesson set lies beyond the axes" });
     }
     if (slope > frame.slope + 1e-9) {
       frame = { ...frame, slope: niceStep(slope) };
       records.push({ field: "slope", from: { slope: old.slope }, to: { slope: frame.slope }, reason: "the slope the lesson set is steeper than the control reaches" });
     }
-    // The controls' steps hold every lesson value: finer where a set needs it (recorded when the axes stay).
-    const widened = records.some((record) => record.field === "axes"), steeper = frame.slope !== old.slope;
-    const stepped = { ...frame, ...controlSteps(frame, ys, ownSlope, { step: frame.step, slope_step: steeper ? tidy(frame.slope / 50) : slopeStepOf(old) }) };
-    if (!widened && stepped.step !== old.step) records.push({ field: "step", from: { step: old.step }, to: { step: stepped.step }, reason: "a value the lesson set lies between the control's steps" });
-    if (!steeper && stepped.slope_step !== slopeStepOf(old)) records.push({ field: "slope_step", from: { slope_step: slopeStepOf(old) }, to: { slope_step: stepped.slope_step }, reason: "the slope the lesson set lies between the control's steps" });
+    // The controls' steps hold every lesson value and the old steps: finer where a set needs it, recorded.
+    const steeper = frame.slope !== old.slope;
+    const stepped = { ...frame, ...controlSteps(frame, ys, ownSlope, { step: frame.step, slope_step: steeper ? tidy(frame.slope / 50) : slopeStepOf(old) }, old) };
+    if (stepped.step !== old.step) records.push({ field: "step", from: { step: old.step }, to: { step: stepped.step }, reason: "a value the lesson set lies between the control's steps" });
+    if (stepped.slope_step !== slopeStepOf(old)) records.push({ field: "slope_step", from: { slope_step: slopeStepOf(old) }, to: { slope_step: stepped.slope_step }, reason: "the slope the lesson set lies between the control's steps" });
     frame = records.length === 0 ? old : stepped;
   }
   const table = settleTableRoom(frame as unknown as JsonObject, previous, lesson);

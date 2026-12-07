@@ -135,7 +135,7 @@ const gcd = (a: number, b: number): number => (b === 0 ? Math.abs(a) : gcd(b, a 
 export function dotPlotValueText(value: number, axis: DataChartAxis, unit = edgeOf(axis)): string {
   // In parts of a unit: the line's, or the values' own when the line's ticks are coarser.
   const parts = axis.parts ?? (unit < 1 && Math.abs(1 / unit - Math.round(1 / unit)) < 1e-6 && Math.round(1 / unit) <= DATA_CHART_LIMITS.parts ? Math.round(1 / unit) : 1);
-  // A value between the parts (one with no step of its own, 0.3333) is written as given: never rounded to a part.
+  // A value between the parts (0.3333 on a line in fiftieths) is written as given: never rounded to a part.
   const fractions = parts > 1 && (axis.label_style ?? "fraction") === "fraction" && whole(Math.abs(value) * parts);
   const sign = value < 0 ? "−" : "";
   if (!fractions) return formatTableNumber(value);

@@ -815,7 +815,7 @@ function planDotPlot(content: DataChartContent): DotPlotPlan {
   const drawn = items.slice(0, shown).filter((item) => Number.isFinite(item.value));
   const xs = drawn.map((item) => x(item.value));
   // The component's dots stack by equal value only: neighbours may overlap a little, never share a column.
-  // Equal is equal as written (to 12 digits): values between the steps, with no step of their own, never stack as one.
+  // Equal is equal as written (to 12 digits): values between the ticks (0.3333 and 0.3334) never stack as one.
   const keys = kept ? drawn.map((item) => Number(item.value.toPrecision(12))) : [];
   const levels = kept ? keys.map((key, index) => keys.slice(0, index).filter((other) => other === key).length) : stackDots(xs, diameter);
   const together = (index: number, other: number) => kept ? keys[index] === keys[other] : Math.abs(xs[other]! - xs[index]!) < diameter - 0.5;

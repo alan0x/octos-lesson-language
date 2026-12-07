@@ -56,6 +56,9 @@ function settleAxis(args: JsonObject, previous: JsonObject | undefined): { frame
 
 /** A value control's own step on this axis: ones while it counts in whole steps, a fifth of a step below that. */
 const baseStep = (axis: DataChartAxis) => axis.step >= 1 ? 1 : axis.step / 5;
+/** The value controls' start and step before a lesson's set. */
+const wasOf = (previous: JsonObject | undefined) => previous
+  ? { origin: axisOf(previous).min, step: typeof previous.unit === "number" ? previous.unit : baseStep(axisOf(previous)) } : undefined;
 
 /**
  * The axis, the value controls' step when the lesson's values need a finer one (`unit`, review of #160: every lesson
@@ -64,7 +67,7 @@ const baseStep = (axis: DataChartAxis) => axis.step >= 1 ? 1 : axis.step / 5;
 function settle(args: JsonObject, previous: JsonObject | undefined, lesson?: JsonObject): { frame: JsonObject; records: SettleRecord[] } {
   const axis = settleAxis(args, previous);
   const planned = axisOf(axis.frame);
-  const unit = settleControlUnit(axis.frame, previous, rowsOf(lesson ?? args).map((row) => row.value), planned.min, baseStep(planned));
+  const unit = settleControlUnit(axis.frame, previous, rowsOf(lesson ?? args).map((row) => row.value), planned.min, baseStep(planned), wasOf(previous));
   const room = settleTableRoom(unit.frame, previous, lesson);
   return { frame: room.frame, records: [...axis.records, ...unit.records, ...room.records] };
 }

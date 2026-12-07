@@ -375,8 +375,8 @@ test("dot plot: a lesson's value between ticks or past the line re-plans the lin
   const farther = planLessonSet(DOT_PLOT_COMPONENT, far, "values.r3.value", 160, failing).card;
   assert.deepEqual([farther.frame.axis, farther.frame.unit], [{ min: 0, max: 162, step: 2 }, 1]);
   assert.deepEqual(parameterLimits(DOT_PLOT_COMPONENT, farther, "values.r1.value"), { type: "number", min: 0, max: 162, step: 1 });
-  // Values with no step of their own sit between ticks on any line: a lesson's such value inside the line keeps it; one
-  // past the line plans it again; values one ten-thousandth apart never share a column, equal ones stack.
+  // Values finer than thousandths step by their own decimals (0.0001 here): a lesson's value on those steps inside the
+  // line keeps it; one past the line plans it again; values one ten-thousandth apart never share a column, equal ones stack.
   const ownless = call("shared/dot_plot@1", { value_label: "v", values: valueRows([0.3333, 0.3334, 2.5]) });
   const inside = planLessonSet(DOT_PLOT_COMPONENT, ownless, "values.r3.value", 0.3334, failing).card;
   assert.deepEqual([inside.frame, inside.settled ?? []], [{ ...ownless.frame, stack: 2 }, [{ field: "stack", from: { stack: 1 }, to: { stack: 2 }, reason: "the lesson's values stack higher than the room kept" }]]);
@@ -387,7 +387,7 @@ test("dot plot: a lesson's value between ticks or past the line re-plans the lin
   const past = planLessonSet(DOT_PLOT_COMPONENT, ownless, "values.r3.value", 7.123456, failing).card;
   assert.deepEqual(past.settled?.map((record) => record.field), ["axis"]);
   assert.ok((past.frame.axis as { max: number }).max >= 7.123456);
-  checkDots(planDataChart(chartOf(past)) as DotPlotPlan, "a value past the line with no step of its own");
+  checkDots(planDataChart(chartOf(past)) as DotPlotPlan, "a value past the line, in millionths");
   // A lesson piling values on one tick grows the room once (recorded); the learner's pile is pressed together.
   let piled = whole;
   for (const row of ["r1", "r2", "r3", "r4"]) piled = planLessonSet(DOT_PLOT_COMPONENT, piled, `values.${row}.value`, 4, failing).card;
@@ -627,11 +627,21 @@ test("every chart: each value the lesson writes and each default is exactly reac
     for (const [definition, card, path] of cards) {
       const at = `${definition.id} ${name}`;
       checked += checkReachable(definition, card, at);
-      // A lesson's set to a value finer than any so far: its control's step follows (recorded), and every value stays reachable.
+      // The learner holds other values on their controls' steps (a third of the way up each); then a lesson's set to a
+      // value finer than any so far: its control's step follows, recorded, and every value, the lesson's and the
+      // learner's, stays on a step. Then a lesson's value far past the axis: the steps never get coarser.
+      let held = card;
+      for (const address of adjustableAddresses(definition, card.args)) {
+        const limits = parameterLimits(definition, held, address.path)!;
+        if (address.path === path || limits.type !== "number") continue;
+        held = applyLearnerSet(definition, held, address.path, Number((limits.min + Math.floor((limits.max - limits.min) / limits.step / 3) * limits.step).toPrecision(12)), failing);
+      }
       const before = componentParameterValue(card, path) as number;
       const finer = Number((before + (path === "own_slope" ? 0.0125 : 0.001)).toPrecision(12));
-      const set = planLessonSet(definition, card, path, definition === PICTURE_GRAPH_COMPONENT ? before + 1 : finer, failing).card;
+      const set = planLessonSet(definition, held, path, definition === PICTURE_GRAPH_COMPONENT ? before + 1 : finer, failing).card;
       checked += checkReachable(definition, set, `${at} after the lesson's ${path}`);
+      const far = planLessonSet(definition, set, path, definition === PICTURE_GRAPH_COMPONENT ? before * 5 + 7 : Number((Math.abs(before) * 10 + 1000.5).toPrecision(12)), failing).card;
+      checked += checkReachable(definition, far, `${at} after the lesson's far ${path}`);
       // A practice target on the lesson's own value, from a card where the learner holds another: never between steps.
       const limits = parameterLimits(definition, set, path)!;
       if (limits.type === "number") {
@@ -670,4 +680,25 @@ test("every chart's table writes each row's value as the lesson gave it, never r
   assert.deepEqual((line.derived.table as { rows: string[][] }).rows.map((row) => row[1]), values);
   const picture = call("shared/picture_graph@1", { value_label: "v", rows: [{ label: "a", value: 123456 }], icon_value: 100, show_table: true });
   assert.deepEqual((picture.derived.table as { rows: string[][] }).rows, [["a", "123456"]]);
+});
+
+test("every chart: a lesson's set keeps the learner's values on steps: a finer step divides the old one, and widening never coarsens", () => {
+  const rows = [1.5, 2, 3].map((value, index) => ({ label: `C${index + 1}`, value }));
+  const cases: Array<[ComponentDefinition, ComponentCardState, string, string, number, number]> = [
+    // [component, card, the learner's address and value (on the old step), the lesson's address and value (a step that does not divide the old)]
+    [BAR_CHART_COMPONENT, call("shared/bar_chart@1", { value_label: "v", rows }), "rows.r2.value", "rows.r1.value", 2.5, 1.2],
+    [LINE_GRAPH_COMPONENT, call("shared/line_graph@1", { value_label: "v", points: rows }), "points.r2.value", "points.r1.value", 2.5, 1.2],
+    [DOT_PLOT_COMPONENT, call("shared/dot_plot@1", { value_label: "v", values: valueRows([1.5, 2, 3]) }), "values.r2.value", "values.r1.value", 2.5, 1.2],
+    [SCATTER_PLOT_COMPONENT, call("shared/scatter_plot@1", { x_label: "x", y_label: "y", pairs: [[0, 15], [1, 47], [2, 83.5]].map(([x, y]) => ({ x: x!, y: y! })) }), "pairs.r2.y", "pairs.r1.y", 47.5, 15.2],
+    [SCATTER_PLOT_COMPONENT, call("shared/scatter_plot@1", { x_label: "x", y_label: "y", pairs: [[0, 15], [1, 47], [2, 83.5]].map(([x, y]) => ({ x: x!, y: y! })) }), "pairs.r2.y", "pairs.r3.y", 47.5, 950],
+    [SCATTER_PLOT_COMPONENT, call("shared/scatter_plot@1", { x_label: "x", y_label: "y", pairs: pairSets.study!, own_slope: 0.5 }), "own_slope", "pairs.r1.y", 0.5, 400],
+  ];
+  for (const [definition, card, learnerPath, lessonPath, learnerValue, lessonValue] of cases) {
+    const at = `${definition.id} ${learnerPath} = ${learnerValue}, then the lesson's ${lessonPath} = ${lessonValue}`;
+    const held = applyLearnerSet(definition, card, learnerPath, learnerValue, failing);
+    checkReachable(definition, held, `${at}: before`);
+    const set = planLessonSet(definition, held, lessonPath, lessonValue, failing).card;
+    assert.equal(componentParameterValue(set, learnerPath), learnerValue, `${at}: the learner's value stays`);
+    checkReachable(definition, set, at);
+  }
 });
