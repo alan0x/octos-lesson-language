@@ -7,7 +7,7 @@ import {
   type ComponentCardState, type ComponentDefinition, type JsonObject,
 } from "../../core/src/index.js";
 import {
-  BAR_CHART_COMPONENT, CONTROL_STEP_COUNT, DATA_CHART_LIMITS, DOT_PLOT_COMPONENT, LINE_GRAPH_COMPONENT, formatTableNumber, onControlStep, PICTURE_GRAPH_COMPONENT, SCATTER_PLOT_COMPONENT, dotPlotValueText, fitLine, lineEquation,
+  CONTROL_STEP_COUNT, DATA_CHART_LIMITS, DOT_PLOT_COMPONENT, LINE_GRAPH_COMPONENT, formatTableNumber, onControlStep, PICTURE_GRAPH_COMPONENT, SCATTER_PLOT_COMPONENT, dotPlotValueText, fitLine, lineEquation,
   pictureColumns, pictureIconValue, planDataChart, plotLabelStep, scatterOwnLine, writtenEquation, writtenFitLine,
   validateDataChartContent, type BarChartPlan, type DotPlotPlan, type LineGraphPlan, type PictureGraphPlan,
 } from "../src/index.js";
@@ -607,7 +607,7 @@ function checkReachable(definition: ComponentDefinition, card: ComponentCardStat
   return checked;
 }
 
-test("every chart: each value the lesson writes and each default is exactly reachable by its control, at the call and after a lesson's set", () => {
+test("the four new charts: each value the lesson writes and each default is exactly reachable by its control, at the call and after a lesson's set", () => {
   const ys: Record<string, number[]> = {
     whole: [7, 9, 4], decimals: [1.5, 2.25, 0.75], scores: [15, 47, 83, 121, 149], weights: [92, 137, 181, 220, 104],
     fine: [0.125, 0.004, 0.37], negative: [-3.5, 2, 0], thirteen: [0, 13, 6.5], pi: [3.14159, 2.71828, 1.41421],
@@ -616,7 +616,7 @@ test("every chart: each value the lesson writes and each default is exactly reac
   for (const [name, values] of Object.entries(ys)) {
     const rows = values.map((value, index) => ({ label: `C${index + 1}`, value }));
     const cards: Array<[ComponentDefinition, ComponentCardState, string]> = [
-      [BAR_CHART_COMPONENT, call("shared/bar_chart@1", { value_label: "v", rows }), "rows.r1.value"],
+      // The bar chart keeps 0.3.0's steps (decision 0034 修订 1 item 5, option C): see the core's 0.3.0 card test.
       [LINE_GRAPH_COMPONENT, call("shared/line_graph@1", { value_label: "v", points: rows }), "points.r1.value"],
       [DOT_PLOT_COMPONENT, call("shared/dot_plot@1", { value_label: "v", values: valueRows(values) }), "values.r1.value"],
       [SCATTER_PLOT_COMPONENT, call("shared/scatter_plot@1", { x_label: "x", y_label: "y", pairs: values.map((y, index) => ({ x: index, y })), show_own_line: true }), "pairs.r1.y"],
@@ -682,11 +682,10 @@ test("every chart's table writes each row's value as the lesson gave it, never r
   assert.deepEqual((picture.derived.table as { rows: string[][] }).rows, [["a", "123456"]]);
 });
 
-test("every chart: a lesson's set keeps the learner's values on steps: a finer step divides the old one, and widening never coarsens", () => {
+test("the four new charts: a lesson's set keeps the learner's values on steps: a finer step divides the old one, and widening never coarsens", () => {
   const rows = [1.5, 2, 3].map((value, index) => ({ label: `C${index + 1}`, value }));
   const cases: Array<[ComponentDefinition, ComponentCardState, string, string, number, number]> = [
     // [component, card, the learner's address and value (on the old step), the lesson's address and value (a step that does not divide the old)]
-    [BAR_CHART_COMPONENT, call("shared/bar_chart@1", { value_label: "v", rows }), "rows.r2.value", "rows.r1.value", 2.5, 1.2],
     [LINE_GRAPH_COMPONENT, call("shared/line_graph@1", { value_label: "v", points: rows }), "points.r2.value", "points.r1.value", 2.5, 1.2],
     [DOT_PLOT_COMPONENT, call("shared/dot_plot@1", { value_label: "v", values: valueRows([1.5, 2, 3]) }), "values.r2.value", "values.r1.value", 2.5, 1.2],
     [SCATTER_PLOT_COMPONENT, call("shared/scatter_plot@1", { x_label: "x", y_label: "y", pairs: [[0, 15], [1, 47], [2, 83.5]].map(([x, y]) => ({ x: x!, y: y! })) }), "pairs.r2.y", "pairs.r1.y", 47.5, 15.2],
@@ -703,12 +702,11 @@ test("every chart: a lesson's set keeps the learner's values on steps: a finer s
   }
 });
 
-test("every chart: values finer than a control can hold (3.14159265359, a computed 1/3) get its finest step, within one step, and an unrelated set records nothing", () => {
+test("the four new charts: values finer than a control can hold (3.14159265359, a computed 1/3) get its finest step, within one step, and an unrelated set records nothing", () => {
   for (const value of [3.14159265359, 0.1 + 0.2, 1 / 3, 123456.789012]) {
     const values = [value, 1, 2];
     const rows = values.map((each, index) => ({ label: `C${index + 1}`, value: each }));
     for (const [definition, card, path] of [
-      [BAR_CHART_COMPONENT, call("shared/bar_chart@1", { value_label: "v", rows }), "rows.r1.value"],
       [LINE_GRAPH_COMPONENT, call("shared/line_graph@1", { value_label: "v", points: rows }), "points.r1.value"],
       [DOT_PLOT_COMPONENT, call("shared/dot_plot@1", { value_label: "v", values: valueRows(values) }), "values.r1.value"],
       [SCATTER_PLOT_COMPONENT, call("shared/scatter_plot@1", { x_label: "x", y_label: "y", pairs: values.map((y, x) => ({ x, y })) }), "pairs.r1.y"],

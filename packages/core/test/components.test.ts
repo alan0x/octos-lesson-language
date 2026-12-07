@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import {
   COMPONENT_KIND, FIRST_PARTY_COMPONENTS, FIRST_PARTY_EXTENSIONS, OLL_EXECUTION_FEATURES, compareExecutionVersions, OLL_PLAYER_EXECUTION_VERSION,
   adjustableAddresses, applyLearnerSet, assertAuthoringSchema, learnerCanSet, callComponent, checkComponentArgs, componentDefinition, componentSignature,
-  deriveExecutionRequirements, normalizeAuthoringLesson, parameterLimits, planLessonSet, reduceCanonicalEvents,
+  checkComponentTarget, deriveExecutionRequirements, normalizeAuthoringLesson, parameterLimits, planLessonSet, reduceCanonicalEvents,
   setComponentParameter, setLessonVariable, validateAuthoringLesson, componentFeatures, componentParameterFeature, componentParameterUses, componentCardFacts,
   type AuthoringLesson, type ComponentCardState, type ComponentDefinition, type JsonObject,
 } from "../src/index.js";
@@ -487,27 +487,30 @@ test("facts describe the card as the lesson left it, never a learner's values", 
 
 test("a bar chart called without show_table is byte for byte the 0.3.0 card, and needs only shared 0.3.0", () => {
   // The frame and the picture of every row of the truth table, and of a lesson set past the axis, as 0.3.0 made
-  // them (digest taken before show_table was added), but for the control's finer step where the values need it.
-  const out: unknown[] = [], units: unknown[] = [];
-  const withoutUnit = (frame: JsonObject) => { const { unit: _unit, ...rest } = frame; return rest; };
+  // them (digest taken before show_table was added). The control's step stays 0.3.0's too (decision 0034 修订 1
+  // item 5, option C): off-step decimals are a recorded follow-up.
+  const out: unknown[] = [];
   for (const [name, values] of Object.entries(rowSets)) {
     const rows = values.map((value, index) => ({ label: `${name} ${index + 1}`, value }));
     for (const shown of [undefined, 0, 1, values.length]) {
       for (const flags of [0, 1, 2, 3, 4, 5, 6, 7]) {
         const args = { value_label: "Count", rows, ...(shown === undefined ? {} : { shown }), show_values: Boolean(flags & 1), show_mean: Boolean(flags & 2), show_median: Boolean(flags & 4) };
         const card = callComponent({ component: "shared/bar_chart@1", args }, "content", failing);
-        out.push([withoutUnit(card.frame), card.derived]);
+        out.push([card.frame, card.derived]);
         const wide = planLessonSet(BAR_CHART_COMPONENT, card, "rows.r1.value", values[0]! * 3 + 20, failing).card;
-        out.push([withoutUnit(wide.frame), wide.derived, wide.settled ?? null]);
-        // The one change since 0.3.0 (review of #160): the decimals' 2.25 is on its control's step (0.05, not 0.1).
-        if (name === "decimals") units.push(card.frame.unit, wide.frame.unit);
-        else assert.equal(card.frame.unit ?? wide.frame.unit, undefined, `${name}: values on the axis's own step keep the 0.3.0 frame`);
+        out.push([wide.frame, wide.derived, wide.settled ?? null]);
       }
     }
   }
   assert.equal(out.length, 384);
   assert.equal(createHash("sha256").update(JSON.stringify(out)).digest("hex"), "737f3393c4900010b7e6b09b6ec2c46e02d40dd7a12e772f548eb7bbeb9a2d9f");
-  assert.deepEqual(new Set(units), new Set([0.05]));
+  // Off-step decimals keep the 0.3.0 step, so a practice target between two is refused as 0.3.0 refuses it
+  // (rows 1.5, 2, 3: steps of 1; 2.5 is between two), and a widening set keeps the frame's keys.
+  const halfway = callComponent({ component: "shared/bar_chart@1", args: { value_label: "V", rows: [{ label: "a", value: 1.5 }, { label: "b", value: 2 }, { label: "c", value: 3 }] } }, "content", failing);
+  assert.deepEqual(parameterLimits(BAR_CHART_COMPONENT, halfway, "rows.r2.value"), { type: "number", min: 0, max: 4, step: 1 });
+  assert.deepEqual(checkComponentTarget(halfway, "rows.r2.value", 2.5), { code: "step", reason: "'rows.r2.value' moves in steps of 1 from 0; 2.5 is between two" });
+  assert.deepEqual(Object.keys(halfway.frame), ["axis"]);
+  assert.deepEqual(Object.keys(planLessonSet(BAR_CHART_COMPONENT, halfway, "rows.r1.value", 40.25, failing).card.frame), ["axis"]);
   const plain = callComponent({ component: "shared/bar_chart@1", args: { value_label: "Votes", rows: [{ label: "a", value: 2 }] } }, "content", failing);
   assert.deepEqual(Object.keys(plain.frame), ["axis"]);
   assert.deepEqual(Object.keys(plain.derived), ["chart"]);
