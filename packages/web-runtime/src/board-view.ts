@@ -40,6 +40,7 @@ import {
   HOLD_CENTER_SHARE_NEW,
   holdsTeachingFrame,
   planFocusCamera,
+  planRevealCamera,
   shownWholeInFrame,
   unionRects,
   viewportToBoardPoint,
@@ -2831,8 +2832,10 @@ export class InfiniteBoardView {
     if (!(viewport.width > 0) || !(viewport.height > 0)) return;
     const current = this.getCameraState();
     if (shownWholeInFrame(rects, current, viewport, this.viewportInsets)) return;
-    const camera = planFocusCamera(rects, current, viewport, "detail", this.viewportInsets,
-      Math.min(this.automaticCameraMinimumScale, current.scale), Math.max(this.automaticCameraMinimumScale, Math.min(this.automaticCameraMaximumScale, current.scale)));
+    const fitted = planFocusCamera(rects, current, viewport, "detail", this.viewportInsets,
+      Math.min(this.automaticCameraMinimumScale, current.scale), Math.min(this.automaticCameraMaximumScale, current.scale));
+    // Never closer than the learner's view: past the automatic range, the card is only moved into view.
+    const camera = fitted.scale > current.scale + 1e-6 ? planRevealCamera(unionRects(rects), current, viewport, this.viewportInsets) : fitted;
     this.panX = camera.panX;
     this.panY = camera.panY;
     this.scale = camera.scale;
