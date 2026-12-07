@@ -152,6 +152,8 @@ export const NUMBER_LINE_SOLUTION_COMPONENT: ComponentDefinition = {
   plugin: { id: "math", version: NUMBER_LINE_SOLUTION_COMPONENT_PLUGIN_VERSION },
   meaning: "an inequality's solution set on a number line: open or filled ends, rays or an interval, drawn from the form and its bounds",
   signature: SIGNATURE,
+  // The learner's words for its controls (the runtime localizes them); no content or version change.
+  labels: { relation: "解集形式", a: "边界 a", b: "边界 b" },
   valid(args) {
     if (formOf(args).bounds === 2 && args.b === undefined) return { reason: `the form ${String(args.relation)} has two bounds: give b` };
     return true;

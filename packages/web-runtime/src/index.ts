@@ -166,6 +166,7 @@ export {
   COMPONENT_ROWS_SECTION_LABEL,
   ComponentControlsView,
   componentControlModels,
+  componentRowsSectionLabel,
   formatSolutionForm,
   presentComponentCards,
   presentComponentNode,

@@ -98,6 +98,13 @@ export interface ComponentDefinition {
   /** One line for the model: what the component shows. */
   meaning: string;
   signature: readonly ComponentParameter[];
+  /**
+   * The learner's words for its controls, in the runtime's source language (Chinese), which the runtime localizes;
+   * never shown to the model. By parameter name (`shown`); a rows parameter's name for the section its rows' values
+   * sit in (`rows`); `<rows>.*` for a row with no label of its own, with `{n}` its place (`第 {n} 个数`). A row's
+   * own label wins. A parameter with no words is named by its name.
+   */
+  labels?: Readonly<Record<string, string>>;
   /** The component's only validity rule: a combination the lesson itself could set (owner 2026-12-06). */
   valid(args: JsonObject): true | { reason: string };
   /**

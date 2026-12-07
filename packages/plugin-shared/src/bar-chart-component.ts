@@ -115,6 +115,7 @@ export const BAR_CHART_COMPONENT: ComponentDefinition = {
   plugin: { id: "shared", version: BAR_CHART_COMPONENT_PLUGIN_VERSION },
   meaning: "a bar chart: one bar per category; bars can be drawn one by one and the mean and median shown",
   signature: SIGNATURE,
+  labels: { shown: "画出的条数", show_values: "显示数值", show_mean: "平均数", show_median: "中位数", rows: "每根条的数" },
   valid(args) {
     const count = rowsOf(args).length;
     if (args.shown !== undefined && Number(args.shown) > count) return { reason: `shown is at most the number of rows (${count})` };

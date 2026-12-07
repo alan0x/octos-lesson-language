@@ -1,8 +1,9 @@
 import test, { type TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { normalizeAuthoringLesson, reduceCanonicalEvents, type AuthoringLesson, type ComponentCardState, type SemanticBoardState } from "../../core/src/index.js";
+import { callComponent, normalizeAuthoringLesson, reduceCanonicalEvents, type AuthoringLesson, type ComponentCardState, type ComponentDefinition, type JsonObject, type SemanticBoardState } from "../../core/src/index.js";
+import { BAR_CHART_COMPONENT } from "../../plugin-shared/src/bar-chart-component.js";
 import type { PlaybackCheckpoint } from "../../player-core/src/index.js";
-import { componentControlModels, formatSolutionForm, presentComponentCards } from "../src/component-cards.js";
+import { COMPONENT_ROWS_SECTION_LABEL, componentControlModels, formatSolutionForm, presentComponentCards, presentComponentNode } from "../src/component-cards.js";
 import { BrowserLessonSession, type PlaybackStore } from "../src/runtime.js";
 import { parseStudentOperationLog, type StudentOperationLog } from "../src/student-operations.js";
 import type { StudentTaskProgressLog } from "../src/student-tasks.js";
@@ -389,4 +390,50 @@ test("a practice target on a parameter the lesson leaves unset is logged from th
   const restored = new BrowserLessonSession(events("unset", authored), store, "unset");
   assert.deepEqual(restored.studentTasks.map((task) => task.status), ["succeeded", "succeeded", "succeeded"]);
   assert.equal(restored.studentTasks[2]!.attempts.length, 1);
+});
+
+// A component whose rows have no label and are not named `rows` (a dot plot's values), with no words of its own for
+// its rows section: the controls assume nothing of the bar chart (Phase 2B-1).
+const valuesComponent: ComponentDefinition = {
+  ...BAR_CHART_COMPONENT,
+  id: "test/values",
+  signature: [
+    { name: "values", meaning: "the values", type: "rows", required: true, access: "hidden", allowed: { min_rows: 1, max_rows: 30 },
+      rows: { fields: [{ name: "value", meaning: "a value", type: "number", required: true, access: "adjustable" }] } },
+    { name: "shown", meaning: "how many are drawn", type: "integer", required: false, access: "adjustable", allowed: { min: 0, max: 30 } },
+  ],
+  labels: { shown: "画出的点数", "values.*": "第 {n} 个值" },
+  valid: () => true,
+  settle: () => ({ frame: { axis: { min: 0, max: 10, step: 1 } }, records: [] }),
+  limits: (args, _frame, address) => address.row ? { type: "number", min: 0, max: 10, step: 1 }
+    : { type: "integer", min: 0, max: (args.values as unknown[]).length },
+  unset: (args, address) => address.parameter.name === "shown" ? (args.values as unknown[]).length : undefined,
+  derive: () => ({}),
+};
+const valuesBoard = (args: JsonObject, definition = valuesComponent): SemanticBoardState => {
+  const card = callComponent({ component: "test/values@1", args }, "content", undefined, [definition]);
+  return { board_id: "b", nodes: { "n:card": { id: "n:card", kind: "component", content: card as unknown as JsonObject } }, variables: {}, focus: [] } as unknown as SemanticBoardState;
+};
+
+test("controls of a component that is not the bar chart: shown from the body's rule, rows named by place", () => {
+  const models = componentControlModels(valuesBoard({ values: [{ value: 3 }, { value: 5 }, { value: 5 }] }), { components: [valuesComponent] });
+  // `shown` left unset shows every value, by the body's own rule (it used to read a bar chart's `rows`: 0).
+  assert.equal(models.find((model) => model.path === "shown")!.value, 3);
+  assert.deepEqual(models.find((model) => model.path === "shown")!.label, { source: "画出的点数" });
+  // A row with no label is named by its place, never by its id (r2).
+  const second = models.find((model) => model.path === "values.r2.value")!;
+  assert.deepEqual(second.label, { source: "第 {n} 个值", values: { n: 2 } });
+  // With no words for its rows section, the section has a general name, not the bar chart's.
+  assert.deepEqual(second.sectionLabel, { source: "每一行的数" });
+  // With no words for a row either, the general one.
+  const bare = { ...valuesComponent, labels: {} };
+  const bareModels = componentControlModels(valuesBoard({ values: [{ value: 1 }] }, bare), { components: [bare] });
+  assert.deepEqual(bareModels.find((model) => model.path === "values.r1.value")!.label, { source: "第 {n} 个数", values: { n: 1 } });
+  assert.deepEqual(bareModels.find((model) => model.path === "shown")!.label, { source: "shown" });
+  // The bar chart names its own section, from its definition.
+  const barRow = componentControlModels(board(fruit)).find((model) => model.section === "rows")!;
+  assert.deepEqual(barRow.sectionLabel, { source: COMPONENT_ROWS_SECTION_LABEL });
+  // A component with no presenter is left as the call.
+  const node = valuesBoard({ values: [{ value: 1 }] }).nodes["n:card"]!;
+  assert.equal(presentComponentNode(node, words), node);
 });

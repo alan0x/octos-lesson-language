@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { bindUi, disposeBoardUiLocale, inheritUiLocale, setBoardUiLocale, ui } from "../src/ui-localization.js";
+import { FIRST_PARTY_COMPONENTS } from "../../core/src/index.js";
 
 function element(parentElement: Element | null = null): Element {
   return { parentElement, ownerDocument: parentElement?.ownerDocument ?? {}, isConnected: true } as Element;
@@ -57,4 +58,23 @@ test("a live readout keeps its latest state through a language switch", () => {
   setBoardUiLocale(root,"zh-CN");
   assert.equal(ui(root,"{first}、{second}",{first:"A",second:"B"}),"A、B");
   disposeBoardUiLocale(root);
+});
+
+test("an English template writes {n|ordinal} as an ordinal; Chinese keeps the number", () => {
+  const root = element();
+  setBoardUiLocale(root, "en-US");
+  assert.deepEqual([1, 2, 3, 4, 11, 12, 13, 21, 22, 30].map((n) => ui(root, "第 {n} 个数", { n })),
+    ["1st value", "2nd value", "3rd value", "4th value", "11th value", "12th value", "13th value", "21st value", "22nd value", "30th value"]);
+  setBoardUiLocale(root, "zh-CN");
+  assert.equal(ui(root, "第 {n} 个数", { n: 2 }), "第 2 个数");
+});
+
+test("every component's control words have English", () => {
+  const root = element();
+  setBoardUiLocale(root, "en-US");
+  for (const definition of FIRST_PARTY_COMPONENTS) {
+    for (const [name, source] of Object.entries(definition.labels ?? {})) {
+      assert.doesNotMatch(ui(root, source, { n: 1 }), /[\u2e80-\u9fff]/u, `${definition.id} ${name}`);
+    }
+  }
 });
