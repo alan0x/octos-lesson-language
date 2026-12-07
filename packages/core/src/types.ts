@@ -116,6 +116,18 @@ export interface AnimateVariableAction extends BaseAction {
   duration_intent?: "brief" | "normal" | "extended";
 }
 
+/**
+ * Sets a parameter of a component card (decision 0032 §3): `chart.shown`, or a row's field `chart.rows.r2.value`.
+ * A number moves smoothly, an integer step by step, a choice or a switch at once.
+ */
+export interface SetParameterAction extends BaseAction {
+  do: "set";
+  target: string;
+  value: number | boolean | string;
+  easing?: "linear" | "ease_in_out";
+  duration_intent?: "brief" | "normal" | "extended";
+}
+
 /** A learner hides their own card in a learner-taught lesson. */
 export interface HideAction extends BaseAction {
   do: "hide";
@@ -155,7 +167,8 @@ export type AuthoringAction =
   | FocusAction
   | PointAction
   | ExpressionAction
-  | AnimateVariableAction;
+  | AnimateVariableAction
+  | SetParameterAction;
 
 export interface PhaseStartPolicy {
   kind: "continue" | "replay" | "practice";
@@ -300,8 +313,27 @@ export interface AuthoringRowStudentTask extends AuthoringStudentTaskBase {
   completion: NumericRowCompletion;
 }
 
+/**
+ * A practice target on one adjustable parameter of a component card (decision 0032 amendment 3, player 0.27.0): the
+ * learner reaches it with the card's own control. Each change of that parameter is an attempt.
+ */
+export interface AuthoringComponentStudentTask extends AuthoringStudentTaskBase {
+  /** Exactly one: the learner changes this parameter on this card. */
+  allowed_operations: Array<{ kind: "parameter_change"; node: Alias; parameter: string }>;
+  completion: {
+    kind: "component_target";
+    /** The component card (node alias; a canonical node ID after normalization). */
+    node: Alias;
+    /** The parameter's address, as a `set` names it after the card's alias: `shown`, `rows.r2.value`. */
+    parameter: string;
+    /** The value asked for; a number counts less than half its control's step away. */
+    value: number | boolean | string;
+  };
+}
+
 export type AuthoringStudentTask =
   | AuthoringRowStudentTask
+  | AuthoringComponentStudentTask
   | AuthoringVariableStudentTask
   | AuthoringScene3dStudentTask
   | AuthoringAnswerStudentTask
@@ -448,6 +480,13 @@ export interface CanonicalAction {
     duration_intent: "brief" | "normal" | "extended";
   };
   revision?: { content: JsonObject; reason: string };
+  /** lesson.parameter.set: the component card's parameter, as `shown` or `rows.r2.value` (decision 0032). */
+  parameter?: {
+    path: string;
+    value: number | boolean | string;
+    easing: "linear" | "ease_in_out";
+    duration_intent: "brief" | "normal" | "extended";
+  };
   /**
    * card.tap: what the lesson taps on a card, at a place's index into its kind's places: on the mat 0 = ones
    * (decision 0023); on a place-value chart the place plus three, 3 = ones (decision 0025).

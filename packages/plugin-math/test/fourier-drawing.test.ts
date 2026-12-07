@@ -140,7 +140,7 @@ function lesson(content: Record<string, unknown> = {}, revise?: Record<string, u
   } as unknown as AuthoringLesson;
 }
 
-test("the builder writes the card with empty content; the lesson validates, plays and needs math 0.17.0", () => {
+test("the builder writes the card with empty content; the lesson validates, plays and needs math 0.18.0", () => {
   const built = buildFourierDrawing({ as: "fourier", role: "main_visual", place: { relation: "new_region" } });
   assert.deepEqual(built, {
     actions: [{ do: "write", as: "fourier", kind: FOURIER_DRAWING_KIND, role: "main_visual", content: {}, place: { relation: "new_region" } }],
@@ -158,9 +158,9 @@ test("the builder writes the card with empty content; the lesson validates, play
   const requirements = deriveExecutionRequirements(events);
   assert.ok(requirements.requiredCapabilities.includes(FOURIER_DRAWING_FEATURE));
   assert.ok(!requirements.requiredCapabilities.includes(`node:${FOURIER_DRAWING_KIND}`));
-  assert.deepEqual(requirements.requiredPlugins, { math: "0.17.0" });
+  assert.deepEqual(requirements.requiredPlugins, { math: "0.18.0" });
   assert.doesNotThrow(() => assertExecutionSupported(events));
-  assert.throws(() => assertExecutionSupported(events, undefined, undefined, { extensions: [{ plugin: { id: "math", version: "0.16.0" }, features: {} }] }), /math' plugin 0.17.0; installed 0.16.0/);
+  assert.throws(() => assertExecutionSupported(events, undefined, undefined, { extensions: [{ plugin: { id: "math", version: "0.17.0" }, features: {} }] }), /math' plugin 0.18.0; installed 0.17.0/);
 });
 
 test("a lesson cannot give the card content, when it writes it or when it revises it", () => {

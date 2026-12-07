@@ -22,10 +22,12 @@ export const MATH_PLUGIN_MANIFEST = {
   // crossing and an arc through points that follow the parts a lesson number moves, computed by the player (0030
   // amendment 2); such lessons require the player's 0.23.0 `geometry:constructions`. 0.16.0: a point given from another
   // that lies on a line or a circle and keeps its distance or its angle (0030 amendment 3); one that moves requires the
-  // player's 0.24.0 `geometry:line-circle-crossing` where a line meets a circle. 0.17.0: the Fourier drawing, the sealed
-  // `fourier_drawing` card (decision 0033): the learner draws, and turning circles draw it again.
-  version: "0.17.0",
+  // player's 0.24.0 `geometry:line-circle-crossing` where a line meets a circle. 0.17.0: the solution-set component
+  // `math/number_line_solution@1`, run by the player (decision 0032); its lessons require player 0.26.0. 0.18.0: the
+  // Fourier drawing, the sealed `fourier_drawing` card (decision 0033): the learner draws, and turning circles draw it
+  // again.
+  version: "0.18.0",
   // Every subject plugin depends on the shared tools (decision 0012).
-  depends: { shared: "0.2.0" },
+  depends: { shared: "0.3.0" },
   ollCore: ">=0.10.0",
 } as const;

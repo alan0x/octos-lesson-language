@@ -22,6 +22,7 @@ import { MAKE_TEN_KIND, MAKE_TEN_PART_FIELDS, validateMakeTenContent } from "../
 import { PLACE_VALUE_TIMES_TEN_KIND, validatePlaceValueTimesTenContent } from "../../plugin-math/src/place-value-times-ten.js";
 import { PLACE_VALUE_COMPARE_KIND, validatePlaceValueCompareContent } from "../../plugin-math/src/place-value-compare.js";
 import { DATA_CHART_KIND, validateDataChartContent } from "../../plugin-shared/src/data-chart.js";
+import { COMPONENT_KIND, SET_ACTION_OP, applyLearnerSet, callComponent, checkComponentArgs, checkComponentTarget, componentDefinition, componentTaskStart, parameterAddress, planLessonSet, type ComponentCardState } from "./components.js";
 import { FOURIER_DRAWING_KIND, validateFourierDrawingContent } from "../../plugin-math/src/fourier-drawing.js";
 import { BASE_TEN_TRADE_CARD, TAP_CARD_KIND_NAMES, TAP_CARD_KINDS, lessonTapCardKindList, tapCardKind, tapCardKindList, type TapCardKind } from "./cards.js";
 import {
@@ -37,6 +38,7 @@ import type {
   AuthoringLesson,
   AuthoringAnswerStudentTask,
   AuthoringCardStudentTask,
+  AuthoringComponentStudentTask,
   AuthoringRowStudentTask,
   AuthoringScene3dStudentTask,
   AuthoringStudentTask,
@@ -67,6 +69,7 @@ export * from "./spoken-math.js";
 export * from "./execution-requirements.js";
 export * from "./opening.js";
 export * from "./geometry-constructions.js";
+export * from "./components.js";
 
 type UnknownRecord = Record<string, unknown>;
 type Registry = Map<string, RegistryEntry>;
@@ -789,6 +792,37 @@ function cardSliderTask(
   return { piles };
 }
 
+/**
+ * A practice target on a component card's parameter (decision 0032 amendment 3): the card is on the board as the
+ * lesson ends, the task allows only changing that parameter, and the target passes the shared check on the card
+ * where the task opens (the lesson's last values, with the earlier targets on that card applied).
+ */
+function validateComponentStudentTask(
+  task: AuthoringComponentStudentTask,
+  path: string,
+  componentCards: ReadonlyMap<string, ComponentCardState>,
+  hiddenAliases: ReadonlySet<string>,
+  targets: Map<string, Array<{ parameter: string; value: unknown }>>,
+): void {
+  requireObject(task.completion, `${path}/completion`);
+  const { node, parameter, value } = task.completion;
+  requireAlias(node, `${path}/completion/node`);
+  const card = componentCards.get(node);
+  if (!card) fail("OLL_INVALID_STUDENT_TASK", `${path}/completion/node`, `A component_target task reads a component card the lesson writes; '${node}' is not one`);
+  if (hiddenAliases.has(node)) fail("OLL_INVALID_STUDENT_TASK", `${path}/completion/node`, `'${node}' is hidden when the lesson ends`);
+  if (typeof parameter !== "string" || !parameter) fail("OLL_INVALID_STUDENT_TASK", `${path}/completion/parameter`, "A component_target names a parameter, such as rows.r2.value");
+  requireArray(task.allowed_operations, `${path}/allowed_operations`);
+  const operation = task.allowed_operations[0] as { kind?: unknown; node?: unknown; parameter?: unknown } | undefined;
+  if (task.allowed_operations.length !== 1 || operation?.kind !== "parameter_change" || operation.node !== node || operation.parameter !== parameter) {
+    fail("OLL_INVALID_STUDENT_TASK", `${path}/allowed_operations`, "A component_target task allows exactly one operation: parameter_change on its card and parameter");
+  }
+  const earlier = targets.get(node) ?? [];
+  const verdict = checkComponentTarget(componentTaskStart(card, earlier), parameter, value);
+  if (verdict !== true) fail("OLL_INVALID_STUDENT_TASK", `${path}/completion`, verdict.reason);
+  targets.set(node, [...earlier, { parameter, value }]);
+  validateTaskFeedback(task, path);
+}
+
 function validateStudentTasks(
   document: AuthoringLesson,
   variables: Map<string, number>,
@@ -798,7 +832,11 @@ function validateStudentTasks(
   numberLineGrids: Map<string, NumberLineContent> = new Map(),
   tapCards: ReadonlyMap<string, LessonTapCard> = new Map(),
   cardSliders: ReadonlyMap<string, CardSlider> = new Map(),
+  componentCards: ReadonlyMap<string, ComponentCardState> = new Map(),
+  hiddenAliases: ReadonlySet<string> = new Set(),
 ): void {
+  /** Each component card's targets so far, in task order: a later task on the card opens from them (decision 0032 amendment 3). */
+  const componentTargets = new Map<string, Array<{ parameter: string; value: unknown }>>();
   // Sliders on a card's count are the trading mat's own (amendment 4).
   const matContents = matCardContents(tapCards);
   const taskAliases = new Set<string>();
@@ -829,6 +867,10 @@ function validateStudentTasks(
     }
     const previousCardTask = lastCardTask;
     lastCardTask = undefined;
+    if (task.completion.kind === "component_target") {
+      validateComponentStudentTask(task as AuthoringComponentStudentTask, path, componentCards, hiddenAliases, componentTargets);
+      continue;
+    }
     if (task.completion.kind === "numeric_answer") {
       validateAnswerStudentTask(task as AuthoringAnswerStudentTask, path, registry);
       requireCardAnswers(task as AuthoringAnswerStudentTask, previousCardTask, path);
@@ -1074,6 +1116,16 @@ function splitTarget(value: unknown, path: string): { alias: string; fragment?: 
   }
   if (fragment !== undefined) requireAlias(fragment, path);
   return { alias, fragment };
+}
+
+/** A `set` target: the card's alias, then the parameter's address (`chart.shown`, `chart.rows.r2.value`). */
+function splitParameterTarget(value: unknown, path: string): { alias: string; path: string } {
+  requireString(value, path);
+  const dot = value.indexOf(".");
+  if (dot <= 0 || dot === value.length - 1) fail("OLL_INVALID_REFERENCE", path, `A set names the card and its parameter, such as 'chart.shown', not '${value}'`);
+  const alias = value.slice(0, dot);
+  requireAlias(alias, path);
+  return { alias, path: value.slice(dot + 1) };
 }
 
 function register(registry: Registry, alias: unknown, type: RegistryEntryType, path: string, fragments: string[] = []): void {
@@ -2309,6 +2361,15 @@ function validateActionPayload(action: AuthoringAction, path: string): void {
     // The target is not resolved yet: a tap and a place some tap card has (its own card checks them when played).
     if (!Object.values(TAP_CARD_KINDS).some((card) => card.taps.includes(action.tap))) fail("OLL_INVALID_OPERATION_PAYLOAD", `${path}/tap`, `Unknown tap '${String(action.tap)}'`);
     if (!Object.values(TAP_CARD_KINDS).some((card) => card.places.includes(action.at))) fail("OLL_INVALID_OPERATION_PAYLOAD", `${path}/at`, `Unknown place '${String(action.at)}'`);
+  } else if (action.do === "set") {
+    requireString(action.target, `${path}/target`);
+    if (!["number", "boolean", "string"].includes(typeof action.value)) fail("OLL_INVALID_OPERATION_PAYLOAD", `${path}/value`, "A parameter is set to a number, true or false, or a choice");
+    if (action.easing !== undefined && !ANIMATION_EASINGS.has(action.easing)) {
+      fail("OLL_INVALID_OPERATION_PAYLOAD", `${path}/easing`, `Unknown animation easing '${action.easing}'`);
+    }
+    if (action.duration_intent !== undefined && !ANIMATION_DURATION_INTENTS.has(action.duration_intent)) {
+      fail("OLL_INVALID_OPERATION_PAYLOAD", `${path}/duration_intent`, `Unknown animation duration intent '${action.duration_intent}'`);
+    }
   } else if (action.do === "animate") {
     requireVariableAlias(action.variable, `${path}/variable`);
     requireFiniteNumber(action.value, `${path}/value`);
@@ -2410,6 +2471,9 @@ export function validateAuthoringLesson(document: AuthoringLesson, resourceConte
   const numberLineNodes = new Set<string>();
   const fractionModelNodes = new Set<string>();
   const dataChartNodes = new Set<string>();
+  /** Component cards (decision 0032) as the lesson's own calls and sets leave them, in playback order. */
+  const componentCalls = new Map<string, JsonObject>();
+  const componentCards = new Map<string, ComponentCardState>();
   const fourierDrawingNodes = new Set<string>();
   // Geometry cards as written, so a revision is checked as the card it replaces (decision 0030 amendment 1).
   const geometryWrites = new Map<string, WriteAction>();
@@ -2558,6 +2622,14 @@ export function validateAuthoringLesson(document: AuthoringLesson, resourceConte
               fail("OLL_REFERENCE_NOT_FOUND", `${actionPath}/source/selection`, `Selection '${action.source.selection}' is not part of this lesson's ink`);
             }
           }
+          if (action.kind === COMPONENT_KIND) {
+            // A component call (decision 0032 §2): the component and its arguments, nothing else.
+            for (const key of Object.keys(action.content)) {
+              if (key !== "component" && key !== "args") fail("OLL_INVALID_OPERATION_PAYLOAD", `${actionPath}/content/${key}`, `A component card's content is its component and args, not '${key}'`);
+            }
+            callComponent(action.content, `${actionPath}/content`, (failPath, message) => fail("OLL_INVALID_OPERATION_PAYLOAD", failPath, message));
+            componentCalls.set(action.as, action.content);
+          }
           const fragments = collectAddressableContent(action.content, `${actionPath}/content`, action.kind);
           const uniqueFragments = new Set<string>();
           for (const fragment of fragments) {
@@ -2660,6 +2732,18 @@ export function validateAuthoringLesson(document: AuthoringLesson, resourceConte
           return;
         }
 
+        if (action.do === "set") {
+          const { alias, path: parameter } = splitParameterTarget(action.target, `${actionPath}/target`);
+          resolveLocal(registry, alias, `${actionPath}/target`, ["node"]);
+          requireVisible(alias, `${actionPath}/target`);
+          const call = componentCalls.get(alias);
+          if (!call) fail("OLL_INVALID_REFERENCE", `${actionPath}/target`, `'${alias}' is not a component card of this lesson: only a component's parameters are set`);
+          const definition = componentDefinition(call.component);
+          const args = checkComponentArgs(definition, call.args, `${actionPath}/target`);
+          parameterAddress(definition.signature, args, parameter, `${actionPath}/target`, (failPath, message) => fail("OLL_INVALID_REFERENCE", failPath, message));
+          return;
+        }
+
         if (action.do === "animate") {
           const variable = document.lesson.variables?.find((candidate) => candidate.as === action.variable);
           if (!variable) fail("OLL_REFERENCE_NOT_FOUND", `${actionPath}/variable`, `Variable '${action.variable}' is not declared`);
@@ -2708,6 +2792,9 @@ export function validateAuthoringLesson(document: AuthoringLesson, resourceConte
             fail("OLL_INVALID_REFERENCE", `${actionPath}/target`, "External board references are read-only");
           }
           requireVisible(action.target, `${actionPath}/target`);
+          if (componentCalls.has(resolved.alias)) {
+            fail("OLL_INVALID_OPERATION", `${actionPath}/do`, "A component card is not revised: set its parameters");
+          }
           const geometryWrite = geometryWrites.get(resolved.alias);
           if (geometryWrite) {
             // Decision 0030 amendment 1: a figure revised by a later section (parts added as the narration reaches them)
@@ -2806,6 +2893,16 @@ export function validateAuthoringLesson(document: AuthoringLesson, resourceConte
           // before it, no earlier phase of its own beat, no replay and no earlier card on the same variables may
           // have moved its demonstration field (review of #122).
           if (action.do === "write") checkOpensFresh(action, playedValues, `${beatPath}/actions/${actionIndex}`);
+          if (action.do === "write" && action.kind === COMPONENT_KIND) componentCards.set(action.as, callComponent(action.content));
+          if (action.do === "set") {
+            // The lesson's own sets, in playback order, each to a valid combination (spec D2): P7 resets to these.
+            const setPath = `${beatPath}/actions/${actionIndex}`;
+            const { alias, path: parameter } = splitParameterTarget(action.target, `${setPath}/target`);
+            const card = componentCards.get(alias);
+            if (!card) fail("OLL_INVALID_OPERATION", setPath, `'${alias}' is set before it is written`);
+            const definition = componentDefinition(card.component);
+            componentCards.set(alias, planLessonSet(definition, card, parameter, action.value, (failPath, message) => fail("OLL_INVALID_OPERATION_PAYLOAD", `${setPath}/${failPath}`, message)).card);
+          }
           if (action.do === "animate") {
             checkDemonstrationRange(shownCards, document.lesson.variables ?? [], action.variable, action.value, `${beatPath}/actions/${actionIndex}`, playedValues);
             checkDemonstrationAnimate(shownCards, action.variable, action.value, playedValues[action.variable], `${beatPath}/actions/${actionIndex}`, playedValues);
@@ -2859,7 +2956,7 @@ export function validateAuthoringLesson(document: AuthoringLesson, resourceConte
       }
     }
   }
-  validateStudentTasks(document, lessonVariables, availableStudentControls, scene3dCameras, registry, numberLineGrids, tapCards, cardSliders);
+  validateStudentTasks(document, lessonVariables, availableStudentControls, scene3dCameras, registry, numberLineGrids, tapCards, cardSliders, componentCards, hidden);
   validateReflections(document, registry);
 
   if (document.close?.focus) {
@@ -3038,6 +3135,10 @@ function normalizeAction(
 
   if (action.do === "write") {
     const nodeId = requireRegistryId(registry, action.as);
+    // A component call carries its arguments with every row named (decision 0032 §3); the player derives the rest.
+    const content = action.kind === COMPONENT_KIND
+      ? { component: action.content.component, args: checkComponentArgs(componentDefinition(action.content.component), action.content.args, "content/args") }
+      : normalizeAddressableContent(host, nodeId, action.content, action.kind);
     return {
       action_id: actionId,
       op: "board.create",
@@ -3045,7 +3146,7 @@ function normalizeAction(
         id: nodeId,
         kind: action.kind,
         role: action.role,
-        content: normalizeAddressableContent(host, nodeId, action.content, action.kind),
+        content,
         placement: normalizePlacement(registry, action.place),
         ...(action.source ? { source: structuredClone(action.source) } : {}),
         ...(host.regionId ? { region_id: host.regionId } : {}),
@@ -3068,6 +3169,20 @@ function normalizeAction(
       animation: {
         variable: action.variable,
         to: action.value,
+        easing: action.easing ?? "linear",
+        duration_intent: action.duration_intent ?? "normal",
+      },
+    };
+  }
+  if (action.do === "set") {
+    const { alias, path } = splitParameterTarget(action.target, "target");
+    return {
+      action_id: actionId,
+      op: SET_ACTION_OP,
+      target: canonicalTarget(registry, alias),
+      parameter: {
+        path,
+        value: action.value,
         easing: action.easing ?? "linear",
         duration_intent: action.duration_intent ?? "normal",
       },
@@ -3190,6 +3305,12 @@ export function normalizeAuthoringLesson(document: AuthoringLesson, host: Normal
       for (const operation of cardTask.allowed_operations) {
         if (operation.kind === "card_tap") operation.node = cardTask.completion.node;
       }
+      continue;
+    }
+    if (candidate.completion.kind === "component_target") {
+      const componentTask = candidate as AuthoringComponentStudentTask;
+      componentTask.completion.node = requireRegistryId(registry, componentTask.completion.node);
+      for (const operation of componentTask.allowed_operations) operation.node = componentTask.completion.node;
       continue;
     }
     const task = candidate as AuthoringScene3dStudentTask;
@@ -3412,7 +3533,10 @@ export function applyCanonicalAction(state: SemanticBoardState, action: Canonica
     const anchor = action.node.placement?.anchor;
     if (anchor && !state.nodes[anchor] && !state.groups[anchor]) fail("OLL_REFERENCE_NOT_FOUND", "action.node.placement.anchor", `Anchor '${anchor}' not found`);
     const node = structuredClone(action.node);
-    node.content = evaluateContentBindings(node.content, bindingValues(state));
+    // A component card (decision 0032): its frame and picture come from the call; lesson numbers do not reach it.
+    node.content = node.kind === COMPONENT_KIND
+      ? callComponent(node.content, "action.node.content", (path, message) => fail("OLL_INVALID_EVENT", path, message)) as unknown as JsonObject
+      : evaluateContentBindings(node.content, bindingValues(state));
     state.nodes[action.node.id] = node;
     if (action.node.placement?.relation === "replaces") {
       const replaced = state.nodes[anchor!];
@@ -3444,6 +3568,7 @@ export function applyCanonicalAction(state: SemanticBoardState, action: Canonica
     if (!action.target?.node_id || !action.revision) fail("OLL_INVALID_EVENT", "action", "board.revise requires a node target and revision");
     const node = state.nodes[action.target.node_id];
     if (!node) fail("OLL_REFERENCE_NOT_FOUND", "action.target", `Node '${action.target.node_id}' not found`);
+    if (node.kind === COMPONENT_KIND) fail("OLL_INVALID_EVENT", "action.target", "A component card is not revised: set its parameters");
     node.content = evaluateContentBindings(action.revision.content, bindingValues(state));
   } else if (action.op === "board.emphasize") {
     if (!action.target || !action.emphasis) fail("OLL_INVALID_EVENT", "action.target", "board.emphasize requires target and emphasis");
@@ -3488,6 +3613,10 @@ export function applyCanonicalAction(state: SemanticBoardState, action: Canonica
       return [alias, change.after];
     }));
     Object.assign(state, setLessonVariables(state, values));
+  } else if (action.op === SET_ACTION_OP) {
+    const node = action.target?.node_id ? state.nodes[action.target.node_id] : undefined;
+    if (!node || node.kind !== COMPONENT_KIND || !action.parameter) fail("OLL_REFERENCE_NOT_FOUND", "action.target", "A set acts on a component card");
+    node.content = setComponentCard(node.content as unknown as ComponentCardState, action.parameter.path, action.parameter.value) as unknown as JsonObject;
   } else if (action.op === "lesson.variable.animate") {
     if (!action.animation) fail("OLL_INVALID_EVENT", "action.animation", "lesson.variable.animate requires animation");
     const updated = setLessonVariable(state, action.animation.variable, action.animation.to);
@@ -3516,8 +3645,42 @@ export function setLessonVariables(state: SemanticBoardState, changes: Record<st
   }
   const values = bindingValues(updated);
   for (const node of Object.values(updated.nodes)) {
+    // A component card has no bindings: its parameters are not lesson numbers (decision 0032 §2).
+    if (node.kind === COMPONENT_KIND) continue;
     node.content = evaluateContentBindings(node.content, values);
   }
+  return updated;
+}
+
+/** The lesson sets a component card's parameter (decision 0032 §4, P7). */
+function setComponentCard(card: ComponentCardState, path: string, value: unknown): ComponentCardState {
+  const fails = (failPath: string, message: string): never => fail("OLL_INVALID_EVENT", `action.parameter.${failPath}`, message);
+  return planLessonSet(componentDefinition(card.component, "component", fails), card, path, value, fails).card;
+}
+
+/**
+ * The learner sets a component card's parameter by its control (decision 0032 §3): within the control's current
+ * limits, to a valid combination. The lesson's last values are kept, so a later lesson set follows P7.
+ */
+export function setComponentParameter(state: SemanticBoardState, nodeId: string, path: string, value: unknown): SemanticBoardState {
+  const node = state.nodes[nodeId];
+  if (!node || node.kind !== COMPONENT_KIND) fail("OLL_REFERENCE_NOT_FOUND", "nodeId", `'${nodeId}' is not a component card`);
+  const card = node.content as unknown as ComponentCardState;
+  const fails = (failPath: string, message: string): never => fail("OLL_INVALID_PARAMETER", failPath, message);
+  const updated = structuredClone(state);
+  updated.nodes[nodeId]!.content = applyLearnerSet(componentDefinition(card.component, "component", fails), card, path, value, fails) as unknown as JsonObject;
+  return updated;
+}
+
+/**
+ * A practice task on a component card opens (decision 0032 amendment 3): the card's arguments become these (the
+ * lesson's last values with the earlier targets applied), nothing counts as moved by the learner, the frame stays.
+ */
+export function openComponentTask(state: SemanticBoardState, nodeId: string, earlierTargets: ReadonlyArray<{ parameter: string; value: unknown }>): SemanticBoardState {
+  const node = state.nodes[nodeId];
+  if (!node || node.kind !== COMPONENT_KIND) fail("OLL_REFERENCE_NOT_FOUND", "nodeId", `'${nodeId}' is not a component card`);
+  const updated = structuredClone(state);
+  updated.nodes[nodeId]!.content = componentTaskStart(node.content as unknown as ComponentCardState, earlierTargets) as unknown as JsonObject;
   return updated;
 }
 

@@ -18,11 +18,15 @@ import {
 } from "../../plugin-math/src/place-value-times-ten.js";
 import { PLACE_VALUE_COMPARE_FEATURE, PLACE_VALUE_COMPARE_KIND, PLACE_VALUE_COMPARE_PLUGIN_VERSION } from "../../plugin-math/src/place-value-compare.js";
 import { DATA_CHART_FEATURE, DATA_CHART_KIND, DATA_CHART_PLUGIN_VERSION } from "../../plugin-shared/src/data-chart.js";
+import { BAR_CHART_COMPONENT_FEATURE, BAR_CHART_COMPONENT_ID, BAR_CHART_COMPONENT_PLUGIN_VERSION } from "../../plugin-shared/src/bar-chart-component.js";
+import {
+  NUMBER_LINE_SOLUTION_COMPONENT_FEATURE, NUMBER_LINE_SOLUTION_COMPONENT_ID, NUMBER_LINE_SOLUTION_COMPONENT_PLUGIN_VERSION,
+} from "../../plugin-math/src/number-line-solution-component.js";
 import { FOURIER_DRAWING_FEATURE, FOURIER_DRAWING_KIND, FOURIER_DRAWING_PLUGIN_VERSION } from "../../plugin-math/src/fourier-drawing.js";
 import type { CanonicalEvent } from "./types.js";
 
 /** Executable feature versions, independent of the npm prerelease label. */
-export const OLL_PLAYER_EXECUTION_VERSION = "0.25.0";
+export const OLL_PLAYER_EXECUTION_VERSION = "0.27.0";
 export const OLL_EXECUTION_FEATURES: Readonly<Record<string, string>> = Object.freeze({
   "canonical:0.1": "0.1.0",
   ...Object.fromEntries(OLL_NODE_KINDS.map(kind => [`node:${kind}`, "0.1.0"])),
@@ -40,6 +44,8 @@ export const OLL_EXECUTION_FEATURES: Readonly<Record<string, string>> = Object.f
   "student-tasks:expression_target": "0.1.0",
   "student-tasks:scene3d_view_target": "0.1.0",
   "student-tasks:numeric_answer": "0.5.0",
+  // Decision 0032 amendment 3: a practice target on a component card's parameter, reached with the card's own control.
+  "student-tasks:component_target": "0.27.0",
   // Decision 0023: the learner taps a card and says "done"; an older player has no taps or card facts.
   "student-tasks:card_fact": "0.14.0",
   // Decision 0023 amendment 5: a count the learner taps the card to; an older player knows only no_trade_left.
@@ -117,7 +123,15 @@ export const OLL_EXECUTION_FEATURES: Readonly<Record<string, string>> = Object.f
   "plot:secant-hide-undefined": "0.12.0",
   // A line under a 3D scene (a solid's volume, surface area or counts); an older player left it out.
   "scene3d:caption": "0.13.0",
+  // Decision 0032: a component call and the lesson's `set`; the player runs the component's body. Each component is
+  // also its plugin's feature.
+  "node:component": "0.26.0",
+  "action:lesson.parameter.set": "0.26.0",
 });
+
+/** The component a call names, at its major version (`shared/bar_chart@1`), when the content is a call. */
+const calls = (content: Readonly<Record<string, unknown>>, kind: string | undefined, id: string) =>
+  kind === "component" && content.component === `${id}@1`;
 
 /** 3D solids added in player 0.9.0 (prisms, pyramids, frustums, hemispheres, tori, regular polyhedra). */
 const MORE_SOLIDS = new Set(["prism", "pyramid", "frustum", "hemisphere", "torus", "tetrahedron", "octahedron", "dodecahedron", "icosahedron", "ellipsoid"]);
@@ -177,7 +191,7 @@ const looksLikeNumberLine = (content: Readonly<Record<string, unknown>>) =>
  * not load (the index reads the core's types and holds the plugin's builders); a test keeps this version
  * equal to `SHARED_PLUGIN_MANIFEST.version`.
  */
-export const SHARED_PLUGIN_INSTALLED = { id: "shared", version: "0.2.0" } as const;
+export const SHARED_PLUGIN_INSTALLED = { id: "shared", version: "0.3.0" } as const;
 
 const looksLikeDataChart = (content: Readonly<Record<string, unknown>>) =>
   (content.chart === "bar" || content.chart === "picture" || content.chart === "dot")
@@ -186,10 +200,11 @@ const looksLikeDataChart = (content: Readonly<Record<string, unknown>>) =>
 /** The shared plugin's runtime extension: the data chart (decision 0031). */
 const SHARED_EXTENSION: ExecutionExtension = {
   plugin: { id: SHARED_PLUGIN_INSTALLED.id, version: SHARED_PLUGIN_INSTALLED.version },
-  features: { [DATA_CHART_FEATURE]: DATA_CHART_PLUGIN_VERSION },
+  features: { [DATA_CHART_FEATURE]: DATA_CHART_PLUGIN_VERSION, [BAR_CHART_COMPONENT_FEATURE]: BAR_CHART_COMPONENT_PLUGIN_VERSION },
   detect(content, kind, use) {
     // A chart built up by revisions: one of a card created elsewhere is known by its own fields.
     if (kind === DATA_CHART_KIND || (kind === undefined && looksLikeDataChart(content))) use(DATA_CHART_FEATURE);
+    if (calls(content, kind, BAR_CHART_COMPONENT_ID)) use(BAR_CHART_COMPONENT_FEATURE);
   },
 };
 
@@ -197,8 +212,9 @@ const SHARED_EXTENSION: ExecutionExtension = {
 export const FIRST_PARTY_EXTENSIONS: readonly ExecutionExtension[] = Object.freeze([
   {
     plugin: { id: MATH_PLUGIN_MANIFEST.id, version: MATH_PLUGIN_MANIFEST.version },
-    features: { [NUMBER_LINE_FEATURE]: NUMBER_LINE_PLUGIN_VERSION, [NUMBER_LINE_JUMP_LANES_FEATURE]: NUMBER_LINE_JUMP_LANES_VERSION, [FRACTION_MODEL_FEATURE]: FRACTION_MODEL_PLUGIN_VERSION, [BASE_TEN_TRADE_FEATURE]: BASE_TEN_TRADE_PLUGIN_VERSION, [BASE_TEN_TRADE_LANGUAGE_FEATURE]: BASE_TEN_TRADE_LANGUAGE_VERSION, [BASE_TEN_TRADE_SLIDER_FEATURE]: BASE_TEN_TRADE_SLIDER_VERSION, [PLACE_VALUE_CHART_FEATURE]: PLACE_VALUE_CHART_PLUGIN_VERSION, [PLACE_VALUE_TRADE_FEATURE]: PLACE_VALUE_TRADE_PLUGIN_VERSION, [MAKE_TEN_FEATURE]: MAKE_TEN_PLUGIN_VERSION, [PLACE_VALUE_TIMES_TEN_FEATURE]: PLACE_VALUE_TIMES_TEN_PLUGIN_VERSION, [PLACE_VALUE_TIMES_TEN_DIGIT_ONE_TIMES_FEATURE]: PLACE_VALUE_TIMES_TEN_DIGIT_ONE_TIMES_VERSION, [PLACE_VALUE_COMPARE_FEATURE]: PLACE_VALUE_COMPARE_PLUGIN_VERSION, [FOURIER_DRAWING_FEATURE]: FOURIER_DRAWING_PLUGIN_VERSION },
+    features: { [NUMBER_LINE_FEATURE]: NUMBER_LINE_PLUGIN_VERSION, [NUMBER_LINE_JUMP_LANES_FEATURE]: NUMBER_LINE_JUMP_LANES_VERSION, [FRACTION_MODEL_FEATURE]: FRACTION_MODEL_PLUGIN_VERSION, [BASE_TEN_TRADE_FEATURE]: BASE_TEN_TRADE_PLUGIN_VERSION, [BASE_TEN_TRADE_LANGUAGE_FEATURE]: BASE_TEN_TRADE_LANGUAGE_VERSION, [BASE_TEN_TRADE_SLIDER_FEATURE]: BASE_TEN_TRADE_SLIDER_VERSION, [PLACE_VALUE_CHART_FEATURE]: PLACE_VALUE_CHART_PLUGIN_VERSION, [PLACE_VALUE_TRADE_FEATURE]: PLACE_VALUE_TRADE_PLUGIN_VERSION, [MAKE_TEN_FEATURE]: MAKE_TEN_PLUGIN_VERSION, [PLACE_VALUE_TIMES_TEN_FEATURE]: PLACE_VALUE_TIMES_TEN_PLUGIN_VERSION, [PLACE_VALUE_TIMES_TEN_DIGIT_ONE_TIMES_FEATURE]: PLACE_VALUE_TIMES_TEN_DIGIT_ONE_TIMES_VERSION, [PLACE_VALUE_COMPARE_FEATURE]: PLACE_VALUE_COMPARE_PLUGIN_VERSION, [NUMBER_LINE_SOLUTION_COMPONENT_FEATURE]: NUMBER_LINE_SOLUTION_COMPONENT_PLUGIN_VERSION, [FOURIER_DRAWING_FEATURE]: FOURIER_DRAWING_PLUGIN_VERSION },
     detect(content, kind, use, lesson) {
+      if (calls(content, kind, NUMBER_LINE_SOLUTION_COMPONENT_ID)) use(NUMBER_LINE_SOLUTION_COMPONENT_FEATURE);
       if (kind === NUMBER_LINE_KIND || (kind === undefined && looksLikeNumberLine(content))) {
         use(NUMBER_LINE_FEATURE);
         if (usesJumpLanes(content as unknown as NumberLineContent)) use(NUMBER_LINE_JUMP_LANES_FEATURE);

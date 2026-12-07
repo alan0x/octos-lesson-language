@@ -142,7 +142,8 @@
 .number-line-caption { margin-top: 6px; color: #5b6763; font-size: 13px; }
 /* The number line's own zoom (decision 0024): buttons at the card's top right, a strip under the line. */
 .number-line-view { position: static; }
-.number-line-view:first-child { padding-top: 16px; }
+/* With no title above, the zoom buttons get a row of their own, so they never cover the line (owner, 2026-12-06). */
+.number-line-view:first-child { padding-top: 44px; }
 .board-node:has(> .number-line-view) > .node-title { padding-right: 160px; }
 .number-line-zoom { position: absolute; top: 20px; right: 12px; z-index: 1; display: flex; gap: 4px; }
 .number-line-zoom button { min-width: 30px; height: 28px; padding: 0 8px; border: 1px solid #cec8bd; border-radius: 7px; background: #fffdf7; color: #214c48; cursor: pointer; font: 600 15px/1 ui-sans-serif, system-ui, sans-serif; }
@@ -171,6 +172,9 @@
 .data-chart-key-icon { fill: #2a9386; }
 .data-chart-stat-label { font: 700 11px/1 ui-sans-serif, system-ui, sans-serif; font-variant-numeric: tabular-nums; paint-order: stroke; stroke: #fffdf7; stroke-width: 3px; }
 .data-chart-mean .data-chart-stat-label { fill: #a8690a; }
+.data-chart-stat-of { font: 600 10px/1 ui-sans-serif, system-ui, sans-serif; font-variant-numeric: tabular-nums; paint-order: stroke; stroke: #fffdf7; stroke-width: 3px; }
+.data-chart-mean .data-chart-stat-of { fill: #a8690a; }
+.data-chart-median .data-chart-stat-of { fill: #2f5bd3; }
 .data-chart-mean .data-chart-stat-line { stroke: #c7832e; stroke-width: 2; stroke-dasharray: 7 4; }
 .data-chart-mean .data-chart-stat-mark { fill: #c7832e; stroke: #fffdf7; stroke-width: 1; }
 .data-chart-median .data-chart-stat-label { fill: #2f5bd3; }
@@ -494,6 +498,22 @@
 @media (prefers-reduced-motion: reduce) {
   .oll-variable-control.animating output { color: #176b62; }
 }
+
+/* A component card's controls (decision 0032): the host places the container; row values sit in a section the
+   learner opens. */
+.oll-component-controls { display: grid; gap: 8px; padding: 10px 14px; border: 1px solid rgba(183, 176, 164, .82); border-radius: 16px; background: rgba(255, 253, 248, .94); }
+.oll-component-controls[hidden], .oll-component-controls-rows[hidden], .oll-component-control[hidden] { display: none; }
+.oll-component-controls-main, .oll-component-controls-row-list { display: grid; gap: 8px; }
+.oll-component-controls-row-list { max-height: 240px; overflow-y: auto; padding-top: 8px; }
+.oll-component-controls-rows > summary { color: #4e4941; font-size: 13px; font-weight: 650; cursor: pointer; }
+.oll-component-control { display: grid; grid-template-columns: minmax(90px, auto) minmax(180px, 1fr) 78px; align-items: center; gap: 12px; }
+.oll-component-control[data-type="boolean"] { grid-template-columns: minmax(90px, auto) auto; justify-content: start; }
+.oll-component-control-label { overflow: hidden; color: #4e4941; font-size: 13px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
+.oll-component-control input[type="range"] { width: 100%; accent-color: #17877b; cursor: ew-resize; }
+.oll-component-control input[type="checkbox"] { accent-color: #17877b; }
+.oll-component-control select { font: 600 13px/1.2 ui-sans-serif, system-ui, sans-serif; }
+.oll-component-control output { color: #176b62; font: 700 12px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; text-align: right; }
+.oll-component-control.locked { opacity: .6; }
 
 .plot-secant { stroke: #b94735; stroke-width: 2; fill: none; }
 .plot-measurement, .plot-control-hint { font-size: 11px; line-height: 1.4; }

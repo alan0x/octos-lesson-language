@@ -45,6 +45,7 @@
     "fourier-drawing:test-page": "npm run build && node scripts/fourier-drawing-test-page.mjs",
     "check:fourier-drawing-browser": "npm run build && node scripts/check-fourier-drawing-browser.mjs",
     "check:data-chart-browser": "npm run build && node scripts/check-data-chart-browser.mjs",
+    "check:component-browser": "npm run build && node scripts/check-component-browser.mjs",
     "check:base-ten-trade-browser": "npm run build && node scripts/check-base-ten-trade-browser.mjs",
     "check:place-value-chart-browser": "npm run build && node scripts/check-place-value-chart-browser.mjs",
     "check:place-value-trade-browser": "npm run build && node scripts/check-place-value-trade-browser.mjs",

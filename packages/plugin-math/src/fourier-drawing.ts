@@ -10,7 +10,7 @@
 export const FOURIER_DRAWING_KIND = "fourier_drawing";
 export const FOURIER_DRAWING_FEATURE = "plugin:math/fourier-drawing@1";
 /** The math plugin version that introduced the card. */
-export const FOURIER_DRAWING_PLUGIN_VERSION = "0.17.0";
+export const FOURIER_DRAWING_PLUGIN_VERSION = "0.18.0";
 /** The card has no parts and no bindable fields. */
 export const FOURIER_DRAWING_BINDINGS = {} as const;
 

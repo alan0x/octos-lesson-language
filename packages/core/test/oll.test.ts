@@ -329,6 +329,7 @@ test("authoring schema declares each action payload required by the validator", 
     hide: ["target"],
     view: ["target"],
     tap: ["target", "tap", "at"],
+    set: ["target", "value"],
   });
 });
 
@@ -426,7 +427,7 @@ test("publishes only the executable node, action, binding, control, and task cap
       scene3d: ["orbit", "zoom", "preset", "reset"],
     },
     student_tasks: {
-      completion: ["expression_target", "scene3d_view_target", "numeric_answer", "card_fact", "numeric_row"],
+      completion: ["expression_target", "scene3d_view_target", "numeric_answer", "card_fact", "numeric_row", "component_target"],
       scene3d_view_match: ["view_direction", "camera_pose"],
     },
   });

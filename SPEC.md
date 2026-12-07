@@ -385,7 +385,7 @@ Lesson 可以声明供多个白板节点共同读取的数值变量：
 - 只做桌面（约 1024 像素宽以上）；每一格一开始就按这一对数最多的圆片留好地方，做的时候不会长高。卡片自己的操作说明 `cardHowTo("place_value_compare", content)`；卡片上题目正下方一行跟着表的状态变的说明（只在能点时显示）。后面几节可用的事实：`placeValueCompareFacts`（演示时孩子的事实是新表的）和 `placeValueCompareStepSentences`；选对以后的那句话 `placeValueCompareDoneText`；课里的小数（mantissa、scale）用 `placeValueCompareFromDecimal` 换成卡片的数。
 
 
-傅里叶画画（`fourier_drawing`，数学插件 0.17.0，特性 `plugin:math/fourier-drawing@1`，决定 0033）：孩子画一幅画，卡片把它变成傅里叶级数，一串匀速转动的圆把它重新画出来。
+傅里叶画画（`fourier_drawing`，数学插件 0.18.0，特性 `plugin:math/fourier-drawing@1`，决定 0033）：孩子画一幅画，卡片把它变成傅里叶级数，一串匀速转动的圆把它重新画出来。
 
 - **封装的卡片：** 内容只能是空的 `{}`，写和 `revise` 都一样；任何字段都被拒绝并说出名字。没有可以指到的部分，没有能绑定的字段。构建器 `buildFourierDrawing({ as, role, place })`。
 - 卡片自己有样图（星星、心形、小房子）、画框、「圆的个数」滑杆（1 到 255）、按钮和文字（中文写，按画板的语言显示）。画框带 `data-oll-board-input="ignore"` 和 `data-oll-ink-input="ignore"`：画画时画板不平移，也不当成墨迹。孩子在卡片里做的事不进课的状态。
@@ -400,6 +400,24 @@ Lesson 可以声明供多个白板节点共同读取的数值变量：
 - 目标任务（`expression_target`）可以用数位滑块：允许的变量都必须是同一张卡片的数位滑块；它必须有 `start`（`kind: "practice"`），给出卡片的每个数和托盘，和卡片任务一样。校验器从这个起始堆对交换做精确搜索，目标必须能到，而且起始堆还没有达到目标；
 - 记录：每一下点按作为 `card_tap` 记录（带 `"control": "slider"`），这次拖动的 `variable_change` 排在它的点按之后；按顺序把这些点按交给卡片规则重放，得到同样的一堆；
 - Web Runtime：`studentVariableLive(alias)` 说滑块现在能不能动，`variableControlModels(board, { live })` 给出轨道和是否禁用；卡片要动画时宿主把 `takeStudentCardSteps(nodeId)` 作为 `CardTapHandler.takeSteps` 交给画板，每次交换一下一下地画，和点按一样。
+
+组件参数上的练习目标（`component_target`，播放器 0.27.0，能力 `student-tasks:component_target`，决定 0032 修订 3）：学生用组件卡片自己的控件，把一个可调参数改到目标值。
+
+```json
+{
+  "as": "bananas", "prompt": "Make the bananas' bar 6.", "availability": {"kind": "after_lesson"},
+  "allowed_operations": [{"kind": "parameter_change", "node": "chart", "parameter": "rows.r2.value"}],
+  "completion": {"kind": "component_target", "node": "chart", "parameter": "rows.r2.value", "value": 6},
+  "hints": ["The bananas are the second bar."]
+}
+```
+
+- `parameter` 的写法和 `set` 一样，不带卡片的 `as`；任务只允许一种操作：在这张卡片上改这个参数。规范化后 `node` 是节点 ID；
+- 达成：数离目标不到控件步长的一半（课程的值正好在两步中间时，两边都不算），其余（整数、是/否、选项）完全相等；没写的参数按默认值，没有默认值的按组件自己的规则（条形图的 `shown`：全部）。学生改这个参数的每一次是一次尝试，记成达成（1）或没有（0），目标为 1；改这张卡片上别的参数不算尝试；
+- 任务打开的时候，卡片回到课最后设的值，再依次加上同一张卡片前面每个任务的目标；学生动过的值不留，画框不变（`openComponentTask`）。每次课播完都这样打开一次；重做一个任务时，它从打开的地方重新开始；拖到一半页面重新加载、卡片已显示目标的，恢复时把这一下记为一次尝试；
+- 写课时的检查：`checkComponentTarget(card, parameter, value)`，在任务打开时的那张卡片上（`componentTaskStart`）。卡片在课结束时必须在板上、没有藏起来；参数是可调的；值的类型对、在控件此刻的范围里、在控件的刻度上、组合有效、不是卡片已经显示的值。校验器拒绝不符合的课（`OLL_INVALID_STUDENT_TASK`）；Coach 用同一个函数，把不行的任务留在课外并记录；
+- 不能有 `start`（练习起点只给课的数）；
+- Web Runtime：`ComponentControlsView.reveal(nodeId, parameter)` 把这个参数的控件放到眼前（在可展开的一节里时打开那一节），返回控件的元素，宿主可以滚动到它；模型从不写控件。
 
 ### 5.6 学生笔迹资源不属于 OLL
 
@@ -858,6 +876,16 @@ v0.1 表情 token：`neutral`、`encouraging`、`careful`、`celebrating`。表�
 ```
 
 课程像学生一样点一张 `base_ten_trade` 卡片（演示）。`kind` 为 `gather`、`ungather`、`make` 或 `break`，`place` 是位（0 = 一）。Reducer 用卡片自己的规则算出这一下改变的所有数，一次性写入它们绑定的变量（不会出现只改了一半的中间状态）。著作稿写成 `{"do": "tap", "target": "mat", "tap": "make", "at": "ones"}`；校验器按播放顺序（重放起点，再按 before、during、after 三段）推算变量的值，卡片在那时会拒绝的点按在播放前就被拒绝，并说明卡片的理由。Web Runtime 把演示的点按画成和学生点按一样的动画。数位表（`place_value_chart`）的 `kind` 为 `add`、`remove` 或 `take_out`，`place` 是这一位的序号（位加三，3 = 个位）。在数位表上加减（`place_value_trade`，决定 0026）不能被课点按：课用它的 `finished` 演示；凑十（`make_ten`，决定 0027）也不能，课用它的 `filled` 演示。
+
+### 9.9b `lesson.parameter.set`（0.26，决定 0032）
+
+```json
+{"action_id": "…", "op": "lesson.parameter.set", "target": {"node_id": "…"}, "parameter": {"path": "rows.r2.value", "value": 9, "duration_intent": "brief"}}
+```
+
+课改变组件卡片（`kind: "component"`，内容 `{component, args}`）的一个可调参数。著作稿写成 `{"do": "set", "target": "chart.rows.r2.value", "value": 9}`。Reducer 只为这张卡片运行组件的 `valid`、`settle`、`derive`：板上保存最后的参数、框架（条形图的轴、数轴的范围和刻度）和画出的图。框架只在课设的值落在框架外时变宽，并留下记录；学生的改变不改框架。学生的控件按参数的类型和当前的 `limits` 生成，经 `setComponentParameter` 写入（Web Runtime：`handleStudentParameterInput`，记作 `parameter_change`）；超出 `limits` 的值不写入，课也不因此失败。P7：课的改变和学生的值一起无效时，学生动过的值先回到课的值（产品负责人 2026-12-06 确认：规则 a < b，课给 2 和 6，学生把 b 拖到 4，课再把 a 设成 5，b 回到 6，卡片停在 (5, 6)）。
+
+Web Runtime 把组件卡片画成它的图那一种卡片（`shared/bar_chart@1` 画成数据图，`math/number_line_solution@1` 画成数轴）。课的 `set` 设数字时，卡片从起点动到终点（整数一步一步），这期间这张卡片的控件锁住；暂停时控件可用，学生一碰，改变先画完。板和检查点一直保存终点。条形图只画出前几根时，平均数和中位数按画出的条算，并写明「前 N 根」。
 
 ### 9.10 `board.hide`（0.6，仅学生讲课课程）
 

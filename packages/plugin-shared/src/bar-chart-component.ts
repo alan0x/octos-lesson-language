@@ -1,0 +1,102 @@
+/**
+ * `shared/bar_chart@1` (decision 0032 §7): a bar chart as a component call. Its picture is the data chart's
+ * (decision 0031), drawn from the call's rows; the axis is the card's frame, planned from the lesson's values and
+ * widened only for a value the lesson sets.
+ */
+import type { ComponentDefinition, ComponentParameter, ParameterAddress, SettleRecord } from "../../core/src/component-types.js";
+import type { JsonObject } from "../../core/src/types.js";
+import { DATA_CHART_LIMITS, type DataChartAxis, type DataChartContent } from "./data-chart.js";
+import { planBarAxis } from "./data-chart-builder.js";
+
+export const BAR_CHART_COMPONENT_ID = "shared/bar_chart";
+export const BAR_CHART_COMPONENT_FEATURE = "plugin:shared/bar-chart@1";
+/** The shared plugin version that introduced the bar chart component. */
+export const BAR_CHART_COMPONENT_PLUGIN_VERSION = "0.3.0";
+
+const ROW_FIELDS: readonly ComponentParameter[] = [
+  { name: "label", meaning: "the category's name, written under its bar", type: "text", required: true, allowed: { max_length: DATA_CHART_LIMITS.label }, access: "hidden" },
+  { name: "value", meaning: "the bar's value", type: "number", required: true, allowed: { min: -DATA_CHART_LIMITS.magnitude, max: DATA_CHART_LIMITS.magnitude }, access: "adjustable" },
+];
+
+const SIGNATURE: readonly ComponentParameter[] = [
+  {
+    name: "rows", meaning: "the categories in order, each with its name and value", type: "rows", required: true,
+    default: [{ name: "r1", label: "A", value: 3 }, { name: "r2", label: "B", value: 5 }, { name: "r3", label: "C", value: 2 }],
+    allowed: { min_rows: 1, max_rows: DATA_CHART_LIMITS.categories }, access: "hidden", rows: { fields: ROW_FIELDS },
+  },
+  { name: "value_label", meaning: "what the values count or measure", type: "text", required: true, default: "Count", allowed: { max_length: 64 }, access: "hidden" },
+  { name: "title", meaning: "the chart's title", type: "text", required: false, allowed: { max_length: 120 }, access: "hidden" },
+  { name: "category_label", meaning: "what the categories are", type: "text", required: false, allowed: { max_length: 64 }, access: "hidden" },
+  { name: "unit", meaning: "the values' unit", type: "text", required: false, allowed: { max_length: 24 }, access: "hidden" },
+  { name: "shown", meaning: "how many bars are drawn, the first ones in order; all when left out", type: "integer", required: false, allowed: { min: 0, max: DATA_CHART_LIMITS.categories }, access: "adjustable" },
+  { name: "show_values", meaning: "the number above each bar", type: "boolean", required: false, default: false, access: "adjustable" },
+  { name: "show_mean", meaning: "a line at the mean of the bars drawn", type: "boolean", required: false, default: false, access: "adjustable" },
+  { name: "show_median", meaning: "a line at the median of the bars drawn", type: "boolean", required: false, default: false, access: "adjustable" },
+];
+
+type Row = { name: string; label: string; value: number };
+const rowsOf = (args: JsonObject): Row[] => (Array.isArray(args.rows) ? args.rows : []) as Row[];
+const axisOf = (frame: JsonObject): DataChartAxis => frame.axis as DataChartAxis;
+
+function settle(args: JsonObject, previous: JsonObject | undefined): { frame: JsonObject; records: SettleRecord[] } {
+  const values = rowsOf(args).map((row) => row.value);
+  if (!previous) return { frame: { axis: planBarAxis(Math.min(...values), Math.max(...values)) }, records: [] };
+  const axis = axisOf(previous);
+  if (values.every((value) => value >= axis.min - 1e-9 && value <= axis.max + 1e-9)) return { frame: previous, records: [] };
+  const widened = planBarAxis(Math.min(axis.min, ...values), Math.max(axis.max, ...values));
+  return {
+    frame: { axis: widened },
+    records: [{ field: "axis", from: { ...axis }, to: { ...widened }, reason: "a value the lesson set lies beyond the axis" }],
+  };
+}
+
+function limits(args: JsonObject, frame: JsonObject, address: ParameterAddress) {
+  if (address.row) {
+    const axis = axisOf(frame);
+    // Ones while the axis counts in whole steps; finer steps on an axis counted in fractions of one.
+    return { type: "number" as const, min: axis.min, max: axis.max, step: axis.step >= 1 ? 1 : axis.step / 5 };
+  }
+  if (address.parameter.name === "shown") return { type: "integer" as const, min: 0, max: rowsOf(args).length };
+  if (address.parameter.type === "boolean") return { type: "boolean" as const };
+  return undefined;
+}
+
+function derive(args: JsonObject, frame: JsonObject): JsonObject {
+  const rows = rowsOf(args);
+  const chart: DataChartContent = {
+    ...(args.title !== undefined ? { title: args.title } : {}),
+    chart: "bar",
+    categories: rows.map((row) => ({ as: row.name, label: row.label, value: row.value })),
+    ...(args.value_label !== undefined ? { value_label: args.value_label } : {}),
+    ...(args.category_label !== undefined ? { category_label: args.category_label } : {}),
+    ...(args.unit !== undefined ? { unit: args.unit } : {}),
+    axis: { ...axisOf(frame) },
+    ...(args.show_values === true ? { show_values: true } : {}),
+    ...(args.show_mean === true ? { show_mean: true } : {}),
+    ...(args.show_median === true ? { show_median: true } : {}),
+    ...(args.shown !== undefined ? { shown: args.shown } : {}),
+  };
+  // The mean and the median are of the bars drawn (0031 rule 1); when some are not drawn yet, the view says of how
+  // many ("mean of 3 shown"), in the lesson's language (owner 2026-12-06).
+  const shown = args.shown === undefined ? rows.length : Number(args.shown);
+  const statistics = args.show_mean === true || args.show_median === true;
+  return { chart, ...(statistics && shown > 0 && shown < rows.length ? { statistics_of: shown } : {}) };
+}
+
+export const BAR_CHART_COMPONENT: ComponentDefinition = {
+  id: BAR_CHART_COMPONENT_ID,
+  major: 1,
+  feature: BAR_CHART_COMPONENT_FEATURE,
+  plugin: { id: "shared", version: BAR_CHART_COMPONENT_PLUGIN_VERSION },
+  meaning: "a bar chart: one bar per category; bars can be drawn one by one and the mean and median shown",
+  signature: SIGNATURE,
+  valid(args) {
+    const count = rowsOf(args).length;
+    if (args.shown !== undefined && Number(args.shown) > count) return { reason: `shown is at most the number of rows (${count})` };
+    return true;
+  },
+  settle,
+  unset: (args, address) => address.parameter.name === "shown" ? rowsOf(args).length : undefined,
+  limits,
+  derive,
+};

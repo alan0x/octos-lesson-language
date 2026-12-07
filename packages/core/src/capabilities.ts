@@ -29,6 +29,8 @@ export const OLL_NODE_KINDS = [
   "table",
   "note",
   "ink",
+  // A component call (decision 0032): the card is drawn by the named first-party component.
+  "component",
 ] as const;
 
 /**
@@ -53,6 +55,8 @@ export const OLL_ACTION_NAMES = [
   "hide",
   "view",
   "tap",
+  // Sets a component card's parameter (decision 0032 §3).
+  "set",
 ] as const;
 
 export type OllActionName = typeof OLL_ACTION_NAMES[number];
@@ -158,7 +162,7 @@ export const OLL_CANONICAL_BINDING_CAPABILITIES = collectBindingCapabilities();
 
 export const OLL_VARIABLE_CONTROL_KINDS = ["slider", "geometry_point", "number_line_point"] as const;
 export const OLL_SCENE3D_CONTROL_KINDS = ["orbit", "zoom", "preset", "reset"] as const;
-export const OLL_TASK_COMPLETION_KINDS = ["expression_target", "scene3d_view_target", "numeric_answer", "card_fact", "numeric_row"] as const;
+export const OLL_TASK_COMPLETION_KINDS = ["expression_target", "scene3d_view_target", "numeric_answer", "card_fact", "numeric_row", "component_target"] as const;
 export const OLL_SCENE3D_VIEW_MATCH_KINDS = ["view_direction", "camera_pose"] as const;
 /** Named 3D views a lesson can turn a scene to; the runtime owns the camera numbers. */
 export const OLL_SCENE3D_VIEW_PRESETS = ["front", "top", "side", "isometric"] as const;
