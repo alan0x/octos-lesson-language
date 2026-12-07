@@ -107,7 +107,7 @@ export function ui(parent: Element, source: string, values: Record<string, strin
   const message = scope(parent).locale === "en-US" ? EN[source] ?? source : source;
   // `{n|ordinal}` writes a number as an English ordinal (1st, 2nd); only English templates use it.
   return message.replace(/\{(\w+)(\|ordinal)?\}/g, (token, name: string, ordinal?: string) =>
-    values[name] === undefined ? token : ordinal ? englishOrdinal(values[name]!) : String(values[name]));
+    values[name] == null ? token : ordinal ? englishOrdinal(values[name]!) : String(values[name]));
 }
 export function bindUi(parent: Element, element: Element, property: string, update: () => void): void {
   const localization = scope(parent);

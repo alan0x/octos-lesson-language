@@ -68,6 +68,8 @@ test("an English template writes {n|ordinal} as an ordinal; Chinese keeps the nu
     ["1st value", "2nd value", "3rd value", "4th value", "11th value", "12th value", "13th value", "21st value", "22nd value", "30th value"]);
   setBoardUiLocale(root, "zh-CN");
   assert.equal(ui(root, "第 {n} 个数", { n: 2 }), "第 2 个数");
+  // A value that is not there (undefined or null) leaves its token, as before.
+  assert.equal(ui(root, "第 {n} 个数", { n: null as unknown as number }), "第 {n} 个数");
 });
 
 test("every component's control words have English", () => {
