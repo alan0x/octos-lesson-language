@@ -247,9 +247,13 @@ export function writtenEquation(slope: number, height: number): string {
   return `y = ${slopeText}${heightText}`;
 }
 
-/** The y axis's finest label step on a plot card at its size: three intervals or more, as the card's own ticks. */
+/**
+ * The y axis's label step on a plot card at rest, as the card's own ticks (`planAxisTicks`): a 404 × 235 surface leaves
+ * 201 units of height, labels at least 34 apart, so five intervals. A web runtime test pins this to the card's ticks.
+ */
+export const PLOT_LABEL_INTERVALS = 5;
 export function plotLabelStep(y: { min: number; max: number }): number {
-  return niceStep((y.max - y.min) / 3);
+  return niceStep((y.max - y.min) / PLOT_LABEL_INTERVALS);
 }
 
 /**

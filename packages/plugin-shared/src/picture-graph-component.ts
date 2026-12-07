@@ -57,29 +57,35 @@ function settle(args: JsonObject, previous: JsonObject | undefined, lesson?: Jso
   // The lesson's counts only, never a learner's.
   const high = Math.max(0, ...rowsOf(lesson ?? args).map((row) => row.value));
   let frame: JsonObject, records: SettleRecord[] = [];
-  // The room stops at the one bound: a count past it fills its column to the top, its count written over the mark
-  // (`counts`, kept once needed). The call is treated as a set: nothing is refused.
-  const bounded = (iconValue: number) => ({ axis: room(Math.min(high, DATA_CHART_LIMITS.componentIcons * iconValue), iconValue), counts: high > DATA_CHART_LIMITS.componentIcons * iconValue + 1e-9 });
+  // The room stops at the one bound: a count past it fills its column to the top, its count written over the mark.
+  // `counts` keeps the largest such count the lesson gave (once needed): the room for the written count, and the reach
+  // of the learner's control, so the lesson's own count is always one the learner can move from. The call is treated
+  // as a set: nothing is refused.
+  const bounded = (iconValue: number) => ({ axis: room(Math.min(high, DATA_CHART_LIMITS.componentIcons * iconValue), iconValue), counts: high > DATA_CHART_LIMITS.componentIcons * iconValue + 1e-9 ? high : undefined });
   if (!previous) {
     const { axis, counts } = bounded(typeof (lesson ?? args).icon_value === "number" ? Number((lesson ?? args).icon_value) : pictureIconValue(high));
-    frame = { axis: axis as unknown as JsonObject, ...(counts ? { counts: true } : {}) };
+    frame = { axis: axis as unknown as JsonObject, ...(counts !== undefined ? { counts } : {}) };
   } else {
-    const axis = axisOf(previous);
-    if (high <= axis.max + 1e-9) frame = previous;
+    const axis = axisOf(previous), before = countsOf(previous);
+    if (high <= Math.max(axis.max, before ?? 0) + 1e-9) frame = previous;
     else {
       // The key stays: more icons of the same value, smaller where the column is past 20.
       const widened = bounded(axis.step);
-      frame = { ...previous, ...(widened.axis.max > axis.max ? { axis: widened.axis as unknown as JsonObject } : {}), ...(widened.counts ? { counts: true } : {}) };
+      frame = { ...previous, ...(widened.axis.max > axis.max ? { axis: widened.axis as unknown as JsonObject } : {}), ...(widened.counts !== undefined ? { counts: widened.counts } : {}) };
       if (widened.axis.max > axis.max) records.push({ field: "axis", from: { ...axis }, to: { ...widened.axis }, reason: "a count the lesson set needs more icons; what one icon stands for stays" });
-      if (widened.counts && previous.counts !== true) records.push({ field: "counts", from: {}, to: { counts: true }, reason: "a count the lesson set is past the icons a column holds: its count is written over its column" });
+      if (widened.counts !== undefined) records.push({ field: "counts", from: before === undefined ? {} : { counts: before }, to: { counts: widened.counts }, reason: "a count the lesson set is past the icons a column holds: its count is written over its column" });
     }
   }
   const table = settleTableRoom(frame, previous, lesson);
   return { frame: table.frame, records: [...records, ...table.records] };
 }
 
+/** The largest count past the icons a column holds that the lesson gave, if any. */
+const countsOf = (frame: JsonObject): number | undefined => typeof frame.counts === "number" ? frame.counts : undefined;
+
 function limits(args: JsonObject, frame: JsonObject, address: ParameterAddress) {
-  if (address.row) return { type: "integer" as const, min: 0, max: axisOf(frame).max };
+  // Up to the room's top, or to the lesson's largest count past it (a full column, its count written).
+  if (address.row) return { type: "integer" as const, min: 0, max: Math.max(axisOf(frame).max, countsOf(frame) ?? 0) };
   if (address.parameter.name === "shown") return { type: "integer" as const, min: 0, max: rowsOf(args).length };
   if (address.parameter.type === "boolean") return { type: "boolean" as const };
   return undefined;
@@ -99,7 +105,7 @@ function derive(args: JsonObject, frame: JsonObject): JsonObject {
     ...(args.unit !== undefined ? { unit: args.unit as string } : {}),
     axis: { ...axis },
     ...(args.shown !== undefined ? { shown: Number(args.shown) } : {}),
-    ...(frame.counts === true ? { room: { counts: true } } : {}),
+    ...(countsOf(frame) !== undefined ? { room: { counts: true } } : {}),
   };
   return {
     chart: chart as unknown as JsonObject,

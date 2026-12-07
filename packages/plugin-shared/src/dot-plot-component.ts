@@ -79,10 +79,11 @@ export function dotPlotLine(values: readonly number[], low = Math.min(...values)
 }
 
 /** The tallest stack the values make: how many share the most common value. */
-export function dotPlotTallestStack(values: readonly number[], axis: DataChartAxis, unit = edgeOf(axis)): number {
+export function dotPlotTallestStack(values: readonly number[]): number {
+  // Only equal values stack (as the chart keys them): values between steps never count as one column.
   const counts = new Map<number, number>();
   for (const value of values) {
-    const at = Math.round((value - axis.min) / unit);
+    const at = tidy(value);
     counts.set(at, (counts.get(at) ?? 0) + 1);
   }
   return Math.max(1, ...counts.values());
@@ -95,10 +96,12 @@ function settle(args: JsonObject, previous: JsonObject | undefined, lesson?: Jso
   const style = (lesson ?? args).label_style;
   if (!previous) {
     const { axis, unit } = dotPlotLine(values, undefined, undefined, style);
-    frame = { axis: axis as unknown as JsonObject, unit, stack: dotPlotTallestStack(values, axis, unit) };
+    frame = { axis: axis as unknown as JsonObject, unit, stack: dotPlotTallestStack(values) };
   } else {
     let axis = axisOf(previous), unit = unitOf(previous);
-    if (!values.every((value) => value >= axis.min - 1e-9 && value <= axis.max + 1e-9 && onGrid(value, axis, unit))) {
+    // Values with no step of their own (3.14159) sit between steps on any line: only one past the line plans again.
+    const own = resolution(values) !== undefined;
+    if (!values.every((value) => value >= axis.min - 1e-9 && value <= axis.max + 1e-9 && (!own || onGrid(value, axis, unit)))) {
       // A lesson's value past the line or between the values' steps: a line that holds the old one and the values.
       // The old steps stay steps (a learner's value kept on the card stays on one): the old line's first two join them.
       const from = { axis: { ...axis }, unit };
@@ -106,7 +109,7 @@ function settle(args: JsonObject, previous: JsonObject | undefined, lesson?: Jso
       records.push({ field: "axis", from, to: { axis: { ...axis }, unit }, reason: "a value the lesson set lies beyond the line or between its steps" });
     }
     const before = Number(previous.stack) || 1;
-    const stack = Math.max(before, dotPlotTallestStack(values, axis, unit));
+    const stack = Math.max(before, dotPlotTallestStack(values));
     if (stack > before) records.push({ field: "stack", from: { stack: before }, to: { stack }, reason: "the lesson's values stack higher than the room kept" });
     frame = records.length === 0 ? previous : { ...previous, axis: axis as unknown as JsonObject, unit, stack };
   }

@@ -198,7 +198,12 @@ test("picture graph: the body's key keeps the tallest column to 10 icons, else 2
 
 test("picture graph: past 200 icons a column fills to the top with its mark and its count; never refused, at the call or by a set", () => {
   const card = call("shared/picture_graph@1", { value_label: "Votes", icon_value: 1, rows: [{ label: "Yes", value: 500 }, { label: "No", value: 120 }] });
-  assert.deepEqual(card.frame, { axis: { min: 0, max: DATA_CHART_LIMITS.componentIcons, step: 1 }, counts: true });
+  assert.deepEqual(card.frame, { axis: { min: 0, max: DATA_CHART_LIMITS.componentIcons, step: 1 }, counts: 500 });
+  // The lesson's own count is one the learner can move from: the control reaches it.
+  assert.deepEqual(parameterLimits(PICTURE_GRAPH_COMPONENT, card, "rows.r1.value"), { type: "integer", min: 0, max: 500 });
+  const nudged = applyLearnerSet(PICTURE_GRAPH_COMPONENT, card, "rows.r1.value", 499, failing);
+  assert.equal((planDataChart(chartOf(nudged)) as PictureGraphPlan).columns[0]!.count?.text, "499");
+  assert.throws(() => applyLearnerSet(PICTURE_GRAPH_COMPONENT, card, "rows.r1.value", 501, failing), /cannot be set to 501/);
   const plan = planDataChart(chartOf(card)) as PictureGraphPlan;
   assert.equal(plan.columns[0]!.icons.length, DATA_CHART_LIMITS.componentIcons);
   assert.equal(plan.columns[0]!.overflow?.side, "above");
@@ -212,10 +217,16 @@ test("picture graph: past 200 icons a column fills to the top with its mark and 
   // A lesson's set past the bound, the body's key: the same, recorded once.
   const small = call("shared/picture_graph@1", { value_label: "v", rows: rowsFrom([4, 6]) });
   const set = planLessonSet(PICTURE_GRAPH_COMPONENT, small, "rows.r1.value", 5000, failing).card;
-  assert.deepEqual(set.frame, { axis: { min: 0, max: DATA_CHART_LIMITS.componentIcons, step: 1 }, counts: true });
+  assert.deepEqual(set.frame, { axis: { min: 0, max: DATA_CHART_LIMITS.componentIcons, step: 1 }, counts: 5000 });
   assert.deepEqual(set.settled?.map((record) => record.field), ["axis", "counts"]);
   const counted = planDataChart(chartOf(set)) as PictureGraphPlan;
   assert.equal(counted.columns[0]!.count?.text, "5000");
+  assert.equal(counted.height, planDataChart(chartOf(applyLearnerSet(PICTURE_GRAPH_COMPONENT, set, "rows.r1.value", 3, failing))).height, "the room for the count stays while the learner lowers it");
+  // A later, larger count is recorded (the reach grows); a smaller one changes nothing.
+  const more = planLessonSet(PICTURE_GRAPH_COMPONENT, set, "rows.r2.value", 7000, failing).card;
+  assert.deepEqual([more.frame.counts, more.settled?.slice(set.settled!.length).map((record) => record.field)], [7000, ["counts"]]);
+  const less = planLessonSet(PICTURE_GRAPH_COMPONENT, more, "rows.r1.value", 600, failing).card;
+  assert.deepEqual([less.frame.counts, less.settled?.length], [7000, more.settled?.length]);
   // Below the bound a lesson's larger count adds icons of the same key.
   const books = call("shared/picture_graph@1", { value_label: "Books", rows: rowsFrom([45, 12]) });
   assert.deepEqual(books.frame.axis, { min: 0, max: 45, step: 5 });
@@ -224,7 +235,7 @@ test("picture graph: past 200 icons a column fills to the top with its mark and 
   assert.deepEqual(adjustableAddresses(PICTURE_GRAPH_COMPONENT, books.args).map((address) => address.path), ["rows.r1.value", "rows.r2.value", "shown", "show_table"]);
   assert.throws(() => applyLearnerSet(PICTURE_GRAPH_COMPONENT, books, "rows.r2.value", 50, failing), /cannot be set to 50/);
   // Without a key the body's (10) and any count: 10000 is 200 icons and the count.
-  assert.deepEqual(call("shared/picture_graph@1", { value_label: "v", rows: rowsFrom([10000]) }).frame, { axis: { min: 0, max: 2000, step: 10 }, counts: true });
+  assert.deepEqual(call("shared/picture_graph@1", { value_label: "v", rows: rowsFrom([10000]) }).frame, { axis: { min: 0, max: 2000, step: 10 }, counts: 10000 });
 });
 
 test("picture graph: any whole key from 1 to 100, part icons for any key; the signature says so", () => {
@@ -264,6 +275,8 @@ const valueSets: Record<string, number[]> = {
   // Past the line's ticks (修订 1): coarser ticks, the dots at their exact values.
   wide: [0, 1, 200],
   thousandths: [0.001, 0.2, 0.5, 0.5],
+  // No step of their own (finer than thousandths): between the ticks, apart, equal ones stacked.
+  ownless: [0.3333, 0.3334, 2.5, 3.14159, 3.14159],
 };
 const valueRows = (values: number[]) => values.map((value) => ({ value }));
 
@@ -318,7 +331,7 @@ test("dot plot: every value set, shown count, mark and label style keeps the car
       }
     }
   }
-  assert.equal(cases, 10 * 3 * 3 * 8);
+  assert.equal(cases, 11 * 3 * 3 * 8);
   assert.ok(reached > 10000);
 });
 
@@ -362,6 +375,16 @@ test("dot plot: a lesson's value between ticks or past the line re-plans the lin
   const farther = planLessonSet(DOT_PLOT_COMPONENT, far, "values.r3.value", 160, failing).card;
   assert.deepEqual([farther.frame.axis, farther.frame.unit], [{ min: 0, max: 162, step: 2 }, 1]);
   assert.deepEqual(parameterLimits(DOT_PLOT_COMPONENT, farther, "values.r1.value"), { type: "number", min: 0, max: 162, step: 1 });
+  // Values with no step of their own sit between ticks on any line: a lesson's such value inside the line keeps it; one
+  // past the line plans it again; values one ten-thousandth apart never share a column, equal ones stack.
+  const ownless = call("shared/dot_plot@1", { value_label: "v", values: valueRows([0.3333, 0.3334, 2.5]) });
+  const inside = planLessonSet(DOT_PLOT_COMPONENT, ownless, "values.r3.value", 0.3334, failing).card;
+  assert.deepEqual([inside.frame, inside.settled ?? []], [{ ...ownless.frame, stack: 2 }, [{ field: "stack", from: { stack: 1 }, to: { stack: 2 }, reason: "the lesson's values stack higher than the room kept" }]]);
+  checkDots(planDataChart(chartOf(inside)) as DotPlotPlan, "0.3333 and two of 0.3334");
+  const past = planLessonSet(DOT_PLOT_COMPONENT, ownless, "values.r3.value", 7.123456, failing).card;
+  assert.deepEqual(past.settled?.map((record) => record.field), ["axis"]);
+  assert.ok((past.frame.axis as { max: number }).max >= 7.123456);
+  checkDots(planDataChart(chartOf(past)) as DotPlotPlan, "a value past the line with no step of its own");
   // A lesson piling values on one tick grows the room once (recorded); the learner's pile is pressed together.
   let piled = whole;
   for (const row of ["r1", "r2", "r3", "r4"]) piled = planLessonSet(DOT_PLOT_COMPONENT, piled, `values.${row}.value`, 4, failing).card;

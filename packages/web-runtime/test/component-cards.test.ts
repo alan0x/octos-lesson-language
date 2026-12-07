@@ -481,3 +481,15 @@ test("a scatter plot component is drawn as a component's plot: its legend in the
   const chinese = presentComponentNode(node, { noSolution: "无解" }) as Record<string, any>;
   assert.equal(chinese.content.legend_rows[1].text, "目测拟合线（y = 2x + 58）");
 });
+
+test("a scatter plot component writes its equation to the label step its card shows at rest", async () => {
+  const { planAxisTicks } = await import("../src/axis-ticks.js");
+  const { plotSurfaceSize, PLOT_FRAME_MARGIN } = await import("../src/plot.js");
+  const { plotLabelStep } = await import("../../plugin-shared/src/data-chart-plot.js");
+  for (const y of [{ min: 0, max: 7 }, { min: 5, max: 8 }, { min: 49, max: 56 }, { min: -10, max: 10 }, { min: 0, max: 0.045 }, { min: 0, max: 900000 }, { min: 40, max: 100 }]) {
+    const x = { min: 0, max: 10 };
+    const surface = plotSurfaceSize({ large: false, adaptive: false, viewport: { width: 1366, height: 768 }, x, y });
+    const card = planAxisTicks(y, surface.height - PLOT_FRAME_MARGIN.y, { minMajorPixelSpacing: 34 });
+    assert.equal(plotLabelStep(y), card.step, `${y.min}..${y.max}`);
+  }
+});
