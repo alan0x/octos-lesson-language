@@ -9,7 +9,7 @@ import type { ComponentDefinition, ComponentFact, ComponentParameter, ParameterA
 import type { JsonObject } from "../../core/src/types.js";
 import { DATA_CHART_LIMITS } from "./data-chart.js";
 import { PLOT_CHART_IDS, PLOT_CHART_LIMITS, niceStep, planChartAxis, writtenEquation, writtenFitLine } from "./data-chart-plot.js";
-import { SHOW_TABLE_PARAMETER, formatTableNumber, settleTableRoom, tableDerived, tableHeading } from "./component-table.js";
+import { SHOW_TABLE_PARAMETER, formatTableNumber, tableDerived, tableHeading } from "./component-table.js";
 import { controlStep, oldSteps } from "./component-steps.js";
 
 export const SCATTER_PLOT_COMPONENT_ID = "shared/scatter_plot";
@@ -118,8 +118,7 @@ function settle(args: JsonObject, previous: JsonObject | undefined, lesson?: Jso
     if (stepped.slope_step !== slopeStepOf(old)) records.push({ field: "slope_step", from: { slope_step: slopeStepOf(old) }, to: { slope_step: stepped.slope_step }, reason: "the slope the lesson set lies between the control's steps" });
     frame = records.length === 0 ? old : stepped;
   }
-  const table = settleTableRoom(frame as unknown as JsonObject, previous, lesson);
-  return { frame: table.frame, records: [...records, ...table.records] };
+  return { frame: frame as unknown as JsonObject, records };
 }
 
 function limits(args: JsonObject, raw: JsonObject, address: ParameterAddress) {
@@ -162,7 +161,7 @@ function derive(args: JsonObject, raw: JsonObject): JsonObject {
     plot: plot as unknown as JsonObject,
     best_fit: (args.show_best_fit === true ? scatterBestFit(args, raw) : "off") as unknown as JsonObject,
     own_line: (args.show_own_line === true ? scatterOwnLine(args, raw) : "off") as unknown as JsonObject,
-    ...tableDerived(args, raw, { kind: "rows", count: pairs.length }, () => ({
+    ...tableDerived(args, () => ({
       kind: "rows", headings: [tableHeading(args.x_label), tableHeading(args.y_label)],
       rows: pairs.map((pair, index): [string, string] => (index < shown ? [formatTableNumber(pair.x), formatTableNumber(pair.y)] : ["", ""])),
     })),

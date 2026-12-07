@@ -1,95 +1,63 @@
 /**
- * A data-chart component's table in the web runtime (decision 0034 §2). Where it goes and how big it is are decided
- * here once, for the board's layout (the card's size) and for the view (where the table is drawn):
- * - with room kept (the lesson has shown the table: `table_space`), beside the chart in a column of its own, or under
- *   it when the board's size makes the chart larger that way; the board's size decides, never a learner's action;
- * - without (the learner opened it on a card whose lesson never did), floating over the card, which keeps its size.
- * The table's size follows from its shape (how many rows or values) and its place only, never from what is shown.
+ * A data-chart component's table in the web runtime (decision 0034 §2, 修订 2). One path, whoever switched it on (the
+ * lesson or the learner): while the table is shown it is drawn inside the bottom of the card, under the chart at the
+ * card's width, and the card is that much taller, so the board moves what is below it down; nothing covers the chart's
+ * dots, ticks or buttons. Switched off, the card is its own size again. The table's size follows from its shape (how
+ * many rows or values, fixed for a card) only, never from what is written in it: a drag or a slider never resizes the
+ * card. The layout (the card's size) and the view (where the table is drawn) both take it from here.
  */
 import { bindUi, ui } from "./ui-localization.js";
 
-/** The table's column beside the chart, and the gap between them (board units). */
-export const TABLE_COLUMN_WIDTH = 200;
-export const TABLE_GAP = 16;
+/** The gap between the chart and the table under it (board units). */
+export const TABLE_GAP = 12;
 const HEAD = 28;
 const ROW = 24;
 const PADDING = 8;
-/** The camera's largest automatic zoom (camera.ts): a card it can frame at more than this is shown at this. */
-const MAX_FIT_SCALE = 1.3;
+/** How many values a dot plot's grid puts on a line. */
+export const GRID_COLUMNS = 10;
 
-export type TablePlacement = "beside" | "below";
 export interface TableShape { kind: "rows" | "grid"; count: number }
 interface Size { width: number; height: number }
 
-/** A presented node's table shape: from the room its frame keeps, else from the table shown now. */
+/** A presented node's table shape while its table is shown; none while it is off. */
 export function tableShapeOf(node: Record<string, any>): TableShape | undefined {
-  const space = node.table_space;
-  if (space && typeof space === "object" && (space.kind === "rows" || space.kind === "grid") && Number.isInteger(space.count)) return { kind: space.kind, count: space.count };
   const table = node.component_table;
   if (table?.kind === "rows" && Array.isArray(table.rows)) return { kind: "rows", count: table.rows.length };
   if (table?.kind === "grid" && Array.isArray(table.values)) return { kind: "grid", count: table.values.length };
   return undefined;
 }
 
-/** How many values a dot plot's grid puts on a line: four in the column beside the chart, ten under it. */
-export function gridColumns(placement: TablePlacement | "float"): number {
-  return placement === "below" ? 10 : 4;
+/** The table's size under the chart: the card's width, and a line per row (a grid: per ten values), never what is shown. */
+export function componentTableSize(shape: TableShape, cardWidth: number): Size {
+  const lines = shape.kind === "rows" ? shape.count : Math.ceil(shape.count / GRID_COLUMNS);
+  return { width: cardWidth, height: HEAD + lines * ROW + PADDING };
 }
 
-/** The table's size at its place: rows from its shape, never from what is shown. */
-export function componentTableSize(shape: TableShape, placement: TablePlacement | "float", cardWidth: number): Size {
-  const lines = shape.kind === "rows" ? shape.count : Math.ceil(shape.count / gridColumns(placement));
-  return { width: placement === "below" ? cardWidth : TABLE_COLUMN_WIDTH, height: HEAD + lines * ROW + PADDING };
+/** A card's size with its table under the chart: taller by the table and the gap above it. */
+export function cardSizeWithTable(card: Size, shape: TableShape): Size {
+  return { width: card.width, height: card.height + componentTableSize(shape, card.width).height + TABLE_GAP };
 }
 
-/** A card's size with its table's room: wider by the column beside, or taller by the table under. */
-export function cardSizeWithTable(card: Size, shape: TableShape, placement: TablePlacement): Size {
-  const table = componentTableSize(shape, placement, card.width);
-  return placement === "beside"
-    ? { width: card.width + TABLE_COLUMN_WIDTH + TABLE_GAP, height: Math.max(card.height, table.height + 2 * 17 + 4) }
-    : { width: card.width, height: card.height + table.height + 12 };
-}
-
-/**
- * Beside or under: whichever lets the camera show the chart larger in the room a card has on this screen (`fit`, the
- * board's viewport less its margins), as the camera fits a card (largest zoom 1.3). Beside when the screen is not
- * known, or when both are as large.
- */
-export function componentTablePlacement(card: Size, shape: TableShape, fit?: Size): TablePlacement {
-  if (!fit || !(fit.width > 0) || !(fit.height > 0)) return "beside";
-  const scale = (size: Size) => Math.min(MAX_FIT_SCALE, fit.width / size.width, fit.height / size.height);
-  const beside = scale(cardSizeWithTable(card, shape, "beside"));
-  const below = scale(cardSizeWithTable(card, shape, "below"));
-  return below > beside + 1e-6 ? "below" : "beside";
-}
-
-/** The card's size as the layout measures it: its own, or with its table's room at the place this screen gives it. */
-export function measureWithTable(node: Record<string, any>, card: Size, fit?: Size): Size {
-  const space = node.table_space ? tableShapeOf(node) : undefined;
-  return space ? cardSizeWithTable(card, space, componentTablePlacement(card, space, fit)) : card;
-}
-
-/**
- * Draws the card's table, or removes it: beside or under the chart where the frame keeps room, else floating over the
- * card. `card` is the card's size without the table, `fit` the room a card has on this screen (as the layout had).
- */
-export function syncComponentTable(element: HTMLElement, node: Record<string, any>, card: Size, fit?: Size): void {
-  element.querySelector(":scope > .component-table")?.remove();
-  // A data attribute, not a class: the board sets the card's classes afresh on every render.
-  delete element.dataset.tablePlacement;
+/** The card's size as the layout measures it: its own, or with its table under the chart while the table is shown. */
+export function measureWithTable(node: Record<string, any>, card: Size): Size {
   const shape = tableShapeOf(node);
-  if (!shape) return;
-  const reserved = Boolean(node.table_space);
-  const placement: TablePlacement | "float" = reserved ? componentTablePlacement(card, shape, fit) : "float";
-  if (reserved) element.dataset.tablePlacement = placement;
+  return shape ? cardSizeWithTable(card, shape) : card;
+}
+
+/**
+ * Draws the card's table under its chart while it is shown, or removes it. `card` is the card's width without the
+ * table, as the layout measured it.
+ */
+export function syncComponentTable(element: HTMLElement, node: Record<string, any>, card: Pick<Size, "width">): void {
+  element.querySelector(":scope > .component-table")?.remove();
+  const shape = tableShapeOf(node);
   const table = node.component_table;
-  if (!table) return;
+  if (!shape || !table) return;
   const box = document.createElement("div");
-  box.className = `component-table component-table-${placement === "float" ? "float" : "kept"}`;
+  box.className = "component-table";
   box.dataset.ollBoardInput = "ignore";
   box.dataset.ollInkInput = "ignore";
-  const size = componentTableSize(shape, placement, card.width);
-  if (placement !== "float") box.style.minHeight = `${size.height}px`;
+  box.style.minHeight = `${componentTableSize(shape, card.width).height}px`;
   const grid = document.createElement("table");
   const head = document.createElement("thead"), body = document.createElement("tbody");
   const cell = (row: HTMLElement, tag: "th" | "td", text: string, className = "") => {
@@ -106,7 +74,7 @@ export function syncComponentTable(element: HTMLElement, node: Record<string, an
   };
   const top = document.createElement("tr");
   if (table.kind === "grid") {
-    const columns = gridColumns(placement);
+    const columns = GRID_COLUMNS;
     heading(top, table.heading ?? null, "数值", "", columns);
     const values: string[] = Array.isArray(table.values) ? table.values : [];
     for (let start = 0; start < values.length; start += columns) {
@@ -130,13 +98,4 @@ export function syncComponentTable(element: HTMLElement, node: Record<string, an
   grid.append(head, body);
   box.append(grid);
   element.append(box);
-  // Floating, it opens under the card's own buttons (a plot's Explore, Restore, Expand), never over them.
-  if (placement === "float") {
-    const toolbar = element.querySelector<HTMLElement>(".plot-toolbar");
-    if (toolbar) {
-      let top = toolbar.offsetHeight;
-      for (let at: HTMLElement | null = toolbar; at && at !== element; at = at.offsetParent as HTMLElement | null) top += at.offsetTop;
-      box.style.top = `${Math.round(top + 8)}px`;
-    }
-  }
 }

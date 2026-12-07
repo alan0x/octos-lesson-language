@@ -545,30 +545,33 @@ test("a practice task on a parameter added later requires the plugin version tha
   assert.deepEqual(withTask("shown", 3).requiredPlugins, { shared: "0.3.0" });
 });
 
-test("the table's room is kept from the lesson's first show_table on; a learner's switch never changes the frame", () => {
+test("the table is shown while show_table is on, by the lesson or the learner; the frame never keeps room for it", () => {
+  // Decision 0034 修订 2: one path. The table is in the picture exactly while show_table is on, whoever switched it;
+  // the frame (the axis) is the same with it or without it, and nothing about the table is recorded.
   const card = callComponent(fruitCall, "content", failing);
-  // The learner opens the table: the frame stays (the table floats), the picture carries the table.
+  const table = (rows: string[][]) => ({ kind: "rows", headings: [null, "Votes"], rows });
+  const truth: Array<[string, ComponentCardState, boolean]> = [];
   const opened = applyLearnerSet(BAR_CHART_COMPONENT, card, "show_table", true, failing);
-  assert.deepEqual(opened.frame, card.frame);
-  assert.equal(opened.derived.table_space, undefined);
-  assert.deepEqual(opened.derived.table, { kind: "rows", headings: [null, "Votes"], rows: [["apples", "7"], ["", ""], ["", ""]] });
-  // The lesson then sets another parameter: its own args never showed the table, so still no room.
+  truth.push(["the learner opens it", opened, true]);
+  // The lesson then sets another parameter: the learner's table stays open, with the new row written.
   const after = planLessonSet(BAR_CHART_COMPONENT, opened, "shown", 2, failing).card;
-  assert.deepEqual(after.frame, card.frame, "the learner's table never reaches the frame");
-  assert.deepEqual(after.derived.table, { kind: "rows", headings: [null, "Votes"], rows: [["apples", "7"], ["bananas", "9"], ["", ""]] });
-  // The lesson shows the table: room from now on, recorded once; it stays when the lesson hides the table again.
-  const shown = planLessonSet(BAR_CHART_COMPONENT, card, "show_table", true, failing).card;
-  assert.deepEqual(shown.frame, { ...card.frame, table: true });
-  assert.deepEqual(shown.settled?.map((record) => record.field), ["table"]);
-  assert.deepEqual(shown.derived.table_space, { kind: "rows", count: 3 });
-  const hidden = planLessonSet(BAR_CHART_COMPONENT, shown, "show_table", false, failing).card;
-  assert.deepEqual(hidden.frame, shown.frame);
-  assert.deepEqual(hidden.derived.table_space, { kind: "rows", count: 3 });
-  assert.equal(hidden.derived.table, undefined);
-  // Called with the table: room from the start, nothing recorded.
+  assert.deepEqual(after.derived.table, table([["apples", "7"], ["bananas", "9"], ["", ""]]));
+  truth.push(["the lesson sets another parameter", after, true]);
+  truth.push(["the learner closes it", applyLearnerSet(BAR_CHART_COMPONENT, opened, "show_table", false, failing), false]);
+  const shown = planLessonSet(BAR_CHART_COMPONENT, card, "show_table", true, failing);
+  assert.equal(shown.card.settled, undefined, "nothing is recorded for the table");
+  truth.push(["the lesson shows it", shown.card, true]);
+  truth.push(["the lesson hides it", planLessonSet(BAR_CHART_COMPONENT, shown.card, "show_table", false, failing).card, false]);
+  truth.push(["the learner closes the lesson's", applyLearnerSet(BAR_CHART_COMPONENT, shown.card, "show_table", false, failing), false]);
   const called = callComponent({ ...fruitCall, args: { ...fruitCall.args, show_table: true } }, "content", failing);
-  assert.equal(called.frame.table, true);
   assert.equal(called.settled, undefined);
+  truth.push(["called with it", called, true]);
+  for (const [how, each, on] of truth) {
+    assert.deepEqual(each.frame, card.frame, `${how}: the frame is the axis alone`);
+    assert.equal(each.derived.table_space, undefined, how);
+    assert.equal(each.derived.table !== undefined, on, `${how}: the table is ${on ? "shown" : "gone"}`);
+  }
+  assert.deepEqual(opened.derived.table, table([["apples", "7"], ["", ""], ["", ""]]));
   // A learner's drag changes the table's cell.
   const dragged = applyLearnerSet(BAR_CHART_COMPONENT, called, "rows.r1.value", 3, failing);
   assert.deepEqual((dragged.derived.table as { rows: string[][] }).rows[0], ["apples", "3"]);

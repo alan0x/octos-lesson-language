@@ -66,7 +66,7 @@ test("line graph: every shown count and switch draws a line graph the data chart
         assert.equal(plan.points.length, drawn);
         assert.equal(plan.segments.length, Math.max(0, drawn - 1));
         assert.equal(plan.spacing, points.every((point) => point.x !== undefined) ? "by_x" : "even");
-        assert.equal(card.frame.table === true, flags >= 2, "room for the table only when the lesson shows it");
+        assert.equal(card.frame.table, undefined, "the frame keeps no room for the table (decision 0034 修订 2)");
         if (flags & 2) {
           const rows = (card.derived.table as { rows: string[][] }).rows;
           assert.equal(rows.length, points.length);
@@ -171,7 +171,8 @@ test("picture graph: every key, shown count and switch draws the counts in icons
             assert.equal(column.overflow?.side === "above", past, `${at}: column ${index + 1}'s over-mark`);
             assert.equal(column.count?.text, past ? String(values[index]) : undefined, `${at}: column ${index + 1}'s count written when past the icons`);
           });
-          assert.equal(card.frame.table === true, showTable);
+          assert.equal(card.frame.table, undefined);
+          assert.equal(card.derived.table !== undefined, showTable);
           if (showTable) assert.equal((card.derived.table as { rows: unknown[] }).rows.length, values.length);
           reached += learnerReach(PICTURE_GRAPH_COMPONENT, card, (moved, where) => {
             const next = planDataChart(chartOf(moved)) as PictureGraphPlan;
@@ -464,7 +465,8 @@ test("scatter plot: every shown count, line and table switch keeps the frame and
             const height = "own_height" in own ? own.own_height! : (plot.axes.y.min + plot.axes.y.max) / 2;
             assert.ok(Math.abs(line.slope * pivot + line.height - height) < 1e-6, `${at}: the line passes its height at the middle of the x values`);
           } else assert.equal(card.derived.own_line, "off");
-          assert.equal(card.frame.table === true, Boolean(flags & 4));
+          assert.equal(card.frame.table, undefined);
+          assert.equal(card.derived.table !== undefined, Boolean(flags & 4));
           reached += learnerReach(SCATTER_PLOT_COMPONENT, card, (moved, where) => {
             assert.deepEqual((moved.derived.plot as unknown as Plot).axes, plot.axes, `${at} ${where}: the axes stay`);
           });
@@ -737,5 +739,35 @@ test("the four new charts: values finer than a control can hold (3.14159265359, 
       const again = planLessonSet(definition, card, "shown", 2, failing).card;
       assert.deepEqual([again.frame, again.settled ?? []], [card.frame, []], `${at}: an unrelated set changes nothing`);
     }
+  }
+});
+
+test("a value's name and unit that say the same thing are written once; a key of one icon writes no unit (owner, 2026-12-07)", () => {
+  // CB-08: value_label "Pencils", unit "pencils", the key left to the body (1).
+  const pencils = call("shared/picture_graph@1", { title: "Pencils in the Box", value_label: "Pencils", category_label: "Color", unit: "pencils", show_table: true, rows: [{ label: "Red", value: 5 }, { label: "Other", value: 10 }] });
+  const plan = planDataChart(chartOf(pencils) as never) as PictureGraphPlan;
+  assert.equal(plan.key.iconValue, 1);
+  assert.equal(plan.key.unit, undefined, "never '1 pencils'");
+  assert.equal(plan.valueTitle!.text, "Pencils");
+  assert.deepEqual((pencils.derived.table as { headings: unknown[] }).headings, ["Color", "Pencils"]);
+  // A key of more than one keeps its unit; a unit that is not the name again keeps its brackets.
+  const twos = call("shared/picture_graph@1", { value_label: "Books read", unit: "books", icon_value: 2, show_table: true, rows: [{ label: "A", value: 8 }] });
+  assert.equal((planDataChart(chartOf(twos) as never) as PictureGraphPlan).key.unit, "books");
+  assert.deepEqual((twos.derived.table as { headings: unknown[] }).headings, [null, "Books read (books)"]);
+  // The same in every chart that writes a value's name with its unit: the title and the table's heading.
+  const rows = [{ label: "a", value: 2 }, { label: "b", value: 3 }];
+  const truth: Array<[string, JsonObject, string, string]> = [
+    ["shared/bar_chart@1", { value_label: "Pencils", unit: " PENCILS ", rows }, "Pencils", "Pencils"],
+    ["shared/bar_chart@1", { value_label: "Votes", unit: "people", rows }, "Votes (people)", "Votes (people)"],
+    ["shared/line_graph@1", { value_label: "Pencils", unit: "pencils", points: rows }, "Pencils", "Pencils"],
+    ["shared/line_graph@1", { value_label: "Temperature", unit: "°C", points: rows }, "Temperature (°C)", "Temperature (°C)"],
+    ["shared/dot_plot@1", { value_label: "Seconds", unit: "seconds", values: [{ value: 18 }, { value: 52 }] }, "Seconds", "Seconds"],
+    ["shared/dot_plot@1", { value_label: "Time", unit: "seconds", values: [{ value: 18 }, { value: 52 }] }, "Time (seconds)", "Time (seconds)"],
+  ];
+  for (const [component, args, title, heading] of truth) {
+    const card = call(component, { ...args, show_table: true });
+    assert.equal(planDataChart(chartOf(card) as never).valueTitle!.text, title, `${component} ${JSON.stringify(args.unit)}: the title`);
+    const table = card.derived.table as { kind: string; headings?: unknown[]; heading?: unknown };
+    assert.equal(table.kind === "grid" ? table.heading : table.headings![1], heading, `${component} ${JSON.stringify(args.unit)}: the table's heading`);
   }
 });

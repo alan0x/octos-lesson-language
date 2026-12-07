@@ -133,8 +133,7 @@ export function presentComponentNode(node: BoardNode, words: ComponentCardWords)
   const drawn = presenter({ ...card, derived }, words);
   return {
     ...node, kind: drawn.kind, content: drawn.content as BoardNode["content"], component: card.component, ...(drawn.extra ?? {}),
-    // Every data-chart component's table (decision 0034 §2): its room, and the table while it is shown.
-    ...(derived.table_space ? { table_space: structuredClone(derived.table_space) } : {}),
+    // Every data-chart component's table while it is shown (decision 0034 §2, 修订 2): drawn under the chart.
     ...(derived.table ? { component_table: structuredClone(derived.table) } : {}),
   };
 }

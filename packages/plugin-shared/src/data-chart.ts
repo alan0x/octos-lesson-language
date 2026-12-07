@@ -594,9 +594,19 @@ function shownCount(content: DataChartContent, count: number): number {
   return typeof shown === "number" && Number.isFinite(shown) ? Math.min(count, Math.max(0, Math.floor(shown))) : count;
 }
 
+/**
+ * A value's name with its unit in brackets ("Length (in)"); the name alone when the two say the same thing ("Pencils"
+ * and "pencils": the same words, trimmed, ignoring case), so it never reads "Pencils (pencils)" (owner, 2026-12-07).
+ */
+export function nameWithUnit(name: string, unit: string): string {
+  const said = name.trim(), units = unit.trim();
+  if (!said || !units || said.toLowerCase() === units.toLowerCase()) return said;
+  return `${said} (${units})`;
+}
+
 const valueTitleText = (content: DataChartContent) => {
   const name = content.value_label?.trim() ?? "", unit = content.unit?.trim() ?? "";
-  return name && unit ? `${name} (${unit})` : name || (unit ? `(${unit})` : "");
+  return name ? nameWithUnit(name, unit) : unit ? `(${unit})` : "";
 };
 
 const PLOT_HEIGHT = 220;
@@ -750,7 +760,9 @@ function planPictureGraph(content: DataChartContent): PictureGraphPlan {
   return {
     chart: "picture", width: DATA_CHART_VIEW_WIDTH, height: keyY + 10, shown,
     plot: { x0, x1, top, bottom }, iconValue, places, columns,
-    key: { x: (x0 + x1) / 2, y: keyY, iconValue, ...(content.unit?.trim() ? { unit: content.unit.trim() } : {}) },
+    // The key writes the unit only when one icon stands for more than one ("Each ● stands for 2 books"): for one it
+    // reads "Each ● stands for 1", never "1 books" (the lesson's unit is a plural word, never inflected; owner, 2026-12-07).
+    key: { x: (x0 + x1) / 2, y: keyY, iconValue, ...(content.unit?.trim() && iconValue !== 1 ? { unit: content.unit.trim() } : {}) },
     ...(title ? { valueTitle: { text: title, x: SIDE, y: 4 + 13 } } : {}),
     ...(content.category_label ? { categoryTitle: { text: content.category_label, x: (x0 + x1) / 2, y: bottom + zone.height + 14 } } : {}),
   };

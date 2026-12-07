@@ -66,7 +66,6 @@ import { computeConnectionRoute, routePath, stackConnectionLabel } from "./conne
 import { syncComponentTable } from "./component-table.js";
 import {
   CARD_FRAME,
-  cardFit,
   computeBoardLayout,
   cycleDiagramAspect,
   cycleDiagramPath,
@@ -356,7 +355,7 @@ function syncEmphasisClass(element: Element, emphasis: string | undefined): void
 
 function nodeContentSignature(node: Record<string, any>): string {
   // A component card's drawing context besides its content (decision 0032/0034): its statistics' count and its table.
-  return JSON.stringify({ kind: node.kind, role: node.role, content: node.content, statistics_of: node.statistics_of, table: node.component_table, table_space: node.table_space });
+  return JSON.stringify({ kind: node.kind, role: node.role, content: node.content, statistics_of: node.statistics_of, table: node.component_table });
 }
 
 function plotVariableSignature(node: Record<string, any>, variables: Record<string, number>): string {
@@ -3609,8 +3608,6 @@ export class InfiniteBoardView {
       applyEmphasisClass(element, latestEmphasis(node));
       const plotAnimation = kind === "plot" ? plotSampleAnimation(node.content ?? {}, action?.animation) : undefined;
       const signature = nodeContentSignature(node)
-        // A kept table goes beside or under its chart by the screen's size (decision 0034 §2).
-        + (node.table_space ? JSON.stringify([this.cardFitWidth(), this.cardFitHeight()]) : "")
         + JSON.stringify(kind === "scene3d" ? this.scene3dViews[node.id] ?? null : null)
         + (kind === "plot" ? plotVariableSignature(node, variableValues) + JSON.stringify(plotAnimation ?? null) : "")
         + (kind === "scene3d" ? scene3dVariableSignature(node, variableValues) : "")
@@ -3759,12 +3756,10 @@ export class InfiniteBoardView {
         // layout of the whole board on every slider frame, so its size is
         // reused and verified once the updates settle.
         if (kind === "plot" && updated) this.plotsAwaitingRemeasure.add(node.id);
-        // A data-chart component's table (decision 0034 §2), beside, under or floating over its chart; a plot redrawn
-        // in place keeps its explorer and gets its table again.
-        if (node.component_table || node.table_space || element.querySelector(":scope > .component-table")) {
-          const fitWidth = this.cardFitWidth(), fitHeight = this.cardFitHeight();
-          syncComponentTable(element, node, measureSemanticNode({ ...node, table_space: undefined }, {}),
-            cardFit({ ...(fitWidth !== undefined ? { cardFitWidth: fitWidth } : {}), ...(fitHeight !== undefined ? { cardFitHeight: fitHeight } : {}) }));
+        // A data-chart component's table, under its chart inside the card while it is shown (decision 0034 修订 2); a
+        // plot redrawn in place keeps its explorer and gets its table again.
+        if (node.component_table || element.querySelector(":scope > .component-table")) {
+          syncComponentTable(element, node, measureSemanticNode({ ...node, component_table: undefined }, {}));
         }
         this.nodeContentSignatures.set(node.id, signature);
       }

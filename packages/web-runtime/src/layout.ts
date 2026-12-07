@@ -92,7 +92,7 @@ export interface BoardLayoutOptions {
    * margins and a card's frame). A place-value chart too wide for it wraps its periods into rows (decision 0025).
    */
   cardFitWidth?: number;
-  /** The height in screen pixels a card can take at most, as `cardFitWidth`: a component's table goes beside or under its chart by both (decision 0034 §2). */
+  /** The height in screen pixels a card can take at most, as `cardFitWidth`. */
   cardFitHeight?: number;
 }
 
@@ -205,8 +205,8 @@ export function cardFit(options: MeasureOptions): { width: number; height: numbe
 
 export function measureSemanticNode(node: Record<string, any>, options: MeasureOptions = {}): Pick<Rect, "width" | "height"> {
   const size = measureNodeAlone(node, options);
-  // A data-chart component whose lesson has shown its table keeps room for it (decision 0034 §2).
-  return node.table_space ? measureWithTable(node, size, cardFit(options)) : size;
+  // A data-chart component's table, while it is shown, under the chart inside the card (decision 0034 修订 2).
+  return measureWithTable(node, size);
 }
 
 function measureNodeAlone(node: Record<string, any>, options: MeasureOptions): Pick<Rect, "width" | "height"> {
