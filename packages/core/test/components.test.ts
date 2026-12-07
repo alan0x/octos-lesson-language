@@ -487,22 +487,27 @@ test("facts describe the card as the lesson left it, never a learner's values", 
 
 test("a bar chart called without show_table is byte for byte the 0.3.0 card, and needs only shared 0.3.0", () => {
   // The frame and the picture of every row of the truth table, and of a lesson set past the axis, as 0.3.0 made
-  // them (digest taken before show_table was added).
-  const out: unknown[] = [];
+  // them (digest taken before show_table was added), but for the control's finer step where the values need it.
+  const out: unknown[] = [], units: unknown[] = [];
+  const withoutUnit = (frame: JsonObject) => { const { unit: _unit, ...rest } = frame; return rest; };
   for (const [name, values] of Object.entries(rowSets)) {
     const rows = values.map((value, index) => ({ label: `${name} ${index + 1}`, value }));
     for (const shown of [undefined, 0, 1, values.length]) {
       for (const flags of [0, 1, 2, 3, 4, 5, 6, 7]) {
         const args = { value_label: "Count", rows, ...(shown === undefined ? {} : { shown }), show_values: Boolean(flags & 1), show_mean: Boolean(flags & 2), show_median: Boolean(flags & 4) };
         const card = callComponent({ component: "shared/bar_chart@1", args }, "content", failing);
-        out.push([card.frame, card.derived]);
+        out.push([withoutUnit(card.frame), card.derived]);
         const wide = planLessonSet(BAR_CHART_COMPONENT, card, "rows.r1.value", values[0]! * 3 + 20, failing).card;
-        out.push([wide.frame, wide.derived, wide.settled ?? null]);
+        out.push([withoutUnit(wide.frame), wide.derived, wide.settled ?? null]);
+        // The one change since 0.3.0 (review of #160): the decimals' 2.25 is on its control's step (0.05, not 0.1).
+        if (name === "decimals") units.push(card.frame.unit, wide.frame.unit);
+        else assert.equal(card.frame.unit ?? wide.frame.unit, undefined, `${name}: values on the axis's own step keep the 0.3.0 frame`);
       }
     }
   }
   assert.equal(out.length, 384);
   assert.equal(createHash("sha256").update(JSON.stringify(out)).digest("hex"), "737f3393c4900010b7e6b09b6ec2c46e02d40dd7a12e772f548eb7bbeb9a2d9f");
+  assert.deepEqual(new Set(units), new Set([0.05]));
   const plain = callComponent({ component: "shared/bar_chart@1", args: { value_label: "Votes", rows: [{ label: "a", value: 2 }] } }, "content", failing);
   assert.deepEqual(Object.keys(plain.frame), ["axis"]);
   assert.deepEqual(Object.keys(plain.derived), ["chart"]);
@@ -514,6 +519,27 @@ test("a bar chart called without show_table is byte for byte the 0.3.0 card, and
   const written = lesson([]);
   ((written.steps[0]!.beats[0]!.actions[0] as unknown as { content: { args: JsonObject } }).content.args).show_table = false;
   assert.deepEqual(deriveExecutionRequirements(normalizeAuthoringLesson(written, host)).requiredPlugins, { shared: "0.4.0" });
+});
+
+test("a practice task on a parameter added later requires the plugin version that added it, as a set does", () => {
+  const task = (parameter: string, value: unknown) => ({
+    as: "t", prompt: "Make it so.", availability: { kind: "after_lesson" }, hints: ["Use the chart."],
+    allowed_operations: [{ kind: "parameter_change", node: "chart", parameter }], completion: { kind: "component_target", node: "chart", parameter, value },
+  });
+  const withTask = (parameter: string, value: unknown) => {
+    // A fresh call (an earlier test writes show_table into the shared call object).
+    const document = structuredClone(lesson([]));
+    (document.steps[0]!.beats[0]!.actions[0] as unknown as { content: JsonObject }).content = { component: "shared/bar_chart@1", args: { value_label: "Votes", rows: [{ label: "a", value: 7 }, { label: "b", value: 9 }, { label: "c", value: 4 }], shown: 1 } };
+    (document.lesson as unknown as { tasks: unknown[] }).tasks = [task(parameter, value)];
+    validateAuthoringLesson(structuredClone(document));
+    return deriveExecutionRequirements(normalizeAuthoringLesson(document, host));
+  };
+  const table = withTask("show_table", true);
+  assert.deepEqual(table.requiredPlugins, { shared: "0.4.0" });
+  assert.ok(table.requiredCapabilities.includes("plugin:shared/bar-chart-show-table@1"));
+  assert.ok(table.requiredCapabilities.includes("student-tasks:component_target"));
+  // A target on a parameter the component always had needs only the component's own version.
+  assert.deepEqual(withTask("shown", 3).requiredPlugins, { shared: "0.3.0" });
 });
 
 test("the table's room is kept from the lesson's first show_table on; a learner's switch never changes the frame", () => {

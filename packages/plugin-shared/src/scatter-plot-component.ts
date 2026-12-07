@@ -7,9 +7,10 @@
  */
 import type { ComponentDefinition, ComponentFact, ComponentParameter, ParameterAddress, SettleRecord } from "../../core/src/component-types.js";
 import type { JsonObject } from "../../core/src/types.js";
-import { DATA_CHART_LIMITS, formatDataChartNumber } from "./data-chart.js";
+import { DATA_CHART_LIMITS } from "./data-chart.js";
 import { PLOT_CHART_IDS, PLOT_CHART_LIMITS, niceStep, planChartAxis, writtenEquation, writtenFitLine } from "./data-chart-plot.js";
-import { SHOW_TABLE_PARAMETER, settleTableRoom, tableDerived, tableHeading } from "./component-table.js";
+import { SHOW_TABLE_PARAMETER, formatTableNumber, settleTableRoom, tableDerived, tableHeading } from "./component-table.js";
+import { controlStep } from "./component-steps.js";
 
 export const SCATTER_PLOT_COMPONENT_ID = "shared/scatter_plot";
 export const SCATTER_PLOT_COMPONENT_FEATURE = "plugin:shared/scatter-plot@1";
@@ -42,18 +43,33 @@ const SIGNATURE: readonly ComponentParameter[] = [
 
 type Pair = { name: string; x: number; y: number; label?: string };
 type Range = { min: number; max: number };
-interface Frame { x: Range; y: Range; pivot: number; slope: number; step: number }
+interface Frame { x: Range; y: Range; pivot: number; slope: number; step: number; slope_step: number }
 
 const tidy = (value: number) => Number(value.toPrecision(12));
 const pairsOf = (args: JsonObject): Pair[] => (Array.isArray(args.pairs) ? args.pairs : []) as Pair[];
 const frameOf = (frame: JsonObject) => frame as unknown as Frame;
 const shownOf = (args: JsonObject) => args.shown === undefined ? pairsOf(args).length : Math.max(0, Math.min(pairsOf(args).length, Number(args.shown)));
-const middle = (range: Range) => tidy((range.min + range.max) / 2);
-const heightOf = (args: JsonObject, frame: Frame) => typeof args.own_height === "number" ? args.own_height : middle(frame.y);
+/** The line's default height: the middle of the y axis, on the height control's step (review of #160). */
+const middleHeight = (frame: Frame) => tidy(frame.y.min + Math.round((frame.y.max - frame.y.min) / 2 / frame.step) * frame.step);
+const heightOf = (args: JsonObject, frame: Frame) => typeof args.own_height === "number" ? args.own_height : middleHeight(frame);
+/** The slope control's step: a fiftieth of its reach, or finer where the lesson's slope needs it. */
+const slopeStepOf = (frame: Frame) => typeof frame.slope_step === "number" ? frame.slope_step : tidy(frame.slope / 50);
 
 /** The learner's steps: a hundredth of the y axis, rounded; the slope's range: steep enough to pass corner to corner. */
 function steps(x: Range, y: Range): { slope: number; step: number } {
   return { slope: niceStep((2 * (y.max - y.min)) / (x.max - x.min)), step: niceStep((y.max - y.min) / 100) };
+}
+
+/**
+ * The controls' steps on this frame (review of #160): the y values' and the height's, the planned step or the finest
+ * nice step below it that puts each lesson value on it (the data's own resolution); the slope's, a fiftieth of its
+ * reach or finer, so 0 and the lesson's slope are on it.
+ */
+function controlSteps(frame: Omit<Frame, "step" | "slope_step">, ys: readonly number[], slope: number | undefined, start: { step: number; slope_step: number }) {
+  return {
+    step: controlStep(ys, frame.y.min, start.step),
+    slope_step: controlStep([0, ...(slope === undefined ? [] : [slope])], -frame.slope, start.slope_step),
+  };
 }
 
 /** The values the frame holds: every pair, and the line's height and slope when the lesson gives them. */
@@ -63,18 +79,21 @@ function needs(args: JsonObject) {
     xs: pairs.map((pair) => pair.x),
     ys: [...pairs.map((pair) => pair.y), ...(typeof args.own_height === "number" ? [args.own_height] : [])],
     slope: typeof args.own_slope === "number" ? Math.abs(args.own_slope) : 0,
+    ownSlope: typeof args.own_slope === "number" ? args.own_slope : undefined,
   };
 }
 
 function settle(args: JsonObject, previous: JsonObject | undefined, lesson?: JsonObject): { frame: JsonObject; records: SettleRecord[] } {
   // The lesson's values only, never a learner's.
-  const { xs, ys, slope } = needs(lesson ?? args);
+  const { xs, ys, slope, ownSlope } = needs(lesson ?? args);
   let frame: Frame;
   const records: SettleRecord[] = [];
   if (!previous) {
     const x = planChartAxis(Math.min(...xs), Math.max(...xs)), y = planChartAxis(Math.min(...ys), Math.max(...ys));
     const planned = steps(x, y);
-    frame = { x, y, pivot: tidy((Math.min(...xs) + Math.max(...xs)) / 2), slope: Math.max(planned.slope, slope > planned.slope ? niceStep(slope) : 0), step: planned.step };
+    const reach = Math.max(planned.slope, slope > planned.slope ? niceStep(slope) : 0);
+    const base = { x, y, pivot: tidy((Math.min(...xs) + Math.max(...xs)) / 2), slope: reach };
+    frame = { ...base, ...controlSteps(base, ys, ownSlope, { step: planned.step, slope_step: tidy(reach / 50) }) };
   } else {
     const old = frameOf(previous);
     frame = { ...old };
@@ -90,7 +109,12 @@ function settle(args: JsonObject, previous: JsonObject | undefined, lesson?: Jso
       frame = { ...frame, slope: niceStep(slope) };
       records.push({ field: "slope", from: { slope: old.slope }, to: { slope: frame.slope }, reason: "the slope the lesson set is steeper than the control reaches" });
     }
-    if (records.length === 0) frame = old;
+    // The controls' steps hold every lesson value: finer where a set needs it (recorded when the axes stay).
+    const widened = records.some((record) => record.field === "axes"), steeper = frame.slope !== old.slope;
+    const stepped = { ...frame, ...controlSteps(frame, ys, ownSlope, { step: frame.step, slope_step: steeper ? tidy(frame.slope / 50) : slopeStepOf(old) }) };
+    if (!widened && stepped.step !== old.step) records.push({ field: "step", from: { step: old.step }, to: { step: stepped.step }, reason: "a value the lesson set lies between the control's steps" });
+    if (!steeper && stepped.slope_step !== slopeStepOf(old)) records.push({ field: "slope_step", from: { slope_step: slopeStepOf(old) }, to: { slope_step: stepped.slope_step }, reason: "the slope the lesson set lies between the control's steps" });
+    frame = records.length === 0 ? old : stepped;
   }
   const table = settleTableRoom(frame as unknown as JsonObject, previous, lesson);
   return { frame: table.frame, records: [...records, ...table.records] };
@@ -101,7 +125,7 @@ function limits(args: JsonObject, raw: JsonObject, address: ParameterAddress) {
   if (address.row) return { type: "number" as const, min: frame.y.min, max: frame.y.max, step: frame.step };
   switch (address.parameter.name) {
     case "shown": return { type: "integer" as const, min: 0, max: pairsOf(args).length };
-    case "own_slope": return { type: "number" as const, min: -frame.slope, max: frame.slope, step: tidy(frame.slope / 50) };
+    case "own_slope": return { type: "number" as const, min: -frame.slope, max: frame.slope, step: slopeStepOf(frame) };
     case "own_height": return { type: "number" as const, min: frame.y.min, max: frame.y.max, step: frame.step };
     default: return address.parameter.type === "boolean" ? { type: "boolean" as const } : undefined;
   }
@@ -138,7 +162,7 @@ function derive(args: JsonObject, raw: JsonObject): JsonObject {
     own_line: (args.show_own_line === true ? scatterOwnLine(args, raw) : "off") as unknown as JsonObject,
     ...tableDerived(args, raw, { kind: "rows", count: pairs.length }, () => ({
       kind: "rows", headings: [tableHeading(args.x_label), tableHeading(args.y_label)],
-      rows: pairs.map((pair, index): [string, string] => (index < shown ? [formatDataChartNumber(pair.x), formatDataChartNumber(pair.y)] : ["", ""])),
+      rows: pairs.map((pair, index): [string, string] => (index < shown ? [formatTableNumber(pair.x), formatTableNumber(pair.y)] : ["", ""])),
     })),
   };
 }
@@ -169,7 +193,7 @@ export const SCATTER_PLOT_COMPONENT: ComponentDefinition = {
   },
   settle,
   unset: (args, address, frame) => address.parameter.name === "shown" ? pairsOf(args).length
-    : address.parameter.name === "own_height" ? middle(frameOf(frame).y) : undefined,
+    : address.parameter.name === "own_height" ? middleHeight(frameOf(frame)) : undefined,
   limits,
   derive,
   facts,

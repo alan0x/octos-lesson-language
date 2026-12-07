@@ -7,7 +7,8 @@ import type { ComponentDefinition, ComponentFact, ComponentParameter, ParameterA
 import type { JsonObject } from "../../core/src/types.js";
 import { DATA_CHART_LIMITS, dataChartStats, formatDataChartNumber, type DataChartAxis, type DataChartContent } from "./data-chart.js";
 import { planBarAxis } from "./data-chart-builder.js";
-import { SHOW_TABLE_PARAMETER, settleTableRoom, tableDerived, tableHeading } from "./component-table.js";
+import { SHOW_TABLE_PARAMETER, formatTableNumber, settleTableRoom, tableDerived, tableHeading } from "./component-table.js";
+import { settleControlUnit } from "./component-steps.js";
 
 export const BAR_CHART_COMPONENT_ID = "shared/bar_chart";
 export const BAR_CHART_COMPONENT_FEATURE = "plugin:shared/bar-chart@1";
@@ -53,18 +54,27 @@ function settleAxis(args: JsonObject, previous: JsonObject | undefined): { frame
   };
 }
 
-/** The axis, and the table's room once the lesson has shown the table (decision 0034 §2). */
+/** A value control's own step on this axis: ones while it counts in whole steps, a fifth of a step below that. */
+const baseStep = (axis: DataChartAxis) => axis.step >= 1 ? 1 : axis.step / 5;
+
+/**
+ * The axis, the value controls' step when the lesson's values need a finer one (`unit`, review of #160: every lesson
+ * value is on its control's step), and the table's room once the lesson has shown the table (decision 0034 §2).
+ */
 function settle(args: JsonObject, previous: JsonObject | undefined, lesson?: JsonObject): { frame: JsonObject; records: SettleRecord[] } {
   const axis = settleAxis(args, previous);
-  const room = settleTableRoom(axis.frame, previous, lesson);
-  return { frame: room.frame, records: [...axis.records, ...room.records] };
+  const planned = axisOf(axis.frame);
+  const unit = settleControlUnit(axis.frame, previous, rowsOf(lesson ?? args).map((row) => row.value), planned.min, baseStep(planned));
+  const room = settleTableRoom(unit.frame, previous, lesson);
+  return { frame: room.frame, records: [...axis.records, ...unit.records, ...room.records] };
 }
 
 function limits(args: JsonObject, frame: JsonObject, address: ParameterAddress) {
   if (address.row) {
     const axis = axisOf(frame);
-    // Ones while the axis counts in whole steps; finer steps on an axis counted in fractions of one.
-    return { type: "number" as const, min: axis.min, max: axis.max, step: axis.step >= 1 ? 1 : axis.step / 5 };
+    // Ones while the axis counts in whole steps, finer on an axis counted in fractions of one; finer still where the
+    // lesson's values need it (the frame's unit).
+    return { type: "number" as const, min: axis.min, max: axis.max, step: typeof frame.unit === "number" ? frame.unit : baseStep(axis) };
   }
   if (address.parameter.name === "shown") return { type: "integer" as const, min: 0, max: rowsOf(args).length };
   if (address.parameter.type === "boolean") return { type: "boolean" as const };
@@ -95,7 +105,7 @@ function derive(args: JsonObject, frame: JsonObject): JsonObject {
     // The table (decision 0034 §2): the bars' names and values; bars not drawn yet are blank rows.
     ...tableDerived(args, frame, { kind: "rows", count: rows.length }, () => ({
       kind: "rows", headings: [tableHeading(args.category_label), tableHeading(args.value_label, args.unit)],
-      rows: rows.map((row, index): [string, string] => (index < shown ? [row.label, formatDataChartNumber(row.value)] : ["", ""])),
+      rows: rows.map((row, index): [string, string] => (index < shown ? [row.label, formatTableNumber(row.value)] : ["", ""])),
     })),
   };
 }

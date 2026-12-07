@@ -9,11 +9,11 @@
  */
 import type { ComponentDefinition, ComponentFact, ComponentParameter, ParameterAddress, SettleRecord } from "../../core/src/component-types.js";
 import type { JsonObject } from "../../core/src/types.js";
-import { DATA_CHART_ICON_VALUES, DATA_CHART_LIMITS, formatDataChartNumber, type DataChartAxis, type DataChartContent } from "./data-chart.js";
+import { DATA_CHART_ICON_VALUES, DATA_CHART_LIMITS, type DataChartAxis, type DataChartContent } from "./data-chart.js";
 
 /** What one icon may stand for when the lesson says so: any whole number from 1 to this. */
 export const PICTURE_GRAPH_MAX_ICON_VALUE = 100;
-import { SHOW_TABLE_PARAMETER, settleTableRoom, tableDerived, tableHeading } from "./component-table.js";
+import { SHOW_TABLE_PARAMETER, formatTableNumber, settleTableRoom, tableDerived, tableHeading } from "./component-table.js";
 
 export const PICTURE_GRAPH_COMPONENT_ID = "shared/picture_graph";
 export const PICTURE_GRAPH_COMPONENT_FEATURE = "plugin:shared/picture-graph@1";
@@ -111,7 +111,7 @@ function derive(args: JsonObject, frame: JsonObject): JsonObject {
     chart: chart as unknown as JsonObject,
     ...tableDerived(args, frame, { kind: "rows", count: rows.length }, () => ({
       kind: "rows", headings: [tableHeading(args.category_label), tableHeading(args.value_label, args.unit)],
-      rows: rows.map((row, index): [string, string] => (index < shown ? [row.label, formatDataChartNumber(row.value)] : ["", ""])),
+      rows: rows.map((row, index): [string, string] => (index < shown ? [row.label, formatTableNumber(row.value)] : ["", ""])),
     })),
   };
 }

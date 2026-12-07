@@ -12,6 +12,7 @@ export * from "./data-chart-builder.js";
 
 export * from "./bar-chart-component.js";
 export * from "./component-table.js";
+export * from "./component-steps.js";
 export * from "./line-graph-component.js";
 export * from "./picture-graph-component.js";
 export * from "./dot-plot-component.js";

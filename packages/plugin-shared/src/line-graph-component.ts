@@ -6,9 +6,10 @@
  */
 import type { ComponentDefinition, ComponentFact, ComponentParameter, ParameterAddress, SettleRecord } from "../../core/src/component-types.js";
 import type { JsonObject } from "../../core/src/types.js";
-import { DATA_CHART_LIMITS, formatDataChartNumber, type DataChartAxis, type DataChartContent } from "./data-chart.js";
+import { DATA_CHART_LIMITS, type DataChartAxis, type DataChartContent } from "./data-chart.js";
 import { planLineAxis } from "./data-chart-builder.js";
-import { SHOW_TABLE_PARAMETER, settleTableRoom, tableDerived, tableHeading } from "./component-table.js";
+import { SHOW_TABLE_PARAMETER, formatTableNumber, settleTableRoom, tableDerived, tableHeading } from "./component-table.js";
+import { settleControlUnit } from "./component-steps.js";
 
 export const LINE_GRAPH_COMPONENT_ID = "shared/line_graph";
 export const LINE_GRAPH_COMPONENT_FEATURE = "plugin:shared/line-graph@1";
@@ -40,6 +41,9 @@ const pointsOf = (args: JsonObject): Point[] => (Array.isArray(args.points) ? ar
 const axisOf = (frame: JsonObject): DataChartAxis => frame.axis as DataChartAxis;
 const shownOf = (args: JsonObject) => args.shown === undefined ? pointsOf(args).length : Math.max(0, Math.min(pointsOf(args).length, Number(args.shown)));
 
+/** A value control's own step on this axis: ones while it counts in whole steps, a fifth of a step below that. */
+const baseStep = (axis: DataChartAxis) => axis.step >= 1 ? 1 : axis.step / 5;
+
 function settle(args: JsonObject, previous: JsonObject | undefined, lesson?: JsonObject): { frame: JsonObject; records: SettleRecord[] } {
   // The lesson's values only, never a learner's.
   const values = pointsOf(lesson ?? args).map((point) => point.value);
@@ -54,14 +58,16 @@ function settle(args: JsonObject, previous: JsonObject | undefined, lesson?: Jso
       records = [{ field: "axis", from: { ...axis }, to: { ...widened }, reason: "a value the lesson set lies beyond the axis" }];
     }
   }
-  const room = settleTableRoom(frame, previous, lesson);
-  return { frame: room.frame, records: [...records, ...room.records] };
+  // The value controls' step when the lesson's values need a finer one than the axis's (review of #160).
+  const unit = settleControlUnit(frame, previous, values, axisOf(frame).min, baseStep(axisOf(frame)));
+  const room = settleTableRoom(unit.frame, previous, lesson);
+  return { frame: room.frame, records: [...records, ...unit.records, ...room.records] };
 }
 
 function limits(args: JsonObject, frame: JsonObject, address: ParameterAddress) {
   if (address.row) {
     const axis = axisOf(frame);
-    return { type: "number" as const, min: axis.min, max: axis.max, step: axis.step >= 1 ? 1 : axis.step / 5 };
+    return { type: "number" as const, min: axis.min, max: axis.max, step: typeof frame.unit === "number" ? frame.unit : baseStep(axis) };
   }
   if (address.parameter.name === "shown") return { type: "integer" as const, min: 0, max: pointsOf(args).length };
   if (address.parameter.type === "boolean") return { type: "boolean" as const };
@@ -86,7 +92,7 @@ function derive(args: JsonObject, frame: JsonObject): JsonObject {
     chart: chart as unknown as JsonObject,
     ...tableDerived(args, frame, { kind: "rows", count: points.length }, () => ({
       kind: "rows", headings: [tableHeading(args.category_label), tableHeading(args.value_label, args.unit)],
-      rows: points.map((point, index): [string, string] => (index < shown ? [point.label, formatDataChartNumber(point.value)] : ["", ""])),
+      rows: points.map((point, index): [string, string] => (index < shown ? [point.label, formatTableNumber(point.value)] : ["", ""])),
     })),
   };
 }

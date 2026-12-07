@@ -11,7 +11,8 @@ import type { JsonObject } from "../../core/src/types.js";
 import { DATA_CHART_LIMITS, dataChartStats, formatDataChartNumber, type DataChartAxis, type DataChartContent } from "./data-chart.js";
 import { planDotAxis } from "./data-chart-builder.js";
 import { niceStep } from "./data-chart-plot.js";
-import { SHOW_TABLE_PARAMETER, settleTableRoom, tableDerived, tableHeading } from "./component-table.js";
+import { controlStep } from "./component-steps.js";
+import { SHOW_TABLE_PARAMETER, formatTableNumber, settleTableRoom, tableDerived, tableHeading } from "./component-table.js";
 
 export const DOT_PLOT_COMPONENT_ID = "shared/dot_plot";
 export const DOT_PLOT_COMPONENT_FEATURE = "plugin:shared/dot-plot@1";
@@ -49,10 +50,13 @@ const whole = (value: number) => Math.abs(value - Math.round(value)) < 1e-6;
 const onGrid = (value: number, axis: DataChartAxis, unit: number) => whole((value - axis.min) / unit);
 const tidy = (value: number) => Number(value.toPrecision(12));
 
-/** The values' own step: a fraction of a unit (up to twelfths), tenths to thousandths, else none. */
+/**
+ * The values' own step: a fraction of a unit (up to twelfths), tenths to thousandths, else the finest nice step their
+ * decimals need (3.14159: 0.00001), so every lesson value is on the learner's step (review of #160).
+ */
 function resolution(values: readonly number[]): number | undefined {
   for (let parts = 1; parts <= DATA_CHART_LIMITS.parts; parts += 1) if (values.every((value) => whole(value * parts))) return 1 / parts;
-  return [0.1, 0.01, 0.001].find((edge) => values.every((value) => whole(value / edge)));
+  return [0.1, 0.01, 0.001].find((edge) => values.every((value) => whole(value / edge))) ?? controlStep(values, 0, 0.001);
 }
 
 /**
@@ -99,9 +103,7 @@ function settle(args: JsonObject, previous: JsonObject | undefined, lesson?: Jso
     frame = { axis: axis as unknown as JsonObject, unit, stack: dotPlotTallestStack(values) };
   } else {
     let axis = axisOf(previous), unit = unitOf(previous);
-    // Values with no step of their own (3.14159) sit between steps on any line: only one past the line plans again.
-    const own = resolution(values) !== undefined;
-    if (!values.every((value) => value >= axis.min - 1e-9 && value <= axis.max + 1e-9 && (!own || onGrid(value, axis, unit)))) {
+    if (!values.every((value) => value >= axis.min - 1e-9 && value <= axis.max + 1e-9 && onGrid(value, axis, unit))) {
       // A lesson's value past the line or between the values' steps: a line that holds the old one and the values.
       // The old steps stay steps (a learner's value kept on the card stays on one): the old line's first two join them.
       const from = { axis: { ...axis }, unit };
@@ -132,11 +134,11 @@ const gcd = (a: number, b: number): number => (b === 0 ? Math.abs(a) : gcd(b, a 
 /** A value as the table writes it: the line's own way (a mixed number on a line in fractions), never rounded. */
 export function dotPlotValueText(value: number, axis: DataChartAxis, unit = edgeOf(axis)): string {
   // In parts of a unit: the line's, or the values' own when the line's ticks are coarser.
-  const parts = axis.parts ?? (unit < 1 && Math.abs(1 / unit - Math.round(1 / unit)) < 1e-6 ? Math.round(1 / unit) : 1);
+  const parts = axis.parts ?? (unit < 1 && Math.abs(1 / unit - Math.round(1 / unit)) < 1e-6 && Math.round(1 / unit) <= DATA_CHART_LIMITS.parts ? Math.round(1 / unit) : 1);
   // A value between the parts (one with no step of its own, 0.3333) is written as given: never rounded to a part.
   const fractions = parts > 1 && (axis.label_style ?? "fraction") === "fraction" && whole(Math.abs(value) * parts);
   const sign = value < 0 ? "−" : "";
-  if (!fractions) return `${sign}${String(Number(Math.abs(value).toPrecision(12)))}`;
+  if (!fractions) return formatTableNumber(value);
   const total = Math.round(Math.abs(value) * parts);
   const units = Math.floor(total / parts), rest = total % parts;
   if (!rest) return `${sign}${units}`;

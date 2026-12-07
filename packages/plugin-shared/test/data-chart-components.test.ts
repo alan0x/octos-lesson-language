@@ -3,13 +3,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  adjustableAddresses, applyLearnerSet, callComponent, componentCardFacts, componentParameterValue, parameterLimits, planLessonSet,
+  adjustableAddresses, applyLearnerSet, callComponent, checkComponentTarget, componentCardFacts, componentParameterValue, parameterLimits, planLessonSet,
   type ComponentCardState, type ComponentDefinition, type JsonObject,
 } from "../../core/src/index.js";
 import {
-  DATA_CHART_LIMITS, DOT_PLOT_COMPONENT, LINE_GRAPH_COMPONENT, PICTURE_GRAPH_COMPONENT, SCATTER_PLOT_COMPONENT, dotPlotValueText, fitLine, lineEquation,
+  BAR_CHART_COMPONENT, DATA_CHART_LIMITS, DOT_PLOT_COMPONENT, LINE_GRAPH_COMPONENT, formatTableNumber, onControlStep, PICTURE_GRAPH_COMPONENT, SCATTER_PLOT_COMPONENT, dotPlotValueText, fitLine, lineEquation,
   pictureColumns, pictureIconValue, planDataChart, plotLabelStep, scatterOwnLine, writtenEquation, writtenFitLine,
-  validateDataChartContent, type DotPlotPlan, type LineGraphPlan, type PictureGraphPlan,
+  validateDataChartContent, type BarChartPlan, type DotPlotPlan, type LineGraphPlan, type PictureGraphPlan,
 } from "../src/index.js";
 
 const failing = (path: string, message: string): never => { throw new Error(`${path}: ${message}`); };
@@ -381,9 +381,9 @@ test("dot plot: a lesson's value between ticks or past the line re-plans the lin
   const inside = planLessonSet(DOT_PLOT_COMPONENT, ownless, "values.r3.value", 0.3334, failing).card;
   assert.deepEqual([inside.frame, inside.settled ?? []], [{ ...ownless.frame, stack: 2 }, [{ field: "stack", from: { stack: 1 }, to: { stack: 2 }, reason: "the lesson's values stack higher than the room kept" }]]);
   checkDots(planDataChart(chartOf(inside)) as DotPlotPlan, "0.3333 and two of 0.3334");
-  // Its table writes them as given, also in fractions: never rounded to the line's parts.
+  // Its table writes them as given, also in fraction style (a line in hundred-thousandths has no fractions to write).
   const written = call("shared/dot_plot@1", { value_label: "v", label_style: "fraction", show_table: true, values: valueRows([0.3333, 0.3334, 2.5, 3.14159]) });
-  assert.deepEqual((written.derived.table as { values: string[] }).values, ["0.3333", "0.3334", "2 1/2", "3.14159"]);
+  assert.deepEqual((written.derived.table as { values: string[] }).values, ["0.3333", "0.3334", "2.5", "3.14159"]);
   const past = planLessonSet(DOT_PLOT_COMPONENT, ownless, "values.r3.value", 7.123456, failing).card;
   assert.deepEqual(past.settled?.map((record) => record.field), ["axis"]);
   assert.ok((past.frame.axis as { max: number }).max >= 7.123456);
@@ -479,7 +479,7 @@ test("scatter plot: every shown count, line and table switch keeps the frame and
 
 test("scatter plot: the learner's sets never change the frame; a lesson's x past the axes widens them and the pivot stays", () => {
   const card = call("shared/scatter_plot@1", { x_label: "Hours", y_label: "Score", pairs: pairSets.study!, show_own_line: true });
-  assert.deepEqual(card.frame, { x: { min: 0, max: 7 }, y: { min: 50, max: 80 }, pivot: 3.5, slope: 10, step: 0.5 });
+  assert.deepEqual(card.frame, { x: { min: 0, max: 7 }, y: { min: 50, max: 80 }, pivot: 3.5, slope: 10, step: 0.5, slope_step: 0.2 });
   assert.equal(componentParameterValue(card, "own_height"), 65, "left out, the line's height is the middle of the frame");
   assert.equal(componentParameterValue(card, "own_slope"), 0);
   assert.deepEqual(adjustableAddresses(SCATTER_PLOT_COMPONENT, card.args).map((address) => address.path).slice(-7),
@@ -583,4 +583,91 @@ test("scatter plot: the written line of best fit is within half the y axis's fin
   const years = call("shared/scatter_plot@1", { x_label: "Year", y_label: "t", pairs: pairSets.years!, show_best_fit: true });
   assert.equal((years.derived.best_fit as { equation: string }).equation, "y = 0.086x − 165.9");
   assert.equal(lineEquation(0.086, -165.93), "y = 0.09x − 165.93");
+});
+
+
+// --- Every chart: the lesson's values and the body's defaults are on their controls' steps (review of #160) ---
+
+/**
+ * Every adjustable number on the card, as the lesson wrote it or as the body defaults it, is inside its control and a
+ * whole number of steps from the control's start: the learner can return to it, and a practice target on it is
+ * never refused as between two steps.
+ */
+function checkReachable(definition: ComponentDefinition, card: ComponentCardState, at: string): number {
+  let checked = 0;
+  for (const address of adjustableAddresses(definition, card.args)) {
+    const limits = parameterLimits(definition, card, address.path)!;
+    if (limits.type !== "number" && limits.type !== "integer") continue;
+    const value = componentParameterValue(card, address.path) as number;
+    assert.ok(value >= limits.min - 1e-9 && value <= limits.max + 1e-9, `${at} ${address.path} = ${value}: inside ${limits.min}..${limits.max}`);
+    if (limits.type === "integer") assert.ok(Number.isInteger(value), `${at} ${address.path} = ${value}: a whole number`);
+    else assert.ok(onControlStep(value, limits.min, limits.step), `${at} ${address.path} = ${value}: on the steps of ${limits.step} from ${limits.min}`);
+    checked += 1;
+  }
+  return checked;
+}
+
+test("every chart: each value the lesson writes and each default is exactly reachable by its control, at the call and after a lesson's set", () => {
+  const ys: Record<string, number[]> = {
+    whole: [7, 9, 4], decimals: [1.5, 2.25, 0.75], scores: [15, 47, 83, 121, 149], weights: [92, 137, 181, 220, 104],
+    fine: [0.125, 0.004, 0.37], negative: [-3.5, 2, 0], thirteen: [0, 13, 6.5], pi: [3.14159, 2.71828, 1.41421],
+  };
+  let checked = 0;
+  for (const [name, values] of Object.entries(ys)) {
+    const rows = values.map((value, index) => ({ label: `C${index + 1}`, value }));
+    const cards: Array<[ComponentDefinition, ComponentCardState, string]> = [
+      [BAR_CHART_COMPONENT, call("shared/bar_chart@1", { value_label: "v", rows }), "rows.r1.value"],
+      [LINE_GRAPH_COMPONENT, call("shared/line_graph@1", { value_label: "v", points: rows }), "points.r1.value"],
+      [DOT_PLOT_COMPONENT, call("shared/dot_plot@1", { value_label: "v", values: valueRows(values) }), "values.r1.value"],
+      [SCATTER_PLOT_COMPONENT, call("shared/scatter_plot@1", { x_label: "x", y_label: "y", pairs: values.map((y, index) => ({ x: index, y })), show_own_line: true }), "pairs.r1.y"],
+      [SCATTER_PLOT_COMPONENT, call("shared/scatter_plot@1", { x_label: "x", y_label: "y", pairs: values.map((y, index) => ({ x: index, y })), show_own_line: true, own_slope: 0.75, own_height: values[1]! }), "own_slope"],
+      ...(values.every((value) => Number.isInteger(value) && value >= 0)
+        ? [[PICTURE_GRAPH_COMPONENT, call("shared/picture_graph@1", { value_label: "v", rows }), "rows.r1.value"] as [ComponentDefinition, ComponentCardState, string]] : []),
+    ];
+    for (const [definition, card, path] of cards) {
+      const at = `${definition.id} ${name}`;
+      checked += checkReachable(definition, card, at);
+      // A lesson's set to a value finer than any so far: its control's step follows (recorded), and every value stays reachable.
+      const before = componentParameterValue(card, path) as number;
+      const finer = Number((before + (path === "own_slope" ? 0.0125 : 0.001)).toPrecision(12));
+      const set = planLessonSet(definition, card, path, definition === PICTURE_GRAPH_COMPONENT ? before + 1 : finer, failing).card;
+      checked += checkReachable(definition, set, `${at} after the lesson's ${path}`);
+      // A practice target on the lesson's own value, from a card where the learner holds another: never between steps.
+      const limits = parameterLimits(definition, set, path)!;
+      if (limits.type === "number") {
+        const elsewhere = applyLearnerSet(definition, set, path, limits.max, failing);
+        const target = componentParameterValue(set, path);
+        if (componentParameterValue(elsewhere, path) !== target) assert.equal(checkComponentTarget({ ...elsewhere, lesson_args: elsewhere.args }, path, target), true, `${at}: a target on ${path} = ${String(target)}`);
+      }
+    }
+  }
+  assert.ok(checked > 300, String(checked));
+});
+
+test("scatter plot: the review's cases: whole scores on a 0 to 200 axis step by ones; the default height is on its step; slope 0.75 is reachable", () => {
+  const scores = call("shared/scatter_plot@1", { x_label: "h", y_label: "s", pairs: [[1, 15], [2, 47], [3, 83], [4, 121], [5, 149]].map(([x, y]) => ({ x: x!, y: y! })) });
+  assert.deepEqual(parameterLimits(SCATTER_PLOT_COMPONENT, scores, "pairs.r1.y"), { type: "number", min: 0, max: 200, step: 1 });
+  const thirteen = call("shared/scatter_plot@1", { x_label: "x", y_label: "y", pairs: [[0, 0], [1, 13], [2, 6.5]].map(([x, y]) => ({ x: x!, y: y! })), show_own_line: true });
+  const height = componentParameterValue(thirteen, "own_height") as number, limits = parameterLimits(SCATTER_PLOT_COMPONENT, thirteen, "own_height")!;
+  assert.ok(limits.type === "number" && onControlStep(height, limits.min, limits.step), `${height} on ${JSON.stringify(limits)}`);
+  const slope = call("shared/scatter_plot@1", { x_label: "x", y_label: "y", pairs: pairSets.study!, own_slope: 0.75 });
+  const slopeLimits = parameterLimits(SCATTER_PLOT_COMPONENT, slope, "own_slope")!;
+  assert.ok(slopeLimits.type === "number" && onControlStep(0.75, slopeLimits.min, slopeLimits.step) && onControlStep(0, slopeLimits.min, slopeLimits.step), JSON.stringify(slopeLimits));
+});
+
+test("every chart's table writes each row's value as the lesson gave it, never rounded; the chart's own marks keep their format", () => {
+  assert.deepEqual(["0.125", "0.004", "−3.5", "0.0000001", "123456789.123", "0", "0.333333333333"], [0.125, 0.004, -3.5, 1e-7, 123456789.123, -0, 1 / 3].map(formatTableNumber));
+  const pairs = [{ x: 0.125, y: 0.004 }, { x: -2.675, y: 1234.5678 }];
+  assert.deepEqual(call("shared/scatter_plot@1", { x_label: "x", y_label: "y", pairs, show_table: true }).derived.table,
+    { kind: "rows", headings: ["x", "y"], rows: [["0.125", "0.004"], ["−2.675", "1234.5678"]] });
+  const rows = [{ label: "a", value: 2.675 }, { label: "b", value: -0.125 }, { label: "c", value: 0.004 }];
+  const values = ["2.675", "−0.125", "0.004"];
+  const bar = call("shared/bar_chart@1", { value_label: "v", rows, show_table: true, show_values: true });
+  assert.deepEqual((bar.derived.table as { rows: string[][] }).rows.map((row) => row[1]), values);
+  // The bar's own labels keep the chart's format (hundredths).
+  assert.deepEqual((planDataChart(chartOf(bar)) as BarChartPlan).bars.map((each) => each.valueText?.text), ["2.68", "−0.12", "0"]);
+  const line = call("shared/line_graph@1", { value_label: "v", points: rows, show_table: true });
+  assert.deepEqual((line.derived.table as { rows: string[][] }).rows.map((row) => row[1]), values);
+  const picture = call("shared/picture_graph@1", { value_label: "v", rows: [{ label: "a", value: 123456 }], icon_value: 100, show_table: true });
+  assert.deepEqual((picture.derived.table as { rows: string[][] }).rows, [["a", "123456"]]);
 });

@@ -5,7 +5,7 @@
  * card); a table the learner opens on a card whose lesson never showed one floats over the card instead.
  *
  * The table is language-free: its headings are the lesson's own words (null: the view's word), its numbers written
- * by the chart's own formatter.
+ * as the lesson gave them (`formatTableNumber`), never rounded.
  */
 import type { ComponentParameter, SettleRecord } from "../../core/src/component-types.js";
 import type { JsonObject } from "../../core/src/types.js";
@@ -54,6 +54,15 @@ export function tableDerived(args: JsonObject, frame: JsonObject, shape: Compone
     ...(frame.table === true ? { table_space: { ...shape } as unknown as JsonObject } : {}),
     ...(args.show_table === true ? { table: table() as unknown as JsonObject } : {}),
   };
+}
+
+/**
+ * A row's number in a table as the lesson gave it (review of #160): never rounded (up to twelve significant digits,
+ * never in exponent form), written the chart's way (a minus sign, not a hyphen). A chart's own marks keep its format.
+ */
+export function formatTableNumber(value: number): string {
+  const written = (Object.is(value, -0) ? 0 : value).toLocaleString("en-US", { useGrouping: false, maximumSignificantDigits: 12 });
+  return written.startsWith("-") ? `−${written.slice(1)}` : written;
 }
 
 /** A heading from the lesson's words: the label, with its unit in brackets when there is one. */
