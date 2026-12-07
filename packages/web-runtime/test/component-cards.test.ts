@@ -370,6 +370,15 @@ test("a practice target on a parameter the lesson leaves unset is logged from th
   assert.equal(session.studentTasks[1]!.status, "not_started");
   session.changeStudentParameter(id, "shown", 2, "mouse");
   assert.equal(session.studentTasks[1]!.status, "succeeded");
+  // Retrying the first task, the learner sets the next task's target on the way: the next task still opens from the
+  // first's target, its own value back where it opens (review of #158, round 2).
+  session.retryStudentTask("mean");
+  session.changeStudentParameter(id, "rows.r2.value", 5, "mouse");
+  session.changeStudentParameter(id, "show_mean", true, "mouse");
+  assert.equal(session.studentTasks[0]!.status, "succeeded");
+  assert.equal(session.studentTasks[2]!.status, "not_started");
+  assert.deepEqual((card().args.rows as Array<{ value: number }>).map((row) => row.value), [6, 9, 4], "the open task opens again where it opens");
+  assert.equal(card().args.shown, 2, "the done task's target stays");
   // A drag reaches the target, is saved on the drag's own timer, and the page reloads before it ends: the restored
   // session logs it.
   context.mock.timers.enable({ apis: ["setTimeout"] });

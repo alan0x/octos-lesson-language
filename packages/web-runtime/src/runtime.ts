@@ -1800,6 +1800,15 @@ export class BrowserLessonSession {
     if (definition.start || definition.completion.kind === "component_target") {
       progress.status = "not_started";
       this.phaseState.practiceEpochs[taskId] = (this.phaseState.practiceEpochs[taskId] ?? 0) + 1;
+      // The later tasks on the same component card open again from the retried one's target (review of #158, round 2).
+      if (definition.completion.kind === "component_target") {
+        const node = definition.completion.node;
+        for (const later of this.studentTaskDefinitions.slice(this.studentTaskDefinitions.indexOf(definition) + 1)) {
+          if (later.completion.kind === "component_target" && later.completion.node === node) {
+            this.phaseState.practiceEpochs[later.as] = (this.phaseState.practiceEpochs[later.as] ?? 0) + 1;
+          }
+        }
+      }
       this.activatePractice();
       this.persistStudentTaskProgress();
       this.emit();
