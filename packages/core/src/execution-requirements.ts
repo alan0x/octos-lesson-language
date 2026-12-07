@@ -190,7 +190,7 @@ const looksLikeNumberLine = (content: Readonly<Record<string, unknown>>) =>
  * not load (the index reads the core's types and holds the plugin's builders); a test keeps this version
  * equal to `SHARED_PLUGIN_MANIFEST.version`.
  */
-export const SHARED_PLUGIN_INSTALLED = { id: "shared", version: "0.3.0" } as const;
+export const SHARED_PLUGIN_INSTALLED = { id: "shared", version: "0.4.0" } as const;
 
 const looksLikeDataChart = (content: Readonly<Record<string, unknown>>) =>
   (content.chart === "bar" || content.chart === "picture" || content.chart === "dot")

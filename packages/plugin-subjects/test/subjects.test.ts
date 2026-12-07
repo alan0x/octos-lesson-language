@@ -18,7 +18,7 @@ import {
 
 test("the five subject plugins are listed in a fixed order with their subject lines", () => {
   assert.deepEqual(SUBJECT_PLUGINS.map((plugin) => plugin.manifest.id), ["math", "physics", "chemistry", "biology", "earth_space"]);
-  for (const plugin of SUBJECT_PLUGINS) assert.deepEqual(plugin.manifest.depends, { shared: "0.3.0" });
+  for (const plugin of SUBJECT_PLUGINS) assert.deepEqual(plugin.manifest.depends, { shared: "0.4.0" });
   assert.match(subjectDescription("earth_space", "zh-CN")!, /水循环/);
   assert.match(subjectDescription("biology", "en-US")!, /cells/);
   assert.match(subjectDescription("chemistry", "fr-FR")!, /Chemistry/);

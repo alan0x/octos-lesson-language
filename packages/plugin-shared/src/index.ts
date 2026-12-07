@@ -14,8 +14,10 @@ export * from "./bar-chart-component.js";
 
 export const SHARED_PLUGIN_MANIFEST = {
   id: "shared",
-  // 0.3.0: the bar chart component `shared/bar_chart@1`, run by the player (decision 0032).
-  version: "0.3.0",
+  // 0.3.0: the bar chart component `shared/bar_chart@1`, run by the player (decision 0032). 0.4.0: the data-chart
+  // family (Phase 2B-1): the line graph in the chart engine, parameters a component gains after its first version,
+  // computed facts, and the Jev lines of the dot plot, picture graph, line graph and scatter plot.
+  version: "0.4.0",
   depends: {},
   ollCore: ">=0.10.0",
 } as const;
