@@ -394,6 +394,24 @@ Lesson 可以声明供多个白板节点共同读取的数值变量：
 - 记录：每一下点按作为 `card_tap` 记录（带 `"control": "slider"`），这次拖动的 `variable_change` 排在它的点按之后；按顺序把这些点按交给卡片规则重放，得到同样的一堆；
 - Web Runtime：`studentVariableLive(alias)` 说滑块现在能不能动，`variableControlModels(board, { live })` 给出轨道和是否禁用；卡片要动画时宿主把 `takeStudentCardSteps(nodeId)` 作为 `CardTapHandler.takeSteps` 交给画板，每次交换一下一下地画，和点按一样。
 
+组件参数上的练习目标（`component_target`，播放器 0.27.0，能力 `student-tasks:component_target`，决定 0032 修订 3）：学生用组件卡片自己的控件，把一个可调参数改到目标值。
+
+```json
+{
+  "as": "bananas", "prompt": "Make the bananas' bar 6.", "availability": {"kind": "after_lesson"},
+  "allowed_operations": [{"kind": "parameter_change", "node": "chart", "parameter": "rows.r2.value"}],
+  "completion": {"kind": "component_target", "node": "chart", "parameter": "rows.r2.value", "value": 6},
+  "hints": ["The bananas are the second bar."]
+}
+```
+
+- `parameter` 的写法和 `set` 一样，不带卡片的 `as`；任务只允许一种操作：在这张卡片上改这个参数。规范化后 `node` 是节点 ID；
+- 达成：数离目标不到控件步长的一半（课程的值正好在两步中间时，两边都不算），其余（整数、是/否、选项）完全相等；没写的参数按默认值，没有默认值的按组件自己的规则（条形图的 `shown`：全部）。学生改这个参数的每一次是一次尝试，记成达成（1）或没有（0），目标为 1；改这张卡片上别的参数不算尝试；
+- 任务打开的时候，卡片回到课最后设的值，再依次加上同一张卡片前面每个任务的目标；学生动过的值不留，画框不变（`openComponentTask`）。每次课播完都这样打开一次；重做一个任务时，它从打开的地方重新开始；拖到一半页面重新加载、卡片已显示目标的，恢复时把这一下记为一次尝试；
+- 写课时的检查：`checkComponentTarget(card, parameter, value)`，在任务打开时的那张卡片上（`componentTaskStart`）。卡片在课结束时必须在板上、没有藏起来；参数是可调的；值的类型对、在控件此刻的范围里、在控件的刻度上、组合有效、不是卡片已经显示的值。校验器拒绝不符合的课（`OLL_INVALID_STUDENT_TASK`）；Coach 用同一个函数，把不行的任务留在课外并记录；
+- 不能有 `start`（练习起点只给课的数）；
+- Web Runtime：`ComponentControlsView.reveal(nodeId, parameter)` 把这个参数的控件放到眼前（在可展开的一节里时打开那一节），返回控件的元素，宿主可以滚动到它；模型从不写控件。
+
 ### 5.6 学生笔迹资源不属于 OLL
 
 学生原稿不放进 `lesson.open`、Canonical Event 或 Semantic BoardState。浏览器宿主把它作为独立资源保存，最低记录如下：

@@ -383,6 +383,6 @@ test("a component lesson requires player 0.26.0, the call's kind and action, and
   assert.deepEqual(requirements.requiredPlugins, { math: "0.17.0", shared: "0.3.0" });
   assert.equal(OLL_EXECUTION_FEATURES["node:component"], "0.26.0");
   assert.equal(COMPONENT_KIND, "component");
-  // The web runtime draws component cards and builds their controls (0.26.0).
-  assert.equal(OLL_PLAYER_EXECUTION_VERSION, "0.26.0");
+  // The web runtime draws component cards and builds their controls (0.26.0); 0.27.0 adds practice targets on them.
+  assert.equal(OLL_PLAYER_EXECUTION_VERSION, "0.27.0");
 });

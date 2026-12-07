@@ -171,6 +171,19 @@ export class ComponentControlsView {
     this.container.hidden = models.every((model) => model.hidden);
   }
 
+  /**
+   * Brings one parameter's control into sight (decision 0032 amendment 3: a practice target names a parameter, never
+   * a control): opens the card's collapsible section when the control is in it, and returns the control's element so
+   * the host can scroll to it. Undefined when the card has no such control now.
+   */
+  reveal(nodeId: string, path: string): HTMLElement | undefined {
+    const control = this.controls.get(`${nodeId}|${path}`);
+    if (!control) return undefined;
+    const card = this.cards.get(nodeId);
+    if (card && control.model.section === "rows" && !card.rows.open) card.rows.open = true;
+    return control.element;
+  }
+
   private card(nodeId: string) {
     let card = this.cards.get(nodeId);
     if (card) return card;

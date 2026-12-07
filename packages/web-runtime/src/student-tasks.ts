@@ -11,7 +11,8 @@ import {
   type StudentTaskScene3dControl,
   type StudentTaskVariableControl,
 } from "../../core/src/index.js";
-import type { AuthoringCardStudentTask, SemanticBoardState } from "../../core/src/index.js";
+import type { AuthoringCardStudentTask, AuthoringComponentStudentTask, SemanticBoardState } from "../../core/src/index.js";
+import { componentTargetMet, type ComponentCardState } from "../../core/src/components.js";
 import { tapCardKind } from "../../core/src/cards.js";
 import type {
   StudentAnswerOperation,
@@ -163,6 +164,10 @@ function attemptMatchesDefinition(definition: AuthoringStudentTask, attempt: Stu
     return check.readable && attempt.actual === check.right && attempt.target === check.total && attempt.succeeded === check.succeeded;
   }
   if (attempt.answer !== undefined || attempt.answers !== undefined) return false;
+  // A component target is met (1) or not (0) after the learner's change; the value is in the operation log.
+  if (completion.kind === "component_target") {
+    return attempt.target === 1 && (attempt.actual === 0 || attempt.actual === 1) && attempt.succeeded === (attempt.actual === 1);
+  }
   // A card fact is true (1) or not (0); the card's program judged it when the learner said done.
   if (completion.kind === "card_fact") {
     // A count (amendment 5) is the place's count against the value asked for.
@@ -250,6 +255,15 @@ export function evaluateStudentTaskOperation(
     const fact = typeof completion.fact === "string" && Object.hasOwn(card.facts, completion.fact) ? card.facts[completion.fact] : undefined;
     if (!fact) throw new Error(`Card '${completion.node}' has no fact '${completion.fact}'`);
     ({ actual, target, succeeded } = fact.read(completion, card.state(node.content)));
+  } else if (task.completion.kind === "component_target") {
+    // Only a change of the targeted parameter is an attempt; other changes on the card are allowed and not counted.
+    const completion = (task as AuthoringComponentStudentTask).completion;
+    if (operation.kind !== "parameter_change" || operation.target.node_id !== completion.node || operation.target.path !== completion.parameter) return false;
+    const card = board.nodes[completion.node]?.content as unknown as ComponentCardState | undefined;
+    if (!card) throw new Error(`Card '${completion.node}' is not on the board`);
+    succeeded = componentTargetMet(card, completion.parameter, completion.value);
+    actual = succeeded ? 1 : 0;
+    target = 1;
   } else if (task.completion.kind === "expression_target") {
     const variableTask = task as AuthoringVariableStudentTask;
     if (operation.kind !== "variable_change" || !variableOperationAllowed(variableTask, operation)) return false;

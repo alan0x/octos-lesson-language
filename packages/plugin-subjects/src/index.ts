@@ -90,7 +90,7 @@ export function selectSubjectPlugins(
  * order (`OFFERED_RECIPES` with every trial recipe on, Coach f4935df). The Jev
  * probe of 2026-11-28 asked the first 26 in this order; the figure's (decision
  * 0030) follows them, measured against it on 2026-12-01; then the two components
- * built on the figure (2026-12-04). Each plugin owns its lines.
+ * built on the figure (2026-12-04), then the route B bar chart (2026-12-06). Each plugin owns its lines.
  */
 export const COMPONENT_IDS = [
   "function_plot",
@@ -124,6 +124,8 @@ export const COMPONENT_IDS = [
   // The two components built on the figure (owner, 2026-12-04): after it, so every earlier line keeps its place.
   "right_triangle_leg",
   "point_mirror_in_axis",
+  // The route B bar chart (decision 0032 amendment 3; owner, 2026-12-06): last, so every earlier line keeps its place.
+  "bar_chart",
 ] as const;
 
 const PLUGIN_COMPONENT_LINES: Readonly<Record<string, string>> = {

@@ -87,6 +87,11 @@ export interface ComponentDefinition {
   settle(args: JsonObject, previous: JsonObject | undefined): { frame: JsonObject; records: SettleRecord[] };
   /** What a control may set an adjustable parameter to now; undefined when the learner cannot change it now. */
   limits(args: JsonObject, frame: JsonObject, address: ParameterAddress): ParameterLimits | undefined;
+  /**
+   * What an unset parameter with no default stands for, by the body's own rule (bar chart `shown`: every row). A
+   * practice target compares against it (decision 0032 amendment 3). Undefined: nothing.
+   */
+  unset?(args: JsonObject, address: ParameterAddress): unknown;
   /** The picture's content, from the arguments and frame: pure, language-free (the view writes the words). */
   derive(args: JsonObject, frame: JsonObject): JsonObject;
 }

@@ -218,6 +218,19 @@ try {
   check(dragged.after.bars[0].value === 12 && JSON.stringify(dragged.after.frame) === JSON.stringify(dragged.before.frame) && JSON.stringify(dragged.after.ticks) === JSON.stringify(dragged.before.ticks),
     `reveal: a learner's drag moves the bar, not the axis: ${JSON.stringify(dragged.after.bars[0])}`);
   check(dragged.log.length === 1 && dragged.log[0].before.value === 6 && dragged.log[0].after.value === 12 && dragged.log[0].target.path === "rows.r1.value", `reveal: one logged change for the gesture: ${JSON.stringify(dragged.log)}`);
+  // A practice target names a parameter (decision 0032 amendment 3): the view brings its control into sight, opening the
+  // row section for a row's value; a control in the main row needs nothing opened.
+  const revealed = await page.evaluate(() => {
+    const id = Object.keys(window.session.projection.board.nodes)[0];
+    const details = document.querySelector("#controls details");
+    details.open = false;
+    const main = window.controls.reveal(id, "shown");
+    const closedAfterMain = !details.open;
+    const row = window.controls.reveal(id, "rows.r3.value");
+    return { closedAfterMain, main: main?.dataset.key.split("|")[1], row: row?.dataset.key.split("|")[1], open: details.open, inside: Boolean(row && details.contains(row)), none: window.controls.reveal(id, "rows.r9.value") === undefined };
+  });
+  check(revealed.closedAfterMain && revealed.main === "shown" && revealed.row === "rows.r3.value" && revealed.open && revealed.inside && revealed.none,
+    `reveal: a target's control is brought into sight: ${JSON.stringify(revealed)}`);
   await shot("reveal");
   // The same, in Chinese.
   const zh = await play("reveal", "zh-CN", async (state, index) => { if (index === 1) await shot("reveal-two-zh"); });
@@ -339,4 +352,4 @@ if (failures.length) {
   console.error(failures.map((failure) => `FAIL ${failure}`).join("\n"));
   process.exit(1);
 }
-console.log(`component browser checks passed: a bar chart component revealed by sets with its statistics of the bars drawn, one size, in English and Chinese; controls kept through every change (open section, focus); a learner's drag moving a bar and not the axis, logged once; a lesson's set played with the card's controls locked; solution sets as a ray, a whole line, a hole, a point, an interval and an empty set with its words, one height. ${saved.length} screenshots in ${shots}`);
+console.log(`component browser checks passed: a bar chart component revealed by sets with its statistics of the bars drawn, one size, in English and Chinese; controls kept through every change (open section, focus); a learner's drag moving a bar and not the axis, logged once; a target's control brought into sight; a lesson's set played with the card's controls locked; solution sets as a ray, a whole line, a hole, a point, an interval and an empty set with its words, one height. ${saved.length} screenshots in ${shots}`);
