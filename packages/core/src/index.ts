@@ -22,7 +22,7 @@ import { MAKE_TEN_KIND, MAKE_TEN_PART_FIELDS, validateMakeTenContent } from "../
 import { PLACE_VALUE_TIMES_TEN_KIND, validatePlaceValueTimesTenContent } from "../../plugin-math/src/place-value-times-ten.js";
 import { PLACE_VALUE_COMPARE_KIND, validatePlaceValueCompareContent } from "../../plugin-math/src/place-value-compare.js";
 import { DATA_CHART_KIND, validateDataChartContent } from "../../plugin-shared/src/data-chart.js";
-import { COMPONENT_KIND, SET_ACTION_OP, applyLearnerSet, callComponent, checkComponentArgs, componentDefinition, parameterAddress, planLessonSet, type ComponentCardState } from "./components.js";
+import { COMPONENT_KIND, SET_ACTION_OP, applyLearnerSet, callComponent, checkComponentArgs, checkComponentTarget, componentDefinition, componentTaskStart, parameterAddress, planLessonSet, type ComponentCardState } from "./components.js";
 import { BASE_TEN_TRADE_CARD, TAP_CARD_KIND_NAMES, TAP_CARD_KINDS, lessonTapCardKindList, tapCardKind, tapCardKindList, type TapCardKind } from "./cards.js";
 import {
   bindingCapabilitiesForNodeKind,
@@ -37,6 +37,7 @@ import type {
   AuthoringLesson,
   AuthoringAnswerStudentTask,
   AuthoringCardStudentTask,
+  AuthoringComponentStudentTask,
   AuthoringRowStudentTask,
   AuthoringScene3dStudentTask,
   AuthoringStudentTask,
@@ -790,6 +791,37 @@ function cardSliderTask(
   return { piles };
 }
 
+/**
+ * A practice target on a component card's parameter (decision 0032 amendment 3): the card is on the board as the
+ * lesson ends, the task allows only changing that parameter, and the target passes the shared check on the card
+ * where the task opens (the lesson's last values, with the earlier targets on that card applied).
+ */
+function validateComponentStudentTask(
+  task: AuthoringComponentStudentTask,
+  path: string,
+  componentCards: ReadonlyMap<string, ComponentCardState>,
+  hiddenAliases: ReadonlySet<string>,
+  targets: Map<string, Array<{ parameter: string; value: unknown }>>,
+): void {
+  requireObject(task.completion, `${path}/completion`);
+  const { node, parameter, value } = task.completion;
+  requireAlias(node, `${path}/completion/node`);
+  const card = componentCards.get(node);
+  if (!card) fail("OLL_INVALID_STUDENT_TASK", `${path}/completion/node`, `A component_target task reads a component card the lesson writes; '${node}' is not one`);
+  if (hiddenAliases.has(node)) fail("OLL_INVALID_STUDENT_TASK", `${path}/completion/node`, `'${node}' is hidden when the lesson ends`);
+  if (typeof parameter !== "string" || !parameter) fail("OLL_INVALID_STUDENT_TASK", `${path}/completion/parameter`, "A component_target names a parameter, such as rows.r2.value");
+  requireArray(task.allowed_operations, `${path}/allowed_operations`);
+  const operation = task.allowed_operations[0] as { kind?: unknown; node?: unknown; parameter?: unknown } | undefined;
+  if (task.allowed_operations.length !== 1 || operation?.kind !== "parameter_change" || operation.node !== node || operation.parameter !== parameter) {
+    fail("OLL_INVALID_STUDENT_TASK", `${path}/allowed_operations`, "A component_target task allows exactly one operation: parameter_change on its card and parameter");
+  }
+  const earlier = targets.get(node) ?? [];
+  const verdict = checkComponentTarget(componentTaskStart(card, earlier), parameter, value);
+  if (verdict !== true) fail("OLL_INVALID_STUDENT_TASK", `${path}/completion`, verdict.reason);
+  targets.set(node, [...earlier, { parameter, value }]);
+  validateTaskFeedback(task, path);
+}
+
 function validateStudentTasks(
   document: AuthoringLesson,
   variables: Map<string, number>,
@@ -799,7 +831,11 @@ function validateStudentTasks(
   numberLineGrids: Map<string, NumberLineContent> = new Map(),
   tapCards: ReadonlyMap<string, LessonTapCard> = new Map(),
   cardSliders: ReadonlyMap<string, CardSlider> = new Map(),
+  componentCards: ReadonlyMap<string, ComponentCardState> = new Map(),
+  hiddenAliases: ReadonlySet<string> = new Set(),
 ): void {
+  /** Each component card's targets so far, in task order: a later task on the card opens from them (decision 0032 amendment 3). */
+  const componentTargets = new Map<string, Array<{ parameter: string; value: unknown }>>();
   // Sliders on a card's count are the trading mat's own (amendment 4).
   const matContents = matCardContents(tapCards);
   const taskAliases = new Set<string>();
@@ -830,6 +866,10 @@ function validateStudentTasks(
     }
     const previousCardTask = lastCardTask;
     lastCardTask = undefined;
+    if (task.completion.kind === "component_target") {
+      validateComponentStudentTask(task as AuthoringComponentStudentTask, path, componentCards, hiddenAliases, componentTargets);
+      continue;
+    }
     if (task.completion.kind === "numeric_answer") {
       validateAnswerStudentTask(task as AuthoringAnswerStudentTask, path, registry);
       requireCardAnswers(task as AuthoringAnswerStudentTask, previousCardTask, path);
@@ -2906,7 +2946,7 @@ export function validateAuthoringLesson(document: AuthoringLesson, resourceConte
       }
     }
   }
-  validateStudentTasks(document, lessonVariables, availableStudentControls, scene3dCameras, registry, numberLineGrids, tapCards, cardSliders);
+  validateStudentTasks(document, lessonVariables, availableStudentControls, scene3dCameras, registry, numberLineGrids, tapCards, cardSliders, componentCards, hidden);
   validateReflections(document, registry);
 
   if (document.close?.focus) {
@@ -3255,6 +3295,12 @@ export function normalizeAuthoringLesson(document: AuthoringLesson, host: Normal
       for (const operation of cardTask.allowed_operations) {
         if (operation.kind === "card_tap") operation.node = cardTask.completion.node;
       }
+      continue;
+    }
+    if (candidate.completion.kind === "component_target") {
+      const componentTask = candidate as AuthoringComponentStudentTask;
+      componentTask.completion.node = requireRegistryId(registry, componentTask.completion.node);
+      for (const operation of componentTask.allowed_operations) operation.node = componentTask.completion.node;
       continue;
     }
     const task = candidate as AuthoringScene3dStudentTask;
@@ -3613,6 +3659,18 @@ export function setComponentParameter(state: SemanticBoardState, nodeId: string,
   const fails = (failPath: string, message: string): never => fail("OLL_INVALID_PARAMETER", failPath, message);
   const updated = structuredClone(state);
   updated.nodes[nodeId]!.content = applyLearnerSet(componentDefinition(card.component, "component", fails), card, path, value, fails) as unknown as JsonObject;
+  return updated;
+}
+
+/**
+ * A practice task on a component card opens (decision 0032 amendment 3): the card's arguments become these (the
+ * lesson's last values with the earlier targets applied), nothing counts as moved by the learner, the frame stays.
+ */
+export function openComponentTask(state: SemanticBoardState, nodeId: string, earlierTargets: ReadonlyArray<{ parameter: string; value: unknown }>): SemanticBoardState {
+  const node = state.nodes[nodeId];
+  if (!node || node.kind !== COMPONENT_KIND) fail("OLL_REFERENCE_NOT_FOUND", "nodeId", `'${nodeId}' is not a component card`);
+  const updated = structuredClone(state);
+  updated.nodes[nodeId]!.content = componentTaskStart(node.content as unknown as ComponentCardState, earlierTargets) as unknown as JsonObject;
   return updated;
 }
 

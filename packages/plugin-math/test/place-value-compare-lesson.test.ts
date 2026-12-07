@@ -129,7 +129,7 @@ test("a lesson with the card: schema, validation, normalization, execution requi
     const practice = setLessonVariables(board, task(lesson).start.values);
     assert.equal(practice.nodes[node.id]!.content.a, task(lesson).start.values.a);
   }
-  assert.equal(OLL_PLAYER_EXECUTION_VERSION, "0.26.0"); // 0.26.0: component calls (decision 0032)
+  assert.equal(OLL_PLAYER_EXECUTION_VERSION, "0.27.0"); // 0.27.0: practice targets on component parameters (decision 0032 amendment 3)
   // A lesson of fewer than 16 variables: 5, or 7 with the written decimals bound.
   assert.deepEqual([whole().lesson.variables!.length, equal().lesson.variables!.length], [5, 7]);
 });

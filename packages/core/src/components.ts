@@ -302,3 +302,84 @@ export function componentCardAt(card: ComponentCardState, args: JsonObject, comp
   const definition = componentDefinition(card.component, "component", throwing, components);
   return { ...card, args: structuredClone(args), derived: definition.derive(args, card.frame) };
 }
+
+/** Why a practice target cannot be a task (decision 0032 amendment 3): the one check the validator and Coach share. */
+export type ComponentTargetRefusal = {
+  /**
+   * `parameter`: no such adjustable parameter on this card. `type`: the value is not of the parameter's type.
+   * `range`: outside what the control can set now. `step`: a number between the control's steps. `invalid`: not a
+   * combination the lesson itself could set. `already`: the card already shows it where the task opens.
+   */
+  code: "parameter" | "type" | "range" | "step" | "invalid" | "already";
+  reason: string;
+};
+
+function onStep(limits: ParameterLimits, value: number): boolean {
+  if (limits.type !== "number" || !(limits.step > 0)) return true;
+  if (Math.abs(value - limits.min) < 1e-9 || Math.abs(value - limits.max) < 1e-9) return true;
+  const steps = (value - limits.min) / limits.step;
+  return Math.abs(steps - Math.round(steps)) < 1e-6;
+}
+
+/** A parameter's value as the card shows it: as set, else its default, else the body's rule for an unset one. */
+function effectiveValue(definition: ComponentDefinition, args: JsonObject, address: ParameterAddress): unknown {
+  const value = parameterValue(args, address);
+  if (value !== undefined) return value;
+  const field = address.row?.field ?? address.parameter;
+  return field.default !== undefined ? field.default : definition.unset?.(args, address);
+}
+
+/**
+ * Whether the card shows the target (decision 0032 amendment 3): a number within half its control's step, anything
+ * else exactly. A hidden or absent parameter never does.
+ */
+export function componentTargetMet(card: ComponentCardState, path: string, value: unknown, components: readonly ComponentDefinition[] = FIRST_PARTY_COMPONENTS): boolean {
+  const definition = componentDefinition(card.component, "component", throwing, components);
+  let address: ParameterAddress;
+  try { address = parameterAddress(definition.signature, card.args, path); } catch { return false; }
+  const current = effectiveValue(definition, card.args, address);
+  if (typeof current === "number" && typeof value === "number") {
+    const limits = definition.limits(card.args, card.frame, address);
+    const half = limits?.type === "number" ? limits.step / 2 : 0;
+    return Math.abs(current - value) <= half + 1e-9;
+  }
+  return current === value;
+}
+
+/**
+ * Where a practice task on this card opens (decision 0032 amendment 3; owner 2026-12-06, decision 3 (a)): the
+ * lesson's last values, with each earlier task's target on the same card applied in order. The frame stays.
+ */
+export function componentTaskStart(card: ComponentCardState, earlierTargets: ReadonlyArray<{ parameter: string; value: unknown }>, components: readonly ComponentDefinition[] = FIRST_PARTY_COMPONENTS): ComponentCardState {
+  const definition = componentDefinition(card.component, "component", throwing, components);
+  let args = structuredClone(card.lesson_args);
+  for (const target of earlierTargets) args = withParameter(args, parameterAddress(definition.signature, args, target.parameter), target.value);
+  return { ...card, args, derived: definition.derive(args, card.frame), moved: [] };
+}
+
+/**
+ * A practice target checked on the card where its task opens (decision 0032 amendment 3): an adjustable parameter,
+ * a value of its type within what the control can set now, on the control's steps, a valid combination, and not
+ * already shown. The validator refuses a lesson with such a task; Coach leaves the task out with a record.
+ */
+export function checkComponentTarget(card: ComponentCardState, path: unknown, value: unknown, components: readonly ComponentDefinition[] = FIRST_PARTY_COMPONENTS): true | ComponentTargetRefusal {
+  const definition = componentDefinition(card.component, "component", throwing, components);
+  let address: ParameterAddress;
+  try { address = parameterAddress(definition.signature, card.args, String(path)); }
+  catch (error) { return { code: "parameter", reason: (error as Error).message }; }
+  try { checkValue(address.row?.field ?? address.parameter, value, "value", throwing); }
+  catch (error) { return { code: "type", reason: (error as Error).message }; }
+  const limits = definition.limits(card.args, card.frame, address);
+  if (!limits) return { code: "range", reason: `The learner cannot change '${address.path}' on this card` };
+  if (!withinLimits(limits, value)) {
+    const span = limits.type === "number" || limits.type === "integer" ? `${limits.min} to ${limits.max}` : limits.type === "choice" ? limits.choices.join(", ") : "true or false";
+    return { code: "range", reason: `'${address.path}' can be set to ${span} here, not ${JSON.stringify(value)}` };
+  }
+  if (!onStep(limits, value as number)) {
+    return { code: "step", reason: `'${address.path}' moves in steps of ${(limits as { step: number }).step} from ${(limits as { min: number }).min}; ${String(value)} is between two` };
+  }
+  const verdict = definition.valid(withParameter(card.args, address, value));
+  if (verdict !== true) return { code: "invalid", reason: verdict.reason };
+  if (componentTargetMet(card, address.path, value, components)) return { code: "already", reason: `The card already shows ${JSON.stringify(value)} for '${address.path}' where the task opens` };
+  return true;
+}

@@ -1,4 +1,4 @@
-import { checkNumericAnswer, checkNumericRow, numericRowBlanks, scene3dViewForIntent, type AuthoringCardStudentTask, type AuthoringStudentTask, type CanonicalEvent, type Delivery } from "../../core/src/index.js";
+import { checkNumericAnswer, checkNumericRow, numericRowBlanks, scene3dViewForIntent, type AuthoringCardStudentTask, type AuthoringComponentStudentTask, type AuthoringStudentTask, type CanonicalEvent, type Delivery } from "../../core/src/index.js";
 import {
   SET_ACTION_OP, componentCardAt, componentDefinition, learnerCanSet, parameterAddress, parameterValue, planLessonSet, withParameter,
   type ComponentCardState,
@@ -874,7 +874,8 @@ export class BrowserLessonSession {
         this.phaseState.epoch += 1;
         // A card task's practice pile is laid again when the lesson ends again (review of #87): after a
         // replay the board holds the lesson's pile, which the narration has already answered.
-        const cardPractice = this.studentTaskDefinitions.filter((task) => task.completion.kind === "card_fact" || this.tradesOnCard(task)).map((task) => `practice:${task.as}:`);
+        // A component target's card opens again as the author's check saw it (decision 0032 amendment 3).
+        const cardPractice = this.studentTaskDefinitions.filter((task) => task.completion.kind === "card_fact" || task.completion.kind === "component_target" || this.tradesOnCard(task)).map((task) => `practice:${task.as}:`);
         this.phaseState.ready = this.phaseState.ready.filter(key => !key.startsWith("playback:") && !cardPractice.some((prefix) => key.startsWith(prefix)));
       }
       this.freezeScheduledDelay();
@@ -1856,6 +1857,10 @@ export class BrowserLessonSession {
     const activeIndex = this.studentTaskProgressLog.tasks.findIndex(task => task.status !== "succeeded");
     const active = this.studentTaskProgressLog.tasks[activeIndex];
     const definition = this.studentTaskDefinitions.find(task => task.as === active?.task_id);
+    if (definition?.completion.kind === "component_target") {
+      this.openComponentTask(definition as AuthoringComponentStudentTask);
+      return;
+    }
     let key: string;
     let values: Record<string, number>;
     if (definition?.start) {
@@ -1881,6 +1886,30 @@ export class BrowserLessonSession {
       this.reportFailure("animation", error);
     }
     this.settleJudgedCardTask();
+  }
+
+  /**
+   * A practice task on a component card opens once per lesson ending (decision 0032 amendment 3; owner 2026-12-06,
+   * decision 3 (a)): the card returns to the lesson's last values, with the earlier tasks' targets on that card
+   * applied, so the task opens on the picture the author's check saw. At once: a reset is not a demonstration.
+   */
+  private openComponentTask(task: AuthoringComponentStudentTask): void {
+    const key = this.practiceKey(task.as);
+    if (this.phaseState.ready.includes(key)) return;
+    const earlier = this.studentTaskDefinitions.slice(0, this.studentTaskDefinitions.indexOf(task))
+      .filter((candidate): candidate is AuthoringComponentStudentTask => candidate.completion.kind === "component_target" && candidate.completion.node === task.completion.node)
+      .map((candidate) => ({ parameter: candidate.completion.parameter, value: candidate.completion.value }));
+    // A gesture still open on the card is logged as it stood first (logging may itself open this task).
+    for (const pending of [...this.pendingParameterOperations.keys()]) if (pending.startsWith(`${task.completion.node}|`)) this.logParameterOperation(pending);
+    if (this.phaseState.ready.includes(key)) return;
+    try {
+      this.player.openComponentTask(task.completion.node, earlier);
+    } catch (error) {
+      this.reportFailure("animation", error);
+      return;
+    }
+    this.phaseState.ready.push(key);
+    this.persist();
   }
 
   /**
@@ -2176,9 +2205,20 @@ export class BrowserLessonSession {
       nodeId: pending.nodeId, path: pending.path, before: pending.before, after, input: pending.input,
     });
     this.nextStudentOperationSequence += 1;
+    // A practice target on this card judges the change (decision 0032 amendment 3).
+    const previousProgress = structuredClone(this.studentTaskProgressLog);
+    try {
+      this.evaluateStudentTasks(operation);
+    } catch (error) {
+      this.studentTaskProgressLog = previousProgress;
+      this.reportFailure("input", error);
+      return undefined;
+    }
     this.studentOperationLog.operations.push(operation);
     this.persistStudentOperations();
+    this.persistStudentTaskProgress();
     this.persist();
+    this.activatePractice();
     this.emit();
     return structuredClone(operation);
   }
@@ -2447,7 +2487,7 @@ export class BrowserLessonSession {
     if (this.phaseState.transition || !this.baseStudentTaskWindowOpen) return false;
     const active = this.studentTaskProgressLog.tasks.find(task => task.status !== "succeeded");
     const definition = this.studentTaskDefinitions.find(task => task.as === active?.task_id);
-    return !definition?.start || this.phaseState.ready.includes(this.practiceKey(definition.as));
+    return (!definition?.start && definition?.completion.kind !== "component_target") || this.phaseState.ready.includes(this.practiceKey(definition!.as));
   }
 
   private get baseStudentTaskWindowOpen(): boolean {

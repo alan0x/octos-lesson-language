@@ -44,7 +44,7 @@ test("plugins are selected from Jev's probabilities with T1 0.6 and T2 0.05", ()
   assert.equal(selectSubjectPlugins(undefined, installed), undefined);
 });
 
-test("the Jev component question is the 2026-11-28 probe's question plus the figure's line and its two components' lines, key for key and byte for byte", () => {
+test("the Jev component question is the 2026-11-28 probe's question plus the figure's line, its two components' lines and the bar chart's, key for key and byte for byte", () => {
   const question = componentQuestion("en-US");
   assert.equal(COMPONENT_QUESTION_NAME, "component");
   assert.deepEqual(Object.keys(question.criteria), [
@@ -53,7 +53,7 @@ test("the Jev component question is the 2026-11-28 probe's question plus the fig
     "geometric_rearrangement", "circle_area_rearrangement", "process_diagram", "number_line", "number_line_compare",
     "number_line_solution", "number_line_rounding", "number_line_steps", "solid_3d", "base_ten_trade", "place_value_chart",
     "constant_speed_motion", "fraction_model", "place_value_trade", "make_ten", "place_value_times_ten", "place_value_compare",
-    "figure", "right_triangle_leg", "point_mirror_in_axis", "none",
+    "figure", "right_triangle_leg", "point_mirror_in_axis", "bar_chart", "none",
   ]);
   assert.equal(question.type, "choice");
   assert.equal(question.instructions, "Which interactive component best helps teach this request? Choose none when no component fits.");
@@ -65,10 +65,12 @@ test("the Jev component question is the 2026-11-28 probe's question plus the fig
   // (decision 0030), measured against that question on the probe's 47 confirm cases on 2026-12-01 (Learn
   // docs/INSTRUMENT_PLAN.md section 7 step 3; evidence in the handoff folder's jev-components/figure-line-2026-12-01):
   // 5702 characters (sha256 63cfe127…9769). This one adds the lines of the two components built on the figure
-  // (right_triangle_leg, point_mirror_in_axis; owner, 2026-12-04), to be measured the same way before hosts take it.
+  // (right_triangle_leg, point_mirror_in_axis; owner, 2026-12-04): 6090 characters (sha256 bc10e666…594a). This one
+  // adds the route B bar chart's line (decision 0032 amendment 3; owner, 2026-12-06), to be measured the same way before
+  // hosts take it.
   const json = JSON.stringify(question);
-  assert.equal(json.length, 6090);
-  assert.equal(createHash("sha256").update(json).digest("hex"), "bc10e6667b547e4a146f11d95f0ef85ea3afe27da011e8190b8c2c016b16594a");
+  assert.equal(json.length, 6288);
+  assert.equal(createHash("sha256").update(json).digest("hex"), "32c0d2519a11ab628c55380c8f805d572cedeeffd51e9cf2dbeff5c6cf4698b0");
 });
 
 test("the component question is the same for every lesson language: the lines stay English", () => {
@@ -81,7 +83,7 @@ test("each component line is owned by exactly one plugin, and every owned line i
   assert.equal(new Set(owned).size, owned.length);
   assert.deepEqual([...owned].sort(), [...COMPONENT_IDS].sort());
   assert.deepEqual(Object.keys(PHYSICS_COMPONENT_LINES), ["spring_and_mass", "constant_speed_motion"]);
-  assert.deepEqual(Object.keys(SHARED_COMPONENT_LINES), ["process_diagram"]);
+  assert.deepEqual(Object.keys(SHARED_COMPONENT_LINES), ["process_diagram", "bar_chart"]);
   for (const id of COMPONENT_IDS) {
     assert.ok(COMPONENT_LINES[id]!.length <= 200, `${id} line is at most 200 characters`);
     assert.doesNotMatch(COMPONENT_LINES[id]!, /\bslider\b|\bbutton\b|\btap\b/i, `${id} line names no control`);

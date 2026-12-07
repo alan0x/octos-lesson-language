@@ -96,6 +96,7 @@ export const BAR_CHART_COMPONENT: ComponentDefinition = {
     return true;
   },
   settle,
+  unset: (args, address) => address.parameter.name === "shown" ? rowsOf(args).length : undefined,
   limits,
   derive,
 };

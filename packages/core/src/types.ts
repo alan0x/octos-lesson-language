@@ -313,8 +313,27 @@ export interface AuthoringRowStudentTask extends AuthoringStudentTaskBase {
   completion: NumericRowCompletion;
 }
 
+/**
+ * A practice target on one adjustable parameter of a component card (decision 0032 amendment 3, player 0.27.0): the
+ * learner reaches it with the card's own control. Each change of that parameter is an attempt.
+ */
+export interface AuthoringComponentStudentTask extends AuthoringStudentTaskBase {
+  /** Exactly one: the learner changes this parameter on this card. */
+  allowed_operations: Array<{ kind: "parameter_change"; node: Alias; parameter: string }>;
+  completion: {
+    kind: "component_target";
+    /** The component card (node alias; a canonical node ID after normalization). */
+    node: Alias;
+    /** The parameter's address, as a `set` names it after the card's alias: `shown`, `rows.r2.value`. */
+    parameter: string;
+    /** The value asked for; a number counts within half its control's step. */
+    value: number | boolean | string;
+  };
+}
+
 export type AuthoringStudentTask =
   | AuthoringRowStudentTask
+  | AuthoringComponentStudentTask
   | AuthoringVariableStudentTask
   | AuthoringScene3dStudentTask
   | AuthoringAnswerStudentTask
