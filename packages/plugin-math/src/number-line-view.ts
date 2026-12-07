@@ -7,7 +7,9 @@
  * The card has its own zoom (decision 0024): "−", "+" and "whole line" buttons,
  * and a strip under the line showing the part in view. The board routes the
  * wheel, pinches and drags on the zoomed line to it (`numberLineZoomControl`),
- * and keeps the window across redraws (`zoom` in the context).
+ * and keeps the window across redraws (`zoom` in the context). A line that
+ * cannot zoom (`numberLineZoomable`) has neither the buttons nor the strip, and
+ * keeps no room for them.
  */
 import {
   clampNumberLineWindow, isZoomedWindow, jumpEnds, jumpHops, numberLineValue, numberLineZoomCentre, numberLineZoomLimits, NUMBER_LINE_ZOOM,
@@ -19,6 +21,16 @@ import { evaluateMathExpression, referencedMathVariables } from "../../core/src/
 const SVG_NS = "http://www.w3.org/2000/svg";
 export const NUMBER_LINE_VIEW_WIDTH = 520;
 const SIDE = 30;
+/** Board units the line is drawn across. */
+const LINE_WIDTH = NUMBER_LINE_VIEW_WIDTH - 2 * SIDE;
+
+/**
+ * Whether a number line card can zoom at all (decision 0024): its whole range is wider than one smallest tick
+ * about 48 units wide. A card that cannot has no zoom buttons and no overview strip, and keeps no room for them.
+ */
+export function numberLineZoomable(content: Pick<NumberLineContent, "range" | "ticks">): boolean {
+  return numberLineZoomLimits(content, LINE_WIDTH).zoomable;
+}
 
 export interface NumberLineViewContext {
   /** Applies the latest emphasis of a part (`data-id`) to its element. */
@@ -152,6 +164,8 @@ export interface NumberLineCardPlan {
   /** The window drawn; the whole range when not zoomed. */
   window: NumberLineWindow;
   zoomed: boolean;
+  /** Whether the line can zoom at all; one that cannot has no overview strip. */
+  zoomable: boolean;
   x0: number; x1: number;
   mapX(value: number): number;
   inView(value: number): boolean;
@@ -165,8 +179,8 @@ export interface NumberLineCardPlan {
   jumpLanes: number[]; reservedLanes: number; jumpLane: number; laneArc: number;
   /** The values the card marks (their ticks and labels always stay). */
   marked: number[];
-  /** The middle of the overview strip under the line. */
-  stripY: number;
+  /** The middle of the overview strip under the line (none when the line cannot zoom). */
+  stripY: number | undefined;
 }
 
 /**
@@ -178,6 +192,7 @@ export function planNumberLineCard(raw: Record<string, unknown>, variables?: Num
   const content = raw as unknown as NumberLineContent;
   const x0 = SIDE, x1 = NUMBER_LINE_VIEW_WIDTH - SIDE;
   const whole: NumberLineWindow = { min: content.range.min, max: content.range.max };
+  const zoomable = numberLineZoomable(content);
   const window = clampNumberLineWindow(content, requested, x1 - x0);
   const zoomed = isZoomedWindow(content, window);
   const allTicks = planNumberLineTicks(content);
@@ -259,9 +274,10 @@ export function planNumberLineCard(raw: Record<string, unknown>, variables?: Num
   const tickLabelHeight = rowHeight * tickRows;
   const pointLabelY = labelsAbove ? lineY - 16 : lineY + 14 + tickLabelHeight + 14;
   const bottom = labelsAbove || !labelledPoints ? lineY + 14 + tickLabelHeight : pointLabelY + (nameRowCount - 1) * nameRowHeight;
-  const stripY = bottom + STRIP_GAP;
+  // A line that cannot zoom has no overview strip: it ends a little below its last row, as before 0024.
+  const stripY = zoomable ? bottom + STRIP_GAP : undefined;
   return {
-    window, zoomed, x0, x1, mapX: current.mapX, inView: current.inView, lineY, height: stripY + STRIP_BELOW,
+    window, zoomed, zoomable, x0, x1, mapX: current.mapX, inView: current.inView, lineY, height: stripY === undefined ? bottom + 8 : stripY + STRIP_BELOW,
     ticks: current.ticks, labelRow: current.labelRow, rowHeight, tickStride: current.stride,
     nameRows: current.nameRows, nameRowCount, nameRowHeight, labelsAbove, labelledPoints, pointLabelY,
     jumpLanes, reservedLanes, jumpLane: JUMP_LANE, laneArc: LANE_ARC, marked, stripY,
@@ -407,18 +423,20 @@ function drawNumberLine(content: NumberLineContent, plan: NumberLineCardPlan, co
   }
 
   // The overview strip: the whole line, and the part of it in view. Marked values outside the window
-  // are counted at its ends.
+  // are counted at its ends. A line that cannot zoom has none.
+  if (plan.stripY === undefined) return svg;
+  const stripY = plan.stripY;
   const strip = element("g", {}, "number-line-overview");
   const whole = content.range;
   const stripX = (value: number) => x0 + (value - whole.min) / (whole.max - whole.min) * (x1 - x0);
-  strip.append(element("rect", { x: x0, y: plan.stripY - 2, width: x1 - x0, height: 4, rx: 2 }, "number-line-overview-track"));
+  strip.append(element("rect", { x: x0, y: stripY - 2, width: x1 - x0, height: 4, rx: 2 }, "number-line-overview-track"));
   const left = stripX(min), right = stripX(max);
-  strip.append(element("rect", { x: left, y: plan.stripY - 4, width: Math.max(4, right - left), height: 8, rx: 3 }, "number-line-overview-window"));
+  strip.append(element("rect", { x: left, y: stripY - 4, width: Math.max(4, right - left), height: 8, rx: 3 }, "number-line-overview-window"));
   const outside = [...new Set(plan.marked.map((value) => Number(value.toPrecision(12))))];
   const before = outside.filter((value) => !inView(value) && value < min).length;
   const after = outside.filter((value) => !inView(value) && value > max).length;
-  if (before) label(strip, `◀ ${before}`, x0 - 6, plan.stripY + 4, "number-line-overview-count", "end");
-  if (after) label(strip, `${after} ▶`, x1 + 6, plan.stripY + 4, "number-line-overview-count", "start");
+  if (before) label(strip, `◀ ${before}`, x0 - 6, stripY + 4, "number-line-overview-count", "end");
+  if (after) label(strip, `${after} ▶`, x1 + 6, stripY + 4, "number-line-overview-count", "start");
   svg.append(strip);
   return svg;
 }
@@ -454,11 +472,13 @@ export function numberLineZoomControl(card: Element | null | undefined): NumberL
 /** The SVG for a number line, with its parts marked for emphasis and dragging, and its own zoom (0024). */
 export function renderNumberLine(parent: HTMLElement, raw: Record<string, unknown>, context: NumberLineViewContext): void {
   const content = raw as unknown as NumberLineContent;
-  const width = NUMBER_LINE_VIEW_WIDTH - 2 * SIDE;
+  const width = LINE_WIDTH;
   const limits = numberLineZoomLimits(content, width);
   let plan = planNumberLineCard(raw, context.variables, context.zoom?.window);
   const view = document.createElement("div");
   view.className = "number-line-view";
+  // A line that cannot zoom shows no zoom buttons (owner, 2026-12-06): three that can never work read as broken.
+  if (limits.zoomable) view.classList.add("number-line-zoomable");
   // The card's own buttons: real buttons, outside the board's pan and the learner's ink.
   const toolbar = document.createElement("div");
   toolbar.className = "number-line-zoom";
@@ -505,7 +525,8 @@ export function renderNumberLine(parent: HTMLElement, raw: Record<string, unknow
   const zoomIn = button("+", "放大数轴", () => zoomBy(NUMBER_LINE_ZOOM.buttonFactor, numberLineZoomCentre(plan.window, plan.marked)), "number-line-zoom-in");
   const whole = button("整条", "显示整条数轴", () => show(undefined, true), "number-line-zoom-whole");
   sync();
-  view.append(toolbar, svg);
+  if (limits.zoomable) view.append(toolbar);
+  view.append(svg);
   zoomControls.set(view, {
     get zoomable() { return limits.zoomable; },
     get zoomed() { return plan.zoomed; },

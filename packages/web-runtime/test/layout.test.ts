@@ -41,6 +41,18 @@ test("node measurement expands visual-heavy kinds", () => {
   assert.ok(measureSemanticNode({ kind: "table", content: { columns: [1, 2, 3, 4], rows: [[1, 2, 3, 4]] } }).width >= 400);
 });
 
+test("a number line's estimate keeps room for its zoom row and strip only when it can zoom (owner, 2026-12-06)", () => {
+  const line = (content: Record<string, unknown>) => measureSemanticNode({ kind: "number_line", content }).height;
+  // 0..7 on whole ticks cannot zoom: no strip under it, no row for buttons.
+  assert.equal(line({ range: { min: 0, max: 7 }, ticks: { step: 1 } }), 120);
+  assert.equal(line({ title: "Count on", range: { min: 0, max: 7 }, ticks: { step: 1 } }), 120 + 32);
+  // 0..70 can: its strip (14) and, untitled, a row for its buttons (44).
+  assert.equal(line({ range: { min: 0, max: 70 }, ticks: { step: 1 } }), 134 + 44);
+  assert.equal(line({ title: "Pages", range: { min: 0, max: 70 }, ticks: { step: 1 } }), 134 + 32);
+  // A card with no range yet is estimated as one that can zoom, as before.
+  assert.equal(line({}), 134 + 44);
+});
+
 test("node measurement ignores canonical identifiers that are not rendered", () => {
   const visible = { kind: "math", content: { fragments: [{ latex: "x=1" }] } };
   const canonical = { kind: "math", content: { fragments: [{ id: "lesson:a-very-long-canonical-fragment-identifier", latex: "x=1" }] } };
