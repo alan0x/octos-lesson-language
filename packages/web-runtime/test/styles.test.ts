@@ -66,3 +66,32 @@ test("the board sets its own dark text colour, since its background is always li
   // dark app theme, so note and card titles were barely readable on the board.
   assert.match(styles, /\.oll-board-runtime\s*\{[^}]*[;{ ]color:\s*#2c2520[^}]*background-color:\s*#f8f5ed/);
 });
+
+test("the plot's description opens over the card, so the card keeps its height and nothing below it moves (owner, 2026-12-06)", () => {
+  const styles = readFileSync(resolve("packages/web-runtime/styles.css"), "utf8");
+  // The declarations of the rule that starts a line with exactly this selector.
+  const rule = (selector: string) => {
+    const start = styles.indexOf(`\n${selector} {`);
+    return start < 0 ? "" : styles.slice(start, styles.indexOf("}", start));
+  };
+  assert.match(rule(".plot-details"), /position:\s*relative/);
+  const hint = rule(".plot-details .plot-control-hint");
+  // Out of the flow, above its summary, as wide as the card's content, on top, a long one scrolling.
+  assert.match(hint, /position:\s*absolute/);
+  assert.match(hint, /bottom:\s*calc\(100% \+ 2px\)/);
+  assert.match(hint, /left:\s*0;\s*right:\s*0/);
+  assert.match(hint, /z-index:\s*2/);
+  assert.match(hint, /max-height:\s*160px/);
+  assert.match(hint, /overflow-y:\s*auto/);
+  assert.match(hint, /background:\s*#fffdf7/);
+  // Opened and closed by its summary only: nothing about it on hover.
+  assert.doesNotMatch(styles, /\.plot-details[^{]*:hover/);
+});
+
+test("a number line keeps a row for its zoom buttons only when it can zoom (owner, 2026-12-06)", () => {
+  const styles = readFileSync(resolve("packages/web-runtime/styles.css"), "utf8");
+  assert.match(styles, /\.number-line-view\.number-line-zoomable:first-child\s*\{\s*padding-top:\s*44px;\s*\}/);
+  assert.match(styles, /\.board-node:has\(> \.number-line-view\.number-line-zoomable\) > \.node-title\s*\{\s*padding-right:\s*160px;\s*\}/);
+  assert.doesNotMatch(styles, /\.number-line-view:first-child\s*\{/);
+  assert.doesNotMatch(styles, /:has\(> \.number-line-view\) > \.node-title/);
+});

@@ -8,6 +8,7 @@ import { planPlaceValueTrade } from "../../plugin-math/src/place-value-trade.js"
 import { planMakeTen } from "../../plugin-math/src/make-ten.js";
 import { planPlaceValueTimesTen } from "../../plugin-math/src/place-value-times-ten.js";
 import { planPlaceValueCompare } from "../../plugin-math/src/place-value-compare.js";
+import { numberLineZoomable } from "../../plugin-math/src/number-line-view.js";
 
 export interface Rect { x: number; y: number; width: number; height: number }
 export interface BoardLayout {
@@ -187,6 +188,12 @@ export function cycleDiagramAspect(boxes: number): number {
   return boxes <= 4 ? 300 / 520 : 360 / 520;
 }
 
+/** A number line's content with a finite range, so its zoom can be planned (a card being written may have none yet). */
+function hasNumberLineRange(content: Record<string, any>): boolean {
+  const range = content.range;
+  return Boolean(range) && Number.isFinite(range.min) && Number.isFinite(range.max) && range.max > range.min;
+}
+
 export function measureSemanticNode(node: Record<string, any>, options: MeasureOptions = {}): Pick<Rect, "width" | "height"> {
   const content = node.content ?? {};
   const length = visibleContentLength(content);
@@ -199,8 +206,12 @@ export function measureSemanticNode(node: Record<string, any>, options: MeasureO
   }
   if (kind === "scene3d") return { width: 460, height: 360 + (typeof content.caption === "string" && content.caption.trim() ? 12 + 20 * content.caption.split("\n").length : 0) };
   // A wide, low strip; the board measures its real height after drawing.
-  // The line's own zoom (decision 0024) adds a strip under it, and a row for its buttons when it has no title.
-  if (kind === "number_line") return { width: 560, height: 134 + (Array.isArray(content.jumps) && content.jumps.length ? 58 : 0) + (content.title ? 32 : 44) };
+  // The line's own zoom (decision 0024) adds a strip under it, and a row for its buttons when it has no title;
+  // a line that cannot zoom has neither.
+  if (kind === "number_line") {
+    const zoomable = !hasNumberLineRange(content) || numberLineZoomable(content);
+    return { width: 560, height: (zoomable ? 134 : 120) + (Array.isArray(content.jumps) && content.jumps.length ? 58 : 0) + (content.title ? 32 : zoomable ? 44 : 0) };
+  }
   // Sized from its plan, which every value of a bound numerator shares (its wholes are written).
   if (kind === "fraction_model") {
     try {

@@ -7,7 +7,10 @@
 // - a lesson's set of a number played smoothly: the card's controls locked while it plays, the value on its way,
 //   and the card where the set ends afterwards;
 // - a solution set on a number line: a ray, a ray whose bound the learner takes to the line's end, a whole line, a
-//   line with a hole, one filled point, and an empty set with its words in the board's language; one size for all.
+//   line with a hole, one filled point, and an empty set with its words in the board's language; one size for all;
+//   short lines that cannot zoom show no zoom buttons and no overview strip; a line the lesson widens past the zoom
+//   limit grows once as its buttons appear, the card below moves down and nothing overlaps; the learner's own sets
+//   never change the frame, so the card never resizes under the learner's hand.
 // The data here is invented for the check. Screenshots are saved in dist/component-check/
 // (OLL_COMPONENT_SCREENSHOTS names another folder).
 import { chromium } from "playwright-core";
@@ -47,8 +50,16 @@ const cases = {
   point: lesson(solution("a<=x<=b", 3, 3)),
   empty: lesson(solution("a<x<b", 4, 1)),
   interval: lesson(solution("a<x<=b", -1, 3, { title: "Solutions" })),
+  // A titled solution on half ticks: a line that can zoom, its buttons beside the title.
+  halves: lesson(solution("a<x<=b", -1, 2.5, { title: "Solutions" })),
   // A bound set between the ticks (the line is cut into halves) and one off the line (the line is widened), played.
   move: lesson(solution("a<x<b", 1, 5), [set("half", "a", 2.5), set("far", "b", 12)]),
+  // The same, with a card written below it: -1..7 on whole ticks cannot zoom; the half ticks of a = 2.5 can.
+  widen: (() => {
+    const authored = lesson(solution("a<x<b", 1, 5), [set("half", "a", 2.5)]);
+    authored.steps[0].beats[0].actions.push({ do: "write", as: "below", kind: "text", role: "notes", content: { text: "The card under the line." }, place: { relation: "below", anchor: "card" } });
+    return authored;
+  })(),
 };
 const events = Object.fromEntries(Object.entries(cases).map(([name, authored]) => [name, normalizeAuthoringLesson(authored, host(name))]));
 
@@ -80,6 +91,7 @@ const saved = [];
 const failures = [];
 const check = (condition, message) => { if (!condition) failures.push(message); };
 const near = (a, b, tolerance = 0.75) => Math.abs(a - b) <= tolerance;
+const widenReport = [];
 try {
   const page = await browser.newPage({ viewport: { width: 1000, height: 900 }, deviceScaleFactor: 2 });
   const errors = [];
@@ -110,9 +122,11 @@ try {
           caption: card.querySelector(".number-line-caption")?.textContent ?? null,
           titles: [...card.querySelectorAll("*")].filter((element) => element.children.length === 0 && element.textContent.trim() === "Solutions").length,
           // The drawing's marks the zoom buttons overlap (the overview strip under the line aside): none, ever.
+          // A line that cannot zoom has no buttons and no overview strip (owner, 2026-12-06).
+          zoom: Boolean(card.querySelector(".number-line-zoom")), strip: Boolean(card.querySelector(".number-line-overview")),
           covered: (() => {
             const zoom = card.querySelector(".number-line-zoom")?.getBoundingClientRect();
-            if (!zoom) return ["no zoom buttons"];
+            if (!zoom) return [];
             const svg = card.querySelector(".number-line-view svg");
             return [...svg.querySelectorAll("line, path, circle, text, rect")].filter((mark) => !mark.closest(".number-line-overview")).filter((mark) => {
               const r = mark.getBoundingClientRect();
@@ -291,6 +305,9 @@ try {
   const empty = await line("empty");
   const emptyZh = await line("empty", "zh-CN");
   const interval = await line("interval");
+  const halves = await line("halves");
+  check(halves.line?.zoom && halves.line.strip && halves.line.covered.length === 0 && halves.line.titles === 1,
+    `halves: a titled line that can zoom has its buttons and strip, covering no part of the line, its title written once: ${JSON.stringify(halves.line)}`);
   for (const [name, state] of Object.entries({ ray, whole, hole, point, empty, interval })) check(state.kind === "number_line", `${name}: drawn as a number line`);
   check(empty.line?.caption === "No solution" && emptyZh.line?.caption === "无解", `empty: "No solution" in the board's language: ${empty.line?.caption} / ${emptyZh.line?.caption}`);
   check(ray.line?.caption?.trim() === "" && whole.line?.caption?.trim() === "", "a set that is not empty writes no words");
@@ -302,6 +319,8 @@ try {
   check(interval.line?.titles === 1, `interval: the line's title is written once: ${interval.line?.titles}`);
   for (const [name, state] of Object.entries({ ray, whole, hole, point, empty, emptyZh, interval })) {
     check(state.line?.covered.length === 0, `${name}: the zoom buttons cover no part of the line: ${state.line?.covered}`);
+    // Each of these lines is at most 9 units on whole ticks, over 48 board units a tick: it cannot zoom.
+    check(state.line && !state.line.zoom && !state.line.strip, `${name}: a line that cannot zoom has no zoom buttons and no overview strip: ${JSON.stringify(state.line)}`);
   }
   // One height whatever the set is (the interval's card has a title, a row more).
   const lineSizes = [ray, whole, hole, point, empty].map((state) => Math.round(state.card.height));
@@ -317,6 +336,8 @@ try {
     return { max, state: window.read() };
   }, { events: events.ray });
   check(atEnd.state.line?.covered.length === 0, `ray at the end: the zoom buttons cover no part of the line: ${atEnd.state.line?.covered}`);
+  check(atEnd.state.line && !atEnd.state.line.zoom && Math.round(atEnd.state.card.height) === Math.round(ray.card.height),
+    `ray at the end: the learner's set leaves the card as it was, no buttons, one height: ${atEnd.state.card?.height} vs ${ray.card.height}`);
   check(atEnd.state.args.a === atEnd.max && atEnd.state.kind === "number_line" && shape(atEnd.state) === "1,0,1,0", `ray: the learner's bound at the line's end draws with its filled end: ${JSON.stringify(atEnd.state.args)} ${shape(atEnd.state)}`);
   await shot("ray-at-end");
   await shot("ray-controls", "#controls");
@@ -343,6 +364,71 @@ try {
     `move: each bound seen on its way, the interval drawn throughout: ${JSON.stringify([...new Set(moved.map((state) => `${state.a}/${state.b}`))].slice(0, 12))}`);
   check(moved.at(-1)?.a === 2.5 && moved.at(-1)?.b === 12 && moved.at(-1)?.max >= 12, `move: ends at 2.5 and 12 on a widened line: ${JSON.stringify(moved.at(-1))}`);
   await shot("move");
+
+  // A lesson's set that widens the frame past the zoom limit: the card grows once, as its buttons and strip appear,
+  // and the card written below it moves down, never under it. In board units (the camera aside).
+  const boxes = () => page.evaluate(() => {
+    const nodes = [...document.querySelectorAll("#board .board-node")];
+    const card = nodes.find((node) => node.dataset.kind === "number_line"), below = nodes.find((node) => node.dataset.kind === "text");
+    const box = (node) => node && { top: node.offsetTop, bottom: node.offsetTop + node.offsetHeight, left: node.offsetLeft, right: node.offsetLeft + node.offsetWidth };
+    return { card: box(card), below: box(below), zoom: Boolean(card?.querySelector(".number-line-zoom")), strip: Boolean(card?.querySelector(".number-line-overview")), a: window.session.projection.board.nodes[card?.dataset.id]?.content?.args?.a, frame: JSON.stringify(window.session.projection.board.nodes[card?.dataset.id]?.content?.frame) };
+  });
+  await page.evaluate(({ events }) => window.start(events, "widen", "en-US"), { events: events.widen });
+  const widened = [];
+  for (;;) {
+    const result = await page.evaluate(() => window.step());
+    if (result.done) break;
+    await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    const state = await boxes();
+    if (state.card && state.below) widened.push(state);
+  }
+  // The board measures a card after drawing it; read once more after it settles.
+  await page.waitForTimeout(300);
+  await page.evaluate(() => window.draw());
+  widened.push(await boxes());
+  const narrow = widened.find((state) => state.a === 1), wide = widened.at(-1);
+  const overlap = (a, b) => a.top < b.bottom && b.top < a.bottom && a.left < b.right && b.left < a.right;
+  check(narrow && !narrow.zoom && !narrow.strip && wide.a === 2.5 && wide.zoom && wide.strip, `widen: no zoom on -1..7, buttons and strip once the half ticks come: ${JSON.stringify([narrow, wide])}`);
+  const heights = [...new Set(widened.map((state) => state.card.bottom - state.card.top))];
+  check(heights.length === 2 && heights[1] > heights[0], `widen: the card grows once: ${heights.join(" → ")}`);
+  check(widened.every((state) => !overlap(state.card, state.below)), `widen: the card below never lies under the line card: ${JSON.stringify(widened.map((state) => [state.card, state.below]))}`);
+  check(wide.below.top > narrow.below.top, `widen: the card below moves down: ${narrow?.below.top} → ${wide.below.top}`);
+  widenReport.push({ before: { card: narrow?.card, below: narrow?.below }, after: { card: wide.card, below: wide.below } });
+  const widenedLine = await page.evaluate(() => window.read().line);
+  check(widenedLine?.zoom && widenedLine.covered.length === 0, `widen: the buttons that appear cover no part of the line: ${JSON.stringify(widenedLine)}`);
+  // The same lesson played (not stepped): at every frame the card below lies clear of the line card.
+  await page.evaluate(({ events }) => { window.start(events, "widen-played", "en-US", {}); }, { events: events.widen });
+  const played = await page.evaluate(async () => {
+    window.session.setSpeed(2);
+    window.session.play();
+    const seen = [];
+    for (let index = 0; index < 1000 && window.session.projection.status !== "completed"; index += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      window.draw();
+      const nodes = [...document.querySelectorAll("#board .board-node")];
+      const card = nodes.find((node) => node.dataset.kind === "number_line"), below = nodes.find((node) => node.dataset.kind === "text");
+      if (card && below) seen.push({ card: [card.offsetTop, card.offsetTop + card.offsetHeight], below: [below.offsetTop, below.offsetTop + below.offsetHeight] });
+    }
+    return seen;
+  });
+  check(played.length > 5 && played.every((state) => state.below[0] >= state.card[1]), `widen, played: the card below never lies under the line card: ${JSON.stringify(played.filter((state) => state.below[0] < state.card[1]).slice(0, 3))} of ${played.length}`);
+  await shot("widen", "#board");
+  // The learner's own sets never change the frame, so the card keeps its size and its buttons at every stop of a.
+  const learner = await page.evaluate(() => {
+    const id = Object.keys(window.session.projection.board.nodes).find((key) => window.session.projection.board.nodes[key].kind === "component");
+    const card = () => window.session.projection.board.nodes[id].content;
+    const { min, step } = window.componentControlModels(window.session.projection.board).find((control) => control.nodeId === id && control.path === "a") ?? {};
+    const seen = [];
+    for (let value = min; value !== undefined && value < card().args.b - 1e-9; value = Number((value + step).toPrecision(12))) {
+      try { window.session.changeStudentParameter(id, "a", value, "mouse"); } catch { continue; }
+      window.draw();
+      const node = document.querySelector(`#board .board-node[data-kind="number_line"]`);
+      seen.push({ a: card().args.a, frame: JSON.stringify(card().frame), height: node.offsetHeight, zoom: Boolean(node.querySelector(".number-line-zoom")) });
+    }
+    return seen;
+  });
+  check(learner.length > 3 && new Set(learner.map((state) => `${state.frame}|${state.height}|${state.zoom}`)).size === 1 && learner[0].frame === wide.frame,
+    `widen: the learner's sets keep the frame, the card's size and its buttons: ${JSON.stringify([...new Set(learner.map((state) => `${state.frame}|${state.height}|${state.zoom}`))])} over ${learner.length} values`);
   check(errors.length === 0, `page errors: ${errors.join("; ")}`);
 } finally {
   await browser.close();
@@ -352,4 +438,5 @@ if (failures.length) {
   console.error(failures.map((failure) => `FAIL ${failure}`).join("\n"));
   process.exit(1);
 }
-console.log(`component browser checks passed: a bar chart component revealed by sets with its statistics of the bars drawn, one size, in English and Chinese; controls kept through every change (open section, focus); a learner's drag moving a bar and not the axis, logged once; a target's control brought into sight; a lesson's set played with the card's controls locked; solution sets as a ray, a whole line, a hole, a point, an interval and an empty set with its words, one height. ${saved.length} screenshots in ${shots}`);
+console.log(`widen: line card and card below, board units: ${JSON.stringify(widenReport)}`);
+console.log(`component browser checks passed: a bar chart component revealed by sets with its statistics of the bars drawn, one size, in English and Chinese; controls kept through every change (open section, focus); a learner's drag moving a bar and not the axis, logged once; a target's control brought into sight; a lesson's set played with the card's controls locked; solution sets as a ray, a whole line, a hole, a point, an interval and an empty set with its words, one height, no zoom controls on lines that cannot zoom; a line widened past the zoom limit grows once and the card below moves down; the learner's sets keep the frame. ${saved.length} screenshots in ${shots}`);

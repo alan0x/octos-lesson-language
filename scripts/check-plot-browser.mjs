@@ -9,7 +9,10 @@
 //   when mark points (intercepts) follow the two references; leg labels stay inside the frame;
 // - coinciding marks keep readable labels: no two overlap, and two identical labels at one spot draw once;
 // - moving points across a pole (plan 6e): A or B dragged onto x = -1 of 2/(x + 1) hides, with no secant and
-//   a readout that says why, and both come back; the lesson does not fail there.
+//   a readout that says why, and both come back; the lesson does not fail there;
+// - the description (说明) opens over the card by a click and closes by another (owner, 2026-12-06): the card keeps
+//   its size, the legend and the pointer's readout stay where they were and inside the card, the description stays
+//   inside the card and off the readout, a long one scrolls; the same in the large view.
 import { chromium } from "playwright-core";
 import { build } from "esbuild";
 import { existsSync } from "node:fs";
@@ -68,6 +71,14 @@ const cases = {
   curve: lesson({ axes: axes(-2, 4, -6, 6), curves: [{ as: "primary-curve", expression: "x^2/2 - 3" }], measurement: "secant", sample_input: "fixed_x",
     points: [{ as: "reference-a", x: 0, y: -3, label: "A" }, { as: "reference-b", x: 2, y: -1, label: "B" }],
     bindings: [{ target: "reference-a.y", expression: "0^2/2 - 3" }, { target: "reference-b.y", expression: "2^2/2 - 3" }] }),
+  // The owner's card: the program's description of A and B; and a long description of the author's own, which scrolls.
+  described: lesson({ axes: axes(-6, 6, -18, 8), curves: [{ as: "primary-curve", expression: "2*x - 6", label: "y = 2x - 6" }], measurement: "secant", sample_input: "fixed_x",
+    points: [{ as: "reference-a", x: 0, y: -6, label: "A" }, { as: "reference-b", x: 2, y: -2, label: "B" }],
+    bindings: [{ target: "reference-a.y", expression: "2*0 - 6" }, { target: "reference-b.y", expression: "2*2 - 6" }] }),
+  longHint: lesson({ axes: axes(-6, 6, -18, 8), curves: [{ as: "primary-curve", expression: "2*x - 6", label: "y = 2x - 6" }], measurement: "secant", sample_input: "fixed_x",
+    hint: Array.from({ length: 14 }, (_, i) => `第 ${i + 1} 句：作者写的一段很长的说明，看两点和割线怎样随参数变化。`).join(""),
+    points: [{ as: "reference-a", x: 0, y: -6, label: "A" }, { as: "reference-b", x: 2, y: -2, label: "B" }],
+    bindings: [{ target: "reference-a.y", expression: "2*0 - 6" }, { target: "reference-b.y", expression: "2*2 - 6" }] }),
   // A tangent line drawn before the parabola the points sample: the readout follows the parabola.
   tangent: lesson({ axes: axes(-2, 4, -6, 6), curves: [{ as: "tangent-line", expression: "2*x - 5" }, { as: "primary-curve", expression: "x^2/2 - 3" }], measurement: "secant", sample_input: "fixed_x",
     points: [{ as: "reference-a", x: 0, y: -3, label: "A" }, { as: "reference-b", x: 2, y: -1, label: "B" }],
@@ -253,6 +264,67 @@ try {
   check(aPole?.points === 1 && aPole.secant === 0 && aPole.readout.includes("函数在A的横坐标处没有定义") && !/Δx =/u.test(aPole.readout), `A on the pole hides, no secant, the readout says why: ${JSON.stringify(aPole)}`);
   check(bPole?.points === 1 && bPole.secant === 0 && bPole.readout.includes("函数在B的横坐标处没有定义"), `B on the pole hides, no secant: ${JSON.stringify(bPole)}`);
   check(backPole?.points === 2 && backPole.secant === 1 && /割线斜率 ≈ -0.66667/u.test(backPole.readout), `both come back with the secant: ${JSON.stringify(backPole)}`);
+  // The description opens over the card (owner, 2026-12-06): with it open, nothing below it moves or is cut off.
+  for (const name of ["described", "longHint"]) {
+    await page.evaluate(({ events, name }) => {
+      const old = document.querySelector("#board");
+      old.replaceWith(old.cloneNode(false));
+      const session = new window.BrowserLessonSession(events, new window.LocalPlaybackStore(), `${name}-details`);
+      while (session.projection.status !== "completed") session.advance();
+      window.mountInfiniteBoard(document.querySelector("#board")).view.render(session.projection.board);
+    }, { events: events[name], name });
+    await page.waitForTimeout(900);
+    // The pointer on the line y = 2x - 6 near its left end shows the readout under the legend.
+    const hover = async (selector = ".board-node .plot-preview") => {
+      const surface = await (await page.$(selector)).boundingBox();
+      await page.mouse.move(surface.x + surface.width * 0.12, surface.y + surface.height * 0.5);
+    };
+    const measure = (root) => page.evaluate((root) => {
+      const scope = root === "dialog" ? document.querySelector("dialog.oll-plot-dialog .plot-dialog-shell") : document.querySelector("#board .board-node.kind-plot");
+      const box = (element) => { if (!element) return null; const r = element.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, height: r.height }; };
+      const details = scope.querySelector(".plot-details"), hint = scope.querySelector(".plot-control-hint"), readout = scope.querySelector(".plot-probe-readout");
+      return {
+        open: details.open, card: box(scope), legend: box(scope.querySelector(".plot-legend")), readout: box(readout),
+        readoutShown: Boolean(readout) && !readout.hidden && readout.textContent.includes("≈"), hint: details.open ? box(hint) : null,
+        hintScrolls: hint.scrollHeight > hint.clientHeight && getComputedStyle(hint).overflowY === "auto",
+      };
+    }, root);
+    await hover();
+    const closed = await measure("card");
+    await page.click(".board-node .plot-details summary");
+    await hover();
+    const open = await measure("card");
+    const inside = (inner, outer) => inner && outer && inner.top >= outer.top - 0.5 && inner.bottom <= outer.bottom + 0.5 && inner.left >= outer.left - 0.5 && inner.right <= outer.right + 0.5;
+    const apart = (a, b) => a && b && (a.bottom <= b.top + 0.5 || b.bottom <= a.top + 0.5);
+    check(closed.readoutShown && open.readoutShown && open.readout.height > 0, `${name}: the pointer's readout is shown: ${JSON.stringify([closed.readout, open.readout])}`);
+    check(open.open && !closed.open, `${name}: a click on 说明 opens it`);
+    check(Math.abs(open.card.height - closed.card.height) < 0.5 && Math.abs(open.legend.top - closed.legend.top) < 0.5 && Math.abs(open.readout.top - closed.readout.top) < 0.5,
+      `${name}: with the description open the card keeps its size and the legend and readout stay put: ${JSON.stringify([closed, open])}`);
+    check(inside(open.readout, open.card), `${name}: with the description open the readout stays inside the card: ${JSON.stringify([open.readout, open.card])}`);
+    check(inside(open.hint, open.card) && apart(open.hint, open.readout) && apart(open.hint, open.legend), `${name}: the description lies inside the card, off the legend and the readout: ${JSON.stringify(open)}`);
+    if (name === "longHint") check(open.hintScrolls, `${name}: a long description scrolls inside the card`);
+    await page.click(".board-node .plot-details summary");
+    check(!(await measure("card")).open, `${name}: a second click closes the description`);
+    // The keyboard opens and closes it too.
+    await page.focus(".board-node .plot-details summary");
+    await page.keyboard.press("Enter");
+    const keyed = (await measure("card")).open;
+    await page.keyboard.press("Enter");
+    check(keyed && !(await measure("card")).open, `${name}: Enter on 说明 opens and closes it`);
+    // The large view draws the same description, over its own surface.
+    await page.click(".board-node [data-action=expand]");
+    await page.waitForTimeout(100);
+    const dialogSurface = "dialog.oll-plot-dialog .plot-preview";
+    await hover(dialogSurface);
+    const dialogClosed = await measure("dialog");
+    await page.click("dialog.oll-plot-dialog .plot-details summary");
+    await hover(dialogSurface);
+    const dialogOpen = await measure("dialog");
+    check(dialogClosed.readoutShown && dialogOpen.readoutShown && dialogOpen.open && inside(dialogOpen.readout, dialogOpen.card) && apart(dialogOpen.hint, dialogOpen.readout) && inside(dialogOpen.hint, dialogOpen.card) && apart(dialogOpen.hint, dialogOpen.legend)
+      && Math.abs(dialogOpen.card.height - dialogClosed.card.height) < 0.5 && Math.abs(dialogOpen.legend.top - dialogClosed.legend.top) < 0.5,
+      `${name}: in the large view the description opens over the surface, which keeps its size: ${JSON.stringify([dialogClosed, dialogOpen])}`);
+    await page.click("dialog.oll-plot-dialog > button");
+  }
   check(errors.length === 0, `page errors: ${errors.join("; ")}`);
 } finally {
   await browser.close();
@@ -262,4 +334,4 @@ if (failures.length) {
   console.error(failures.map((failure) => `FAIL ${failure}`).join("\n"));
   process.exit(1);
 }
-console.log("plot browser checks passed: pieces on their intervals with filled and open ends, one legend entry per function, domain and range bars on the axes and frame edges, a range that flips with a, hidden symmetry axis and intercepts, named slope legs, slope wording, the triangle kept beside marks, leg labels inside the frame, coinciding marks labelled apart, moving points that hide on a pole and come back");
+console.log("plot browser checks passed: pieces on their intervals with filled and open ends, one legend entry per function, domain and range bars on the axes and frame edges, a range that flips with a, hidden symmetry axis and intercepts, named slope legs, slope wording, the triangle kept beside marks, leg labels inside the frame, coinciding marks labelled apart, moving points that hide on a pole and come back, a description that opens over the card and keeps the legend and readout in place");

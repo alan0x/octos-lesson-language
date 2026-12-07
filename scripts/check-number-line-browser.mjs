@@ -12,7 +12,8 @@
 //   with their limits; the wheel over the card zooms the line and never the board, outside it the board;
 //   a two-finger pinch on the card zooms the line; a drag on the zoomed line moves it; a point dragged
 //   on a zoomed line lands on the same stop; the card never resizes; the teaching camera brings back
-//   the whole line; the buttons speak the board's language.
+//   the whole line; the buttons speak the board's language; a line that cannot zoom has no buttons, no strip and
+//   no room kept for them (owner, 2026-12-06).
 import { chromium } from "playwright-core";
 import { build } from "esbuild";
 import { existsSync } from "node:fs";
@@ -629,18 +630,22 @@ try {
     mounted.view.render(session.projection.board);
     Object.assign(window, { session, mounted });
   }, { events, id }); await settle(); };
-  // The window, read from the overview strip; the camera; the card's size; the buttons.
+  // The window, read from the overview strip (the whole line when there is none); the camera; the card's size; the
+  // buttons; how far the line's drawing starts below the card's top.
   const zoomState = () => page.evaluate(() => {
     const svg = document.querySelector(".number-line-preview");
     const strip = svg.querySelector(".number-line-overview-window");
     const card = svg.closest(".board-node").getBoundingClientRect();
     const range = window.session.projection.board.nodes[Object.keys(window.session.projection.board.nodes).find((id) => id.endsWith(":node:line"))].content.range;
     const at = (x) => range.min + (x - 30) / 460 * (range.max - range.min);
-    const x = Number(strip.getAttribute("x")), width = Number(strip.getAttribute("width"));
+    const x = strip ? Number(strip.getAttribute("x")) : 30, width = strip ? Number(strip.getAttribute("width")) : 460;
     const ticks = [...svg.querySelectorAll(".number-line-tick")].map((node) => Number(node.getAttribute("x1")));
     const buttons = Object.fromEntries([...document.querySelectorAll(".number-line-zoom button")].map((node) => [node.className.replace("number-line-zoom-", ""), { disabled: node.disabled, text: node.textContent, label: node.getAttribute("aria-label") }]));
     return {
       window: [at(x), at(x + width)], viewBox: svg.getAttribute("viewBox"), cardHeight: Math.round(card.height), camera: window.mounted.view.getCameraState(),
+      strip: Boolean(svg.querySelector(".number-line-overview")), toolbar: Boolean(document.querySelector(".number-line-zoom")),
+      // In card units (the camera scales the card on screen).
+      lineTop: (svg.getBoundingClientRect().top - card.top) * svg.closest(".board-node").offsetHeight / card.height,
       ticks: ticks.length, gap: Math.min(...ticks.slice(1).map((value, index) => value - ticks[index])),
       labels: [...svg.querySelectorAll(".number-line-tick-label")].map((node) => node.textContent), buttons,
       zoomed: svg.classList.contains("number-line-zoomed"), manual: document.querySelector("#board").classList.contains("manual-navigation"),
@@ -654,6 +659,7 @@ try {
   check(["340", "345", "347", "350"].every((value) => roundingRest.labels.includes(value)), `the marked values keep their labels at rest: ${roundingRest.labels.join(" ")}`);
   check(roundingRest.buttons.out?.text === "−" && roundingRest.buttons.in?.text === "+" && roundingRest.buttons.whole?.text === "整条", `the card draws −, + and 整条: ${JSON.stringify(roundingRest.buttons)}`);
   check(roundingRest.buttons.out.disabled && roundingRest.buttons.whole.disabled && !roundingRest.buttons.in.disabled, `at rest only + is live: ${JSON.stringify(roundingRest.buttons)}`);
+  check(roundingRest.strip && roundingRest.toolbar, `a line that can zoom has its buttons and its overview strip: ${JSON.stringify(roundingRest)}`);
   check(Object.values(roundingRest.buttons).every((button) => button.label), `every zoom button has an accessible name: ${JSON.stringify(roundingRest.buttons)}`);
   // The wheel over the line zooms the line, anchored under the pointer, and leaves the board's camera alone.
   const roundingBox = await (await page.$(".number-line-preview")).boundingBox();
@@ -730,10 +736,20 @@ try {
   check((await zoomState()).zoomed && await endShown(), "the emphasized end stays shown on the zoomed line");
   await page.evaluate(() => window.mounted.view.focusTargets([Object.keys(window.session.projection.board.nodes).find((id) => id.endsWith(":node:line"))]));
   check(!(await zoomState()).zoomed && await endShown(), "the emphasized end stays shown when the whole line comes back");
-  // A line too short to zoom (0..4, already over 48 units a tick) still keeps the wheel from the board.
+  // A line too short to zoom (0..4, already over 48 units a tick) has no zoom buttons, no overview strip and no room
+  // kept for them (owner, 2026-12-06), and still keeps the wheel from the board.
   await mountZoom(normalizeAuthoringLesson(lesson({ range: { min: 0, max: 4 }, ticks: { step: 1 } }), host("short")), "short");
   const short = await zoomState();
-  check(short.buttons.in.disabled && short.buttons.out.disabled && short.buttons.whole.disabled, `a line that cannot zoom shows its buttons disabled: ${JSON.stringify(short.buttons)}`);
+  check(!short.toolbar && Object.keys(short.buttons).length === 0 && !short.strip, `a line that cannot zoom has no zoom buttons and no overview strip: ${JSON.stringify(short)}`);
+  // The line's drawing starts at the card's padding (16), not below a row for buttons (44 more); its SVG ends 8
+  // under the tick labels (no strip): 0..4 with labels, line at 18, one label row of 18.
+  check(short.lineTop < 20 && short.viewBox === "0 0 520 58", `a line that cannot zoom keeps no room for the buttons or the strip: line ${short.lineTop} below the card's top, ${short.viewBox}`);
+  const shortTitled = normalizeAuthoringLesson(lesson({ title: "短的数轴", range: { min: 0, max: 4 }, ticks: { step: 1 } }), host("short-titled"));
+  await mountZoom(shortTitled, "short-titled");
+  const titledShort = await zoomState();
+  const titlePadding = await page.evaluate(() => getComputedStyle(document.querySelector(".board-node > .node-title")).paddingRight);
+  check(!titledShort.toolbar && !titledShort.strip && titlePadding === "0px", `a titled line that cannot zoom keeps no room for buttons beside its title: ${titlePadding}`);
+  await mountZoom(normalizeAuthoringLesson(lesson({ range: { min: 0, max: 4 }, ticks: { step: 1 } }), host("short")), "short");
   const shortBox = await (await page.$(".number-line-preview")).boundingBox();
   await page.mouse.move(shortBox.x + shortBox.width / 2, shortBox.y + shortBox.height / 2);
   await page.mouse.wheel(0, -100);
@@ -801,4 +817,4 @@ if (failures.length) {
   console.error(failures.map((failure) => `FAIL ${failure}`).join("\n"));
   process.exit(1);
 }
-console.log("number line browser checks passed: drag through the session, dense labels, decimal labels, bound jump end, point values labelled on a thinned line, point names apart, several jumps (landing numbers, lanes for reversing moves, no crossing arcs, steady height), hidden answers kept back, steady geometry while dragging, tall cards measured, steady height as a lone jump end moves, emphasis (not pointing) reveals a hidden point, solution sets readable, the card's own zoom (thinned ticks at rest, buttons and limits, wheel and pinch on the line not the board, drag to move, same stops, steady size, whole line on the teaching camera)");
+console.log("number line browser checks passed: drag through the session, dense labels, decimal labels, bound jump end, point values labelled on a thinned line, point names apart, several jumps (landing numbers, lanes for reversing moves, no crossing arcs, steady height), hidden answers kept back, steady geometry while dragging, tall cards measured, steady height as a lone jump end moves, emphasis (not pointing) reveals a hidden point, solution sets readable, the card's own zoom (thinned ticks at rest, buttons and limits, wheel and pinch on the line not the board, drag to move, same stops, steady size, whole line on the teaching camera, no buttons or strip on a line that cannot zoom)");

@@ -1083,8 +1083,12 @@ function drawPlot(
 
   if (measurementText) { const output=appendText(parent,"","plot-measurement");const message=measurementText;bindUi(parent,output,"text",()=>{output.textContent=message();}); }
   if (controlHint) {
+    // The description opens over the card (styles.css), so the card keeps its height and the legend and
+    // readout below it stay in place (owner, 2026-12-06). Its summary is a control: board and ink input pass it by.
     const details = document.createElement("details");
     details.className = "plot-details";
+    details.dataset.ollBoardInput = "ignore";
+    details.dataset.ollInkInput = "ignore";
     const summary = document.createElement("summary");
     bindUi(parent,summary,"text",()=>{summary.textContent=ui(parent,"说明");});
     details.append(summary);

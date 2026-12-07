@@ -1,13 +1,14 @@
 // The number line's own zoom and tick thinning (decision 0024): thinning at rest and zoomed, marked
-// values keep their ticks and labels, zoom limits, window clamping, a card that never resizes, and a
-// dragged point that lands on the same stops whatever the zoom.
+// values keep their ticks and labels, zoom limits, window clamping, a card that never resizes, a
+// dragged point that lands on the same stops whatever the zoom, and no zoom controls on a line that
+// cannot zoom.
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
   clampNumberLineWindow, numberLineDragValue, numberLineZoomCentre, numberLineZoomLimits, NUMBER_LINE_ZOOM, panNumberLineWindow,
   planNumberLineTicks, planTickStride, thinNumberLineTicks, zoomNumberLineWindow, type NumberLineContent, type NumberLineWindow,
 } from "../src/number-line.js";
-import { NUMBER_LINE_VIEW_WIDTH, planNumberLineCard } from "../src/number-line-view.js";
+import { NUMBER_LINE_VIEW_WIDTH, numberLineZoomable, numberLineZoomControl, planNumberLineCard, renderNumberLine } from "../src/number-line-view.js";
 
 /** The line's drawn length in board units: the card's 520-unit drawing less its two 30-unit sides. */
 const WIDTH = NUMBER_LINE_VIEW_WIDTH - 60;
@@ -200,4 +201,97 @@ test("a line with an answer kept back until emphasized draws every tick, so noth
   }
   // A hidden value off the grid (47.5 on a line by ones) changes nothing: the line thins as usual.
   assert.equal(hiddenAt(47.5).tickStride, 5);
+});
+
+/** Just enough of a DOM to draw a number line card and look for its parts by class. */
+class FakeElement {
+  readonly children: FakeElement[] = [];
+  readonly attributes = new Map<string, string>();
+  readonly dataset: Record<string, string> = {};
+  readonly style: Record<string, string> = {};
+  readonly classNames = new Set<string>();
+  parent: FakeElement | undefined;
+  textContent = "";
+  title = "";
+  type = "";
+  disabled = false;
+  constructor(readonly tagName: string) {}
+  get className(): string { return [...this.classNames].join(" "); }
+  set className(value: string) { this.classNames.clear(); for (const name of value.split(/\s+/u).filter(Boolean)) this.classNames.add(name); }
+  readonly classList = {
+    add: (...names: string[]) => { for (const name of names) this.classNames.add(name); },
+    contains: (name: string) => this.classNames.has(name),
+    toggle: (name: string, on?: boolean) => { if (on ?? !this.classNames.has(name)) this.classNames.add(name); else this.classNames.delete(name); },
+  };
+  setAttribute(name: string, value: string): void { this.attributes.set(name, value); }
+  getAttribute(name: string): string | null { return this.attributes.get(name) ?? null; }
+  addEventListener(): void {}
+  append(...nodes: FakeElement[]): void { for (const node of nodes) { node.parent = this; this.children.push(node); } }
+  replaceWith(node: FakeElement): void { const siblings = this.parent!.children; siblings[siblings.indexOf(this)] = node; node.parent = this.parent; }
+  contains(node: unknown): boolean { return node === this || this.children.some((child) => child.contains(node)); }
+  focus(): void {}
+  getBoundingClientRect() { return { left: 0, top: 0, width: 0, height: 0, right: 0, bottom: 0 }; }
+  /** Elements with a class (`.name`), depth first. */
+  querySelectorAll(selector: string): FakeElement[] {
+    const name = selector.replace(/^\./u, "");
+    return this.children.flatMap((child) => [...(child.classNames.has(name) ? [child] : []), ...child.querySelectorAll(selector)]);
+  }
+  querySelector(selector: string): FakeElement | null { return this.querySelectorAll(selector)[0] ?? null; }
+  descendants(): FakeElement[] { return this.children.flatMap((child) => [child, ...child.descendants()]); }
+}
+
+const drawCard = (content: Record<string, unknown>) => {
+  const fakeDocument = { createElement: (tag: string) => new FakeElement(tag), createElementNS: (_ns: string, tag: string) => new FakeElement(tag), activeElement: null };
+  Object.defineProperty(globalThis, "document", { configurable: true, value: fakeDocument });
+  Object.defineProperty(globalThis, "HTMLButtonElement", { configurable: true, value: FakeElement });
+  try {
+    const card = new FakeElement("article");
+    renderNumberLine(card as unknown as HTMLElement, content, { applyEmphasis() {} });
+    return card;
+  } finally {
+    delete (globalThis as { document?: unknown }).document;
+    delete (globalThis as { HTMLButtonElement?: unknown }).HTMLButtonElement;
+  }
+};
+
+test("a line that cannot zoom has no zoom buttons, no overview strip and no room kept for them; one that can is unchanged", () => {
+  // 0..7 on whole ticks: 460 / 7 ≈ 66 board units a tick, already past the 48 the zoom stops at (owner, 2026-12-06).
+  const short = { range: { min: 0, max: 7 }, ticks: { step: 1 }, points: [{ as: "p", value: 3, label: "3" }] };
+  assert.equal(numberLineZoomable(short), false);
+  const card = drawCard(short);
+  const view = card.querySelector(".number-line-view")!;
+  assert.equal(card.querySelectorAll(".number-line-zoom").length, 0, "no zoom toolbar");
+  assert.equal(card.descendants().filter((node) => node.tagName === "button").length, 0, "no buttons");
+  assert.equal(card.querySelectorAll(".number-line-overview").length, 0, "no overview strip");
+  assert.equal(view.classList.contains("number-line-zoomable"), false, "no row kept for buttons (styles.css)");
+  const plan = planNumberLineCard(short);
+  assert.equal(plan.zoomable, false);
+  assert.equal(plan.stripY, undefined);
+  // The drawing ends 8 units under its last row, as before the zoom (decision 0024) added the strip.
+  assert.equal(plan.height, plan.lineY + 14 + plan.rowHeight + 8);
+  assert.equal(view.querySelector(".number-line-preview")!.getAttribute("viewBox"), `0 0 ${NUMBER_LINE_VIEW_WIDTH} ${plan.height}`);
+  // The board still finds the card's zoom, so the wheel over it never zooms the board, and is told it cannot zoom.
+  assert.equal(numberLineZoomControl(card as unknown as Element)?.zoomable, false);
+
+  // 0..70 (BT-19) can zoom: its three buttons, its strip and the row for its buttons are all there.
+  assert.equal(numberLineZoomable(bt19), true);
+  const long = drawCard(bt19);
+  const toolbar = long.querySelector(".number-line-zoom")!;
+  assert.deepEqual(toolbar.children.map((button) => button.className), ["number-line-zoom-out", "number-line-zoom-in", "number-line-zoom-whole"]);
+  assert.equal(long.querySelectorAll(".number-line-overview").length, 1);
+  assert.equal(long.querySelector(".number-line-view")!.classList.contains("number-line-zoomable"), true);
+  const longPlan = planNumberLineCard(bt19);
+  assert.equal(longPlan.zoomable, true);
+  assert.equal(longPlan.height, longPlan.stripY! + 10);
+  assert.equal(numberLineZoomControl(long as unknown as Element)?.zoomable, true);
+});
+
+test("every number line recipe and the solution component decide zoom the same way: by the line's range and ticks", () => {
+  // The recipes and the solution card all draw a number_line through the one view; only range and ticks count.
+  assert.equal(numberLineZoomable({ range: { min: -1, max: 7 }, ticks: { step: 1, subdivisions: 1 } }), false);
+  // Half ticks on the same line: 16 ticks of about 29 units, so it zooms.
+  assert.equal(numberLineZoomable({ range: { min: -1, max: 7 }, ticks: { step: 1, subdivisions: 2 } }), true);
+  // Exactly at the limit (460 / 48 ≈ 9.58 units): 9 whole units cannot zoom, 10 can.
+  assert.equal(numberLineZoomable({ range: { min: 0, max: 9 }, ticks: { step: 1 } }), false);
+  assert.equal(numberLineZoomable({ range: { min: 0, max: 10 }, ticks: { step: 1 } }), true);
 });
