@@ -581,8 +581,26 @@ test("scatter plot: the written line of best fit is within half the y axis's fin
   }
   // Years: the slope to thousandths; the 2-decimal rounding read 15.9 at 2020 (the lesson-written plot legend still does).
   const years = call("shared/scatter_plot@1", { x_label: "Year", y_label: "t", pairs: pairSets.years!, show_best_fit: true });
-  assert.equal((years.derived.best_fit as { equation: string }).equation, "y = 0.086x − 165.9");
+  assert.equal((years.derived.best_fit as { equation: string }).equation, "y = 0.086x − 165.93");
   assert.equal(lineEquation(0.086, -165.93), "y = 0.09x − 165.93");
+});
+
+test("scatter plot: the written equation is never coarser than two decimals; finer only where the tolerance rule needs it", () => {
+  const written = (pairs: number[][]) => {
+    const card = call("shared/scatter_plot@1", { x_label: "x", y_label: "y", pairs: pairs.map(([x, y]) => ({ x: x!, y: y! })), show_best_fit: true });
+    const fit = card.derived.best_fit as { equation: string };
+    assert.equal(componentCardFacts(card).find((fact) => fact.name === "best_fit")!.text, fit.equation, "the fact and the legend are the same text");
+    return fit.equation;
+  };
+  // −10..10 (labels every 5): the exact line, as a person computes it, not rounded to the labels (was y = −1.8x + 2).
+  assert.equal(written([[-4, 9], [-2, 5], [0, 2], [2, -1], [4, -6]]), "y = −1.8x + 1.8");
+  // 0..7: as before.
+  assert.equal(written([[1, 2], [2, 3], [3, 5], [4, 4], [5, 6]]), "y = 0.9x + 1.3");
+  // Small numbers keep the digits the rule needs; years keep the slope's thousandths and now the intercept's hundredths.
+  assert.equal(written([[0.1, 0.012], [0.2, 0.019], [0.3, 0.033], [0.4, 0.041]]), "y = 0.1x + 0.001");
+  assert.equal(written(pairSets.years!.map(({ x, y }) => [x, y])), "y = 0.086x − 165.93");
+  assert.equal(written([[1990, 50], [2000, 52], [2010, 53], [2020, 55]]), "y = 0.16x − 268.3");
+  assert.equal(written([[1000, 250000], [2000, 410000], [3000, 590000], [4000, 800000]]), "y = 183x + 55000");
 });
 
 

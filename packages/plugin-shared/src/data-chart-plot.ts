@@ -261,9 +261,11 @@ export function plotLabelStep(y: { min: number; max: number }): number {
  * enough digits that its rounding error times the frame's largest x reach stays under half the y axis's finest label
  * step (half of that, for the intercept's share), then the intercept through the mean point with the rounded slope,
  * rounded to the y precision that keeps its own error under a quarter of the label step. Evaluated at any x on the
- * frame, the written line is within half a label step of the exact fit. The legend, the line drawn and the computed
- * fact all use it.
+ * frame, the written line is within half a label step of the exact fit. Neither is ever written with fewer than two
+ * decimals (trailing zeros trimmed): rounding to the labels made −1.8x + 1.8 read −1.8x + 2, coarser than a person's
+ * own fit (review after #160). The legend, the line drawn and the computed fact all use it.
  */
+export const WRITTEN_FIT_DECIMALS = 2;
 export function writtenFitLine(points: ReadonlyArray<{ x: number; y: number }>, axes: { x: { min: number; max: number }; y: { min: number; max: number } }): { slope: number; height: number; equation: string } | "few_points" | "same_x" {
   const fit = fitLine(points);
   if (typeof fit !== "object") return fit;
@@ -271,8 +273,9 @@ export function writtenFitLine(points: ReadonlyArray<{ x: number; y: number }>, 
   const mx = points.reduce((total, point) => total + point.x, 0) / n, my = points.reduce((total, point) => total + point.y, 0) / n;
   const tolerance = plotLabelStep(axes.y) / 2;
   const reach = Math.max(Math.abs(axes.x.min), Math.abs(axes.x.max), axes.x.max - axes.x.min, 1e-12);
-  const slopeDigits = Math.min(12, Math.max(0, Math.ceil(Math.log10(reach / tolerance) - 1e-9)));
-  const heightDigits = Math.min(12, Math.max(0, Math.ceil(-Math.log10(tolerance / 2) - 1e-9)));
+  // Never coarser than two decimals (the numbers a person computes, and the old legend's); finer where the rule needs it.
+  const slopeDigits = Math.min(12, Math.max(WRITTEN_FIT_DECIMALS, Math.ceil(Math.log10(reach / tolerance) - 1e-9)));
+  const heightDigits = Math.min(12, Math.max(WRITTEN_FIT_DECIMALS, Math.ceil(-Math.log10(tolerance / 2) - 1e-9)));
   const round = (value: number, digits: number) => { const rounded = Number(value.toFixed(digits)); return Object.is(rounded, -0) ? 0 : rounded; };
   const slope = round(fit.slope, slopeDigits);
   const height = round(my - slope * mx, heightDigits);
