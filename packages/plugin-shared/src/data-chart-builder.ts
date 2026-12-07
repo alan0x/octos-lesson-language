@@ -118,10 +118,10 @@ export function planLineAxis(low: number, high: number): DataChartAxis {
  * it is measured in (quarters for 2 1/4), tenths to thousandths for decimals, or a round whole step that every value is
  * a multiple of. With room for a dot at each end. Data the line cannot hold on 100 ticks is refused, with the fact.
  */
-export function planDotAxis(values: readonly number[], low: number, high: number): DataChartAxis {
+export function planDotAxis(values: readonly number[], low: number, high: number, ticks: number = DATA_CHART_LIMITS.ticks): DataChartAxis {
   const whole = (value: number) => Math.abs(value - Math.round(value)) < 1e-9;
   const span = Math.max(high - low, 0);
-  const fits = (edge: number) => span / edge + 2 <= DATA_CHART_LIMITS.ticks;
+  const fits = (edge: number) => span / edge + 2 <= ticks;
   let step: number | undefined, parts = 1, decimal = false;
   for (let candidate = 1; candidate <= DATA_CHART_LIMITS.parts && step === undefined; candidate += 1) {
     if (values.every((value) => whole(value * candidate))) { step = 1; parts = candidate; }
@@ -136,7 +136,7 @@ export function planDotAxis(values: readonly number[], low: number, high: number
     step = steps.find((each) => values.every((value) => whole(value / each)) && fits(each)) ?? 1;
   }
   const edge = step / parts;
-  if (!fits(edge)) throw new Error(`a dot plot shows its values on at most ${DATA_CHART_LIMITS.ticks} ticks: these values need ${Math.ceil(span / edge) + 1}`);
+  if (!fits(edge)) throw new Error(`a dot plot shows its values on at most ${ticks} ticks: these values need ${Math.ceil(span / edge) + 1}`);
   // Room for the dot at each end: one of the smallest ticks, but never below 0 for data that is not negative.
   let min = Math.floor(low / edge + 1e-9) * edge, max = Math.ceil(high / edge - 1e-9) * edge;
   if (low - min < edge * 0.5 && (low < 0 || min - edge >= -1e-9)) min -= edge;

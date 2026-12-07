@@ -7,8 +7,9 @@ import {
   type ComponentCardState, type ComponentDefinition, type JsonObject,
 } from "../../core/src/index.js";
 import {
-  DATA_CHART_LIMITS, LINE_GRAPH_COMPONENT, PICTURE_GRAPH_COMPONENT, pictureColumns, pictureIconValue, planDataChart, validateDataChartContent,
-  type LineGraphPlan, type PictureGraphPlan,
+  DATA_CHART_LIMITS, DOT_PLOT_COMPONENT, LINE_GRAPH_COMPONENT, PICTURE_GRAPH_COMPONENT, SCATTER_PLOT_COMPONENT, dotPlotValueText, fitLine, lineEquation,
+  pictureColumns, pictureIconValue, planDataChart, scatterOwnLine,
+  validateDataChartContent, type DotPlotPlan, type LineGraphPlan, type PictureGraphPlan,
 } from "../src/index.js";
 
 const failing = (path: string, message: string): never => { throw new Error(`${path}: ${message}`); };
@@ -226,4 +227,234 @@ test("picture graph: a key other than 1, 2, 5, 10, a count not whole or below 0,
 test("picture graph: its fact is how many columns are drawn", () => {
   const card = call("shared/picture_graph@1", { value_label: "v", rows: rowsFrom([4, 6, 2]), shown: 1 });
   assert.deepEqual(componentCardFacts(card).map((fact) => [fact.name, fact.value]), [["drawn", 1]]);
+});
+
+test("picture graph: with the body's key a lesson's count past the one bound waits at the top; the room stops at the bound", () => {
+  const card = call("shared/picture_graph@1", { value_label: "v", rows: rowsFrom([4, 6]) });
+  assert.equal((card.frame.axis as { step: number }).step, 1);
+  const set = planLessonSet(PICTURE_GRAPH_COMPONENT, card, "rows.r1.value", 5000, failing).card;
+  assert.deepEqual(set.frame.axis, { min: 0, max: DATA_CHART_LIMITS.componentIcons, step: 1 }, "the key stays; the room stops at the bound");
+  const plan = planDataChart(chartOf(set)) as PictureGraphPlan;
+  assert.equal(plan.columns[0]!.icons.length, DATA_CHART_LIMITS.componentIcons);
+  assert.equal(plan.columns[0]!.overflow?.side, "above", "the count past the room has its mark");
+});
+
+// --- Dot plot ---
+
+const valueSets: Record<string, number[]> = {
+  quarters: [2.25, 2.5, 2.5, 3, 1.75, 2.25],
+  whole: [1, 2, 2, 3, 3, 3, 4],
+  scores: [...Array.from({ length: 28 }, (_, index) => (index * 37) % 101), 0, 100],
+  fives: [55, 60, 60, 75, 90, 100],
+  negative: [-3, -1, -1, 0, 2],
+  hundredths: [0.12, 0.15, 0.15, 0.2],
+  single: [5],
+  stack30: Array.from({ length: 30 }, () => 7),
+};
+const valueRows = (values: number[]) => values.map((value) => ({ value }));
+
+/** Dots of different values never share a column, equal values do, and every dot is inside the room kept. */
+function checkDots(plan: DotPlotPlan, at: string) {
+  for (const dot of plan.dots) {
+    assert.ok(dot.cy - dot.r >= plan.top - 1e-6 && dot.cy + dot.r <= plan.line.y + 1e-6, `${at}: a dot inside the room`);
+    for (const other of plan.dots) {
+      if (other.value === dot.value) assert.equal(other.cx, dot.cx, `${at}: equal values stack`);
+      else assert.ok(Math.abs(other.cx - dot.cx) >= plan.diameter - 0.5, `${at}: ${dot.value} and ${other.value} in columns of their own`);
+    }
+  }
+}
+
+test("dot plot: every value set, shown count, mark and label style keeps the card's size and the dots apart", () => {
+  let cases = 0, reached = 0;
+  for (const [name, values] of Object.entries(valueSets)) {
+    for (const labelStyle of [undefined, "fraction", "decimal"]) {
+      for (const shown of [undefined, 0, values.length]) {
+        for (const flags of [0, 1, 2, 3, 4, 5, 6, 7]) {
+          const args = {
+            value_label: "Length", values: valueRows(values), ...(labelStyle ? { label_style: labelStyle } : {}), ...(shown === undefined ? {} : { shown }),
+            show_mean: Boolean(flags & 1), show_median: Boolean(flags & 2), show_table: Boolean(flags & 4),
+          };
+          const at = `${name}/${labelStyle}/${shown}/${flags}`;
+          const card = call("shared/dot_plot@1", args as JsonObject);
+          const plan = planDataChart(chartOf(card)) as DotPlotPlan;
+          assert.equal(plan.dots.length, shown ?? values.length);
+          checkDots(plan, at);
+          if (flags & 1 && plan.dots.length) assert.ok(plan.mean, `${at}: the mean is marked`);
+          if (flags & 2 && plan.dots.length) assert.ok(plan.median, `${at}: the median is marked`);
+          if (flags & 4) {
+            const grid = card.derived.table as { kind: string; values: string[] };
+            assert.equal(grid.kind, "grid");
+            assert.deepEqual(grid.values.map((value) => value !== ""), values.map((_, index) => index < (shown ?? values.length)), `${at}: values not drawn yet are blank`);
+          }
+          reached += learnerReach(DOT_PLOT_COMPONENT, card, (moved, where) => {
+            const next = planDataChart(chartOf(moved)) as DotPlotPlan;
+            assert.equal(next.height, plan.height, `${at} ${where}: the card keeps its size (room for both marks)`);
+            assert.equal(next.diameter, plan.diameter, `${at} ${where}: the dots keep their size`);
+            checkDots(next, `${at} ${where}`);
+          });
+          cases += 1;
+        }
+      }
+    }
+  }
+  assert.equal(cases, 8 * 3 * 3 * 8);
+  assert.ok(reached > 10000);
+});
+
+test("dot plot: the body picks the line from the values; 0 to 100 scores fit; a wide range is refused with its fact", () => {
+  const line = (values: number[], extra: JsonObject = {}) => call("shared/dot_plot@1", { value_label: "v", values: valueRows(values), ...extra }).frame.axis;
+  assert.deepEqual(line(valueSets.quarters!), { min: 1.5, max: 3.25, step: 1, parts: 4 });
+  assert.deepEqual(line(valueSets.quarters!, { label_style: "decimal" }), { min: 1.5, max: 3.25, step: 1, parts: 4, label_style: "decimal" });
+  assert.deepEqual(line(valueSets.scores!), { min: 0, max: 101, step: 1 });
+  // The builder's rule: the smallest round step every value is on that fits the line (1 here: 47 ticks).
+  assert.deepEqual(line(valueSets.fives!), { min: 54, max: 101, step: 1 });
+  const scores = planDataChart(chartOf(call("shared/dot_plot@1", { value_label: "Score", values: valueRows(valueSets.scores!) }))) as DotPlotPlan;
+  assert.equal(scores.ticks.length, 102);
+  assert.ok(scores.labels.length <= 11, "a wide line writes some of its numbers");
+  assert.ok(scores.diameter >= 3);
+  assert.throws(() => call("shared/dot_plot@1", { value_label: "v", values: valueRows([0, 1, 200]) }), /at most 150 ticks: these values need 201/);
+  assert.throws(() => call("shared/dot_plot@1", { value_label: "v", values: valueRows([0.001, 0.2, 0.5]) }), /at most 150 ticks/);
+  assert.throws(() => call("shared/dot_plot@1", { value_label: "v", values: [] }), /1 to 30 rows/);
+  assert.throws(() => call("shared/dot_plot@1", { value_label: "v", values: valueRows([1, 2]), shown: 3 }), /shown is at most the number of values \(2\)/);
+  assert.throws(() => call("shared/dot_plot@1", { value_label: "v", values: valueRows([1, 2]), label_style: "percent" }), /fraction, decimal/);
+});
+
+test("dot plot: a lesson's value between ticks or past the line re-plans the line; its stack grows the room; a learner's never", () => {
+  const whole = call("shared/dot_plot@1", { value_label: "v", values: valueRows(valueSets.whole!) });
+  assert.deepEqual(parameterLimits(DOT_PLOT_COMPONENT, whole, "values.r1.value"), { type: "number", min: 0, max: 5, step: 1 });
+  const half = planLessonSet(DOT_PLOT_COMPONENT, whole, "values.r1.value", 2.5, failing).card;
+  // The line is planned again around the old one and the values: its end keeps room for a dot (half a unit now).
+  assert.deepEqual(half.frame.axis, { min: 0, max: 5.5, step: 1, parts: 2 }, "2.5 gets its own tick");
+  assert.deepEqual(half.settled?.map((record) => record.field), ["axis"]);
+  // The learner's control steps from tick to tick (step 1 here) and stops at the line's ends.
+  assert.throws(() => applyLearnerSet(DOT_PLOT_COMPONENT, whole, "values.r1.value", 6, failing), /cannot be set to 6/);
+  // Past the line, near the bound: 0..101 holds 140 (143 ticks); 160 needs 163 and is refused, never thrown by settle.
+  const scores = call("shared/dot_plot@1", { value_label: "v", values: valueRows(valueSets.scores!) });
+  const far = planLessonSet(DOT_PLOT_COMPONENT, scores, "values.r2.value", 140, failing).card;
+  assert.equal((far.frame.axis as { max: number }).max, 141);
+  assert.throws(() => planLessonSet(DOT_PLOT_COMPONENT, far, "values.r3.value", 160, failing), /at most 150 ticks/);
+  // A lesson piling values on one tick grows the room once (recorded); the learner's pile is pressed together.
+  let piled = whole;
+  for (const row of ["r1", "r2", "r3", "r4"]) piled = planLessonSet(DOT_PLOT_COMPONENT, piled, `values.${row}.value`, 4, failing).card;
+  assert.equal(piled.frame.stack, 5);
+  let pushed = call("shared/dot_plot@1", { value_label: "v", values: valueRows(valueSets.scores!) });
+  const before = planDataChart(chartOf(pushed)) as DotPlotPlan;
+  for (let index = 1; index <= 30; index += 1) pushed = applyLearnerSet(DOT_PLOT_COMPONENT, pushed, `values.r${index}.value`, 50, failing);
+  const after = planDataChart(chartOf(pushed)) as DotPlotPlan;
+  assert.deepEqual(pushed.frame, call("shared/dot_plot@1", { value_label: "v", values: valueRows(valueSets.scores!) }).frame);
+  assert.equal(after.height, before.height);
+  assert.equal(new Set(after.dots.map((dot) => dot.cy.toFixed(3))).size, 30, "thirty dots on one tick: thirty places, pressed together");
+  checkDots(after, "a learner's stack of 30");
+});
+
+test("dot plot: its facts are what the chart writes; the table writes the values the line's way", () => {
+  const card = call("shared/dot_plot@1", { value_label: "Length", unit: "in", values: valueRows(valueSets.quarters!), shown: 4, show_mean: true, show_median: true, show_table: true });
+  const plan = planDataChart(chartOf(card)) as DotPlotPlan;
+  const facts = Object.fromEntries(componentCardFacts(card).map((fact) => [fact.name, fact]));
+  assert.deepEqual(Object.keys(facts), ["drawn", "mean", "median", "mean_all", "median_all"]);
+  assert.equal(facts.mean!.text, plan.mean!.text);
+  assert.equal(facts.median!.text, plan.median!.text);
+  const all = planDataChart(chartOf(applyLearnerSet(DOT_PLOT_COMPONENT, card, "shown", 6, failing))) as DotPlotPlan;
+  assert.equal(facts.mean_all!.text, all.mean!.text);
+  assert.equal(facts.median_all!.text, all.median!.text);
+  assert.deepEqual(card.derived.table, { kind: "grid", heading: "Length (in)", values: ["2 1/4", "2 1/2", "2 1/2", "3", "", ""] });
+  assert.equal(dotPlotValueText(-1.25, { min: -2, max: 0, step: 1, parts: 4 }), "−1 1/4");
+  assert.equal(dotPlotValueText(0.125, { min: 0, max: 1, step: 0.001, label_style: "decimal" }), "0.125");
+  assert.equal(dotPlotValueText(2.5, { min: 0, max: 3, step: 1, parts: 2, label_style: "decimal" }), "2.5");
+  assert.deepEqual(adjustableAddresses(DOT_PLOT_COMPONENT, card.args).map((address) => address.path).slice(-5), ["values.r6.value", "shown", "show_mean", "show_median", "show_table"]);
+});
+
+// --- Scatter plot ---
+
+const pairSets: Record<string, Array<{ x: number; y: number; label?: string }>> = {
+  study: [[1, 52], [2, 58], [3, 61], [4, 70], [5, 74], [6, 79]].map(([x, y]) => ({ x: x!, y: y! })),
+  years: [[1990, 5.2], [2000, 6.1], [2010, 6.9], [2020, 7.8]].map(([x, y]) => ({ x: x!, y: y!, label: String(x) })),
+  negative: [[-4, 3], [-2, 1], [0, -1], [3, -4]].map(([x, y]) => ({ x: x!, y: y! })),
+  sameX: [[2, 1], [2, 5], [2, 3]].map(([x, y]) => ({ x: x!, y: y! })),
+  two: [{ x: 0, y: 0 }, { x: 10, y: 1000 }],
+  sixteen: Array.from({ length: 16 }, (_, index) => ({ x: index * 0.5, y: (index * 7) % 13 })),
+};
+type Plot = { axes: { x: { min: number; max: number }; y: { min: number; max: number } }; points: unknown[] };
+
+test("scatter plot: every shown count, line and table switch keeps the frame and the axes; the lines are the body's", () => {
+  let cases = 0, reached = 0;
+  for (const [name, pairs] of Object.entries(pairSets)) {
+    for (const shown of [undefined, 0, 1, pairs.length]) {
+      for (const flags of [0, 1, 2, 3, 4, 7]) {
+        for (const own of [{}, { own_slope: 0.5 }, { own_height: pairs[0]!.y }, { own_slope: -2, own_height: 0 }]) {
+          const args = {
+            x_label: "x", y_label: "y", pairs, ...(shown === undefined ? {} : { shown }), ...own,
+            show_best_fit: Boolean(flags & 1), show_own_line: Boolean(flags & 2), show_table: Boolean(flags & 4),
+          };
+          const at = `${name}/${shown}/${flags}/${JSON.stringify(own)}`;
+          const card = call("shared/scatter_plot@1", args as JsonObject);
+          const plot = card.derived.plot as unknown as Plot;
+          const drawn = pairs.slice(0, shown ?? pairs.length);
+          assert.equal(plot.points.length, drawn.length);
+          for (const pair of pairs) {
+            assert.ok(pair.x >= plot.axes.x.min && pair.x <= plot.axes.x.max && pair.y >= plot.axes.y.min && pair.y <= plot.axes.y.max, `${at}: every pair inside the axes`);
+          }
+          assert.deepEqual(card.derived.best_fit, flags & 1 ? fitLine(drawn) : "off");
+          if (flags & 2) {
+            const line = card.derived.own_line as { slope: number; height: number };
+            const pivot = (Math.min(...pairs.map((pair) => pair.x)) + Math.max(...pairs.map((pair) => pair.x))) / 2;
+            const height = "own_height" in own ? own.own_height! : (plot.axes.y.min + plot.axes.y.max) / 2;
+            assert.ok(Math.abs(line.slope * pivot + line.height - height) < 1e-6, `${at}: the line passes its height at the middle of the x values`);
+          } else assert.equal(card.derived.own_line, "off");
+          assert.equal(card.frame.table === true, Boolean(flags & 4));
+          reached += learnerReach(SCATTER_PLOT_COMPONENT, card, (moved, where) => {
+            assert.deepEqual((moved.derived.plot as unknown as Plot).axes, plot.axes, `${at} ${where}: the axes stay`);
+          });
+          cases += 1;
+        }
+      }
+    }
+  }
+  assert.equal(cases, 6 * 4 * 6 * 4);
+  assert.ok(reached > 5000);
+});
+
+test("scatter plot: the learner's sets never change the frame; a lesson's x past the axes widens them and the pivot stays", () => {
+  const card = call("shared/scatter_plot@1", { x_label: "Hours", y_label: "Score", pairs: pairSets.study!, show_own_line: true });
+  assert.deepEqual(card.frame, { x: { min: 0, max: 7 }, y: { min: 50, max: 80 }, pivot: 3.5, slope: 10, step: 0.5 });
+  assert.equal(componentParameterValue(card, "own_height"), 65, "left out, the line's height is the middle of the frame");
+  assert.equal(componentParameterValue(card, "own_slope"), 0);
+  assert.deepEqual(adjustableAddresses(SCATTER_PLOT_COMPONENT, card.args).map((address) => address.path).slice(-7),
+    ["pairs.r6.y", "shown", "show_best_fit", "show_own_line", "show_table", "own_slope", "own_height"]);
+  // D2: the learner's every reachable set, one after another, leaves the frame as the call made it.
+  let moved = card;
+  for (const [path, value] of [["own_slope", 10], ["own_slope", -10], ["own_height", 80], ["pairs.r1.y", 50], ["pairs.r6.y", 80], ["shown", 0], ["show_table", true], ["show_best_fit", true]] as const) {
+    moved = applyLearnerSet(SCATTER_PLOT_COMPONENT, moved, path, value, failing);
+    assert.deepEqual(moved.frame, card.frame, `after the learner's ${path} = ${value}`);
+  }
+  assert.throws(() => applyLearnerSet(SCATTER_PLOT_COMPONENT, card, "own_slope", 11, failing), /cannot be set to 11/);
+  assert.throws(() => applyLearnerSet(SCATTER_PLOT_COMPONENT, card, "pairs.r1.x", 3, failing));
+  // A row's x is fixed once called (a hidden row field), for the lesson too: the pivot can never move under the line.
+  assert.throws(() => planLessonSet(SCATTER_PLOT_COMPONENT, card, "pairs.r6.x", 12, failing), /'x' is fixed once the component is called/);
+  // A lesson's y past the axes widens them; the pivot stays.
+  const later = planLessonSet(SCATTER_PLOT_COMPONENT, card, "pairs.r6.y", 120, failing).card;
+  assert.ok((later.frame as { y: { max: number } }).y.max >= 120);
+  assert.equal((later.frame as { pivot: number }).pivot, 3.5);
+  assert.deepEqual(later.settled?.map((record) => record.field), ["axes"]);
+  // A lesson's steeper own line widens the slope control; its height past the axes widens them.
+  const steep = planLessonSet(SCATTER_PLOT_COMPONENT, card, "own_slope", 140, failing).card;
+  assert.equal((steep.frame as { slope: number }).slope, 200);
+  const high = planLessonSet(SCATTER_PLOT_COMPONENT, card, "own_height", 130, failing).card;
+  assert.ok((high.frame as { y: { max: number } }).y.max >= 130);
+  assert.deepEqual(scatterOwnLine(high.args, high.frame), { slope: 0, height: 130 });
+});
+
+test("scatter plot: its facts are the points drawn and the line of best fit as its legend writes it, or why there is none", () => {
+  const card = call("shared/scatter_plot@1", { x_label: "Year", y_label: "t", pairs: pairSets.years!, shown: 3 });
+  const fit = fitLine(pairSets.years!.slice(0, 3)) as { slope: number; height: number };
+  assert.deepEqual(componentCardFacts(card).map((fact) => [fact.name, fact.value]), [["drawn", 3], ["best_fit", lineEquation(fit.slope, fit.height)]]);
+  const one = call("shared/scatter_plot@1", { x_label: "x", y_label: "y", pairs: pairSets.study!, shown: 1 });
+  assert.deepEqual(componentCardFacts(one)[1]!.value, null);
+  assert.match(componentCardFacts(one)[1]!.meaning, /fewer than two points/);
+  assert.match(componentCardFacts(call("shared/scatter_plot@1", { x_label: "x", y_label: "y", pairs: pairSets.sameX! }))[1]!.meaning, /same x/);
+  assert.deepEqual(card.derived.table, undefined);
+  const table = call("shared/scatter_plot@1", { x_label: "Year", y_label: "t", pairs: pairSets.years!, shown: 2, show_table: true }).derived.table;
+  assert.deepEqual(table, { kind: "rows", headings: ["Year", "t"], rows: [["1990", "5.2"], ["2000", "6.1"], ["", ""], ["", ""]] });
+  assert.throws(() => call("shared/scatter_plot@1", { x_label: "x", y_label: "y", pairs: [{ x: 1, y: 1 }] }), /2 to 16 rows/);
+  assert.throws(() => call("shared/scatter_plot@1", { y_label: "y", pairs: pairSets.two! }), /x_label/);
 });

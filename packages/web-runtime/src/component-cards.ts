@@ -24,6 +24,8 @@ export interface ComponentCardWords {
   noFitSameX?: string;
   /** Why a scatter plot has no line of best fit: fewer than two points (default 「没有最佳拟合线：少于两个点」). */
   noFitFewPoints?: string;
+  /** A drawn line's legend row, its name and its equation in the language's own brackets (default 「{name}（{equation}）」). */
+  lineLabel?: string;
 }
 
 /** The source texts of a component plot's words; the runtime localizes them (`ui`). */
@@ -32,6 +34,7 @@ export const COMPONENT_PLOT_WORDS = {
   ownLine: "目测拟合线",
   noFitSameX: "没有最佳拟合线：所有点的 x 都相同",
   noFitFewPoints: "没有最佳拟合线：少于两个点",
+  lineLabel: "{name}（{equation}）",
 } as const;
 
 /**
@@ -63,9 +66,10 @@ export interface ComponentPlotPicture {
  * row per line (`legend_rows`) whether it is drawn or not. The player reads both only on a component card's plot
  * (`node.component`); a lesson's plot card cannot write them.
  */
-export function componentPlotContent(picture: ComponentPlotPicture, lines: readonly ComponentPlotLine[]): Record<string, unknown> {
+export function componentPlotContent(picture: ComponentPlotPicture, lines: readonly ComponentPlotLine[], words: ComponentCardWords = { noSolution: "" }): Record<string, unknown> {
   const drawn = lines.filter((each) => each.line);
-  const label = (each: ComponentPlotLine) => `${each.name}（${lineEquation(each.line!.slope, each.line!.height)}）`;
+  const template = words.lineLabel ?? COMPONENT_PLOT_WORDS.lineLabel;
+  const label = (each: ComponentPlotLine) => template.replace("{name}", () => each.name).replace("{equation}", () => lineEquation(each.line!.slope, each.line!.height));
   return {
     ...(picture.title !== undefined ? { title: picture.title } : {}),
     axes: structuredClone(picture.axes),
@@ -107,6 +111,12 @@ const PRESENTERS: Readonly<Record<string, ComponentPresenter>> = {
   // The data-chart family (decision 0034): drawn by the data chart.
   "shared/line_graph@1": (card) => ({ kind: "data_chart", content: structuredClone(card.derived.chart) }),
   "shared/picture_graph@1": (card) => ({ kind: "data_chart", content: structuredClone(card.derived.chart) }),
+  "shared/dot_plot@1": (card) => ({ kind: "data_chart", content: structuredClone(card.derived.chart) }),
+  // A scatter plot is drawn as a component's plot: its frame's axes, the points drawn, and its two lines in their places.
+  "shared/scatter_plot@1": (card, words) => ({
+    kind: "plot",
+    content: componentPlotContent(card.derived.plot as unknown as ComponentPlotPicture, scatterPlotLines(card.derived.best_fit as unknown as ScatterFit, card.derived.own_line as unknown as { slope: number; height: number } | "off", words), words),
+  }),
   // The words row is always there, empty but for a no-break space when the set is not empty, so the card keeps one height.
   "math/number_line_solution@1": (card, words) => ({
     kind: "number_line", content: { ...structuredClone(card.derived.line as Record<string, unknown>), caption: card.derived.empty ? words.noSolution : " " },

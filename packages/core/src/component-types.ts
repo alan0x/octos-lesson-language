@@ -120,7 +120,7 @@ export interface ComponentDefinition {
    * What an unset parameter with no default stands for, by the body's own rule (bar chart `shown`: every row). A
    * practice target compares against it (decision 0032 amendment 3). Undefined: nothing.
    */
-  unset?(args: JsonObject, address: ParameterAddress): unknown;
+  unset?(args: JsonObject, address: ParameterAddress, frame: JsonObject): unknown;
   /** The picture's content, from the arguments and frame: pure, language-free (the view writes the words). */
   derive(args: JsonObject, frame: JsonObject): JsonObject;
   /**

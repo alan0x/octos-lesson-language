@@ -48,7 +48,7 @@ const text = (value: number) => {
 const inside = (value: string) => value.startsWith("-") ? `(${value})` : value;
 
 /** The smallest of 1, 2 or 5 times a power of ten that is at least `raw`. */
-function niceStep(raw: number): number {
+export function niceStep(raw: number): number {
   if (!Number.isFinite(raw) || raw <= 0) return 1;
   const power = 10 ** Math.floor(Math.log10(raw));
   const normalized = raw / power;

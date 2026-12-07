@@ -45,6 +45,12 @@ export const DATA_CHART_LIMITS = {
   steps: 20,
   /** Smallest ticks on a dot plot's line. */
   ticks: 100,
+  /**
+   * Smallest ticks on the dot plot component's line (decision 0034 §1: the body picks the ticks; 0 to 100 scores need
+   * 102): at most as many as the line holds dots of the smallest size (3 units across 452), so dots of different
+   * values never share a column. The one place this bound is set.
+   */
+  componentTicks: 150,
   /** Icon places in one column of a picture graph a lesson writes (axis.max ÷ icon_value). */
   icons: 20,
   /**
@@ -122,6 +128,12 @@ export interface DataChartContent {
   shown?: number;
   /** Lesson numbers driving a `value` (`{ target: "c2.value", expression: "n1" }`). */
   bindings?: unknown[];
+  /**
+   * Dot plot drawn for the dot plot component only (decision 0034 §1; a lesson's content cannot write it): the room
+   * its frame keeps, the tallest stack and both marks' lanes, whatever is drawn or shown now, so the card keeps its
+   * size while the learner moves dots or switches the marks. A stack taller than the room is pressed together.
+   */
+  room?: { stack: number };
 }
 
 type Fail = (path: string, message: string) => never;
@@ -775,22 +787,32 @@ function planDotPlot(content: DataChartContent): DotPlotPlan {
   // keep one size while a slider moves and while the chart is built up.
   const still = items.filter((item) => !item.bound && Number.isFinite(item.value));
   const moving = items.filter((item) => item.bound).length;
-  const capacity = Math.max(1, Math.max(0, ...stackDots(still.map((item) => x(item.value)), natural).map((level) => level + 1)) + moving);
+  // The component's frame says the room (`room`): its lesson's tallest stack and both marks, never the current dots.
+  const kept = content.room;
+  const capacity = kept ? Math.max(1, Math.floor(kept.stack))
+    : Math.max(1, Math.max(0, ...stackDots(still.map((item) => x(item.value)), natural).map((level) => level + 1)) + moving);
   const room = Math.min(STACK_ROOM.max, Math.max(STACK_ROOM.min, capacity * natural));
   const diameter = Math.min(natural, room / capacity);
-  const top = 8 + (content.show_median ? 18 : 0);
+  const medianLane = content.show_median || kept !== undefined, meanRow = content.show_mean || kept !== undefined;
+  const top = 8 + (medianLane ? 18 : 0);
   const lineY = top + room + 8;
   const drawn = items.slice(0, shown).filter((item) => Number.isFinite(item.value));
-  const levels = stackDots(drawn.map((item) => x(item.value)), diameter);
+  const xs = drawn.map((item) => x(item.value));
+  const levels = stackDots(xs, diameter);
+  // A stack taller than the room (a learner's, on the component) is pressed together: every dot still shows.
+  const pitches = xs.map((at) => {
+    const height = 1 + Math.max(...xs.map((other, index) => (Math.abs(other - at) < diameter - 0.5 ? levels[index]! : 0)));
+    return height > 1 && (height - 1) * diameter > room + 2 - diameter ? (room + 2 - diameter) / (height - 1) : diameter;
+  });
   const dots = drawn.map((item, index): PlannedDot => {
-    const cx = x(item.value);
-    // A state the reserve did not foresee still stays inside the card: its dots are pressed together.
-    const cy = Math.max(top + diameter / 2, lineY - 6 - diameter / 2 - levels[index]! * diameter);
+    const cx = xs[index]!;
+    // A state the reserve did not foresee still stays inside the card.
+    const cy = Math.max(top + diameter / 2, lineY - 6 - diameter / 2 - levels[index]! * pitches[index]!);
     const side = item.value > max + 1e-9 ? "above" : item.value < min - 1e-9 ? "below" : undefined;
     const overflow: PlannedOverflow | undefined = side ? { side, x: side === "above" ? cx + diameter / 2 + 9 : cx - diameter / 2 - 9, y: cy } : undefined;
     return { id: item.id, value: item.value, cx, cy, r: Math.max(1.5, diameter / 2 - (diameter > 8 ? 1 : 0.5)), level: levels[index]!, ...(overflow ? { overflow } : {}) };
   });
-  const meanLane = content.show_mean ? 12 : 0;
+  const meanLane = meanRow ? 12 : 0;
   const labelled = planned.filter((tick) => tick.label);
   const labelPlan = planTickLabels(labelled.map((tick) => ({ x: x(tick.value), width: tickLabelWidth(tick.label!), major: tick.major, value: tick.value })), step, []);
   const labelY = lineY + 10 + meanLane;
@@ -801,7 +823,7 @@ function planDotPlot(content: DataChartContent): DotPlotPlan {
   const wordsX = (at: number) => Math.min(x1 - 24, Math.max(x0 + 24, at));
   const mean: PlannedStat | undefined = computed && content.show_mean
     ? { kind: "mean", value: computed.mean, text: formatDataChartNumber(computed.mean), at: x(computed.mean), label: { x: wordsX(x(computed.mean)), y: below + 12 } } : undefined;
-  if (content.show_mean) below += 18;
+  if (meanRow) below += 18;
   const median: PlannedStat | undefined = computed && content.show_median
     ? { kind: "median", value: computed.median, text: formatDataChartNumber(computed.median), at: x(computed.median), label: { x: wordsX(x(computed.median)), y: top - 5 } } : undefined;
   const title = valueTitleText(content);

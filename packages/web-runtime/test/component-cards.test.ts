@@ -1,6 +1,6 @@
 import test, { type TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { callComponent, normalizeAuthoringLesson, reduceCanonicalEvents, type AuthoringLesson, type ComponentCardState, type ComponentDefinition, type JsonObject, type SemanticBoardState } from "../../core/src/index.js";
+import { callComponent, componentCardFacts, normalizeAuthoringLesson, reduceCanonicalEvents, type AuthoringLesson, type ComponentCardState, type ComponentDefinition, type JsonObject, type SemanticBoardState } from "../../core/src/index.js";
 import { BAR_CHART_COMPONENT } from "../../plugin-shared/src/bar-chart-component.js";
 import type { PlaybackCheckpoint } from "../../player-core/src/index.js";
 import { COMPONENT_PLOT_WORDS, COMPONENT_ROWS_SECTION_LABEL, componentControlModels, componentPlotContent, formatSolutionForm, presentComponentCards, presentComponentNode, scatterPlotLines } from "../src/component-cards.js";
@@ -460,4 +460,24 @@ test("a scatter plot's two lines keep their places and styles, drawn or not, wit
   // The picture is copied, not shared.
   assert.notEqual(both.points, picture.points);
   assert.deepEqual(both.axes, picture.axes);
+});
+
+test("a scatter plot component is drawn as a component's plot: its legend in the language's brackets, its best fit the fact's", () => {
+  const card = callComponent({ component: "shared/scatter_plot@1", args: {
+    x_label: "Hours", y_label: "Score", show_best_fit: true, show_own_line: true, own_slope: 2,
+    pairs: [[1, 52], [2, 58], [3, 61], [4, 70], [5, 74], [6, 79]].map(([x, y]) => ({ x: x!, y: y! })),
+  } }, "content", (path, message) => { throw new Error(`${path}: ${message}`); });
+  const node = { id: "n:card", kind: "component", content: card as unknown as JsonObject } as unknown as SemanticBoardState["nodes"][string];
+  const english = { noSolution: "No solution", bestFit: "line of best fit", ownLine: "line fitted by eye", lineLabel: "{name} ({equation})" };
+  const drawn = presentComponentNode(node, english) as Record<string, any>;
+  assert.equal(drawn.kind, "plot");
+  assert.equal(drawn.component, "shared/scatter_plot@1");
+  assert.deepEqual(drawn.content.axes, { x: { min: 0, max: 7, label: "Hours" }, y: { min: 50, max: 80, label: "Score" } });
+  assert.equal(drawn.content.points.length, 6);
+  const fact = componentCardFacts(card).find((each) => each.name === "best_fit")!;
+  assert.deepEqual(drawn.content.legend_rows.map((row: Record<string, unknown>) => row.text), [`line of best fit (${fact.text})`, "line fitted by eye (y = 2x + 58)"]);
+  assert.ok(!JSON.stringify(drawn.content.legend_rows).includes("（"), "no full-width bracket in English");
+  // Chinese: the source words, in full-width brackets.
+  const chinese = presentComponentNode(node, { noSolution: "无解" }) as Record<string, any>;
+  assert.equal(chinese.content.legend_rows[1].text, "目测拟合线（y = 2x + 58）");
 });

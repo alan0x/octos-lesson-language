@@ -14,6 +14,8 @@ export * from "./bar-chart-component.js";
 export * from "./component-table.js";
 export * from "./line-graph-component.js";
 export * from "./picture-graph-component.js";
+export * from "./dot-plot-component.js";
+export * from "./scatter-plot-component.js";
 
 export const SHARED_PLUGIN_MANIFEST = {
   id: "shared",

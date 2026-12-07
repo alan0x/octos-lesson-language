@@ -8,6 +8,8 @@ import type { JsonObject } from "./types.js";
 import { BAR_CHART_COMPONENT } from "../../plugin-shared/src/bar-chart-component.js";
 import { LINE_GRAPH_COMPONENT } from "../../plugin-shared/src/line-graph-component.js";
 import { PICTURE_GRAPH_COMPONENT } from "../../plugin-shared/src/picture-graph-component.js";
+import { DOT_PLOT_COMPONENT } from "../../plugin-shared/src/dot-plot-component.js";
+import { SCATTER_PLOT_COMPONENT } from "../../plugin-shared/src/scatter-plot-component.js";
 import { NUMBER_LINE_SOLUTION_COMPONENT } from "../../plugin-math/src/number-line-solution-component.js";
 
 export type { ComponentDefinition, ComponentFact, ComponentParameter, ParameterAddress, ParameterLimits, SettleRecord } from "./component-types.js";
@@ -19,7 +21,7 @@ export const SET_ACTION_OP = "lesson.parameter.set";
 export const FIRST_PARTY_COMPONENTS: readonly ComponentDefinition[] = Object.freeze([
   BAR_CHART_COMPONENT, NUMBER_LINE_SOLUTION_COMPONENT,
   // The data-chart family (decision 0034).
-  LINE_GRAPH_COMPONENT, PICTURE_GRAPH_COMPONENT,
+  LINE_GRAPH_COMPONENT, PICTURE_GRAPH_COMPONENT, DOT_PLOT_COMPONENT, SCATTER_PLOT_COMPONENT,
 ]);
 
 const ROW_NAME = /^[a-z][a-z0-9_]{0,15}$/;
@@ -397,11 +399,11 @@ function onStep(limits: ParameterLimits, value: number): boolean {
 }
 
 /** A parameter's value as the card shows it: as set, else its default, else the body's rule for an unset one. */
-function effectiveValue(definition: ComponentDefinition, args: JsonObject, address: ParameterAddress): unknown {
+function effectiveValue(definition: ComponentDefinition, args: JsonObject, address: ParameterAddress, frame: JsonObject): unknown {
   const value = parameterValue(args, address);
   if (value !== undefined) return value;
   const field = address.row?.field ?? address.parameter;
-  return field.default !== undefined ? field.default : definition.unset?.(args, address);
+  return field.default !== undefined ? field.default : definition.unset?.(args, address, frame);
 }
 
 /**
@@ -410,7 +412,7 @@ function effectiveValue(definition: ComponentDefinition, args: JsonObject, addre
  */
 export function componentParameterValue(card: ComponentCardState, path: string, components: readonly ComponentDefinition[] = FIRST_PARTY_COMPONENTS): unknown {
   const definition = componentDefinition(card.component, "component", throwing, components);
-  return effectiveValue(definition, card.args, parameterAddress(definition.signature, card.args, path));
+  return effectiveValue(definition, card.args, parameterAddress(definition.signature, card.args, path), card.frame);
 }
 
 /**
@@ -422,7 +424,7 @@ export function componentTargetMet(card: ComponentCardState, path: string, value
   const definition = componentDefinition(card.component, "component", throwing, components);
   let address: ParameterAddress;
   try { address = parameterAddress(definition.signature, card.args, path); } catch { return false; }
-  const current = effectiveValue(definition, card.args, address);
+  const current = effectiveValue(definition, card.args, address, card.frame);
   if (typeof current === "number" && typeof value === "number") {
     const limits = definition.limits(card.args, card.frame, address);
     const half = limits?.type === "number" ? limits.step / 2 : 0;

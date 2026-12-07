@@ -58,8 +58,11 @@ function settle(args: JsonObject, previous: JsonObject | undefined, lesson?: Jso
     const axis = axisOf(previous);
     if (high <= axis.max + 1e-9) frame = previous;
     else {
-      // The key stays: more icons of the same value, smaller where the column is past 20.
-      const widened = room(high, axis.step);
+      // The key stays: more icons of the same value, smaller where the column is past 20. With the body's key a
+      // lesson's count can need more icons than the one bound (valid() checks the key it would choose, not this
+      // frame's): the room stops at the bound and the count waits at the top with its mark, as past any axis.
+      const bound = DATA_CHART_LIMITS.componentIcons * axis.step;
+      const widened = room(Math.min(high, bound), axis.step);
       frame = { ...previous, axis: widened as unknown as JsonObject };
       records = [{ field: "axis", from: { ...axis }, to: { ...widened }, reason: "a count the lesson set needs more icons; what one icon stands for stays" }];
     }
