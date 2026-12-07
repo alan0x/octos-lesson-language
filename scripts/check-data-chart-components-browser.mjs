@@ -80,12 +80,17 @@ const calls = {
     title: "Pencils in the Box", value_label: "Pencils", category_label: "Color", unit: "pencils",
     rows: [{ label: "Red", value: 5 }, { label: "Other", value: 10 }],
   } },
+  // Twelve bars: the largest table, opened by the learner, must come into view (the card grows past the screen).
+  bar12: { component: "shared/bar_chart@1", args: {
+    title: "Twelve months", value_label: "Rain", unit: "mm",
+    rows: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"].map((label, index) => ({ label, value: [3, 5, 8, 6, 9, 12, 14, 13, 9, 7, 4, 2][index] })),
+  } },
   bar: { component: "shared/bar_chart@1", args: {
     title: "Fruit we like", value_label: "Votes", category_label: "Fruit",
     rows: [["apples", 7], ["bananas", 9], ["oranges", 4], ["pears", 6]].map(([label, value]) => ({ label, value })),
   } },
 };
-const TABLE_CHARTS = ["line", "picture", "dot", "dot100", "scatter", "bar", "cb01", "cb08"];
+const TABLE_CHARTS = ["line", "picture", "dot", "dot100", "scatter", "bar", "bar12", "cb01", "cb08"];
 const withArgs = (call, extra) => ({ ...call, args: { ...call.args, ...extra } });
 const cases = {
   ...Object.fromEntries(Object.entries(calls).map(([name, call]) => [name, lesson(call)])),
@@ -142,6 +147,18 @@ try {
         window.mounted.view.setLocale(locale);
         window.id = Object.keys(window.session.projection.board.nodes).find((key) => window.session.projection.board.nodes[key].kind === "component");
         window.mounted.view.render(window.session.projection.board);
+      };
+      // As a host plays it: each operation rendered, so the teaching camera frames the card as the lesson writes it.
+      window.startFramed = (events, locale) => {
+        document.querySelector("#board").replaceChildren();
+        window.session = new window.BrowserLessonSession(events, new window.LocalPlaybackStore(), `p:${Math.random()}`, { reducedMotion: true });
+        window.mounted = window.mountInfiniteBoard(document.querySelector("#board"));
+        window.mounted.view.setLocale(locale);
+        for (let index = 0; index < 50 && window.session.projection.status !== "completed"; index += 1) {
+          window.session.advance();
+          window.mounted.view.render(window.session.projection.board, window.session.currentOperation);
+        }
+        window.id = Object.keys(window.session.projection.board.nodes).find((key) => window.session.projection.board.nodes[key].kind === "component");
       };
       window.learner = (path, value) => {
         window.session.changeStudentParameter(window.id, path, value, "mouse");
@@ -309,6 +326,10 @@ try {
       const covers = await page.evaluate(() => window.covered());
       check(covers.length === 0, `${width} ${name} (learner): the table covers nothing: ${covers.slice(0, 6).join(" | ")}`);
       check(opened.own.width === kept.own.width && opened.own.height === kept.own.height, `${width} ${name}: the learner's table is the lesson's: ${JSON.stringify([kept.own, opened.own])}`);
+      // The card the learner grew is whole on screen: the camera brings it into view when it is not.
+      await page.waitForTimeout(500);
+      const shown = await page.evaluate(() => window.read());
+      check(shown.card.top >= -1 && shown.card.bottom <= height + 1 && shown.card.left >= -1 && shown.card.right <= width + 1, `${width} ${name} (learner): the grown card is whole on screen: ${JSON.stringify(shown.card)}`);
       await shot(`${name}-table-learner`);
       // Every other control from its lowest to its highest value, the table open: the card keeps its size.
       const sliders = await page.evaluate(() => window.sliders());
@@ -325,6 +346,18 @@ try {
       const closed = await page.evaluate(() => window.read());
       check(!closed.table && closed.own.width === plain.own.width && closed.own.height === plain.own.height, `${width} ${name}: the learner closes the table, the card is its own size: ${JSON.stringify([plain.own, closed.own])}`);
       report.push({ screen: `${width}x${height}`, chart: name, without: onScreen(plain), with: onScreen(kept), card: [plain.own, kept.own], sliders: sliders.length });
+    }
+    // The teaching camera framed the card; the learner's table then grows it past the screen: the camera brings the
+    // whole card, its table included, into view (it zooms out only as needed, never in).
+    for (const name of ["bar12", "scatter", "dot100", "cb01"]) {
+      await page.evaluate(({ events }) => window.startFramed(events, "en-US"), { events: events[name] });
+      await page.waitForTimeout(900);
+      await page.evaluate(() => window.session.changeStudentParameter(window.id, "show_table", true, "mouse"));
+      await page.evaluate(() => window.mounted.view.render(window.session.projection.board, window.session.currentOperation));
+      await page.waitForTimeout(900);
+      const framed = await page.evaluate(() => window.read());
+      check(framed.table && framed.card.top >= -1 && framed.card.bottom <= height + 1 && framed.table.box.bottom <= height + 1, `${width} ${name} (framed, learner): the grown card and its table whole on screen: ${JSON.stringify([framed.card, framed.table?.box])}`);
+      if (name === "bar12") await shot("bar12-table-learner-framed");
     }
     // CB-01: the learner's table covers none of the dots or ticks, 41 and 52 among them.
     await open("cb01");

@@ -40,6 +40,7 @@ import {
   HOLD_CENTER_SHARE_NEW,
   holdsTeachingFrame,
   planFocusCamera,
+  shownWholeInFrame,
   unionRects,
   viewportToBoardPoint,
   type AttentionMode,
@@ -2745,6 +2746,11 @@ export class InfiniteBoardView {
     }
     const stableAnchor = !teachingCameraChanged && this.board?.board_id === board?.board_id
       ? this.captureReflowAnchor(board) : undefined;
+    // A component card whose table the learner (not a lesson's operation, which the teaching camera frames) just
+    // opened or closed: the card grew or shrank under its chart (decision 0034 修订 2), so it is brought into view.
+    const tableToggled = !teachingCameraChanged && board && this.board?.board_id === board.board_id
+      ? Object.keys(board.nodes).filter((id) => this.board?.nodes[id] && Boolean(board.nodes[id]!.component_table) !== Boolean(this.board.nodes[id]!.component_table))
+      : [];
     if (this.board?.board_id !== board?.board_id) { this.lastAttentionTargets = []; this.lastFramedScene = undefined; this.numberLineWindows.clear(); }
     this.board = board ?? undefined;
     this.operation = operation;
@@ -2812,6 +2818,25 @@ export class InfiniteBoardView {
       }
     }
     if (teachingCameraChanged) this.frameTeachingOperation(board, layout, operation);
+    else if (tableToggled.length) this.revealGrownCards(tableToggled.map((id) => layout.nodes[id]).filter((rect): rect is Rect => Boolean(rect)));
+  }
+
+  /**
+   * Keeps cards the learner just resized by an explicit switch (a component's table, decision 0034 修订 2) whole on
+   * screen: the camera stays when they are; otherwise it moves, and zooms out only as far as needed, never in.
+   */
+  private revealGrownCards(rects: Rect[]): void {
+    if (!rects.length || this.gesture.phase !== "idle") return;
+    const viewport = this.viewport.getBoundingClientRect();
+    if (!(viewport.width > 0) || !(viewport.height > 0)) return;
+    const current = this.getCameraState();
+    if (shownWholeInFrame(rects, current, viewport, this.viewportInsets)) return;
+    const camera = planFocusCamera(rects, current, viewport, "detail", this.viewportInsets,
+      Math.min(this.automaticCameraMinimumScale, current.scale), Math.max(this.automaticCameraMinimumScale, Math.min(this.automaticCameraMaximumScale, current.scale)));
+    this.panX = camera.panX;
+    this.panY = camera.panY;
+    this.scale = camera.scale;
+    this.transform();
   }
 
   /**

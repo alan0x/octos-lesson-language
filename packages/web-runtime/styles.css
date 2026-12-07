@@ -550,8 +550,8 @@
 .geometry-measurement-primary { color: #23877c; }
 .geometry-measurement-accent { color: #a86819; }
 
-/* A data-chart component's table (decision 0034 §2): beside the chart in a column of its own, under it, or floating
-   over a card that kept no room for it. Always visible while shown; it never covers the chart's controls. */
+/* A data-chart component's table (decision 0034 修订 2): under the chart inside the card while it is shown, at the
+   card's width; the card is taller by it and covers nothing of the chart. */
 .board-node > .component-table { margin-top: 12px; }
 .component-table table { width: 100%; border-collapse: collapse; table-layout: fixed; color: #3b3a36; font: 500 14px/1.2 ui-sans-serif, system-ui, sans-serif; font-variant-numeric: tabular-nums; }
 .component-table th { height: 28px; padding: 0 6px; border-bottom: 1.5px solid #8f877b; color: #5d574f; font-weight: 650; text-align: left; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
