@@ -1,6 +1,7 @@
 // Component calls (decision 0032): signature checks, set addresses, one card recomputed per set, P7, the two
 // pilots' truth tables (spec D2), and execution requirements.
 import test from "node:test";
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import {
   COMPONENT_KIND, FIRST_PARTY_COMPONENTS, FIRST_PARTY_EXTENSIONS, OLL_EXECUTION_FEATURES, compareExecutionVersions, OLL_PLAYER_EXECUTION_VERSION,
@@ -153,7 +154,7 @@ test("the learner sets a parameter within its control's limits, through the same
   assert.equal(cardOf(setComponentParameter(state, "l:node:chart", "shown", 3)).args.shown, 3);
   assert.deepEqual(parameterLimits(BAR_CHART_COMPONENT, cardOf(state), "shown"), { type: "integer", min: 0, max: 3 });
   assert.deepEqual(adjustableAddresses(BAR_CHART_COMPONENT, cardOf(state).args).map((address) => address.path),
-    ["rows.r1.value", "rows.r2.value", "rows.r3.value", "shown", "show_values", "show_mean", "show_median"]);
+    ["rows.r1.value", "rows.r2.value", "rows.r3.value", "shown", "show_values", "show_mean", "show_median", "show_table"]);
 });
 
 /** A test component whose rule is a < b, for P7's branches. */
@@ -404,7 +405,7 @@ test("a parameter added later is a feature of its own, named after the component
   const mean = laterMean.signature.find((parameter) => parameter.name === "show_mean")!;
   assert.equal(componentParameterFeature(laterMean, mean), "plugin:shared/bar-chart-show-mean@1");
   assert.equal(componentParameterFeature(laterMean, laterMean.signature.find((parameter) => parameter.name === "shown")!), undefined);
-  assert.deepEqual(componentFeatures(laterMean), { "plugin:shared/bar-chart@1": "0.3.0", "plugin:shared/bar-chart-show-mean@1": "0.4.0" });
+  assert.deepEqual(componentFeatures(laterMean), { "plugin:shared/bar-chart@1": "0.3.0", "plugin:shared/bar-chart-show-mean@1": "0.4.0", "plugin:shared/bar-chart-show-table@1": "0.4.0" });
   const rows = laterRowField.signature.find((parameter) => parameter.name === "rows")!;
   assert.equal(componentParameterFeature(laterRowField, rows, rows.rows!.fields.find((field) => field.name === "value")), "plugin:shared/bar-chart-rows-value@1");
   assert.deepEqual(componentParameterUses(laterMean, { args: { ...fruitCall.args, show_mean: false } }), ["plugin:shared/bar-chart-show-mean@1"]);
@@ -413,8 +414,11 @@ test("a parameter added later is a feature of its own, named after the component
   assert.deepEqual(componentParameterUses(laterMean, { path: "shown" }), []);
   assert.deepEqual(componentParameterUses(laterRowField, { path: "rows.r2.value" }), ["plugin:shared/bar-chart-rows-value@1"]);
   assert.deepEqual(componentParameterUses(laterRowField, { args: fruitCall.args }), ["plugin:shared/bar-chart-rows-value@1"]);
-  // Today no first-party parameter is later than its component: every component's features are its one feature.
-  for (const definition of FIRST_PARTY_COMPONENTS) assert.deepEqual(componentFeatures(definition), { [definition.feature]: definition.plugin.version });
+  // The bar chart's show_table came in shared 0.4.0 (decision 0034 §2); no other first-party parameter is later.
+  for (const definition of FIRST_PARTY_COMPONENTS) {
+    const later = definition === BAR_CHART_COMPONENT ? { "plugin:shared/bar-chart-show-table@1": "0.4.0" } : {};
+    assert.deepEqual(componentFeatures(definition), { [definition.feature]: definition.plugin.version, ...later }, definition.id);
+  }
 });
 
 test("a lesson that only sets a parameter added later requires the plugin version that added it", () => {
@@ -477,4 +481,66 @@ test("facts describe the card as the lesson left it, never a learner's values", 
   assert.equal(componentCardFacts(card).find((fact) => fact.name === "mean")!.text, "6.67");
   // A component that computes nothing has no facts.
   assert.deepEqual(componentCardFacts(callComponent(solutionCall)), []);
+});
+
+// --- The bar chart's table (decision 0034 §2) ---
+
+test("a bar chart called without show_table is byte for byte the 0.3.0 card, and needs only shared 0.3.0", () => {
+  // The frame and the picture of every row of the truth table, and of a lesson set past the axis, as 0.3.0 made
+  // them (digest taken before show_table was added).
+  const out: unknown[] = [];
+  for (const [name, values] of Object.entries(rowSets)) {
+    const rows = values.map((value, index) => ({ label: `${name} ${index + 1}`, value }));
+    for (const shown of [undefined, 0, 1, values.length]) {
+      for (const flags of [0, 1, 2, 3, 4, 5, 6, 7]) {
+        const args = { value_label: "Count", rows, ...(shown === undefined ? {} : { shown }), show_values: Boolean(flags & 1), show_mean: Boolean(flags & 2), show_median: Boolean(flags & 4) };
+        const card = callComponent({ component: "shared/bar_chart@1", args }, "content", failing);
+        out.push([card.frame, card.derived]);
+        const wide = planLessonSet(BAR_CHART_COMPONENT, card, "rows.r1.value", values[0]! * 3 + 20, failing).card;
+        out.push([wide.frame, wide.derived, wide.settled ?? null]);
+      }
+    }
+  }
+  assert.equal(out.length, 384);
+  assert.equal(createHash("sha256").update(JSON.stringify(out)).digest("hex"), "737f3393c4900010b7e6b09b6ec2c46e02d40dd7a12e772f548eb7bbeb9a2d9f");
+  const plain = callComponent({ component: "shared/bar_chart@1", args: { value_label: "Votes", rows: [{ label: "a", value: 2 }] } }, "content", failing);
+  assert.deepEqual(Object.keys(plain.frame), ["axis"]);
+  assert.deepEqual(Object.keys(plain.derived), ["chart"]);
+  // A plain bar lesson still needs shared 0.3.0; a call with show_table, or a lesson that only sets it, needs 0.4.0.
+  assert.deepEqual(deriveExecutionRequirements(normalizeAuthoringLesson(lesson([beat("more", { do: "set", target: "chart.shown", value: 2 })]), host)).requiredPlugins, { shared: "0.3.0" });
+  const setOnly = deriveExecutionRequirements(normalizeAuthoringLesson(lesson([beat("table", { do: "set", target: "chart.show_table", value: true })]), host));
+  assert.deepEqual(setOnly.requiredPlugins, { shared: "0.4.0" });
+  assert.ok(setOnly.requiredCapabilities.includes("plugin:shared/bar-chart-show-table@1"));
+  const written = lesson([]);
+  ((written.steps[0]!.beats[0]!.actions[0] as unknown as { content: { args: JsonObject } }).content.args).show_table = false;
+  assert.deepEqual(deriveExecutionRequirements(normalizeAuthoringLesson(written, host)).requiredPlugins, { shared: "0.4.0" });
+});
+
+test("the table's room is kept from the lesson's first show_table on; a learner's switch never changes the frame", () => {
+  const card = callComponent(fruitCall, "content", failing);
+  // The learner opens the table: the frame stays (the table floats), the picture carries the table.
+  const opened = applyLearnerSet(BAR_CHART_COMPONENT, card, "show_table", true, failing);
+  assert.deepEqual(opened.frame, card.frame);
+  assert.equal(opened.derived.table_space, undefined);
+  assert.deepEqual(opened.derived.table, { kind: "rows", headings: [null, "Votes"], rows: [["apples", "7"], ["", ""], ["", ""]] });
+  // The lesson then sets another parameter: its own args never showed the table, so still no room.
+  const after = planLessonSet(BAR_CHART_COMPONENT, opened, "shown", 2, failing).card;
+  assert.deepEqual(after.frame, card.frame, "the learner's table never reaches the frame");
+  assert.deepEqual(after.derived.table, { kind: "rows", headings: [null, "Votes"], rows: [["apples", "7"], ["bananas", "9"], ["", ""]] });
+  // The lesson shows the table: room from now on, recorded once; it stays when the lesson hides the table again.
+  const shown = planLessonSet(BAR_CHART_COMPONENT, card, "show_table", true, failing).card;
+  assert.deepEqual(shown.frame, { ...card.frame, table: true });
+  assert.deepEqual(shown.settled?.map((record) => record.field), ["table"]);
+  assert.deepEqual(shown.derived.table_space, { kind: "rows", count: 3 });
+  const hidden = planLessonSet(BAR_CHART_COMPONENT, shown, "show_table", false, failing).card;
+  assert.deepEqual(hidden.frame, shown.frame);
+  assert.deepEqual(hidden.derived.table_space, { kind: "rows", count: 3 });
+  assert.equal(hidden.derived.table, undefined);
+  // Called with the table: room from the start, nothing recorded.
+  const called = callComponent({ ...fruitCall, args: { ...fruitCall.args, show_table: true } }, "content", failing);
+  assert.equal(called.frame.table, true);
+  assert.equal(called.settled, undefined);
+  // A learner's drag changes the table's cell.
+  const dragged = applyLearnerSet(BAR_CHART_COMPONENT, called, "rows.r1.value", 3, failing);
+  assert.deepEqual((dragged.derived.table as { rows: string[][] }).rows[0], ["apples", "3"]);
 });

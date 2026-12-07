@@ -11,6 +11,7 @@ export * from "./data-chart-plot.js";
 export * from "./data-chart-builder.js";
 
 export * from "./bar-chart-component.js";
+export * from "./component-table.js";
 
 export const SHARED_PLUGIN_MANIFEST = {
   id: "shared",

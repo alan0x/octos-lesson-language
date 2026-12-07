@@ -217,7 +217,10 @@ const SHARED_EXTENSION: ExecutionExtension = {
       // A line graph (Phase 2B-1): a data chart of an older plugin refuses it.
       if (content.chart === "line") use(DATA_CHART_LINE_FEATURE);
     }
-    if (calls(content, kind, BAR_CHART_COMPONENT_ID)) use(BAR_CHART_COMPONENT_FEATURE);
+    // A call of any of the plugin's components (the bar chart; the data-chart family, decision 0034).
+    for (const definition of FIRST_PARTY_COMPONENTS) {
+      if (definition.plugin.id === "shared" && kind === "component" && content.component === `${definition.id}@${definition.major}`) use(definition.feature);
+    }
   },
 };
 

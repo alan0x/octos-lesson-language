@@ -83,7 +83,7 @@ test("controls: one per adjustable parameter, row values in their own section, n
   const state = board(fruit);
   const id = cardId(state);
   const models = componentControlModels(state);
-  assert.deepEqual(models.map((model) => model.path), ["rows.r1.value", "rows.r2.value", "rows.r3.value", "shown", "show_values", "show_mean", "show_median"]);
+  assert.deepEqual(models.map((model) => model.path), ["rows.r1.value", "rows.r2.value", "rows.r3.value", "shown", "show_values", "show_mean", "show_median", "show_table"]);
   assert.deepEqual(models.map((model) => model.key), models.map((model) => `${id}|${model.path}`));
   const shown = models.find((model) => model.path === "shown")!;
   assert.deepEqual([shown.type, shown.value, shown.min, shown.max, shown.step, shown.section], ["integer", 2, 0, 3, 1, "main"]);

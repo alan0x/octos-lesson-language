@@ -263,7 +263,7 @@ export interface ComponentCardState {
 export function callComponent(content: JsonObject, path = "content", fail: Fail = throwing, components?: readonly ComponentDefinition[]): ComponentCardState {
   const definition = componentDefinition(content.component, `${path}/component`, fail, components);
   const args = checkComponentArgs(definition, content.args, `${path}/args`, fail);
-  const { frame } = definition.settle(args, undefined);
+  const { frame } = definition.settle(args, undefined, args);
   return { component: `${definition.id}@${definition.major}`, args, frame, derived: definition.derive(args, frame), lesson_args: structuredClone(args), moved: [] };
 }
 
@@ -308,7 +308,7 @@ export function planLessonSet(definition: ComponentDefinition, card: ComponentCa
   const verdict = definition.valid(end);
   if (verdict !== true) fail("value", verdict.reason);
   const lessonArgs = withParameter(card.lesson_args, address, value);
-  const { frame, records } = definition.settle(end, card.frame);
+  const { frame, records } = definition.settle(end, card.frame, lessonArgs);
   return {
     start, end, reset,
     card: {

@@ -7,6 +7,7 @@ import type { ComponentDefinition, ComponentFact, ComponentParameter, ParameterA
 import type { JsonObject } from "../../core/src/types.js";
 import { DATA_CHART_LIMITS, dataChartStats, formatDataChartNumber, type DataChartAxis, type DataChartContent } from "./data-chart.js";
 import { planBarAxis } from "./data-chart-builder.js";
+import { SHOW_TABLE_PARAMETER, settleTableRoom, tableDerived, tableHeading } from "./component-table.js";
 
 export const BAR_CHART_COMPONENT_ID = "shared/bar_chart";
 export const BAR_CHART_COMPONENT_FEATURE = "plugin:shared/bar-chart@1";
@@ -32,22 +33,31 @@ const SIGNATURE: readonly ComponentParameter[] = [
   { name: "show_values", meaning: "the number above each bar", type: "boolean", required: false, default: false, access: "adjustable" },
   { name: "show_mean", meaning: "a line at the mean of the bars drawn", type: "boolean", required: false, default: false, access: "adjustable" },
   { name: "show_median", meaning: "a line at the median of the bars drawn", type: "boolean", required: false, default: false, access: "adjustable" },
+  // Decision 0034 §2: added in shared 0.4.0, so a lesson that writes or sets it needs that version.
+  { ...SHOW_TABLE_PARAMETER, since: "0.4.0" },
 ];
 
 type Row = { name: string; label: string; value: number };
 const rowsOf = (args: JsonObject): Row[] => (Array.isArray(args.rows) ? args.rows : []) as Row[];
 const axisOf = (frame: JsonObject): DataChartAxis => frame.axis as DataChartAxis;
 
-function settle(args: JsonObject, previous: JsonObject | undefined): { frame: JsonObject; records: SettleRecord[] } {
+function settleAxis(args: JsonObject, previous: JsonObject | undefined): { frame: JsonObject; records: SettleRecord[] } {
   const values = rowsOf(args).map((row) => row.value);
   if (!previous) return { frame: { axis: planBarAxis(Math.min(...values), Math.max(...values)) }, records: [] };
   const axis = axisOf(previous);
   if (values.every((value) => value >= axis.min - 1e-9 && value <= axis.max + 1e-9)) return { frame: previous, records: [] };
   const widened = planBarAxis(Math.min(axis.min, ...values), Math.max(axis.max, ...values));
   return {
-    frame: { axis: widened },
+    frame: { ...previous, axis: widened },
     records: [{ field: "axis", from: { ...axis }, to: { ...widened }, reason: "a value the lesson set lies beyond the axis" }],
   };
+}
+
+/** The axis, and the table's room once the lesson has shown the table (decision 0034 §2). */
+function settle(args: JsonObject, previous: JsonObject | undefined, lesson?: JsonObject): { frame: JsonObject; records: SettleRecord[] } {
+  const axis = settleAxis(args, previous);
+  const room = settleTableRoom(axis.frame, previous, lesson);
+  return { frame: room.frame, records: [...axis.records, ...room.records] };
 }
 
 function limits(args: JsonObject, frame: JsonObject, address: ParameterAddress) {
@@ -80,7 +90,14 @@ function derive(args: JsonObject, frame: JsonObject): JsonObject {
   // many ("mean of 3 shown"), in the lesson's language (owner 2026-12-06).
   const shown = args.shown === undefined ? rows.length : Number(args.shown);
   const statistics = args.show_mean === true || args.show_median === true;
-  return { chart, ...(statistics && shown > 0 && shown < rows.length ? { statistics_of: shown } : {}) };
+  return {
+    chart, ...(statistics && shown > 0 && shown < rows.length ? { statistics_of: shown } : {}),
+    // The table (decision 0034 §2): the bars' names and values; bars not drawn yet are blank rows.
+    ...tableDerived(args, frame, { kind: "rows", count: rows.length }, () => ({
+      kind: "rows", headings: [tableHeading(args.category_label), tableHeading(args.value_label, args.unit)],
+      rows: rows.map((row, index): [string, string] => (index < shown ? [row.label, formatDataChartNumber(row.value)] : ["", ""])),
+    })),
+  };
 }
 
 /**
@@ -115,7 +132,7 @@ export const BAR_CHART_COMPONENT: ComponentDefinition = {
   plugin: { id: "shared", version: BAR_CHART_COMPONENT_PLUGIN_VERSION },
   meaning: "a bar chart: one bar per category; bars can be drawn one by one and the mean and median shown",
   signature: SIGNATURE,
-  labels: { shown: "画出的条数", show_values: "显示数值", show_mean: "平均数", show_median: "中位数", rows: "每根条的数" },
+  labels: { shown: "画出的条数", show_values: "显示数值", show_mean: "平均数", show_median: "中位数", show_table: "显示表格", rows: "每根条的数" },
   valid(args) {
     const count = rowsOf(args).length;
     if (args.shown !== undefined && Number(args.shown) > count) return { reason: `shown is at most the number of rows (${count})` };

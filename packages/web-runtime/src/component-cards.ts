@@ -116,8 +116,14 @@ export function presentComponentNode(node: BoardNode, words: ComponentCardWords)
   const card = node.content as unknown as ComponentCardState;
   const presenter = PRESENTERS[card.component];
   if (!presenter) return node;
-  const drawn = presenter({ ...card, derived: card.derived ?? {} }, words);
-  return { ...node, kind: drawn.kind, content: drawn.content as BoardNode["content"], component: card.component, ...(drawn.extra ?? {}) };
+  const derived = card.derived ?? {};
+  const drawn = presenter({ ...card, derived }, words);
+  return {
+    ...node, kind: drawn.kind, content: drawn.content as BoardNode["content"], component: card.component, ...(drawn.extra ?? {}),
+    // Every data-chart component's table (decision 0034 §2): its room, and the table while it is shown.
+    ...(derived.table_space ? { table_space: structuredClone(derived.table_space) } : {}),
+    ...(derived.table ? { component_table: structuredClone(derived.table) } : {}),
+  };
 }
 
 /** The board with every component card drawn as its picture's kind. */

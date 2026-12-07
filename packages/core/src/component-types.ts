@@ -74,8 +74,8 @@ export interface SettleRecord {
 export interface ComponentFact {
   /** `mean`, `median`, `drawn`, `mean_all`. */
   name: string;
-  /** The value; null when there is none (no bars drawn). */
-  value: number | null;
+  /** The value (a number, or text such as a line's equation); null when there is none (no bars drawn). */
+  value: number | string | null;
   /** As the card prints it ("6.25", "−1.5"); empty when the value is null. */
   text: string;
   /** One line for the model: what the value is of, or why there is none. */
@@ -109,9 +109,11 @@ export interface ComponentDefinition {
   valid(args: JsonObject): true | { reason: string };
   /**
    * The frame for these arguments: `previous` kept, widened where a value leaves it. Never changes an argument
-   * (spec D2), so it takes none back.
+   * (spec D2), so it takes none back. `lesson` is the lesson's own arguments after its set (`args` may carry the
+   * learner's values): what the frame keeps for the lesson's sake (a table's room, decision 0034 §2) is read from it,
+   * so a learner's action never changes the frame and replay and seeking give the same card. At a call it is `args`.
    */
-  settle(args: JsonObject, previous: JsonObject | undefined): { frame: JsonObject; records: SettleRecord[] };
+  settle(args: JsonObject, previous: JsonObject | undefined, lesson?: JsonObject): { frame: JsonObject; records: SettleRecord[] };
   /** What a control may set an adjustable parameter to now; undefined when the learner cannot change it now. */
   limits(args: JsonObject, frame: JsonObject, address: ParameterAddress): ParameterLimits | undefined;
   /**

@@ -63,8 +63,10 @@ import {
   trackpadPinchZoomFactor,
 } from "./gestures.js";
 import { computeConnectionRoute, routePath, stackConnectionLabel } from "./connection-layout.js";
+import { syncComponentTable } from "./component-table.js";
 import {
   CARD_FRAME,
+  cardFit,
   computeBoardLayout,
   cycleDiagramAspect,
   cycleDiagramPath,
@@ -353,7 +355,8 @@ function syncEmphasisClass(element: Element, emphasis: string | undefined): void
 }
 
 function nodeContentSignature(node: Record<string, any>): string {
-  return JSON.stringify({ kind: node.kind, role: node.role, content: node.content });
+  // A component card's drawing context besides its content (decision 0032/0034): its statistics' count and its table.
+  return JSON.stringify({ kind: node.kind, role: node.role, content: node.content, statistics_of: node.statistics_of, table: node.component_table, table_space: node.table_space });
 }
 
 function plotVariableSignature(node: Record<string, any>, variables: Record<string, number>): string {
@@ -2718,10 +2721,10 @@ export class InfiniteBoardView {
     // changed. Avoid alternating intrinsic/final-width DOM measurements on
     // every slider frame, which also forced layout for unrelated math cards.
     const semanticSizes = board ? JSON.stringify(Object.values(board.nodes).map(node =>
-      [node.id, node.kind, measureSemanticNode(node, { cardFitWidth: this.cardFitWidth() })])) : undefined;
+      [node.id, node.kind, measureSemanticNode(node, { cardFitWidth: this.cardFitWidth(), cardFitHeight: this.cardFitHeight() })])) : undefined;
     if (!teachingCameraChanged && board && this.board?.board_id === board.board_id
       && this.layout && this.layoutMeasuredSizes && semanticSizes === this.layoutSemanticSizes) {
-      const candidate = computeBoardLayout(board, this.layoutMeasuredSizes, { regions: this.regionLayouts, cardFitWidth: this.cardFitWidth() });
+      const candidate = computeBoardLayout(board, this.layoutMeasuredSizes, { regions: this.regionLayouts, cardFitWidth: this.cardFitWidth(), cardFitHeight: this.cardFitHeight() });
       if (JSON.stringify(candidate) === JSON.stringify(this.layout)) {
         const priorSizes = new Map([...this.nodeMeasurements].map(([id, measurement]) => [id, measurement.size]));
         const sizes = this.syncNodes(board, this.layout, operation?.action, true);
@@ -2749,7 +2752,7 @@ export class InfiniteBoardView {
     this.pointer.hidden = true;
     this.layoutRevisionCounter += 1;
     if (!board) { this.clearBoard(); return; }
-    const layoutOptions = { regions: this.regionLayouts, equalsX: this.equalsX, cardFitWidth: this.cardFitWidth() };
+    const layoutOptions = { regions: this.regionLayouts, equalsX: this.equalsX, cardFitWidth: this.cardFitWidth(), cardFitHeight: this.cardFitHeight() };
     const provisionalLayout = computeBoardLayout(board, {}, layoutOptions);
     // Non-math cards report the width they were rendered at, which in a
     // teaching row may already be stretched to their column. Their layout
@@ -2955,6 +2958,15 @@ export class InfiniteBoardView {
    * focus margins and a card's frame. A place-value chart too wide for it wraps into rows (decision 0025).
    * Undefined before the board has a size.
    */
+  /** The height a card can take at most on this screen, as `cardFitWidth`. */
+  private cardFitHeight(): number | undefined {
+    const height = this.viewport.clientHeight;
+    if (!height) return undefined;
+    const inset = (value: number | undefined) => (Number.isFinite(value) ? Math.max(0, value!) : 0);
+    const margin = Number.isFinite(this.viewportInsets.focusMargin) ? Math.max(0, this.viewportInsets.focusMargin!) : CAMERA_FOCUS_MARGIN;
+    return Math.max(1, height - inset(this.viewportInsets.top) - inset(this.viewportInsets.bottom) - 2 * margin - 2 * CARD_FRAME.y);
+  }
+
   private cardFitWidth(): number | undefined {
     const width = this.viewport.clientWidth;
     if (!width) return undefined;
@@ -3597,6 +3609,8 @@ export class InfiniteBoardView {
       applyEmphasisClass(element, latestEmphasis(node));
       const plotAnimation = kind === "plot" ? plotSampleAnimation(node.content ?? {}, action?.animation) : undefined;
       const signature = nodeContentSignature(node)
+        // A kept table goes beside or under its chart by the screen's size (decision 0034 §2).
+        + (node.table_space ? JSON.stringify([this.cardFitWidth(), this.cardFitHeight()]) : "")
         + JSON.stringify(kind === "scene3d" ? this.scene3dViews[node.id] ?? null : null)
         + (kind === "plot" ? plotVariableSignature(node, variableValues) + JSON.stringify(plotAnimation ?? null) : "")
         + (kind === "scene3d" ? scene3dVariableSignature(node, variableValues) : "")
@@ -3745,6 +3759,13 @@ export class InfiniteBoardView {
         // layout of the whole board on every slider frame, so its size is
         // reused and verified once the updates settle.
         if (kind === "plot" && updated) this.plotsAwaitingRemeasure.add(node.id);
+        // A data-chart component's table (decision 0034 §2), beside, under or floating over its chart; a plot redrawn
+        // in place keeps its explorer and gets its table again.
+        if (node.component_table || node.table_space || element.querySelector(":scope > .component-table")) {
+          const fitWidth = this.cardFitWidth(), fitHeight = this.cardFitHeight();
+          syncComponentTable(element, node, measureSemanticNode({ ...node, table_space: undefined }, {}),
+            cardFit({ ...(fitWidth !== undefined ? { cardFitWidth: fitWidth } : {}), ...(fitHeight !== undefined ? { cardFitHeight: fitHeight } : {}) }));
+        }
         this.nodeContentSignatures.set(node.id, signature);
       }
       this.syncNodeFragmentEmphasis(element, node);
