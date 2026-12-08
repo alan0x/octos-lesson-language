@@ -72,10 +72,11 @@ test("the Jev component question is the 2026-11-28 probe's question plus the fig
   // scatter_plot, picture_graph), to be measured the same way before hosts take it; picture_graph's key is described
   // without a list (any whole number from 1 to 100, decision 0034 修订 1): 7105 characters (sha256 484756f4…6686). This
   // one adds counters and groups' four lines after it (decision 0035 §8: ten_frame, part_whole, equal_groups, share),
-  // verbatim, to be measured by the Jev check before hosts take it.
+  // as decision 0035 §8 writes them (the three long ones shortened under the 200 cap), to be measured by the Jev check
+  // before hosts take it.
   const json = JSON.stringify(question);
-  assert.equal(json.length, 8046);
-  assert.equal(createHash("sha256").update(json).digest("hex"), "456c48636ec8110f12bd9952b74015d93e64b50d3e4f604e426a661c6082473c");
+  assert.equal(json.length, 7934);
+  assert.equal(createHash("sha256").update(json).digest("hex"), "023ed3ccbfdb18b54528f11cf5e9a8378f8067726b7388ae5b46ecfecab00201");
 });
 
 test("the component question is the same for every lesson language: the lines stay English", () => {
@@ -91,12 +92,8 @@ test("each component line is owned by exactly one plugin, and every owned line i
   assert.deepEqual(Object.keys(MATH_COMPONENT_LINES).slice(-4), ["ten_frame", "part_whole", "equal_groups", "share"]);
   assert.deepEqual(COMPONENT_IDS.slice(-4), ["ten_frame", "part_whole", "equal_groups", "share"], "after every earlier line");
   assert.deepEqual(Object.keys(SHARED_COMPONENT_LINES), ["process_diagram", "bar_chart", "dot_plot", "line_graph", "scatter_plot", "picture_graph"]);
-  // Decision 0035 §8's four lines are the record's own words, verbatim; three are longer than 200 characters (ten_frame
-  // 228, equal_groups 218, share 242), so they are named here rather than shortened. Every other line keeps the cap.
-  const verbatimLonger = new Set(["ten_frame", "equal_groups", "share"]);
   for (const id of COMPONENT_IDS) {
-    if (verbatimLonger.has(id)) assert.ok(COMPONENT_LINES[id]!.length <= 250, `${id} line (decision 0035, verbatim) is at most 250 characters`);
-    else assert.ok(COMPONENT_LINES[id]!.length <= 200, `${id} line is at most 200 characters`);
+    assert.ok(COMPONENT_LINES[id]!.length <= 200, `${id} line is at most 200 characters`);
     assert.doesNotMatch(COMPONENT_LINES[id]!, /\bslider\b|\bbutton\b|\btap\b/i, `${id} line names no control`);
   }
 });

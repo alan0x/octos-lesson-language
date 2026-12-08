@@ -124,7 +124,7 @@ interface ComponentParameter {
 
 - 点按改的是和滑杆一样的参数，走同一条路（`handleStudentParameterInput`），同样的范围、同样的播放时锁住（规范 P5）。Learn 不改。
 - 圆片总是按固定的放法排，所以点按按数改，不按位置：
-  - 点一个空格：`second` 是 0 时 `first` 加 1；否则 `second` 加 1。总数到 20 再满也不动（被范围忽略）。
+  - 点一个空格：`second` 是 0 时 `first` 加 1；否则 `second` 加 1。点按只填已经画出来的空格（框的个数照第 1 条）；画出来的格子都满了，或者要加的那种颜色已经是 20，点空格什么都不变。滑杆能到整个范围（每种颜色 0 到 20）。
   - 点一个没划掉的圆片：`crossed` 加 1（划掉的总是最后放进去的）。
   - 点一个划掉的圆片：`crossed` 减 1。
 - 点按的目标够大（触摸、电视）；不靠悬停。
@@ -152,10 +152,10 @@ interface ComponentParameter {
 
 加在现有所有行的后面，前面每一行的位置都不变：
 
-- `ten_frame`：One or two ten frames (or five frames) of counters for numbers up to 20, in two colours, some crossed out: counting how many, a number as ten and some more, the pairs that make ten, joining two amounts and taking away within 20.
+- `ten_frame`：Ten frames (or five frames) of counters for numbers up to 20, in two colours, some crossed out: counting, a number as ten and some more, the pairs that make ten, joining and taking away within 20.
 - `part_whole`：A part-whole diagram (number bond): a whole joined to two or three parts, with one number to find: splitting a number into parts, a missing part, and the related addition and subtraction facts.
-- `equal_groups`：Equal groups of counters, in rings or as an array of rows and columns: multiplication as a number of groups of one size, skip counting by the group size, and an array turned a quarter turn to show the factors can swap.
-- `share`：A total of counters shared equally into groups, dealt one at a time or a whole group at a time, with any left over set apart: division as sharing or as grouping, remainders, odd and even numbers, and a fraction of a set as some of the groups.
+- `equal_groups`：Equal groups of counters, in rings or as an array of rows and columns: multiplication as groups of one size, skip counting by the group size, and an array turned to show the factors can swap.
+- `share`：Counters shared equally into groups, one at a time or a group at a time, with any left over set apart: division as sharing or as grouping, remainders, odd and even, and a fraction of a set.
 
 `make_ten` 的那一行（两个一位数相加超过十、一个加数的一部分把另一个补成十）不变；Jev 检查确认凑十的题仍然先选 `make_ten`。
 
@@ -183,6 +183,6 @@ interface ComponentParameter {
 
 - 每个组件一张真值表测试（规范 D2），覆盖设计文档「D2 truth tables」的每一行和本决定第 6 条的每一行：边界和学生能到的组合都画出真实的东西；写出的数永远和画出的圆片一致；可调参数都有控件。
 - `required_when`：两个 `given` 各缺一个必填的、各多写一组的，都被拒绝；现有六个组件的签名、说明、schema 和以前一样（逐字节）。
-- 十格框的点按：空格、圆片、划掉的圆片各点一次，参数按第 5 条变；播放时锁住；到 20 时不动；五格框也一样。
+- 十格框的点按：空格、圆片、划掉的圆片各点一次，参数按第 5 条变；播放时锁住；画出来的格子都满了，或者要加的颜色是 20 时，点空格不变；五格框也一样。
 - 事实：每个 `text` 和卡片上写的一样；只读 `lesson_args`；`reveal` 关着时也有。
 - 浏览器检查：四个组件在 1366 和 1920 宽，控件面板的滑杆和勾选框，点按。
