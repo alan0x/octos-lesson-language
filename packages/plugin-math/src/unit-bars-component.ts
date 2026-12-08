@@ -149,7 +149,7 @@ function valid(args: JsonObject): true | { reason: string } {
     if (units.length < 2) return { reason: "the difference given needs two bars: the difference is between the first two" };
     if (units[0] === units[1]) return { reason: "the first two bars have as many units: there is no difference to find one unit from" };
   }
-  if (given === "bar" && finiteOr(args.known_bar, 1) > units.length) return { reason: `bar ${String(args.known_bar)} is given, and there are ${units.length} bars` };
+  if (given === "bar" && finiteOr(args.known_bar, 1) > units.length) return { reason: `'known_bar' is ${String(args.known_bar)}, but there ${units.length === 1 ? "is 1 bar" : `are ${units.length} bars`}` };
   return true;
 }
 

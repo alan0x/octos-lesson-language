@@ -336,7 +336,8 @@ test("unit_bars: §7 — shaded past the first bar is settled with a record; ref
   // Refused: the difference with one bar or with the first two as long; a known bar that is not there.
   assert.throws(() => call("math/unit_bars@1", { bars: [{ units: 3 }], given: "difference", value: 6 }), /needs two bars/);
   assert.throws(() => call("math/unit_bars@1", { bars: [{ units: 3 }, { units: 3 }], given: "difference", value: 6 }), /as many units/);
-  assert.throws(() => call("math/unit_bars@1", { bars: [{ units: 3 }, { units: 2 }], given: "bar", known_bar: 3, value: 6 }), /bar 3 is given, and there are 2 bars/);
+  assert.throws(() => call("math/unit_bars@1", { bars: [{ units: 3 }, { units: 2 }], given: "bar", known_bar: 3, value: 6 }), /'known_bar' is 3, but there are 2 bars/);
+  assert.throws(() => call("math/unit_bars@1", { bars: [{ units: 3 }], given: "bar", known_bar: 2, value: 6 }), /'known_bar' is 2, but there is 1 bar/);
   const difference = call("math/unit_bars@1", { bars: [{ units: 5 }, { units: 3 }], given: "difference", value: 6 });
   assert.equal(unitBars(difference).unit_value.value, 3);
   assert.throws(() => planLessonSet(UNIT_BARS_COMPONENT, difference, "bars.r2.units", 5, failing), /as many units/);
