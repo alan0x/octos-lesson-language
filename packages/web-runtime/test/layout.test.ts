@@ -1401,6 +1401,34 @@ test("a plugin visual (the number line) gets a teaching stage: its controls and 
   }
 });
 
+test("a counters card (decision 0035) is a visual like a data chart: its controls dock under it, room is kept, practice is placed, nothing covers the math and note below", () => {
+  // Learn, 2026-12-08: a counters card counted as text, so its controls and practice got no place; Learn put them 42 px
+  // under the card, over the math line and the note OLL had placed 36 px under it (8 of 8 real lessons).
+  const layoutFor = (kind: string) => {
+    const board = emptyBoard({ card: card("card", kind), eq: card("eq", "math"), rule: card("rule", "note") });
+    const region = { x: 20, y: 20, flow: "teaching" as const, nodeSections: { card: "1", eq: "1", rule: "1" }, composition: wideComposition,
+      attachments: [
+        { id: "controls", kind: "control" as const, anchorNodeId: "card", ownerNodeId: "card", anchorNodeIds: ["card"], width: 420, height: 180, gap: 24 },
+        { id: "tasks", kind: "task" as const, anchorNodeId: "card", ownerNodeId: "card", anchorNodeIds: ["card"], width: 330, height: 180, gap: 28 },
+        { id: "answer", kind: "reflection" as const, anchorNodeId: "eq", width: 330, height: 150 },
+      ] };
+    return computeBoardLayout(board, { card: { width: 598, height: 390 }, eq: { width: 440, height: 72 }, rule: { width: 440, height: 130 } }, { regions: { r: region } });
+  };
+  const counters = layoutFor("counters");
+  assert.ok(counters.attachments.controls && counters.attachments.tasks, "the controls and the practice are placed");
+  assert.equal(counters.attachments.controls!.x, counters.nodes.card!.x, "the controls dock under the card");
+  assert.ok(counters.attachments.controls!.y >= counters.nodes.card!.y + counters.nodes.card!.height, "under it");
+  const rects = Object.entries({ ...counters.nodes, ...counters.attachments });
+  for (let i = 0; i < rects.length; i++) for (let j = i + 1; j < rects.length; j++) {
+    const [an, a] = rects[i]!, [bn, b] = rects[j]!;
+    assert.ok(!(a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y), `${an} overlaps ${bn}`);
+  }
+  // Exactly as a data chart of the same size is laid out.
+  const chart = layoutFor("data_chart");
+  assert.deepEqual(counters.nodes, chart.nodes);
+  assert.deepEqual(counters.attachments, chart.attachments);
+});
+
 test("in reading flow a plugin visual (the number line) takes the visual lane exactly like a plot", () => {
   // Saved and imported courses use reading flow. Before, a number line counted as text there, so the
   // cards explaining it were stacked into its column instead of beside it.
@@ -1413,6 +1441,7 @@ test("in reading flow a plugin visual (the number line) takes the visual lane ex
   }, { regions: { "course-a": { x: 420, y: 160, reservedWidth: 1_100, flow: "reading" } } });
   const line = layoutFor("number_line");
   assert.deepEqual(line.nodes, layoutFor("plot").nodes);
+  assert.deepEqual(layoutFor("counters").nodes, line.nodes, "a counters card too (decision 0035)");
   assert.ok(line.nodes.eq!.x >= line.nodes.visual!.x + line.nodes.visual!.width, "the equation sits beside the line");
 });
 

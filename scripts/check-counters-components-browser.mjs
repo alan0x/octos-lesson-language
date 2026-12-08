@@ -15,6 +15,8 @@
 // - the smallest tap targets (the learner at 20 + 20 on cards planned for 7 and for 3, counts written and not, the
 //   cells the same either way): the cell in the card's own units, on this page (the board's starting camera scale, 0.78, which this page never moves),
 //   and as the teaching camera would fit the card (at most 1.3).
+// - a counters card with a math line and a note below, its controls, practice and an answer card docked as Learn docks
+//   them: each placed, and the controls, the practice and every card apart.
 // Screenshots are saved in dist/counters-components-check/ (OLL_COUNTERS_COMPONENTS_SCREENSHOTS names another folder).
 import { chromium } from "playwright-core";
 import { build } from "esbuild";
@@ -59,6 +61,12 @@ const cases = {
   // The lesson sets the ten frame's first count while the learner is there: its taps are locked while it plays.
   full: lesson({ component: "math/ten_frame@1", args: { first: 20, second: 5 } }),
   fullFive: lesson({ component: "math/ten_frame@1", args: { first: 20, second: 5, frame_size: "5" } }),
+  // A lesson's card with a math line and a note below it (Learn, 2026-12-08: the controls and practice of a counters
+  // card covered them), one per component.
+  ...Object.fromEntries(["share", "ten", "missing", "rings"].map((name) => [`multi-${name}`, lesson(calls[name], [
+    { key: "m", say: "Write it.", actions: [{ do: "write", as: "eq", kind: "math", role: "conclusion", content: { fragments: [{ as: "eq", latex: "12 \\div 3 = 4" }] }, place: { relation: "below", anchor: "card", align: "start", gap: "normal" } }] },
+    { key: "n", say: "Note it.", actions: [{ do: "write", as: "rule", kind: "note", role: "conclusion", content: { text: "Each group gets the same number." }, place: { relation: "below", anchor: "eq", align: "start", gap: "normal" } }] },
+  ])])),
   lock: lesson(calls.tenSeven, [{ key: "g", say: "Now twelve.", actions: [{ do: "set", target: "card.first", value: 12 }] }]),
 };
 const events = Object.fromEntries(Object.entries(cases).map(([name, authored]) => [name, normalizeAuthoringLesson(authored, host(name))]));
@@ -346,6 +354,50 @@ try {
         await shot(`${name}-learner-40${counts ? "-counts" : ""}`);
       }
     }
+    // A counters card with a math line and a note below it, its controls and practice docked as Learn docks them
+    // (setRegionLayouts: the controls panel at its measured height, practice 330 × 180, an answer card on the math
+    // line): the board places them, and the controls, the practice and every card are apart.
+    for (const name of ["share", "ten", "missing", "rings"]) {
+      await page.evaluate(({ events }) => window.start(events, "en-US"), { events: events[`multi-${name}`] });
+      const placed = await page.evaluate(({ width, height }) => {
+        const board = window.session.projection.board;
+        const ids = Object.keys(board.nodes);
+        const card = ids.find((id) => board.nodes[id].kind === "component");
+        const eq = ids.find((id) => board.nodes[id].kind === "math");
+        const region = board.nodes[card].region_id ?? "__legacy__";
+        window.controlsFor("en-US");
+        const controlsHeight = Math.ceil(document.querySelector("#controls").getBoundingClientRect().height);
+        window.mounted.view.setRegionLayouts({ [region]: {
+          // As Learn sends it: the cards' step, the viewport in progressive mode, the reading width.
+          x: 20, y: 20, flow: "teaching", nodeSections: Object.fromEntries(ids.map((id) => [id, "s"])),
+          composition: { width, height, mode: "progressive" }, reservedWidth: width - 56,
+          attachments: [
+            { id: "controls", kind: "control", anchorNodeId: card, ownerNodeId: card, anchorNodeIds: [card], width: 420, height: controlsHeight, focusHeight: controlsHeight, gap: 24 },
+            { id: "controls:tasks", kind: "task", anchorNodeId: card, ownerNodeId: card, anchorNodeIds: [card], width: 330, height: 180, gap: 28 },
+            { id: "answer", kind: "reflection", anchorNodeId: eq, width: 330, height: 150 },
+          ],
+        } });
+        window.draw();
+        const nodes = Object.fromEntries([...document.querySelectorAll("#board .board-node")].map((element, index) => [
+          `${element.dataset.kind}#${index}`,
+          { x: parseFloat(element.style.left), y: parseFloat(element.style.top), width: parseFloat(element.style.width), height: parseFloat(element.style.height) },
+        ]));
+        const cardRect = Object.entries(nodes).find(([key]) => key.startsWith("counters#"))?.[1];
+        return { nodes, attachments: window.mounted.view.getAttachmentBoundsMap(), cardRect, controlsHeight };
+      }, { width, height });
+      check(Object.keys(placed.nodes).length === 3, `${width} multi-${name}: three cards: ${Object.keys(placed.nodes)}`);
+      check(placed.attachments.controls && placed.attachments["controls:tasks"] && placed.attachments.answer, `${width} multi-${name}: the controls, the practice and the answer card are placed: ${Object.keys(placed.attachments)}`);
+      if (placed.attachments.controls && placed.cardRect) {
+        check(placed.attachments.controls.x === placed.cardRect.x && placed.attachments.controls.y >= placed.cardRect.y + placed.cardRect.height, `${width} multi-${name}: the controls dock under the card: ${JSON.stringify([placed.cardRect, placed.attachments.controls])}`);
+      }
+      const rects = Object.entries({ ...placed.nodes, ...placed.attachments });
+      for (let i = 0; i < rects.length; i += 1) for (let j = i + 1; j < rects.length; j += 1) {
+        const [an, a] = rects[i], [bn, b] = rects[j];
+        check(!(a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y), `${width} multi-${name}: ${an} and ${bn} overlap: ${JSON.stringify([a, b])}`);
+      }
+      report.push({ width, card: `multi-${name}`, controlsHeight: placed.controlsHeight, attachments: Object.keys(placed.attachments).length });
+    }
+
     // Locked while the lesson plays its set of the card.
     await page.evaluate(({ events }) => {
       window.start(events, "en-US", { reducedMotion: false, stopAtSet: true });

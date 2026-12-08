@@ -1,11 +1,21 @@
 import { planFocusCamera } from './camera.js';
 import { OLL_PLUGIN_NODE_KINDS, type SemanticBoardState } from '../../core/src/index.js';
+import { COUNTERS_PICTURE_KIND } from '../../plugin-math/src/counters-common.js';
 import type { Rect, MeasuredNodeSizes, RegionLayoutConstraint } from './layout.js';
+
+/**
+ * The plugin pictures as the board draws them: the first-party plugin node kinds, and the counters picture a
+ * counters-and-groups component card is drawn as (decision 0035). That one is no kind a lesson writes (the lesson
+ * writes a component call), so it is not in OLL_PLUGIN_NODE_KINDS, which hosts and generators read; the layout and
+ * the camera treat it as the visual it is (Learn, 2026-12-08: as text, its controls and practice covered the cards
+ * below it).
+ */
+export const PLUGIN_PICTURE_KINDS: readonly string[] = [...OLL_PLUGIN_NODE_KINDS, COUNTERS_PICTURE_KIND];
 
 // Plugin visuals (the number line) are visuals: they open a teaching stage, and their controls and
 // practice dock beside them. As text, a number line's panels were never placed and covered the cards
 // below it (Learn, 2026-11-12).
-const visualKinds = new Set<string>(['geometry', 'scene3d', 'plot', 'image', 'diagram', ...OLL_PLUGIN_NODE_KINDS]);
+const visualKinds = new Set<string>(['geometry', 'scene3d', 'plot', 'image', 'diagram', ...PLUGIN_PICTURE_KINDS]);
 const gap = 28;
 const bounds = (rects: Rect[]): Rect => {
   const x = Math.min(...rects.map(r => r.x)), y = Math.min(...rects.map(r => r.y));
