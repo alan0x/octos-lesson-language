@@ -1,0 +1,238 @@
+/**
+ * Every word a first-party component's controls can show, in every UI language (owner, 2026-12-07: a component's
+ * control text is its own, supplied by OLL): the host passes `componentControlWords` as the controls' words.
+ */
+import test from "node:test";
+import assert from "node:assert/strict";
+import { FIRST_PARTY_COMPONENTS, callComponent, type ComponentCardState, type ComponentDefinition, type JsonObject, type SemanticBoardState } from "../../core/src/index.js";
+import { ComponentControlsView, componentControlModels, componentControlWords, type ComponentControlLabel } from "../src/index.js";
+
+const LOCALES = ["zh-CN", "en-US"] as const;
+/** CJK, CJK punctuation (「」、。) and full-width forms (（）：，). */
+const CHINESE = /[⺀-鿿　-〿＀-￯]/u;
+
+/** What the controls ask their words for, read from a component's signature and words (`labelOf`'s rule). */
+function signatureWords(definition: ComponentDefinition): { source: string; row: boolean }[] {
+  const labels = definition.labels ?? {};
+  const words: { source: string; row: boolean }[] = [];
+  for (const parameter of definition.signature) {
+    if (parameter.type === "rows") {
+      if (!parameter.rows?.fields.some((field) => field.access === "adjustable")) continue;
+      words.push({ source: labels[parameter.name] ?? "每一行的数", row: false });
+      // A row with a label of its own is named by the lesson's text; one without, by its place.
+      if (parameter.rows.fields.some((field) => field.name === "label" && !field.required)
+        || !parameter.rows.fields.some((field) => field.name === "label")) words.push({ source: labels[`${parameter.name}.*`] ?? "第 {n} 个数", row: true });
+    } else if (parameter.access === "adjustable") {
+      words.push({ source: labels[parameter.name] ?? parameter.name, row: false });
+      // A choice of solution forms joins two parts with "or".
+      if (parameter.type === "choice") words.push({ source: "或", row: false });
+    }
+  }
+  return words;
+}
+
+const rows = (count: number, row: (index: number) => JsonObject) => Array.from({ length: count }, (_, index) => row(index));
+/** Real calls of every first-party component, each with as many rows as it takes. */
+const CALLS: Record<string, JsonObject[]> = {
+  "shared/bar_chart": [{ value_label: "Children", rows: rows(12, (index) => ({ label: `c${index + 1}`, value: index })) }],
+  "math/number_line_solution": [{ relation: "x<a|x>b", a: 1, b: 5 }, { relation: "x>=a", a: 2 }],
+  "shared/line_graph": [{ value_label: "Height", points: rows(16, (index) => ({ label: `w${index + 1}`, value: index })) }],
+  "shared/picture_graph": [{ value_label: "Books", rows: rows(12, (index) => ({ label: `k${index + 1}`, value: index })) }],
+  "shared/dot_plot": [{ value_label: "Score", values: rows(30, (index) => ({ value: index })) }],
+  "shared/scatter_plot": [
+    { x_label: "Hours", y_label: "Score", pairs: rows(16, (index) => ({ x: index, y: 2 * index })) },
+    { x_label: "Hours", y_label: "Score", pairs: rows(3, (index) => (index === 1 ? { x: index, y: index, label: "Ann" } : { x: index, y: index })) },
+  ],
+};
+
+function boardOf(card: ComponentCardState): SemanticBoardState {
+  return { nodes: { c: { id: "c", kind: "component", content: card } } } as unknown as SemanticBoardState;
+}
+function modelsOf(definition: ComponentDefinition, args: JsonObject) {
+  return componentControlModels(boardOf(callComponent({ component: `${definition.id}@${definition.major}`, args })));
+}
+const sourceOf = (label: ComponentControlLabel | undefined) => (label && "source" in label ? label.source : undefined);
+
+/** Fills the source text's own tokens with plain numbers: what the Chinese controls showed before this change. */
+const filled = (source: string, values: Record<string, string | number> = {}) =>
+  source.replace(/\{(\w+)\}/g, (token, name: string) => (values[name] == null ? token : String(values[name])));
+
+test("every first-party component has real calls here, and every adjustable parameter has words of its own", () => {
+  assert.deepEqual(FIRST_PARTY_COMPONENTS.map((definition) => definition.id).sort(), Object.keys(CALLS).sort());
+  for (const definition of FIRST_PARTY_COMPONENTS) {
+    for (const parameter of definition.signature) {
+      if (parameter.type !== "rows" && parameter.access === "adjustable") assert.ok(definition.labels?.[parameter.name], `${definition.id} ${parameter.name} is named by its id`);
+      if (parameter.type === "rows" && parameter.rows?.fields.some((field) => field.access === "adjustable")) assert.ok(definition.labels?.[parameter.name], `${definition.id} ${parameter.name}: no section words`);
+    }
+  }
+});
+
+test("the controls ask for exactly the words the signatures give, and real calls reach every one", () => {
+  for (const definition of FIRST_PARTY_COMPONENTS) {
+    const expected = new Set(signatureWords(definition).map((word) => word.source).filter((source) => source !== "或"));
+    const asked = new Set<string>();
+    for (const args of CALLS[definition.id]!) {
+      for (const model of modelsOf(definition, args)) {
+        for (const label of [model.label, model.sectionLabel]) {
+          const source = sourceOf(label);
+          if (source === undefined) continue;
+          assert.ok(expected.has(source), `${definition.id} ${model.path}: ${source}`);
+          asked.add(source);
+        }
+      }
+    }
+    assert.deepEqual([...asked].sort(), [...expected].sort(), definition.id);
+  }
+});
+
+test("truth table: every control word × every language, placeholders filled, English with no Chinese, Chinese as the source", () => {
+  let cells = 0;
+  for (const definition of FIRST_PARTY_COMPONENTS) {
+    for (const { source, row } of signatureWords(definition)) {
+      for (const n of row ? [1, 2, 3, 4, 11, 12, 13, 21, 22, 23, 30] : [undefined]) {
+        const values = n === undefined ? undefined : { n };
+        for (const locale of LOCALES) {
+          const text = componentControlWords(source, values, locale);
+          const cell = `${definition.id} ${source} ${n ?? ""} ${locale}: ${text}`;
+          assert.doesNotMatch(text, /[{}]/u, cell);
+          assert.ok(text.trim(), cell);
+          if (locale === "en-US") assert.doesNotMatch(text, CHINESE, cell);
+          else assert.equal(text, filled(source, values), cell);
+          cells += 1;
+        }
+      }
+    }
+  }
+  assert.ok(cells > 100, `${cells} cells`);
+});
+
+test("a row named by its place: English ordinals, Chinese as before", () => {
+  const places = [1, 2, 3, 4, 10, 11, 12, 13, 14, 20, 21, 22, 23, 24, 30, 101, 102, 103, 111, 112, 113, 121];
+  assert.deepEqual(places.map((n) => componentControlWords("第 {n} 个数", { n }, "en-US")), [
+    "1st value", "2nd value", "3rd value", "4th value", "10th value", "11th value", "12th value", "13th value", "14th value",
+    "20th value", "21st value", "22nd value", "23rd value", "24th value", "30th value",
+    "101st value", "102nd value", "103rd value", "111th value", "112th value", "113th value", "121st value",
+  ]);
+  assert.equal(componentControlWords("第 {n} 个数", { n: 3 }, "zh-CN"), "第 3 个数");
+  assert.equal(componentControlWords("第 {n} 个数", { n: 21 }, "zh-CN"), "第 21 个数");
+  // The host's locale as it writes it: any zh is Chinese; any other language is English.
+  assert.equal(componentControlWords("第 {n} 个数", { n: 3 }, "zh"), "第 3 个数");
+  assert.equal(componentControlWords("第 {n} 个数", { n: 3 }, "zh-TW"), "第 3 个数");
+  assert.equal(componentControlWords("第 {n} 个数", { n: 3 }, "en"), "3rd value");
+  assert.equal(componentControlWords("第 {n} 个数", { n: 3 }, "fr-FR"), "3rd value");
+  // A word without tokens needs no values; a value that is not there leaves its token, as `ui` does.
+  assert.equal(componentControlWords("画出的数", undefined, "en-US"), "Values shown");
+  assert.equal(componentControlWords("第 {n} 个数", {}, "zh-CN"), "第 {n} 个数");
+});
+
+test("every dot plot value and scatter point is named by its place through the real models", () => {
+  for (const id of ["shared/dot_plot", "shared/scatter_plot"]) {
+    const definition = FIRST_PARTY_COMPONENTS.find((candidate) => candidate.id === id)!;
+    const models = modelsOf(definition, CALLS[id]![0]!).filter((model) => model.section === "rows");
+    models.forEach((model, index) => {
+      const label = model.label as { source: string; values: Record<string, number> };
+      assert.equal(componentControlWords(label.source, label.values, "zh-CN"), `第 ${index + 1} 个数`);
+      assert.match(componentControlWords(label.source, label.values, "en-US"), /^\d+(st|nd|rd|th) value$/u);
+    });
+    const english = models.map((model) => { const label = model.label as { source: string; values: Record<string, number> }; return componentControlWords(label.source, label.values, "en-US"); });
+    assert.equal(english.length, id === "shared/dot_plot" ? 30 : 16);
+    assert.deepEqual([0, 1, 2, 3, 10, 11, 12, 15].map((index) => english[index]), ["1st value", "2nd value", "3rd value", "4th value", "11th value", "12th value", "13th value", "16th value"]);
+    if (id === "shared/dot_plot") assert.deepEqual([20, 21, 22, 29].map((index) => english[index]), ["21st value", "22nd value", "23rd value", "30th value"]);
+  }
+  // A scatter point with a label of its own is named by the lesson's text, in both languages.
+  const scatter = FIRST_PARTY_COMPONENTS.find((candidate) => candidate.id === "shared/scatter_plot")!;
+  const named = modelsOf(scatter, CALLS["shared/scatter_plot"]![1]!).filter((model) => model.section === "rows").map((model) => model.label);
+  assert.deepEqual(named, [{ source: "第 {n} 个数", values: { n: 1 } }, { text: "Ann" }, { source: "第 {n} 个数", values: { n: 3 } }]);
+});
+
+/** Just enough DOM for `ComponentControlsView`: elements, attributes, children, options. */
+class FakeElement {
+  children: FakeElement[] = [];
+  parent: FakeElement | null = null;
+  attributes = new Map<string, string>();
+  dataset: Record<string, string> = {};
+  hidden = false;
+  open = false;
+  disabled = false;
+  checked = false;
+  value = "";
+  type = "";
+  min = ""; max = ""; step = "";
+  className = "";
+  private text = "";
+  classList = { toggle: () => undefined };
+  constructor(readonly tagName: string) {}
+  get textContent(): string { return this.children.length ? this.children.map((child) => child.textContent).join("") : this.text; }
+  set textContent(value: string) { this.children = []; this.text = value; }
+  get firstElementChild(): FakeElement | null { return this.children[0] ?? null; }
+  get options(): FakeElement[] { return this.children; }
+  append(...nodes: FakeElement[]): void { for (const node of nodes) { node.remove(); node.parent = this; this.children.push(node); } }
+  replaceChildren(...nodes: FakeElement[]): void { for (const child of this.children) child.parent = null; this.children = []; this.append(...nodes); }
+  remove(): void { if (this.parent) this.parent.children = this.parent.children.filter((child) => child !== this); this.parent = null; }
+  setAttribute(name: string, value: string): void { this.attributes.set(name, value); }
+  getAttribute(name: string): string | null { return this.attributes.get(name) ?? null; }
+  addEventListener(): void {}
+  all(): FakeElement[] { return this.children.flatMap((child) => [child, ...child.all()]); }
+}
+class FakeSelect extends FakeElement {}
+
+test("the controls view with componentControlWords: labels, aria-labels, the section title and the forms' 'or' in the host's language", () => {
+  const globals = globalThis as unknown as Record<string, unknown>;
+  const saved = { document: globals.document, HTMLSelectElement: globals.HTMLSelectElement };
+  globals.document = { createElement: (tag: string) => (tag === "select" ? new FakeSelect(tag) : new FakeElement(tag)) };
+  globals.HTMLSelectElement = FakeSelect;
+  try {
+    for (const definition of FIRST_PARTY_COMPONENTS) {
+      for (const args of CALLS[definition.id]!) {
+        const models = modelsOf(definition, args);
+        const read: Record<string, { labels: string[]; arias: string[]; sections: string[]; options: string[] }> = {};
+        for (const locale of LOCALES) {
+          const container = new FakeElement("div");
+          let language: string = locale;
+          const view = new ComponentControlsView(container as unknown as HTMLElement, () => undefined, (source, values) => componentControlWords(source, values, language));
+          view.render(models);
+          const elements = container.all();
+          const controls = elements.filter((element) => element.className === "oll-component-control");
+          const labels = controls.map((control) => control.firstElementChild!.textContent);
+          const arias = controls.map((control) => control.children[1]!.getAttribute("aria-label")!);
+          const sections = elements.filter((element) => element.tagName === "summary").map((element) => element.textContent).filter(Boolean);
+          const options = elements.filter((element) => element.tagName === "option").map((element) => element.textContent);
+          read[locale] = { labels, arias, sections, options };
+          assert.deepEqual(arias, labels, `${definition.id} ${locale}: aria-labels`);
+          for (const text of [...labels, ...sections, ...options]) {
+            assert.doesNotMatch(text, /[{}]/u, `${definition.id} ${locale}: ${text}`);
+            // A row's own label is the lesson's text, never translated (these fixtures write them in English).
+            if (locale === "en-US") assert.doesNotMatch(text, CHINESE, `${definition.id} ${locale}: ${text}`);
+          }
+          // The view follows the host's language at its next render, as Learn's switch does.
+          language = locale === "en-US" ? "zh-CN" : "en-US";
+          view.render(models);
+          const other = container.all().filter((element) => element.className === "oll-component-control").map((control) => control.firstElementChild!.textContent);
+          assert.equal(other.length, labels.length);
+        }
+        // Chinese is each source text with its numbers, as the controls showed it before (the main controls, then
+        // the rows' section).
+        const inPlace = [...models.filter((model) => model.section === "main"), ...models.filter((model) => model.section === "rows")];
+        assert.deepEqual(read["zh-CN"]!.labels, inPlace.map((model) => ("text" in model.label ? model.label.text : filled(model.label.source, model.label.values as Record<string, number> | undefined))), definition.id);
+        if (definition.id === "math/number_line_solution" && args.b !== undefined) {
+          assert.ok(read["en-US"]!.options.includes("x < a or x > b") && read["zh-CN"]!.options.includes("x < a 或 x > b"), JSON.stringify(read));
+        }
+        if (definition.id === "shared/dot_plot") {
+          assert.deepEqual(read["en-US"]!.sections, ["Values"]);
+          assert.deepEqual(read["zh-CN"]!.sections, ["每个数"]);
+          assert.deepEqual([0, 1, 2, 10, 20, 29].map((index) => read["en-US"]!.labels[4 + index]), ["1st value", "2nd value", "3rd value", "11th value", "21st value", "30th value"]);
+          assert.deepEqual(read["en-US"]!.labels.slice(0, 4), ["Values shown", "Mean", "Median", "Show table"]);
+        }
+      }
+    }
+    // A host that passes no words gets the source text (Chinese) with its numbers, never a raw token.
+    const container = new FakeElement("div");
+    const dot = FIRST_PARTY_COMPONENTS.find((candidate) => candidate.id === "shared/dot_plot")!;
+    new ComponentControlsView(container as unknown as HTMLElement, () => undefined).render(modelsOf(dot, CALLS["shared/dot_plot"]![0]!));
+    const labels = container.all().filter((element) => element.className === "oll-component-control").map((control) => control.firstElementChild!.textContent);
+    assert.deepEqual(labels.slice(4, 7), ["第 1 个数", "第 2 个数", "第 3 个数"]);
+  } finally {
+    globals.document = saved.document;
+    globals.HTMLSelectElement = saved.HTMLSelectElement;
+  }
+});

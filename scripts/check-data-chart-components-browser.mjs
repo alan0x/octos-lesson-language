@@ -107,9 +107,8 @@ const bundle = await build({
     import "./packages/web-runtime/styles.css";
     import { mountInfiniteBoard } from "./packages/web-runtime/src/board-view.ts";
     import { BrowserLessonSession, LocalPlaybackStore } from "./packages/web-runtime/src/runtime.ts";
-    import { ComponentControlsView, componentControlModels } from "./packages/web-runtime/src/component-cards.ts";
-    import { setBoardUiLocale, ui } from "./packages/web-runtime/src/ui-localization.ts";
-    Object.assign(window, { mountInfiniteBoard, BrowserLessonSession, LocalPlaybackStore, ComponentControlsView, componentControlModels, setBoardUiLocale, ui });
+    import { ComponentControlsView, componentControlModels, componentControlWords } from "./packages/web-runtime/src/component-cards.ts";
+    Object.assign(window, { mountInfiniteBoard, BrowserLessonSession, LocalPlaybackStore, ComponentControlsView, componentControlModels, componentControlWords });
   `, resolveDir: process.cwd(), loader: "ts" },
   bundle: true, format: "esm", platform: "browser", write: false, outdir: "/out",
   loader: { ".woff2": "empty", ".woff": "empty", ".ttf": "empty", ".svg": "text" },
@@ -164,12 +163,17 @@ try {
         window.session.changeStudentParameter(window.id, path, value, "mouse");
         window.mounted.view.render(window.session.projection.board);
       };
+      // As a host wires them: OLL's own words for its controls, in the host's language (owner, 2026-12-07).
       window.controlsFor = (locale) => {
         const controls = document.querySelector("#controls");
-        window.setBoardUiLocale(controls, locale);
-        const view = new window.ComponentControlsView(controls, () => undefined, (source, values) => window.ui(controls, source, values));
+        controls.replaceChildren();
+        const view = new window.ComponentControlsView(controls, () => undefined, (source, values) => window.componentControlWords(source, values, locale));
         view.render(window.componentControlModels(window.session.projection.board));
-        return [...controls.querySelectorAll(".oll-component-control")].map((control) => ({ path: control.dataset.key.split("|")[1], label: control.querySelector(".oll-component-control-label").textContent }));
+        window.section = controls.querySelector(".oll-component-controls-rows > summary")?.textContent ?? null;
+        return [...controls.querySelectorAll(".oll-component-control")].map((control) => ({
+          path: control.dataset.key.split("|")[1], label: control.querySelector(".oll-component-control-label").textContent,
+          aria: control.querySelector("input, select").getAttribute("aria-label"),
+        }));
       };
       // What of the card the table covers: every drawn part of the card (not the table) whose box meets the table's.
       window.covered = () => {
@@ -270,6 +274,8 @@ try {
       const named = [10, 11, 12, 20, 21, 22].map((index) => values[index]?.label);
       check(JSON.stringify(named) === JSON.stringify(["11th value", "12th value", "13th value", "21st value", "22nd value", "23rd value"]), `dot plot: values named by their place: ${named}`);
       check(JSON.stringify(english.filter((control) => !control.path.startsWith("values.")).map((control) => control.label)) === JSON.stringify(["Values shown", "Mean", "Median", "Show table"]), `dot plot: its controls' words: ${english.map((control) => control.label)}`);
+      check(english.every((control) => control.aria === control.label && !/[{}\u2e80-\u9fff]/u.test(control.aria)), `dot plot: aria-labels in English, filled: ${english.map((control) => control.aria)}`);
+      check(await page.evaluate(() => window.section) === "Values", `dot plot: its values' section in English: ${await page.evaluate(() => window.section)}`);
       // The values' section open, the whole list in one picture.
       await page.evaluate(() => { const controls = document.querySelector("#controls"); controls.style.position = "absolute"; controls.querySelector("details").open = true; });
       await page.waitForTimeout(200);
@@ -285,6 +291,7 @@ try {
       await open("dot100", "zh-CN");
       const chinese = (await page.evaluate(() => window.controlsFor("zh-CN"))).filter((control) => control.path.startsWith("values."));
       check(JSON.stringify([10, 20, 22].map((index) => chinese[index]?.label)) === JSON.stringify(["第 11 个数", "第 21 个数", "第 23 个数"]), `dot plot zh: values named by their place: ${chinese.map((control) => control.label).slice(9, 13)}`);
+      check(chinese.every((control) => control.aria === control.label), `dot plot zh: aria-labels as the labels: ${chinese.map((control) => control.aria).slice(9, 13)}`);
 
       // 3. A learner's thirty dots on one tick: one card size, thirty dots shown.
       const before = await open("dot100", "en-US");
