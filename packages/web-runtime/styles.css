@@ -513,6 +513,16 @@
 .oll-component-control select { font: 600 13px/1.2 ui-sans-serif, system-ui, sans-serif; }
 .oll-component-control output { color: #176b62; font: 700 12px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; text-align: right; }
 .oll-component-control.locked { opacity: .6; }
+/*
+ * The open card task's target (decision 0032 amendment 5): a ring just outside the row and a tint, always shown (no
+ * hover), so it touches no word, value or arrow. Never a border, padding or margin on the row, so nothing moves. The
+ * ring reaches 4px out: the row list, which scrolls and so clips, keeps 4px of room on its sides and bottom (padding
+ * taken back by a negative margin: every row, the section and the panel keep their boxes). A host that restyles the
+ * row list's padding or margin gives it the same room.
+ */
+.oll-component-controls-row-list { margin: 0 -4px -4px; padding: 8px 4px 4px; }
+.oll-component-control[data-target],
+.oll-component-controls-rows[data-target]:not([open]) > summary { border-radius: 6px; background: rgba(217, 142, 4, .14); outline: 3px solid #d98e04; outline-offset: 1px; }
 
 .plot-secant { stroke: #b94735; stroke-width: 2; fill: none; }
 .plot-measurement, .plot-control-hint { font-size: 11px; line-height: 1.4; }

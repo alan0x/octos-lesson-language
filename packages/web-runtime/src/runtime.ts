@@ -48,6 +48,7 @@ import {
   emptyStudentTaskProgressLog,
   evaluateStudentTaskOperation,
   parseStudentTaskProgressLog,
+  studentTaskHints,
   taskSnapshots,
   type StudentTaskProgressLog,
   type StudentTaskSnapshot,
@@ -1415,8 +1416,9 @@ export class BrowserLessonSession {
     if (!this.studentTasks.find((task) => task.task_id === taskId)?.available) {
       throw new Error(`Student task '${taskId}' is not currently available`);
     }
-    if (progress.status !== "succeeded") {
-      progress.hints_revealed = Math.min(definition.hints.length, progress.hints_revealed + 1);
+    // A task with no hints (a card task, decision 0032 amendment 5) has none to give: nothing changes.
+    if (progress.status !== "succeeded" && studentTaskHints(definition).length > 0) {
+      progress.hints_revealed = Math.min(studentTaskHints(definition).length, progress.hints_revealed + 1);
       progress.status = "needs_hint";
       this.persistStudentTaskProgress();
       this.emit();

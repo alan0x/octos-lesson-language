@@ -361,6 +361,31 @@ test("a practice target: the card opens at the lesson's values, only the targete
   assert.equal((restored.projection.board!.nodes[id]!.content as unknown as ComponentCardState).args.show_mean, false);
 });
 
+test("a card task without hints: the snapshot has none, failed attempts never ask for one, a hint request changes nothing", () => {
+  // Decision 0032 amendment 5: the program marks the target's control; the lesson writes no hints.
+  const store = new MemoryStore();
+  const authored = lesson(fruit);
+  (authored.lesson as { tasks?: unknown[] }).tasks = [{
+    as: "bananas", prompt: "Make the bananas 4.", availability: { kind: "after_lesson" },
+    allowed_operations: [{ kind: "parameter_change", node: "card", parameter: "rows.r2.value" }],
+    completion: { kind: "component_target", node: "card", parameter: "rows.r2.value", value: 4 },
+  }];
+  const session = new BrowserLessonSession(events("hintless", authored), store, "hintless");
+  playThrough(session);
+  const id = cardId(session.projection.board!);
+  assert.deepEqual(session.studentTasks[0]!.hints, []);
+  assert.equal(session.studentTasks[0]!.current_hint, undefined);
+  for (const value of [5, 6, 7]) session.changeStudentParameter(id, "rows.r2.value", value, "mouse");
+  assert.deepEqual([session.studentTasks[0]!.status, session.studentTasks[0]!.attempts.length], ["in_progress", 3], "never needs_hint: there is no hint to look at");
+  assert.equal(session.requestStudentTaskHint("bananas").status, "in_progress");
+  assert.equal(session.studentTasks[0]!.hints_revealed, 0);
+  session.changeStudentParameter(id, "rows.r2.value", 4, "keyboard");
+  assert.equal(session.studentTasks[0]!.status, "succeeded");
+  // The progress reads back (hints revealed 0 of none).
+  const restored = new BrowserLessonSession(events("hintless", authored), store, "hintless");
+  assert.deepEqual(restored.studentTasks.map((task) => [task.status, task.hints_revealed, task.hints.length]), [["succeeded", 0, 0]]);
+});
+
 test("a practice target on a parameter the lesson leaves unset is logged from the value the card shows; a retry reopens where the task opens; a gesture lost to a reload is logged on restore", (context: TestContext) => {
   // Review of #158: `shown` unset (every row) and `show_mean` at its default read as undefined, so the change threw.
   const store = new MemoryStore();

@@ -637,9 +637,10 @@ function validateRowStudentTask(task: AuthoringRowStudentTask, path: string, reg
   validateTaskFeedback(task, path);
 }
 
-function validateTaskFeedback(task: AuthoringStudentTask, path: string): void {
-  requireArray(task.hints, `${path}/hints`);
-  if (task.hints.some((hint) => typeof hint !== "string" || !hint.trim())) {
+/** A task's hints and messages; `withoutHints`: a card task that writes none (decision 0032 amendment 5). */
+function validateTaskFeedback(task: AuthoringStudentTask, path: string, withoutHints = false): void {
+  if (!withoutHints) requireArray(task.hints, `${path}/hints`);
+  if (!withoutHints && task.hints!.some((hint) => typeof hint !== "string" || !hint.trim())) {
     fail("OLL_INVALID_STUDENT_TASK", `${path}/hints`, "Task hints must not be empty");
   }
   if (task.hint_after_attempts !== undefined
@@ -819,7 +820,11 @@ function validateComponentStudentTask(
   const verdict = checkComponentTarget(componentTaskStart(card, earlier), parameter, value);
   if (verdict !== true) fail("OLL_INVALID_STUDENT_TASK", `${path}/completion`, verdict.reason);
   targets.set(node, [...earlier, { parameter, value }]);
-  validateTaskFeedback(task, path);
+  // A card task may write no hints (decision 0032 amendment 5): the program marks the target's control instead.
+  if (task.hints === undefined && task.hint_after_attempts !== undefined) {
+    fail("OLL_INVALID_STUDENT_TASK", `${path}/hint_after_attempts`, "hint_after_attempts needs hints; a card task without hints has neither");
+  }
+  validateTaskFeedback(task as AuthoringStudentTask, path, task.hints === undefined);
 }
 
 function validateStudentTasks(
@@ -3301,6 +3306,8 @@ export function normalizeAuthoringLesson(document: AuthoringLesson, host: Normal
       const componentTask = candidate as AuthoringComponentStudentTask;
       componentTask.completion.node = requireRegistryId(registry, componentTask.completion.node);
       for (const operation of componentTask.allowed_operations) operation.node = componentTask.completion.node;
+      // Hints left out are none (decision 0032 amendment 5): a canonical task always carries the array.
+      componentTask.hints ??= [];
       continue;
     }
     const task = candidate as AuthoringScene3dStudentTask;

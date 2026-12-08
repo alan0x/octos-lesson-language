@@ -4,6 +4,10 @@
 // - its controls: one element per card and parameter, kept through every change (the open row section, focus on a
 //   row's slider while the lesson switches the values on); a learner's drag of a row value moves the bar and
 //   never the axis;
+// - card tasks without hints: the open task's target control marked by a ring just outside its row (main controls,
+//   the row list's first, second and last rows, the closed section's title), described for screen readers in the
+//   board's words; the panel, the section and every row keep their boxes, the ring is never clipped and touches no
+//   word, value or arrow, with OLL's styles and with Learn's compact panel rules plus the row list's room;
 // - a lesson's set of a number played smoothly: the card's controls locked while it plays, the value on its way,
 //   and the card where the set ends afterwards;
 // - a solution set on a number line: a ray, a ray whose bound the learner takes to the line's end, a whole line, a
@@ -44,6 +48,16 @@ const solution = (relation, a, b, extra = {}) => ({ component: "math/number_line
 const cases = {
   reveal: lesson(fruit, [set("two", "shown", 2), set("three", "shown", 3), set("all", "shown", 4), set("values", "show_values", true), set("more", "rows.r3.value", 14)]),
   grow: lesson(fruit, [set("all", "shown", 4), set("grow", "rows.r1.value", 9, { duration_intent: "brief" })]),
+  // Card tasks without hints (decision 0032 amendment 5): the program marks the target's control instead.
+  task: (() => {
+    const authored = lesson(fruit, [set("all", "shown", 4)]);
+    const target = (as, parameter, value) => ({
+      as, prompt: "Make it so.", availability: { kind: "after_lesson" },
+      allowed_operations: [{ kind: "parameter_change", node: "card", parameter }], completion: { kind: "component_target", node: "card", parameter, value },
+    });
+    authored.lesson.tasks = [target("mean", "show_mean", false), target("first", "rows.r1.value", 3), target("last", "rows.r4.value", 2)];
+    return authored;
+  })(),
   ray: lesson(solution("x>=a", 2)),
   whole: lesson(solution("x<a|x>b", 5, 2)),
   hole: lesson(solution("x<a|x>b", 3, 3)),
@@ -255,6 +269,163 @@ try {
   check(revealed.closedAfterMain && revealed.main === "shown" && revealed.row === "rows.r3.value" && revealed.open && revealed.inside && revealed.none,
     `reveal: a target's control is brought into sight: ${JSON.stringify(revealed)}`);
   await shot("reveal");
+  // 1b. Card tasks without hints: the open task's target control is marked (decision 0032 amendment 5) by a ring
+  // just outside the row. The row list keeps room for it, so every row, the section and the panel keep their boxes
+  // (against the stylesheet before the room was made), the ring is never clipped (the row list scrolls), and it
+  // touches no word, value or arrow of any row. Checked with OLL's styles and with Learn's compact panel rules, as
+  // Learn has them now and with the row list's room Learn adds (LEARN_ROOM).
+  await play("task", "en-US");
+  // Learn's panel rules today (learning-workspace.css), scoped as Learn scopes them.
+  const LEARN_NOW = `
+    #controls.learning-component-controls { padding: 10px 12px; }
+    .learning-component-controls .oll-component-controls { gap: 4px; padding: 0; border: 0; background: none; }
+    .learning-component-controls .oll-component-controls-main { gap: 4px; }
+    .learning-component-controls .oll-component-control { grid-template-columns: minmax(84px, auto) minmax(0, 1fr) minmax(5ch, auto); gap: 6px; min-height: 24px; font-size: 12px; }
+    .learning-component-controls .oll-component-control[data-type="boolean"] { grid-template-columns: minmax(84px, auto) auto; justify-content: start; }
+    .learning-component-controls .oll-component-controls-rows > summary { min-height: 24px; font-size: 12px; line-height: 24px; }
+    .learning-component-controls .oll-component-controls-row-list { gap: 4px; max-height: 232px; overflow-y: auto; margin-top: 4px; padding: 6px 0 2px; border-top: 1px solid rgba(63, 73, 67, .14); }`;
+  // The change Learn makes with this OLL: its row list's margin and padding in full, 4px of room on the sides and
+  // the bottom taken back by a negative margin (was margin-top: 4px; padding: 6px 0 2px).
+  const LEARN_ROOM = `.learning-component-controls .oll-component-controls-row-list { margin: 4px -4px -4px; padding: 6px 4px 6px; }`;
+  // The row list as OLL drew it before this change, and as Learn's list drew with it (no side or bottom margin).
+  const OLL_BEFORE = `.oll-component-controls-row-list { margin: 0; padding: 8px 0 0; }`;
+  const LEARN_BEFORE = `.learning-component-controls .oll-component-controls-row-list { margin: 4px 0 0; }`;
+  const styled = (css, learn) => page.evaluate(({ css, learn }) => {
+    let style = document.getElementById("mark-check-style");
+    if (!style) { style = document.createElement("style"); style.id = "mark-check-style"; document.head.append(style); }
+    style.textContent = css;
+    document.querySelector("#controls").classList.toggle("learning-component-controls", learn);
+    window.draw();
+  }, { css, learn });
+  // Every box that could move: the panel, the section and each row; with the section closed and open.
+  const layouts = () => page.evaluate(() => {
+    const id = Object.keys(window.session.projection.board.nodes)[0];
+    const panel = document.querySelector("#controls");
+    const details = panel.querySelector("details");
+    const box = (element) => { const r = element.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map((value) => Math.round(value * 100) / 100); };
+    const layout = () => JSON.stringify([box(panel), box(details), ...[...panel.querySelectorAll(".oll-component-control")].filter((row) => !row.hidden && row.offsetParent).map(box)]);
+    window.controls.mark(undefined);
+    details.open = false;
+    window.draw();
+    const closed = layout();
+    window.controls.reveal(id, "rows.r1.value");
+    window.draw();
+    return { closed, open: layout() };
+  });
+  const markCheck = () => page.evaluate(() => {
+    const id = Object.keys(window.session.projection.board.nodes)[0];
+    const panel = document.querySelector("#controls");
+    const details = panel.querySelector("details");
+    const box = (element) => { const r = element.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map((value) => Math.round(value * 100) / 100); };
+    const layout = () => JSON.stringify([box(panel), box(details), ...[...panel.querySelectorAll(".oll-component-control")].filter((row) => !row.hidden && row.offsetParent).map(box)]);
+    const ring = (element) => {
+      const style = getComputedStyle(element);
+      return { on: style.outlineStyle === "solid" && parseFloat(style.outlineWidth) === 3, reach: parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset) };
+    };
+    // The ring's outer edge inside the padding box of what clips it: the scrolling row list, or the panel.
+    const unclipped = (element) => {
+      const list = element.closest(".oll-component-controls-row-list") ?? panel;
+      const r = element.getBoundingClientRect(), outer = list.getBoundingClientRect(), out = ring(element).reach;
+      const clip = { left: outer.left + list.clientLeft, top: outer.top + list.clientTop, right: outer.left + list.clientLeft + list.clientWidth, bottom: outer.top + list.clientTop + list.clientHeight };
+      return r.left - out >= clip.left - 0.01 && r.right + out <= clip.right + 0.01 && r.top - out >= clip.top - 0.01 && r.bottom + out <= clip.bottom + 0.01;
+    };
+    // The words, sliders, values and arrows the ring would touch: none, of any row (its own sit inside its box).
+    const touched = (element) => {
+      const r = element.getBoundingClientRect(), out = ring(element).reach;
+      const band = { left: r.left - out, top: r.top - out, right: r.right + out, bottom: r.bottom + out };
+      const marks = [...panel.querySelectorAll(".oll-component-control > *, .oll-component-controls-rows > summary")].filter((mark) => mark !== element && !element.contains(mark) && mark.offsetParent && !mark.hidden);
+      const rects = marks.flatMap((mark) => {
+        if (mark.tagName !== "SUMMARY" && mark.tagName !== "SPAN") return [[mark, mark.getBoundingClientRect()]];
+        // Text by its glyphs, the summary's arrow by its marker box (its first line's start).
+        const range = document.createRange();
+        range.selectNodeContents(mark);
+        const glyphs = [...range.getClientRects()].map((rect) => [mark, rect]);
+        if (mark.tagName === "SUMMARY") { const s = mark.getBoundingClientRect(); glyphs.push([mark, { left: s.left, right: s.left + 16, top: s.top, bottom: s.bottom }]); }
+        return glyphs;
+      });
+      return rects.filter(([, m]) => m.right > band.left + 0.5 && m.left < band.right - 0.5 && m.bottom > band.top + 0.5 && m.top < band.bottom - 0.5)
+        // Inside the marked row's own box is its own content; only what the band itself covers counts.
+        .filter(([, m]) => !(m.left >= r.left && m.right <= r.right && m.top >= r.top && m.bottom <= r.bottom))
+        .map(([mark]) => (mark.className || mark.tagName) + ":" + mark.textContent.trim().slice(0, 12))
+        // Its own words, slider and value lie inside its box, so the ring (outside it) touches none of them.
+        .concat([...element.children].filter((child) => child.offsetParent && !child.hidden).filter((child) => {
+          const c = child.getBoundingClientRect();
+          return c.left < r.left - 0.5 || c.right > r.right + 0.5 || c.top < r.top - 0.5 || c.bottom > r.bottom + 0.5;
+        }).map((child) => `own ${child.tagName} outside its row`));
+    };
+    const tasks = window.session.studentTasks.map((task) => ({ hints: task.hints, available: task.available }));
+    details.open = false;
+    window.controls.mark(undefined);
+    window.draw();
+    const closedPlain = layout();
+    const results = {};
+    for (const path of ["shown", "show_mean", "show_table"]) {
+      const row = window.controls.mark({ nodeId: id, path });
+      window.draw();
+      results[path] = { ring: ring(row).on, unclipped: unclipped(row), touched: touched(row), same: layout() === closedPlain };
+    }
+    const main = window.controls.mark({ nodeId: id, path: "show_mean" });
+    const description = document.getElementById(main.querySelector("input").getAttribute("aria-describedby"));
+    const aria = { text: description?.textContent, hidden: description?.hidden };
+    // A row's value while its section is closed: the section's title carries the mark; reveal opens it.
+    window.controls.mark({ nodeId: id, path: "rows.r1.value" });
+    window.draw();
+    const summary = details.querySelector("summary");
+    results.section = { ring: ring(summary).on, unclipped: unclipped(summary), touched: touched(summary), same: layout() === closedPlain };
+    window.controls.reveal(id, "rows.r1.value");
+    window.controls.mark(undefined);
+    window.draw();
+    const openPlain = layout();
+    for (const path of ["rows.r1.value", "rows.r2.value", "rows.r4.value"]) {
+      const row = window.controls.mark({ nodeId: id, path });
+      window.draw();
+      results[path] = { ring: ring(row).on, unclipped: unclipped(row), touched: touched(row), same: layout() === openPlain, summary: ring(summary).on };
+    }
+    window.controls.mark(undefined);
+    window.draw();
+    const cleared = { marked: panel.querySelectorAll("[data-target]").length, same: layout() === openPlain };
+    return { tasks, aria, results, cleared };
+  });
+  const markShot = async (name, path, open) => {
+    // The whole panel (it lies below the board, past the check's 900px viewport): taller for these.
+    await page.evaluate(({ path, open }) => {
+      const id = Object.keys(window.session.projection.board.nodes)[0];
+      document.querySelector("#controls details").open = open;
+      window.controls.mark({ nodeId: id, path });
+      window.draw();
+    }, { path, open });
+    await page.setViewportSize({ width: 1100, height: 1500 });
+    await page.waitForTimeout(300);
+    const file = `${shots}/${name}.png`;
+    await page.locator("#controls").screenshot({ path: file });
+    saved.push(file);
+    await page.setViewportSize({ width: 1000, height: 900 });
+  };
+  const roomReport = {};
+  for (const host of ["oll", "learn"]) {
+    const learn = host === "learn";
+    // Boxes against the stylesheet before the room was made.
+    await styled(learn ? LEARN_NOW + LEARN_BEFORE : OLL_BEFORE, learn);
+    const before = await layouts();
+    await styled(learn ? LEARN_NOW + LEARN_ROOM : "", learn);
+    const after = await layouts();
+    roomReport[host] = { same: before.closed === after.closed && before.open === after.open };
+    check(roomReport[host].same, `mark (${host}): the row list's room moves no box (panel, section, rows; closed and open): ${JSON.stringify({ before, after })}`);
+    const marks = await markCheck();
+    check(marks.tasks.length === 3 && marks.tasks.every((task) => Array.isArray(task.hints) && task.hints.length === 0) && marks.tasks[0].available, `mark (${host}): the card tasks carry no hints: ${JSON.stringify(marks.tasks)}`);
+    check(marks.aria.text === "The practice task changes this" && marks.aria.hidden === true, `mark (${host}): a screen reader hears the mark in the board's words: ${JSON.stringify(marks.aria)}`);
+    for (const [path, result] of Object.entries(marks.results)) {
+      check(result.ring && result.unclipped && result.same && result.touched.length === 0 && !result.summary,
+        `mark (${host}): ${path} ringed whole, outside its row, touching nothing, nothing moved: ${JSON.stringify(result)}`);
+    }
+    check(marks.cleared.marked === 0 && marks.cleared.same, `mark (${host}): cleared, nothing marked or moved: ${JSON.stringify(marks.cleared)}`);
+    await markShot(`mark-row-${host}`, "rows.r4.value", true);
+    await markShot(`mark-first-row-${host}`, "rows.r1.value", true);
+    await markShot(`mark-main-${host}`, "show_mean", false);
+    await markShot(`mark-section-${host}`, "rows.r2.value", false);
+  }
+  await styled("", false);
+  await page.evaluate(() => { window.controls.mark(undefined); document.getElementById("mark-check-style")?.remove(); window.draw(); });
   // The same, in Chinese.
   const zh = await play("reveal", "zh-CN", async (state, index) => { if (index === 1) await shot("reveal-two-zh"); });
   check(zh[1].mean?.of === "前 2 根" && zh[1].mean?.text.startsWith("平均数"), `reveal-zh: the statistics' words in Chinese: ${JSON.stringify(zh[1].mean)}`);
@@ -448,4 +619,4 @@ if (failures.length) {
   process.exit(1);
 }
 console.log(`widen: line card and card below, board units: ${JSON.stringify(widenReport)}`);
-console.log(`component browser checks passed: a bar chart component revealed by sets with its statistics of the bars drawn, one size, in English and Chinese; controls kept through every change (open section, focus); a learner's drag moving a bar and not the axis, logged once; a target's control brought into sight; a lesson's set played with the card's controls locked; solution sets as a ray, a whole line, a hole, a point, an interval and an empty set with its words, one height, no zoom controls on lines that cannot zoom; a line widened past the zoom limit grows once and the card below moves down; the learner's sets keep the frame. ${saved.length} screenshots in ${shots}`);
+console.log(`component browser checks passed: a bar chart component revealed by sets with its statistics of the bars drawn, one size, in English and Chinese; controls kept through every change (open section, focus); a learner's drag moving a bar and not the axis, logged once; a target's control brought into sight; a hintless card task's target control marked, the panel, section and every row unmoved, the ring unclipped and touching nothing (OLL's styles and Learn's); a lesson's set played with the card's controls locked; solution sets as a ray, a whole line, a hole, a point, an interval and an empty set with its words, one height, no zoom controls on lines that cannot zoom; a line widened past the zoom limit grows once and the card below moves down; the learner's sets keep the frame. ${saved.length} screenshots in ${shots}`);

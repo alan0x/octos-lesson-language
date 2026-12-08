@@ -317,7 +317,13 @@ export interface AuthoringRowStudentTask extends AuthoringStudentTaskBase {
  * A practice target on one adjustable parameter of a component card (decision 0032 amendment 3, player 0.27.0): the
  * learner reaches it with the card's own control. Each change of that parameter is an attempt.
  */
-export interface AuthoringComponentStudentTask extends AuthoringStudentTaskBase {
+export interface AuthoringComponentStudentTask extends Omit<AuthoringStudentTaskBase, "hints"> {
+  /**
+   * Optional on a card task (decision 0032 amendment 5; owner, 2026-12-08): the program marks the target's control
+   * while the task is open, so a lesson may write no hints, and then no `hint_after_attempts`. Normalization writes
+   * `[]` for hints left out, so a canonical task always has the array.
+   */
+  hints?: string[];
   /** Exactly one: the learner changes this parameter on this card. */
   allowed_operations: Array<{ kind: "parameter_change"; node: Alias; parameter: string }>;
   completion: {

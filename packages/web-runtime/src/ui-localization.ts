@@ -52,6 +52,8 @@ const EN: Readonly<Record<string, string>> = {
   "解集形式": "Form", "或": "or", "边界 a": "Bound a", "边界 b": "Bound b",
   // A component's rows with no label of their own are named by their place; a section with no name of its own.
   "第 {n} 个数": "{n|ordinal} value", "每一行的数": "Row values",
+  // The open card task's target control, for screen readers (decision 0032 amendment 5).
+  "练习要改的这一项": "The practice task changes this",
   // Counters and groups (decision 0035 §7): the pictures' own words and their controls.
   "总数 {n}": "Total {n}", "划掉 {n}": "Crossed out {n}", "剩下 {n}": "Left {n}", "余下": "Left over",
   "这一部分比整体大": "This part is larger than the whole", "{total} ÷ {divisor} = {quotient} 余 {remainder}": "{total} ÷ {divisor} = {quotient} remainder {remainder}",
