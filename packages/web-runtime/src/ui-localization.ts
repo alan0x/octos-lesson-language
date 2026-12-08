@@ -62,6 +62,23 @@ function englishOrdinal(value: string | number): string {
   return `${n}${tens >= 11 && tens <= 13 ? "th" : ones === 1 ? "st" : ones === 2 ? "nd" : ones === 3 ? "rd" : "th"}`;
 }
 
+/** The UI language a host's locale stands for: Chinese for `zh`, `zh-CN`, `zh-TW` …; English for any other. */
+export function uiLocale(locale: string): UiLocale {
+  return /^zh(?:-|$)/i.test(locale) ? "zh-CN" : "en-US";
+}
+
+/**
+ * One of OLL's own UI words or templates in a language, with its `{name}` and `{name|ordinal}` filled from `values`.
+ * Chinese is the source text itself; English is the catalog's, or the source text when the catalog has none. A value
+ * that is not there (undefined or null) leaves its token. Never used on a lesson's own text.
+ */
+export function uiText(locale: string, source: string, values: Readonly<Record<string, string | number>> = {}): string {
+  const message = uiLocale(locale) === "en-US" ? EN[source] ?? source : source;
+  // `{n|ordinal}` writes a number as an English ordinal (1st, 2nd); only English templates use it.
+  return message.replace(/\{(\w+)(\|ordinal)?\}/g, (token, name: string, ordinal?: string) =>
+    values[name] == null ? token : ordinal ? englishOrdinal(values[name]!) : String(values[name]));
+}
+
 /** Explicit UI bindings only: authored lesson text is never translated here. */
 class UiLocalization {
   locale: UiLocale = "zh-CN";
@@ -76,7 +93,7 @@ class UiLocalization {
     });
   }
   setLocale(locale: string): void {
-    const next = /^zh(?:-|$)/i.test(locale) ? "zh-CN" : "en-US";
+    const next = uiLocale(locale);
     if (next === this.locale) return;
     this.locale = next;
     for (const [element, updates] of this.bindings) {
@@ -103,11 +120,8 @@ export function setBoardUiLocale(root: Element, locale: string): void {
   value.setLocale(locale);
 }
 export function disposeBoardUiLocale(root: Element): void { scopes.get(root)?.bindings.clear(); scopes.delete(root); }
-export function ui(parent: Element, source: string, values: Record<string, string | number> = {}): string {
-  const message = scope(parent).locale === "en-US" ? EN[source] ?? source : source;
-  // `{n|ordinal}` writes a number as an English ordinal (1st, 2nd); only English templates use it.
-  return message.replace(/\{(\w+)(\|ordinal)?\}/g, (token, name: string, ordinal?: string) =>
-    values[name] == null ? token : ordinal ? englishOrdinal(values[name]!) : String(values[name]));
+export function ui(parent: Element, source: string, values: Readonly<Record<string, string | number>> = {}): string {
+  return uiText(scope(parent).locale, source, values);
 }
 export function bindUi(parent: Element, element: Element, property: string, update: () => void): void {
   const localization = scope(parent);

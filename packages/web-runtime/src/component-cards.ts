@@ -9,6 +9,7 @@ import {
 } from "../../core/src/index.js";
 import { lineEquation, lineExpression } from "../../plugin-shared/src/data-chart-plot.js";
 import { studentInputMethod, type StudentInputMethod } from "./student-operations.js";
+import { uiText } from "./ui-localization.js";
 
 type BoardNode = SemanticBoardState["nodes"][string];
 
@@ -235,6 +236,18 @@ export function componentControlModels(board: SemanticBoardState | null, options
   });
 }
 
+/**
+ * A component control's words in the host's language: every label, row name, switch, section title and the solution
+ * forms' "or" that `ComponentControlsView` asks its `words` for, as OLL writes them (a component's controls are its
+ * own fixed text, supplied by the component; owner, 2026-12-07). `{name}` and `{name|ordinal}` are filled from
+ * `values` ("第 3 个数", "3rd value"). `locale` is the host's: `zh*` is Chinese, the source text; any other is
+ * English. A host passes it as the view's `words`, reading its language at each call:
+ * `new ComponentControlsView(element, onChange, (source, values) => componentControlWords(source, values, locale()))`.
+ */
+export function componentControlWords(source: string, values: Readonly<Record<string, string | number>> | undefined, locale: string): string {
+  return uiText(locale, source, values);
+}
+
 export type ComponentParameterInputPhase = "start" | "update" | "commit";
 export type ComponentParameterInputHandler = (
   nodeId: string, path: string, value: number | boolean | string,
@@ -257,8 +270,11 @@ export class ComponentControlsView {
   constructor(
     private readonly container: HTMLElement,
     private readonly onChange: ComponentParameterInputHandler,
-    /** The learner's words in the board's language; a row's label is the lesson's and is shown as written. */
-    private readonly words: (source: string, values?: Record<string, string | number>) => string = (source) => source,
+    /**
+     * The learner's words in the board's language (`componentControlWords` at the host's locale); a row's label is
+     * the lesson's and is shown as written. Default: the source text (Chinese), its `{n}` filled.
+     */
+    private readonly words: (source: string, values?: Record<string, string | number>) => string = (source, values) => componentControlWords(source, values, "zh-CN"),
   ) {}
 
   render(models: readonly ComponentControlModel[]): void {
