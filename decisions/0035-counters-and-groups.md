@@ -154,8 +154,10 @@ interface ComponentParameter {
 
 - `ten_frame`：Ten frames (or five frames) of counters for numbers up to 20, in two colours, some crossed out: counting, a number as ten and some more, the pairs that make ten, joining and taking away within 20.
 - `part_whole`：A part-whole diagram (number bond): a whole joined to two or three parts, with one number to find: splitting a number into parts, a missing part, and the related addition and subtraction facts.
-- `equal_groups`：Equal groups of counters, in rings or as an array of rows and columns: multiplication as groups of one size, skip counting by the group size, and an array turned to show the factors can swap.
+- `equal_groups`：Equal groups of counters, in rings or as an array of rows and columns: multiplication as groups of one size, counting the counters group by group, and an array turned to show the factors can swap.
 - `share`：Counters shared equally into groups, one at a time or a group at a time, with any left over set apart: division as sharing or as grouping, remainders, odd and even, and a fraction of a set.
+
+`equal_groups` 这一行 2026-12-08 改过（产品负责人在 Jev 检查后同意）：原来写的 "skip counting by the group size" 在 Jev 检查里让一道按五分之一数数的题选中了 `equal_groups`（0.38/0.27，高于 0.12 的下限），而那道题合适的是数轴；现在写 "counting the counters group by group"。
 
 `make_ten` 的那一行（两个一位数相加超过十、一个加数的一部分把另一个补成十）不变；Jev 检查确认凑十的题仍然先选 `make_ten`。
 

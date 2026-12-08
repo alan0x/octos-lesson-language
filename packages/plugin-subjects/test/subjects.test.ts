@@ -72,11 +72,13 @@ test("the Jev component question is the 2026-11-28 probe's question plus the fig
   // scatter_plot, picture_graph), to be measured the same way before hosts take it; picture_graph's key is described
   // without a list (any whole number from 1 to 100, decision 0034 修订 1): 7105 characters (sha256 484756f4…6686). This
   // one adds counters and groups' four lines after it (decision 0035 §8: ten_frame, part_whole, equal_groups, share),
-  // as decision 0035 §8 writes them (the three long ones shortened under the 200 cap), to be measured by the Jev check
-  // before hosts take it.
+  // as decision 0035 §8 writes them (the three long ones shortened under the 200 cap): 7934 characters (sha256
+  // 023ed3cc…0201). This one changes only equal_groups' line, after the Jev check (owner, decision 0035 §8): "skip
+  // counting by the group size" drew a count-by-fifths question (0.38/0.27, above the 0.12 floor, where the number line
+  // is the fit); it now says "counting the counters group by group".
   const json = JSON.stringify(question);
-  assert.equal(json.length, 7934);
-  assert.equal(createHash("sha256").update(json).digest("hex"), "023ed3ccbfdb18b54528f11cf5e9a8378f8067726b7388ae5b46ecfecab00201");
+  assert.equal(json.length, 7939);
+  assert.equal(createHash("sha256").update(json).digest("hex"), "3385d9f4d7d47ee4bcbb1c07269b8859a7ffbea2446af24cf668538df5448246");
 });
 
 test("the component question is the same for every lesson language: the lines stay English", () => {
