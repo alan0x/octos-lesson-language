@@ -116,8 +116,14 @@ test("ten frame: the learner past the lesson's room gets more frames drawn small
   assert.equal(tenFrame(moved).frames, 4);
   assert.equal(sizeOf(moved), size, "the card keeps its size");
   const plan = planCounters(tenFrame(moved)) as TenFramePlan;
-  // The worst case for a tap's target: 40 counters in the room of 7 (two ten frames a row kept): a cell 21 units wide.
-  assert.ok(plan.cell >= 21 && plan.cell < 48, `cell ${plan.cell}`);
+  // The worst case for a tap's target: 40 counters on the card of 7. With the counts not written the four frames are two
+  // rows of two down to the picture's foot (a cell 30.2 units); written, one row above the counts' row (25.3).
+  assert.equal(plan.frames.filter((frame) => frame.y === plan.frames[0]!.y).length, 2);
+  assert.ok(Math.abs(plan.cell - 30.22) < 0.01, `cell ${plan.cell}`);
+  const counted = planCounters(tenFrame(applyLearnerSet(TEN_FRAME_COMPONENT, moved, "show_count", true, failing))) as TenFramePlan;
+  assert.equal(counted.frames.filter((frame) => frame.y === counted.frames[0]!.y).length, 4);
+  assert.ok(Math.abs(counted.cell - 25.30) < 0.01, `cell ${counted.cell}`);
+  assert.equal(`${counted.width}×${counted.height}`, size);
   // The learner lowers the count below crossed: every counter is crossed out, nothing recorded (a learner never settles).
   const lowered = applyLearnerSet(TEN_FRAME_COMPONENT, card, "first", 2, failing);
   checkTenFrame(tenFrame(lowered), "lowered");
@@ -125,6 +131,33 @@ test("ten frame: the learner past the lesson's room gets more frames drawn small
   assert.equal(lowered.settled, undefined);
   // The crossed control reaches the counters there are now.
   assert.deepEqual(parameterLimits(TEN_FRAME_COMPONENT, lowered, "crossed"), { type: "integer", min: 0, max: 2 });
+});
+
+test("ten frame: past the room, the frames take the arrangement with the largest cell in the card's own size, never over the counts' row", () => {
+  for (const frameSize of ["10", "5"]) {
+    for (const lessonFirst of [0, 3, 7, 10, 15, 20]) {
+      const card = call("math/ten_frame@1", { first: lessonFirst, frame_size: frameSize });
+      const size = sizeOf(card);
+      for (const showCount of [false, true]) {
+        for (const total of [0, 5, 10, 11, 15, 20, 21, 25, 30, 31, 35, 40]) {
+          let moved = applyLearnerSet(TEN_FRAME_COMPONENT, card, "show_count", showCount, failing);
+          moved = applyLearnerSet(TEN_FRAME_COMPONENT, moved, "first", Math.min(20, total), failing);
+          moved = applyLearnerSet(TEN_FRAME_COMPONENT, moved, "second", total - Math.min(20, total), failing);
+          const at = `${frameSize}: lesson ${lessonFirst}, learner ${total}, counts ${showCount}`;
+          const picture = tenFrame(moved);
+          const plan = planCounters(picture) as TenFramePlan;
+          assert.equal(sizeOf(moved), size, `${at}: the card keeps its size`);
+          assert.ok(plan.box.x >= 0 && plan.box.x + plan.box.width <= plan.width && plan.box.y >= 0 && plan.box.y + plan.box.height <= plan.height, `${at}: inside the picture`);
+          if (showCount) assert.ok(plan.box.y + plan.box.height <= plan.count.y, `${at}: above the counts' row`);
+          for (const cell of plan.cells) assert.ok(cell.x >= plan.box.x - 1e-6 && cell.x + cell.width <= plan.box.x + plan.box.width + 1e-6 && cell.y >= plan.box.y - 1e-6 && cell.y + cell.height <= plan.box.y + plan.box.height + 1e-6, `${at}: in the box`);
+          // The lesson's own frames are drawn as before: in the room, at most the natural cell.
+          if (picture.frames <= Math.max(2, picture.room)) assert.ok(plan.box.width <= 504, `${at}: the room`);
+          // The smallest cell anywhere: eight five frames above the counts' row on a card of two (19.2 units).
+          assert.ok(plan.cell >= 19.2 - 1e-6, `${at}: cell ${plan.cell}`);
+        }
+      }
+    }
+  }
 });
 
 test("ten frame: a lesson's set widens the room (recorded), the record of a bound is made once, and a set back within it clears it", () => {

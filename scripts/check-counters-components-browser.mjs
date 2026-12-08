@@ -135,6 +135,9 @@ try {
           aria: svg?.getAttribute("aria-label") ?? null,
           cells: svg ? [...svg.querySelectorAll(".counters-cell")].map((cell) => ({ tap: cell.dataset.ollTap ?? null, box: (() => { const b = cell.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2, width: b.width, height: b.height }; })() })) : [],
           counters: svg ? svg.querySelectorAll(".counters-counter").length : 0,
+          fit: { width: window.mounted.view.cardFitWidth(), height: window.mounted.view.cardFitHeight() },
+          // A cell's side in the card's own units (the picture's width is the card's own CSS pixels).
+          cellUnits: svg && svg.querySelector(".counters-cell") ? Number((svg.querySelector(".counters-cell").getBoundingClientRect().width * svg.viewBox.baseVal.width / svg.getBoundingClientRect().width).toFixed(1)) : null,
           // Every word, counter, cell, ring and line drawn inside the picture (half a pixel of rounding).
           outside: svg ? (() => {
             const own = svg.getBoundingClientRect();
@@ -255,10 +258,11 @@ try {
       check(await page.evaluate(() => window.session.studentOperations.length) === operations, `${width} ${name}: nothing logged at 20`);
       await shot(`${name}-at-20`);
     }
-    // How far taps alone reach, recorded for the reviewer (decision 0035 §1 and §5 leave it open; see the report):
-    // empty cells tapped until none is left, on the card planned for 7 and on the five frames planned for 3; and an empty
-    // cell tapped at 12 + 8 on a card the lesson planned for 20 + 5.
-    for (const name of ["tenSeven", "five"]) {
+    // How far taps reach (decision 0035 §5): they fill only the empty cells drawn (the frames follow §1: the room the
+    // lesson planned), so on the card planned for 7 they stop at 10 and on the five frames planned for 3 at 5; the
+    // sliders reach the whole range. When every drawn cell is full, or the colour being added is at 20, an empty cell's
+    // tap changes nothing; below 20 it adds, also past a total of 20 (20 per colour, the owner's range).
+    for (const [name, full] of [["tenSeven", 10], ["five", 5]]) {
       let state = await open(name);
       let taps = 0;
       for (; taps < 45; taps += 1) {
@@ -268,18 +272,31 @@ try {
         await page.waitForTimeout(60);
         state = await page.evaluate(() => window.read());
       }
-      report.push({ width, card: name, tapsReach: { taps, first: state.args.first, second: state.args.second ?? 0, cells: state.cells.length, emptyLeft: state.cells.some((each) => each.tap?.startsWith("empty:")) } });
+      check(state.args.first === full && (state.args.second ?? 0) === 0 && state.cells.length === full && !state.cells.some((each) => each.tap?.startsWith("empty:")), `${width} ${name}: taps fill the drawn cells to ${full} and stop: ${JSON.stringify({ taps, args: state.args, cells: state.cells.length })}`);
       if (width === 1366) await shot(`${name}-taps-reach`);
+      await page.evaluate(() => window.learner("first", 20));
+      state = await page.evaluate(() => window.read());
+      check(state.args.first === 20 && state.cells.length === 20, `${width} ${name}: the slider reaches 20: ${state.args.first}`);
     }
     {
       let state = await open("full");
       await page.evaluate(() => { window.learner("first", 12); window.learner("second", 8); });
       state = await page.evaluate(() => window.read());
-      const cell = state.cells.find((each) => each.tap?.startsWith("empty:"));
+      let cell = state.cells.find((each) => each.tap?.startsWith("empty:"));
+      check(cell, `${width} full: an empty cell at 12 + 8 on the card planned for 20 + 5`);
       if (cell) { await page.mouse.click(cell.box.x, cell.box.y); await page.waitForTimeout(100); }
-      const after = await page.evaluate(() => window.read());
-      report.push({ width, card: "full (lesson 20 + 5), learner 12 + 8, one empty cell tapped", emptyCell: Boolean(cell), after: { first: after.args.first, second: after.args.second } });
+      state = await page.evaluate(() => window.read());
+      check(state.args.first === 12 && state.args.second === 9, `${width} full: an empty cell adds to the second colour past a total of 20: ${JSON.stringify(state.args)}`);
       if (width === 1366) await shot("full-past-20");
+      await page.evaluate(() => { window.learner("first", 5); window.learner("second", 20); });
+      state = await page.evaluate(() => window.read());
+      cell = state.cells.find((each) => each.tap?.startsWith("empty:"));
+      check(cell, `${width} full: an empty cell at 5 + 20`);
+      const operations = await page.evaluate(() => window.session.studentOperations.length);
+      if (cell) { await page.mouse.click(cell.box.x, cell.box.y); await page.waitForTimeout(100); }
+      state = await page.evaluate(() => window.read());
+      check(state.args.first === 5 && state.args.second === 20, `${width} full: the colour being added at 20, nothing changes: ${JSON.stringify(state.args)}`);
+      check(await page.evaluate(() => window.session.studentOperations.length) === operations, `${width} full: nothing logged with the colour at 20`);
     }
     // The keyboard: a focused cell takes Enter and Space as a tap.
     {
@@ -295,15 +312,29 @@ try {
       state = await page.evaluate(() => window.read());
       check(state.args.crossed === 1, `${width} keyboard: Space on a counter crosses it out: ${state.args.crossed}`);
     }
-    // The worst case for a tap's target: the learner at 20 + 20 on the card the lesson planned for 7.
-    await open("tenSeven");
-    await page.evaluate(() => { window.learner("first", 20); window.learner("second", 20); });
-    let worst = await page.evaluate(() => window.read());
-    check(worst.cells.length === 40 && worst.own.height === (await open("tenSeven")).own.height, `${width} worst: 40 cells in the card's own size`);
-    await page.evaluate(() => { window.learner("first", 20); window.learner("second", 20); });
-    worst = await page.evaluate(() => window.read());
-    report.push({ width, card: "tenSeven at 20 + 20", cellOnScreen: Math.round(worst.cells[0].box.width), cardOnScreen: Math.round(worst.box.width) });
-    await shot("tenSeven-learner-40");
+    // The smallest tap targets: the learner at 20 + 20 on cards the lesson planned for 7 (ten frames) and for 3 (five
+    // frames), with the counts written and not. The frames take the arrangement with the largest cell in the card's own
+    // size; the card keeps its size. On screen a cell is its size in the card times the board camera's scale: this page
+    // never moves the camera, so it stays at the board's starting scale (0.78) at every width; the teaching camera fits
+    // the card on the screen, at most 1.3 (as check:data-chart-components-browser reports it), and that is reported too.
+    for (const [name, label] of [["tenSeven", "ten frames planned for 7"], ["five", "five frames planned for 3"]]) {
+      for (const counts of [false, true]) {
+        const planned = await open(name);
+        await page.evaluate((counts) => { window.learner("show_count", counts); window.learner("first", 20); window.learner("second", 20); }, counts);
+        const worst = await page.evaluate(() => window.read());
+        check(worst.cells.length === 40, `${width} ${name}: 40 cells`);
+        check(worst.own.width === planned.own.width && worst.own.height === planned.own.height, `${width} ${name} counts ${counts}: the card keeps its size: ${JSON.stringify(planned.own)} → ${JSON.stringify(worst.own)}`);
+        check(worst.outside.length === 0, `${width} ${name} counts ${counts}: drawn inside the picture: ${worst.outside}`);
+        report.push({
+          width, card: `${label}, learner 20 + 20, counts ${counts ? "written" : "not written"}`,
+          cellInCard: worst.cellUnits, cellOnScreen: Number(worst.cells[0].box.width.toFixed(1)), cameraScale: Number((worst.box.width / worst.own.width).toFixed(3)),
+          fittedScale: Number(Math.min(1.3, worst.fit.width / worst.own.width, worst.fit.height / worst.own.height).toFixed(3)),
+          cellFitted: Number((worst.cellUnits * Math.min(1.3, worst.fit.width / worst.own.width, worst.fit.height / worst.own.height)).toFixed(1)),
+          cardOwn: worst.own, cardOnScreen: { width: Math.round(worst.box.width), height: Math.round(worst.box.height) },
+        });
+        await shot(`${name}-learner-40${counts ? "-counts" : ""}`);
+      }
+    }
     // Locked while the lesson plays its set of the card.
     await page.evaluate(({ events }) => {
       window.start(events, "en-US", { reducedMotion: false, stopAtSet: true });

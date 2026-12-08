@@ -29,7 +29,10 @@ export interface TenFramePlan {
   picture: "ten_frame";
   width: number;
   height: number;
-  /** The frames' room (the box the card keeps), and each frame drawn in it, with its cells in filling order. */
+  /**
+   * The box the frames are drawn in: the frames' room (the box the card keeps), or, when the learner's total needs more
+   * frames than the room, the whole picture above the counts' row (the counts' row too while the counts are not written).
+   */
   box: Box;
   frames: Box[];
   /** Every cell, in filling order (frame by frame, each frame's top row then its bottom row). */
@@ -46,13 +49,22 @@ function framesGrid(frames: number, columns: number, frameWidth: number, frameHe
   return { width: columns * frameWidth + (columns - 1) * FRAME_GAP, height: rows * frameHeight + (rows - 1) * FRAME_GAP };
 }
 
-export function planTenFrame(picture: Pick<TenFramePicture, "frame_size" | "frames" | "room">): TenFramePlan {
+export function planTenFrame(picture: Pick<TenFramePicture, "frame_size" | "frames" | "room"> & { show_count?: boolean }): TenFramePlan {
   const rowsPerFrame = picture.frame_size === 10 ? 2 : 1;
   const frameWidth = 5 * TEN_FRAME_CELL, frameHeight = rowsPerFrame * TEN_FRAME_CELL;
-  // The room: two frames a row, as many rows as the lesson's largest total needs; up to two frames never shrink.
-  const room = framesGrid(Math.max(2, picture.room), 2, frameWidth, frameHeight);
-  const box = { x: (COUNTERS_WIDTH - room.width) / 2, y: 8, width: room.width, height: room.height };
-  // The frames drawn: as many to a row as draws them largest in the room (two a row when that is as large).
+  // The room: two frames a row, as many rows as the lesson's largest total needs; up to two frames never shrink. The
+  // card's size is the room's and the counts' row under it, whatever is drawn.
+  const roomFrames = Math.max(2, picture.room);
+  const room = framesGrid(roomFrames, 2, frameWidth, frameHeight);
+  const roomBox = { x: (COUNTERS_WIDTH - room.width) / 2, y: 8, width: room.width, height: room.height };
+  const count = { x: 0, y: roomBox.y + roomBox.height + 10, width: COUNTERS_WIDTH, height: COUNTERS_TEXT_ROW };
+  const height = count.y + count.height;
+  // More frames than the room (the learner's total past the lesson's): drawn in the whole picture, edge to edge, above
+  // the counts' row, or down to the picture's foot while the counts are not written, so their cells are as large as the
+  // card's own size allows. The lesson's frames are drawn in the room as before.
+  const box = picture.frames <= roomFrames ? roomBox
+    : { x: 8, y: 8, width: COUNTERS_WIDTH - 16, height: (picture.show_count ? count.y - 10 : height - 4) - 8 };
+  // The frames drawn: as many to a row as draws them largest in the box (two a row when that is as large).
   let best = { columns: 1, scale: 0 };
   for (let columns = 1; columns <= picture.frames; columns += 1) {
     const grid = framesGrid(picture.frames, columns, frameWidth, frameHeight);
@@ -74,8 +86,7 @@ export function planTenFrame(picture: Pick<TenFramePicture, "frame_size" | "fram
       cells.push({ x: frame.x + (cell % 5) * TEN_FRAME_CELL * scale, y: frame.y + Math.floor(cell / 5) * TEN_FRAME_CELL * scale, width: TEN_FRAME_CELL * scale, height: TEN_FRAME_CELL * scale });
     }
   }
-  const count = { x: 0, y: box.y + box.height + 10, width: COUNTERS_WIDTH, height: COUNTERS_TEXT_ROW };
-  return { picture: "ten_frame", width: COUNTERS_WIDTH, height: count.y + count.height, box, frames, cells, cell: TEN_FRAME_CELL * scale, count };
+  return { picture: "ten_frame", width: COUNTERS_WIDTH, height, box, frames, cells, cell: TEN_FRAME_CELL * scale, count };
 }
 
 // --- Part-whole ---
