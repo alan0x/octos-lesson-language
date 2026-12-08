@@ -128,7 +128,7 @@ export const TEN_FRAME_COMPONENT: ComponentDefinition = {
   plugin: { id: "math", version: COUNTERS_COMPONENTS_PLUGIN_VERSION },
   meaning: "counters in ten frames (or five frames) for one or two numbers up to 20 each, in two colours, the last ones crossed out",
   signature: SIGNATURE,
-  labels: { first: "红色", second: "蓝色", crossed: "划掉", show_count: "写出个数" },
+  labels: { first: "颜色一", second: "颜色二", crossed: "划掉", show_count: "写出个数" },
   // Everything within the signature's allowed values is drawn (§1); more crossed out than there are counters is settled.
   valid: () => true,
   settle,

@@ -186,7 +186,7 @@ export const SCATTER_PLOT_COMPONENT: ComponentDefinition = {
   plugin: { id: "shared", version: SCATTER_PLOT_COMPONENT_PLUGIN_VERSION },
   meaning: "a scatter plot: points at x–y pairs; points can be drawn one by one, with the line of best fit and a line fitted by eye",
   signature: SIGNATURE,
-  labels: { shown: "画出的点数", show_best_fit: "最佳拟合", show_own_line: "目测拟合", show_table: "显示表格", own_slope: "斜率", own_height: "高度", pairs: "y 值" },
+  labels: { shown: "画出的点数", show_best_fit: "最佳拟合", show_own_line: "目测拟合", show_table: "显示表格", own_slope: "斜率", own_height: "线的高度", pairs: "y 值" },
   valid(args) {
     const pairs = pairsOf(args);
     if (args.shown !== undefined && Number(args.shown) > pairs.length) return { reason: `shown is at most the number of pairs (${pairs.length})` };

@@ -64,10 +64,10 @@ const BEFORE_0035: Record<string, [number, string]> = {
   "shared/line_graph@1": [2341, "dbc585c80002883f6b774c4ae7d6b4aa711b858f5774fc44ce246c9a3ca74524"],
   "shared/picture_graph@1": [2198, "7e6ee13100f2c5cd40116119068e882db6d27062ded841112d5de18f1d9ee567"],
   "shared/dot_plot@1": [2204, "5514e84174a2da7b8cc3b807d72209f5a030c9b1c559eaa99b2dd2abb0a2d671"],
-  "shared/scatter_plot@1": [2684, "3125f3e8f3270c248f404308ef81e69716bae14c23ab3aba61c13d143308f399"],
+  "shared/scatter_plot@1": [2686, "4e07a3b941ab728d4f939597e5a39ce506f41c9ea23c0f2cc3659b1be5907286"],
 };
 
-test("the six earlier components' signatures, meanings, features and words are byte-identical to main's", () => {
+test("the six earlier components' signatures, meanings and features are main's; their words as recorded (the scatter plot's since 2026-12-08)", () => {
   for (const [reference, [length, digest]] of Object.entries(BEFORE_0035)) {
     const definition = FIRST_PARTY_COMPONENTS.find((candidate) => `${candidate.id}@${candidate.major}` === reference)!;
     const json = JSON.stringify({ signature: componentSignature(definition), features: componentFeatures(definition), labels: definition.labels ?? null, plugin: definition.plugin, feature: definition.feature });
