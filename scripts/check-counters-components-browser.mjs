@@ -6,11 +6,15 @@
 //   1, shaded groups), in English and in Chinese: drawn as `counters` cards with their words in the board's language;
 // - the controls panel built from the signature (OLL's ComponentControlsView with componentControlWords): a slider
 //   per whole number, a checkbox per switch, no control for a hidden choice, in English and in Chinese;
-// - every slider and switch moved to its ends by the learner: the card keeps its size;
-// - ten-frame taps with real pointer clicks, wired as a host wires its card tap handler (the session's studentCardLive
-//   and tapStudentCard): an empty cell, a counter and a crossed-out counter, each once; nothing moves at 20; five frames
-//   the same; locked while the lesson plays its set of the card; the cell's size on screen at the worst case (the
-//   learner at 20 + 20 on a card the lesson planned for 7).
+// - every slider and switch moved to its ends by the learner: the card keeps its size, everything drawn inside it;
+// - ten-frame taps with real pointer clicks and the keyboard, wired as a host wires its card tap handler (the session's
+//   studentCardLive and tapStudentCard): an empty cell, a counter and a crossed-out counter, each once; taps fill only
+//   the cells drawn (to 10 on a card planned for 7, 5 on five frames planned for 3) while the sliders reach 20; an empty
+//   cell adds past a total of 20 and changes nothing with the colour being added at 20; five frames the same; locked
+//   while the lesson plays its set of the card;
+// - the smallest tap targets (the learner at 20 + 20 on cards planned for 7 and for 3, counts written and not): the
+//   cell in the card's own units, on this page (the board's starting camera scale, 0.78, which this page never moves),
+//   and as the teaching camera would fit the card (at most 1.3).
 // Screenshots are saved in dist/counters-components-check/ (OLL_COUNTERS_COMPONENTS_SCREENSHOTS names another folder).
 import { chromium } from "playwright-core";
 import { build } from "esbuild";
