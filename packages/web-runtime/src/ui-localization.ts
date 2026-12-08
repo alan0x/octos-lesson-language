@@ -45,7 +45,7 @@ const EN: Readonly<Record<string, string>> = {
   // learner's controls.
   "前 {count} 根": "of {count} shown", "无解": "No solution",
   "最佳拟合线": "line of best fit", "目测拟合线": "line fitted by eye", "{name}（{equation}）": "{name} ({equation})",
-  "显示最佳拟合线": "Line of best fit", "显示目测拟合线": "Line fitted by eye", "斜率": "Slope", "中间的高度": "Height at the middle", "每个点的 y": "Point y values",
+  "最佳拟合": "Best fit", "目测拟合": "Fit by eye", "斜率": "Slope", "高度": "Height", "y 值": "y values",
   "没有最佳拟合线：所有点的 x 都相同": "No line of best fit: every point has the same x",
   "没有最佳拟合线：少于两个点": "No line of best fit: fewer than two points",
   "画出的条数": "Bars shown", "画出的点数": "Points shown", "画出的列数": "Columns shown", "画出的数": "Values shown", "每个数": "Values", "每列的数": "Column counts", "每个点的数": "Point values", "显示表格": "Show table", "名称": "Name", "数值": "Value", "显示数值": "Show values", "平均数": "Mean", "中位数": "Median", "每根条的数": "Bar values",
@@ -59,10 +59,10 @@ const EN: Readonly<Record<string, string>> = {
   "这一部分比整体大": "This part is larger than the whole", "{total} ÷ {divisor} = {quotient} 余 {remainder}": "{total} ÷ {divisor} = {quotient} remainder {remainder}",
   "空格": "Empty cell", "圆片": "Counter", "划掉的圆片": "Crossed-out counter",
   "十格框": "Ten frames", "五格框": "Five frames", "部分与整体": "Part-whole diagram", "相等的组": "Equal groups", "平均分": "Sharing",
-  "第一种颜色": "First colour", "第二种颜色": "Second colour", "划掉的个数": "Crossed out", "写出个数": "Show counts",
-  "每个部分": "Parts", "第 {n} 部分": "Part {n}", "整体": "Whole", "已知的部分": "Given part", "写出答案": "Show answer", "写出相关的算式": "Show related facts",
-  "组数": "Groups", "每组几个": "In each group", "转过来": "Turn", "画出的组数": "Groups shown", "写出总数": "Show total",
-  "总数": "Total", "组数或每组几个": "Groups or group size", "放出去的个数": "Dealt", "涂色的组数": "Groups shaded",
+  "红色": "Red", "蓝色": "Blue", "划掉": "Crossed out", "写出个数": "Show counts",
+  "每个部分": "Parts", "第 {n} 部分": "Part {n}", "整体": "Whole", "部分": "Part", "写出答案": "Show answer", "写出算式": "Show facts",
+  "组数": "Groups", "每组几个": "Group size", "转过来": "Turn", "画出的组数": "Groups shown", "写出总数": "Show total",
+  "总数": "Total", "已分出": "Dealt", "涂色组数": "Groups shaded",
 };
 
 /** 1st, 2nd, 3rd, 4th … 11th, 12th, 13th, 21st. */

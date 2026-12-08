@@ -272,23 +272,28 @@ test("a bar chart whose shown is left out reveals from all its bars", (context) 
   assert.equal(shown(), 1);
 });
 
-// Pinned as on main (review of #164): OPEN QUESTION for the owner. The dot plot, line graph and scatter plot animate a
-// lesson's `shown` set from 0 on a card called without `shown`, unlike the bar chart (which starts from its row count,
-// above), though all of them draw every value while `shown` is left out. Counters and groups (decision 0035) start from
-// what is drawn; the charts shipped before are left as they are until the owner decides.
-test("a dot plot whose shown is left out animates a lesson's shown set from 0, as on main (open question)", (context) => {
-  context.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
-  const dots = { component: "shared/dot_plot@1", args: { value_label: "Score", values: [1, 2, 3, 4, 5, 6].map((value) => ({ value })) } };
-  const session = new BrowserLessonSession(events("dots-omit", lesson(dots, [set("four", "shown", 4)])), new MemoryStore(), "dots-omit", { reducedMotion: false });
-  advanceToSet(session);
-  const shown = () => { const board = session.projection.board!; return (board.nodes[cardId(board)]!.content as unknown as ComponentCardState).args.shown; };
-  assert.equal(shown(), 0, "it starts at 0, not at the 6 values drawn");
-  session.play();
-  const seen = new Set<unknown>();
-  for (let elapsed = 0; elapsed < 12_000; elapsed += 100) { tickElapsed(context, 100); seen.add(shown()); }
-  assert.ok([...seen].every((value) => typeof value === "number" && value <= 4), `up from 0: ${[...seen]}`);
-  assert.equal(shown(), 4);
-});
+// A chart's `shown` left out draws every value; a lesson's `shown` set starts from what is drawn, as the bar chart's does
+// (owner, 2026-12-08: the dot plot, line graph and scatter plot started from 0, so every dot vanished first).
+for (const [name, card] of [
+  ["dot plot", { component: "shared/dot_plot@1", args: { value_label: "Score", values: [1, 2, 3, 4, 5, 6].map((value) => ({ value })) } }],
+  ["line graph", { component: "shared/line_graph@1", args: { value_label: "Height", points: [1, 2, 3, 4, 5, 6].map((value) => ({ label: `w${value}`, value })) } }],
+  ["scatter plot", { component: "shared/scatter_plot@1", args: { x_label: "Hours", y_label: "Score", pairs: [1, 2, 3, 4, 5, 6].map((x) => ({ x, y: 2 * x })) } }],
+] as const) {
+  test(`a ${name} whose shown is left out animates a lesson's shown set from all its values`, (context) => {
+    context.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
+    const id = name.replace(" ", "-");
+    const session = new BrowserLessonSession(events(id, lesson(card, [set("four", "shown", 4)])), new MemoryStore(), id, { reducedMotion: false });
+    advanceToSet(session);
+    const shown = () => { const board = session.projection.board!; return (board.nodes[cardId(board)]!.content as unknown as ComponentCardState).args.shown; };
+    assert.equal(shown(), 6, "it starts at the 6 values drawn");
+    session.play();
+    const seen: unknown[] = [];
+    for (let elapsed = 0; elapsed < 12_000; elapsed += 100) { tickElapsed(context, 100); seen.push(shown()); }
+    assert.ok(seen.every((value) => typeof value === "number" && value >= 4 && value <= 6), `down from 6: ${[...new Set(seen)]}`);
+    assert.ok(seen.includes(5), "one value at a time");
+    assert.equal(shown(), 4);
+  });
+}
 
 test("with the voice's own timing, the audio ending in the middle of a set's play lets the play finish", (context) => {
   context.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });

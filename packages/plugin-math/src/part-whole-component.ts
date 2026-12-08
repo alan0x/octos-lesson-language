@@ -182,7 +182,7 @@ export const PART_WHOLE_COMPONENT: ComponentDefinition = {
   plugin: { id: "math", version: COUNTERS_COMPONENTS_PLUGIN_VERSION },
   meaning: "a part-whole diagram (number bond): a whole joined to two or three parts, the number the question asks for worked out by the program",
   signature: SIGNATURE,
-  labels: { parts: "每个部分", "parts.*": "第 {n} 部分", whole: "整体", part: "已知的部分", reveal: "写出答案", show_facts: "写出相关的算式" },
+  labels: { parts: "每个部分", "parts.*": "第 {n} 部分", whole: "整体", part: "部分", reveal: "写出答案", show_facts: "写出算式" },
   // Everything within the signature's allowed values is drawn; a part larger than the whole is stated, never refused.
   valid: () => true,
   settle,
