@@ -110,14 +110,15 @@ const lessonNumbers = (args: JsonObject): number[] => (givenOf(args) === "parts"
 
 /**
  * The sliders' frame (§4): from 0 to twice the lesson's largest number, rounded up to a round number (its leading
- * digit's place), at least 10; in steps of the largest power of ten that divides every number of the lesson (at
+ * digit's place), at least 10 and at most 10,000 (the numbers' allowed maximum); in steps of the largest power of ten that divides every number of the lesson (at
  * least 1: 40 and 7 move by 1, 200 and 50 by 10). Every lesson number is on a step, so every one can be reached.
  */
 export function planPartWholeFrame(numbers: readonly number[]): { max: number; step: number } {
   const largest = Math.max(0, ...numbers);
   const twice = 2 * largest;
   const place = twice > 0 ? 10 ** Math.floor(Math.log10(twice) + 1e-9) : 1;
-  const max = Math.max(10, Math.ceil(twice / place - 1e-9) * place);
+  // Never past the numbers' own allowed maximum (10,000, the owner's): a lesson number of 10,000 is still the end.
+  const max = Math.max(10, Math.min(PART_WHOLE_MAX, Math.ceil(twice / place - 1e-9) * place));
   let step = 1;
   const nonzero = numbers.filter((value) => value !== 0);
   while (nonzero.length && nonzero.every((value) => value % (step * 10) === 0)) step *= 10;

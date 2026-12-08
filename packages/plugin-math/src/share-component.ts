@@ -8,7 +8,7 @@
  */
 import type { ComponentDefinition, ComponentFact, ComponentParameter, ParameterAddress, SettleRecord } from "../../core/src/component-types.js";
 import type { JsonObject } from "../../core/src/types.js";
-import { COUNTERS_COMPONENTS_PLUGIN_VERSION, COUNTERS_LABEL_LENGTH, countText, settleBounds } from "./counters-common.js";
+import { COUNTERS_COMPONENTS_PLUGIN_VERSION, COUNTERS_LABEL_LENGTH, countText, settleBounds, settleDependent } from "./counters-common.js";
 
 export const SHARE_COMPONENT_ID = "math/share";
 export const SHARE_COMPONENT_FEATURE = "plugin:math/share@1";
@@ -48,17 +48,19 @@ const dealtOf = (args: JsonObject) => Math.min(whole(args.dealt, totalOf(args)),
 const markedOf = (args: JsonObject) => Math.min(whole(args.marked, 0), splitOf(args).groups);
 
 /**
- * Where `dealt` counters are (§1): one to each group in turn (`groups`), or group after group (`group_size`); past
- * the groups' counters, the rest are set apart as left over. In every case the groups, the left over and the pile
- * add up to the total.
+ * Where `dealt` counters are (§1): one to each group in turn (`groups`), past the groups' counters the rest set apart
+ * as left over one at a time; or a whole group at a time (`group_size`, `dealt` on whole groups: the dependents settle
+ * it), and once every whole group is made the counters that cannot make another are set apart, as they are when
+ * every counter is dealt. In every case the groups, the left over and the pile add up to the total.
  */
-export function shareDealing(split: { groups: number; per: number }, by: "groups" | "group_size", dealt: number): { in_groups: number[]; aside: number } {
+export function shareDealing(split: { groups: number; per: number; left_over: number }, by: "groups" | "group_size", dealt: number): { in_groups: number[]; aside: number } {
   const inGroups = split.groups * split.per;
   const placed = Math.min(dealt, inGroups);
   const in_groups = Array.from({ length: split.groups }, (_, index) => by === "groups"
     ? Math.floor(placed / split.groups) + (index < placed % split.groups ? 1 : 0)
     : Math.max(0, Math.min(split.per, placed - index * split.per)));
-  return { in_groups, aside: Math.max(0, dealt - inGroups) };
+  const aside = by === "groups" ? Math.max(0, dealt - inGroups) : dealt >= inGroups ? split.left_over : 0;
+  return { in_groups, aside };
 }
 
 /** The picture (language-free). */
@@ -90,8 +92,9 @@ export function deriveShare(args: JsonObject): SharePicture {
   const split = shareSplit(total, by, count);
   const dealt = dealtOf(args);
   const { in_groups, aside } = shareDealing(split, by, dealt);
+  const placed = in_groups.reduce((sum, each) => sum + each, 0);
   return {
-    picture: "share", by, total, count, ...split, dealt, pile: total - dealt, in_groups, aside, marked: markedOf(args),
+    picture: "share", by, total, count, ...split, dealt, pile: total - placed - aside, in_groups, aside, marked: markedOf(args),
     division: { total, divisor: count, quotient: by === "groups" ? split.per : split.groups, remainder: split.left_over },
     reveal: args.reveal === true,
     ...(typeof args.label === "string" ? { label: args.label } : {}),
@@ -108,11 +111,34 @@ function settle(args: JsonObject, previous: JsonObject | undefined, lesson?: Jso
     : "more groups shaded than there are: every group is shaded");
 }
 
+/**
+ * The values that follow another (review of #164): fewer counters than dealt, every counter is dealt; fewer groups
+ * than shaded, every group is shaded. Dealt a whole group at a time (`group_size`), `dealt` is on whole groups, at
+ * every call and change: a value between two settles down to the whole groups below it, and past every whole group
+ * to them all.
+ */
+function dependents(args: JsonObject, changed: string | undefined): { args: JsonObject; records: SettleRecord[] } {
+  const records: SettleRecord[] = [];
+  let next = args;
+  if (changed === "total") next = settleDependent(next, records, "dealt", (value) => Math.min(value, totalOf(next)), "fewer counters than were dealt: every counter is dealt");
+  if (changed === "total" || changed === "count" || changed === "by") {
+    next = settleDependent(next, records, "marked", (value) => Math.min(value, splitOf(next).groups), "fewer groups than were shaded: every group is shaded");
+  }
+  if (byOf(next) === "group_size") {
+    const count = countOf(next), groups = splitOf(next).groups;
+    next = settleDependent(next, records, "dealt", (value) => Math.min(Math.floor(value / count), groups) * count, "dealt a whole group at a time: settled to the whole groups below");
+  }
+  return { args: next, records };
+}
+
 function limits(args: JsonObject, _frame: JsonObject, address: ParameterAddress) {
   const name = address.parameter.name;
   if (name === "total") return { type: "integer" as const, min: 0, max: SHARE_LIMITS.total };
   if (name === "count") return { type: "integer" as const, min: 1, max: SHARE_LIMITS.count };
-  if (name === "dealt") return { type: "integer" as const, min: 0, max: totalOf(args) };
+  // Dealt a whole group at a time, the control steps by a group, to every whole group made.
+  if (name === "dealt") return byOf(args) === "group_size"
+    ? { type: "number" as const, min: 0, max: splitOf(args).groups * countOf(args), step: countOf(args) }
+    : { type: "integer" as const, min: 0, max: totalOf(args) };
   if (name === "marked") return { type: "integer" as const, min: 0, max: splitOf(args).groups };
   if (name === "reveal") return { type: "boolean" as const };
   return undefined;
@@ -146,6 +172,7 @@ export const SHARE_COMPONENT: ComponentDefinition = {
   valid: () => true,
   settle,
   unset: (args, address) => (address.parameter.name === "dealt" ? totalOf(args) : undefined),
+  dependents,
   limits,
   derive: (args) => deriveShare(args) as unknown as JsonObject,
   facts,

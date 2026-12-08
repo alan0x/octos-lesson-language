@@ -7,7 +7,7 @@
  */
 import type { ComponentDefinition, ComponentFact, ComponentParameter, ParameterAddress, SettleRecord } from "../../core/src/component-types.js";
 import type { JsonObject } from "../../core/src/types.js";
-import { COUNTERS_COMPONENTS_PLUGIN_VERSION, COUNTERS_LABEL_LENGTH, countText, settleBounds } from "./counters-common.js";
+import { COUNTERS_COMPONENTS_PLUGIN_VERSION, COUNTERS_LABEL_LENGTH, countText, settleBounds, settleDependent } from "./counters-common.js";
 
 export const EQUAL_GROUPS_COMPONENT_ID = "math/equal_groups";
 export const EQUAL_GROUPS_COMPONENT_FEATURE = "plugin:math/equal-groups@1";
@@ -103,6 +103,14 @@ export const EQUAL_GROUPS_COMPONENT: ComponentDefinition = {
   // Everything within the signature's allowed values is drawn; more groups shown than there are is settled.
   valid: () => true,
   settle,
+  // Fewer groups than those shown: every group is shown, and no more when groups are added again (review of #164).
+  dependents: (args, changed) => {
+    const records: SettleRecord[] = [];
+    const next = changed === "groups"
+      ? settleDependent(args, records, "shown", (value) => Math.min(value, groupsOf(args)), "fewer groups than were shown: every group is shown")
+      : args;
+    return { args: next, records };
+  },
   unset: (args, address) => (address.parameter.name === "shown" ? groupsOf(args) : undefined),
   limits,
   derive: (args) => deriveEqualGroups(args) as unknown as JsonObject,

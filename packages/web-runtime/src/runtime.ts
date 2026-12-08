@@ -2297,14 +2297,13 @@ export class BrowserLessonSession {
     const change = planLessonSet(definition, before, action.parameter.path, action.parameter.value);
     const address = parameterAddress(definition.signature, change.end, action.parameter.path);
     const type = (address.row?.field ?? address.parameter).type;
-    const from = parameterValue(change.start, address);
+    // A parameter left out is drawn as its default or its body's rule for an unset one (a chart's or equal groups'
+    // `shown`: all of them; share's `dealt`: the whole total): the set starts from what is drawn (review of #164).
+    const set = parameterValue(change.start, address);
+    const from = set === undefined ? componentParameterValue({ ...before, args: change.start }, action.parameter.path) : set;
     const to = parameterValue(change.end, address);
-    if ((type !== "number" && type !== "integer") || typeof from !== "number" || typeof to !== "number" || from === to) {
-      // The bar chart's `shown` left out means all: a step-by-step reveal from it starts at the row count.
-      if (!(type === "integer" && from === undefined && typeof to === "number" && address.parameter.name === "shown")) return;
-    }
-    const start = typeof from === "number" ? from : (change.start.rows as unknown[] | undefined)?.length ?? 0;
-    if (start === to) return;
+    if ((type !== "number" && type !== "integer") || typeof from !== "number" || typeof to !== "number" || from === to) return;
+    const start = from;
     this.parameterAnimation = {
       action_id: action.action_id, nodeId, path: action.parameter.path, start: change.start,
       from: start, to: to as number, integer: type === "integer", progress: 0,

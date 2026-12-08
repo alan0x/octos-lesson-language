@@ -8,7 +8,7 @@
  */
 import type { ComponentDefinition, ComponentFact, ComponentParameter, ParameterAddress, SettleRecord } from "../../core/src/component-types.js";
 import type { JsonObject } from "../../core/src/types.js";
-import { COUNTERS_COMPONENTS_PLUGIN_VERSION, COUNTERS_LABEL_LENGTH, countText, settleBounds } from "./counters-common.js";
+import { COUNTERS_COMPONENTS_PLUGIN_VERSION, COUNTERS_LABEL_LENGTH, countText, settleBounds, settleDependent } from "./counters-common.js";
 
 export const TEN_FRAME_COMPONENT_ID = "math/ten_frame";
 export const TEN_FRAME_COMPONENT_FEATURE = "plugin:math/ten-frame@1";
@@ -132,6 +132,15 @@ export const TEN_FRAME_COMPONENT: ComponentDefinition = {
   // Everything within the signature's allowed values is drawn (§1); more crossed out than there are counters is settled.
   valid: () => true,
   settle,
+  // Lowering a count below what is crossed out crosses out every counter left, and no more: a counter added later is
+  // never crossed out already (review of #164).
+  dependents: (args, changed) => {
+    const records: SettleRecord[] = [];
+    const next = changed === "first" || changed === "second"
+      ? settleDependent(args, records, "crossed", (value) => Math.min(value, totalOf(args)), "the counters were fewer than those crossed out: every one left is crossed out")
+      : args;
+    return { args: next, records };
+  },
   limits,
   derive: (args, frame) => deriveTenFrame(args, frame) as unknown as JsonObject,
   facts,

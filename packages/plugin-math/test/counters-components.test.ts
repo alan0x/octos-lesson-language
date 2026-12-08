@@ -108,7 +108,7 @@ test("ten frame: both counts at 20 fill four ten frames or eight five frames; fr
   assert.deepEqual(make.cells.slice(0, 10).map((cell) => cell.fill), [...Array(8).fill("first"), "second", "second"]);
 });
 
-test("ten frame: the learner past the lesson's room gets more frames drawn smaller in the same card; lowering a count below crossed draws all crossed, no record", () => {
+test("ten frame: the learner past the lesson's room gets more frames drawn smaller in the same card; lowering a count below crossed settles crossed to it, recorded", () => {
   const card = call("math/ten_frame@1", { first: 7, crossed: 3 });
   const size = sizeOf(card);
   let moved = applyLearnerSet(TEN_FRAME_COMPONENT, card, "first", 20, failing);
@@ -124,11 +124,14 @@ test("ten frame: the learner past the lesson's room gets more frames drawn small
   assert.deepEqual(counted.frames, plan.frames);
   assert.deepEqual(counted.cells, plan.cells);
   assert.equal(`${counted.width}×${counted.height}`, size);
-  // The learner lowers the count below crossed: every counter is crossed out, nothing recorded (a learner never settles).
+  // The learner lowers the count below crossed: every counter is crossed out, and crossed itself is settled to the
+  // total in the same change, recorded (review of #164); the frame stays.
   const lowered = applyLearnerSet(TEN_FRAME_COMPONENT, card, "first", 2, failing);
   checkTenFrame(tenFrame(lowered), "lowered");
   assert.deepEqual(tenFrame(lowered).counts, { first: 2, second: 0, total: 2, crossed: 2, left: 0 });
-  assert.equal(lowered.settled, undefined);
+  assert.equal(lowered.args.crossed, 2);
+  assert.deepEqual(lowered.settled, [{ field: "crossed", from: { crossed: 3 }, to: { crossed: 2 }, reason: "the counters were fewer than those crossed out: every one left is crossed out" }]);
+  assert.deepEqual(lowered.frame, card.frame);
   // The crossed control reaches the counters there are now.
   assert.deepEqual(parameterLimits(TEN_FRAME_COMPONENT, lowered, "crossed"), { type: "integer", min: 0, max: 2 });
 });
@@ -176,7 +179,10 @@ test("ten frame: a lesson's set widens the room (recorded), the record of a boun
   // A smaller total does not shrink the room.
   const back = planLessonSet(TEN_FRAME_COMPONENT, same, "second", 0, failing).card;
   assert.equal(back.frame.frames, 2);
-  assert.deepEqual(back.settled![2]!.to, { crossed: { written: 30, drawn: 7 } });
+  // Lowering the count below what is crossed out settles crossed itself to the total (review of #164): the bound is gone.
+  assert.deepEqual(back.settled![2], { field: "crossed", from: { crossed: 30 }, to: { crossed: 7 }, reason: "the counters were fewer than those crossed out: every one left is crossed out" });
+  assert.equal(back.args.crossed, 7);
+  assert.equal(back.frame.bounds, undefined);
   const within = planLessonSet(TEN_FRAME_COMPONENT, back, "crossed", 2, failing).card;
   assert.equal(within.frame.bounds, undefined);
   assert.equal(within.settled!.length, 3);
@@ -288,7 +294,13 @@ test("part-whole: the sliders reach twice the lesson's largest number, rounded, 
   assert.deepEqual(planPartWholeFrame([6, 4]), { max: 20, step: 1 });
   assert.deepEqual(planPartWholeFrame([3, 1]), { max: 10, step: 1 });
   assert.deepEqual(planPartWholeFrame([0, 0]), { max: 10, step: 1 });
-  assert.deepEqual(planPartWholeFrame([10000, 10000, 10000]), { max: 20000, step: 10000 });
+  // Never past the numbers' allowed maximum, 10,000 (review of #164): 7000 and 3000 reach 10,000, not 20,000; a lesson's
+  // 10,000 is the end and on a step.
+  assert.deepEqual(planPartWholeFrame([10000, 10000, 10000]), { max: 10000, step: 10000 });
+  assert.deepEqual(planPartWholeFrame([10000, 3000, 7000]), { max: 10000, step: 1000 });
+  assert.deepEqual(planPartWholeFrame([7000, 3000]), { max: 10000, step: 1000 });
+  assert.deepEqual(planPartWholeFrame([5001, 4999]), { max: 10000, step: 1 });
+  assert.deepEqual(planPartWholeFrame([4000, 1000]), { max: 8000, step: 1000 });
   assert.deepEqual(planPartWholeFrame([47, 40, 7]), { max: 100, step: 1 });
   assert.deepEqual(planPartWholeFrame([300, 600]), { max: 2000, step: 100 });
   // Every lesson number is on a step, so the learner can reach it again.
@@ -396,7 +408,8 @@ test("equal groups: shown from 0 to groups, then groups lowered below shown, dra
   }
   const lowered = applyLearnerSet(EQUAL_GROUPS_COMPONENT, card, "groups", 2, failing);
   assert.deepEqual(groups(lowered).product, { groups: 2, per: 3, total: 6 });
-  assert.equal(lowered.settled, undefined, "a learner never settles");
+  assert.equal(lowered.args.shown, 2, "shown settled to the groups there are");
+  assert.deepEqual(lowered.settled, [{ field: "shown", from: { shown: 5 }, to: { shown: 2 }, reason: "fewer groups than were shown: every group is shown" }]);
   assert.deepEqual(parameterLimits(EQUAL_GROUPS_COMPONENT, lowered, "shown"), { type: "integer", min: 0, max: 2 });
   // Turned keeps the total: 3 groups of 4 and 4 groups of 3.
   const plain = groups(call("math/equal_groups@1", { groups: 3, size: 4 }));
@@ -461,7 +474,11 @@ test("sharing: total 0, total smaller than the count, exact and with a remainder
           const card = call("math/share@1", args);
           checkShare(share(card), JSON.stringify(args));
           const records = (card.settled ?? []).map((record) => Object.keys(record.to)[0]);
-          assert.deepEqual(records, [...((dealt ?? 0) > total! ? ["dealt"] : []), ...((marked ?? 0) > groupsOf ? ["marked"] : [])], JSON.stringify(args));
+          // Dealt a whole group at a time, `dealt` settles to whole groups (review of #164); one at a time, past the
+          // total it is drawn as all (§6).
+          const onGroups = dealt === undefined || by === "groups" ? dealt : Math.min(Math.floor(dealt / count!), groupsOf) * count!;
+          if (dealt !== undefined) assert.equal(card.args.dealt, onGroups, JSON.stringify(args));
+          assert.deepEqual(records, [...((by === "groups" ? (dealt ?? 0) > total! : onGroups !== dealt) ? ["dealt"] : []), ...((marked ?? 0) > groupsOf ? ["marked"] : [])], JSON.stringify(args));
           if (dealt === undefined && (marked === undefined || marked === 1)) {
             reached += learnerReach(SHARE_COMPONENT, card, (moved, at) => checkShare(share(moved), at));
           }
@@ -482,16 +499,80 @@ test("sharing: §6's rows — a total smaller than the groups or a group, more m
   assert.equal(share(dealt).dealt, 12);
   assert.deepEqual(dealt.settled, [{ field: "bounds", from: {}, to: { dealt: { written: 20, drawn: 12 } }, reason: "more dealt than the total: every counter is placed" }]);
   // Dealing one at a time and a group at a time.
-  assert.deepEqual(shareDealing({ groups: 3, per: 4 }, "groups", 7), { in_groups: [3, 2, 2], aside: 0 });
-  assert.deepEqual(shareDealing({ groups: 3, per: 4 }, "group_size", 7), { in_groups: [4, 3, 0], aside: 0 });
-  assert.deepEqual(shareDealing({ groups: 3, per: 4 }, "groups", 13), { in_groups: [4, 4, 4], aside: 1 });
-  // The learner changes total or count after dealing: the dealt counters are redrawn truthfully.
+  assert.deepEqual(shareDealing({ groups: 3, per: 4, left_over: 1 }, "groups", 7), { in_groups: [3, 2, 2], aside: 0 });
+  assert.deepEqual(shareDealing({ groups: 3, per: 4, left_over: 1 }, "groups", 13), { in_groups: [4, 4, 4], aside: 1 });
+  // A whole group at a time: once every whole group is made, what cannot make another is set apart.
+  assert.deepEqual(shareDealing({ groups: 3, per: 4, left_over: 2 }, "group_size", 8), { in_groups: [4, 4, 0], aside: 0 });
+  assert.deepEqual(shareDealing({ groups: 3, per: 4, left_over: 2 }, "group_size", 12), { in_groups: [4, 4, 4], aside: 2 });
+  assert.deepEqual(shareDealing({ groups: 3, per: 4, left_over: 2 }, "group_size", 14), { in_groups: [4, 4, 4], aside: 2 });
+  // The learner changes total or count after dealing: the dealt counters are redrawn truthfully, and a value past a
+  // bound the change lowered is settled to it (review of #164).
   const card = call("math/share@1", { total: 13, by: "groups", count: 4, dealt: 10, marked: 4 });
+  const expected: Record<string, string[]> = { "total 3": ["dealt"], "total 144": [], "count 1": ["marked"], "count 12": [] };
   for (const [path, value] of [["total", 3], ["total", 144], ["count", 1], ["count", 12]] as const) {
     const moved = applyLearnerSet(SHARE_COMPONENT, card, path, value, failing);
     checkShare(share(moved), `${path} ${value}`);
-    assert.equal(moved.settled, undefined);
+    assert.deepEqual((moved.settled ?? []).map((record) => record.field), expected[`${path} ${value}`], `${path} ${value}`);
   }
+});
+
+test("sharing: dealt a whole group at a time, dealt is on whole groups — the control steps by a group, a value between settles down, recorded", () => {
+  // The D2 rows: 14 in groups of 4, dealt 5 is one group (never [4, 1, 0]); 9 is two; 12 every group, the 2 left over
+  // set apart; 14 (all) the same picture as 12; one at a time is unchanged.
+  const at = (dealt: number) => call("math/share@1", { total: 14, by: "group_size", count: 4, dealt });
+  assert.deepEqual([5, 9, 12, 14].map((dealt) => [at(dealt).args.dealt, share(at(dealt)).in_groups, share(at(dealt)).aside, share(at(dealt)).pile]),
+    [[4, [4, 0, 0], 0, 10], [8, [4, 4, 0], 0, 6], [12, [4, 4, 4], 2, 0], [12, [4, 4, 4], 2, 0]]);
+  assert.deepEqual(at(5).settled, [{ field: "dealt", from: { dealt: 5 }, to: { dealt: 4 }, reason: "dealt a whole group at a time: settled to the whole groups below" }]);
+  assert.equal(at(8).settled, undefined, "on a whole group: nothing settled");
+  const unset = call("math/share@1", { total: 14, by: "group_size", count: 4 });
+  assert.deepEqual([share(unset).in_groups, share(unset).aside, share(unset).pile], [[4, 4, 4], 2, 0]);
+  assert.deepEqual(parameterLimits(SHARE_COMPONENT, unset, "dealt"), { type: "number", min: 0, max: 12, step: 4 });
+  assert.deepEqual(parameterLimits(SHARE_COMPONENT, call("math/share@1", { total: 14, by: "groups", count: 4 }), "dealt"), { type: "integer", min: 0, max: 14 });
+  assert.deepEqual(share(call("math/share@1", { total: 14, by: "groups", count: 4, dealt: 5 })).in_groups, [2, 1, 1, 1], "one at a time as before");
+  // The learner's value between steps (a host sends one) settles down too; changing the group's size re-settles it.
+  const learner = applyLearnerSet(SHARE_COMPONENT, at(8), "dealt", 6, failing);
+  assert.equal(learner.args.dealt, 4);
+  assert.deepEqual(learner.settled?.map((record) => record.field), ["dealt"]);
+  const resized = applyLearnerSet(SHARE_COMPONENT, at(8), "count", 3, failing);
+  assert.equal(resized.args.dealt, 6);
+  // A lesson's set between steps settles the same way, recorded.
+  const set = planLessonSet(SHARE_COMPONENT, at(8), "dealt", 11, failing).card;
+  assert.deepEqual([set.args.dealt, set.lesson_args.dealt, set.settled?.at(-1)?.field], [8, 8, "dealt"]);
+});
+
+test("a value past a bound a change lowers is settled to it in the same change — by the learner, the lesson and a tap — and raising the bound does not restore it", () => {
+  const cases: Array<[ComponentDefinition, JsonObject, string, number, string, number, number]> = [
+    // component, call, bound, lowered to, dependent, settled to, raised back to
+    [TEN_FRAME_COMPONENT, { first: 8, crossed: 5 }, "first", 3, "crossed", 3, 8],
+    [EQUAL_GROUPS_COMPONENT, { groups: 5, size: 3, shown: 4 }, "groups", 2, "shown", 2, 5],
+    [SHARE_COMPONENT, { total: 12, by: "groups", count: 3, dealt: 10 }, "total", 6, "dealt", 6, 12],
+    [SHARE_COMPONENT, { total: 12, by: "group_size", count: 2, marked: 5 }, "total", 6, "marked", 3, 12],
+  ];
+  for (const [definition, args, bound, lowered, dependent, settled, raised] of cases) {
+    const card = callComponent({ component: `${definition.id}@1`, args }, "content", failing);
+    const at = `${definition.id} ${bound} ${lowered}`;
+    // The learner.
+    const learner = applyLearnerSet(definition, card, bound, lowered, failing);
+    assert.equal(learner.args[dependent], settled, `${at}: learner`);
+    assert.deepEqual(learner.settled?.at(-1), { field: dependent, from: { [dependent]: args[dependent]! }, to: { [dependent]: settled }, reason: learner.settled!.at(-1)!.reason }, `${at}: recorded`);
+    assert.ok(learner.moved.includes(dependent), `${at}: the learner's`);
+    const limits = parameterLimits(definition, learner, dependent) as { max: number };
+    assert.ok((learner.args[dependent] as number) <= limits.max, `${at}: the control within its range`);
+    assert.equal(applyLearnerSet(definition, learner, bound, raised, failing).args[dependent], settled, `${at}: raising the bound back keeps it`);
+    // The lesson.
+    const lesson = planLessonSet(definition, card, bound, lowered, failing).card;
+    assert.equal(lesson.args[dependent], settled, `${at}: lesson`);
+    assert.equal(lesson.lesson_args[dependent], settled, `${at}: the lesson's own value too`);
+    assert.equal(lesson.settled?.at(-1)?.field, dependent, `${at}: recorded`);
+    assert.equal(planLessonSet(definition, lesson, bound, raised, failing).card.args[dependent], settled, `${at}: the lesson raising it back keeps it`);
+  }
+  // A tap after the learner lowered the count: the next counter added is not crossed out already.
+  const card = call("math/ten_frame@1", { first: 8, crossed: 5 });
+  const lowered = applyLearnerSet(TEN_FRAME_COMPONENT, card, "first", 3, failing);
+  const tap = TEN_FRAME_COMPONENT.tap!(lowered.args, lowered.frame, { kind: "empty", place: 3 })!;
+  const tapped = applyLearnerSet(TEN_FRAME_COMPONENT, lowered, tap.path, tap.value, failing);
+  assert.deepEqual(tenFrame(tapped).counts, { first: 4, second: 0, total: 4, crossed: 3, left: 1 });
+  // A tap that lowers a count is not possible (a tap adds a counter or crosses one out); its change goes the same way.
 });
 
 test("sharing: its facts are the worked-out number, the left over and the shaded fraction, from the lesson's values", () => {

@@ -37,3 +37,17 @@ export function settleBounds(frame: JsonObject, previous: JsonObject | undefined
   const { bounds: _old, ...rest } = frame;
   return { frame: Object.keys(bounds).length ? { ...rest, bounds: structuredClone(bounds) as unknown as JsonObject } : rest, records };
 }
+
+/**
+ * One value that depends on another, settled to a bound in the same change (review of #164): when it is written and
+ * past `bound`, it becomes `bound` (or `settled`, when given), with a record of the parameter's own name. A value
+ * already within its range, or left out, is kept as it is.
+ */
+export function settleDependent(args: JsonObject, records: SettleRecord[], name: string, settled: (value: number) => number, reason: string): JsonObject {
+  const value = args[name];
+  if (typeof value !== "number") return args;
+  const to = settled(value);
+  if (to === value) return args;
+  records.push({ field: name, from: { [name]: value }, to: { [name]: to }, reason });
+  return { ...args, [name]: to };
+}

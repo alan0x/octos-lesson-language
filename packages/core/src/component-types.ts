@@ -140,4 +140,12 @@ export interface ComponentDefinition {
    * view marks it. Undefined: the tap changes nothing. A component without it takes no taps.
    */
   tap?(args: JsonObject, frame: JsonObject, tap: { kind: string; place: number }): { path: string; value: number | boolean | string } | undefined;
+  /**
+   * The values that depend on another, settled into their range in the same change (review of #164): after `changed`
+   * (a path) is set by the lesson, the learner or a tap, a value past a bound that change lowered is brought to the bound
+   * (a ten frame's `crossed` to the total); at a call `changed` is undefined. Returns the arguments and a record per value
+   * changed (the field is the parameter's name). Raising the bound again never restores the old value: it is gone.
+   * Undefined: nothing depends on anything (every component of decisions 0032 and 0034).
+   */
+  dependents?(args: JsonObject, changed: string | undefined): { args: JsonObject; records: SettleRecord[] };
 }

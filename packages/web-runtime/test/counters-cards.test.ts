@@ -124,3 +124,41 @@ test("ten frame taps are locked while the lesson plays its change of the card, a
   assert.equal(session.studentCardLive(id), true);
   assert.equal(cardOf(session).args.first, 12);
 });
+
+test("a lesson's set of a value left out starts from what is drawn: equal groups' shown from every group, share's dealt from the total (review of #164)", (context) => {
+  context.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
+  for (const [content, path, value, drawn] of [
+    [{ component: "math/equal_groups@1", args: { groups: 5, size: 3 } }, "shown", 2, 5],
+    [{ component: "math/share@1", args: { total: 12, by: "groups", count: 3 } }, "dealt", 2, 12],
+  ] as const) {
+    const session = new BrowserLessonSession(events(`unset-${path}`, lesson(content, [{ key: "g", say: "Now.", actions: [{ do: "set", target: `card.${path}`, value }] }])), new MemoryStore(), `unset-${path}`, { reducedMotion: false });
+    let frame;
+    do frame = session.advance(); while (frame && !(frame.operation.type === "action.apply" && frame.operation.action?.op === "lesson.parameter.set"));
+    const at = () => cardOf(session).args[path] as number;
+    assert.equal(at(), drawn, `${path}: it starts at what is drawn, not 0`);
+    session.play();
+    const seen = new Set<number>();
+    for (let elapsed = 0; elapsed < 12_000; elapsed += 100) { tickElapsed(context, 100); seen.add(at()); }
+    assert.ok([...seen].some((each) => each < drawn && each > value), `${path}: down from what is drawn: ${[...seen]}`);
+    assert.ok([...seen].every((each) => each >= value && each <= drawn), `${path}: never from 0: ${[...seen]}`);
+    assert.equal(at(), value);
+  }
+});
+
+test("the learner lowering a bound settles what depends on it in the same change, logged as one parameter change; a tap after it adds a counter not crossed out (review of #164)", () => {
+  const session = played("lower", { component: "math/ten_frame@1", args: { first: 8, crossed: 5 } });
+  const id = idOf(session);
+  const before = session.studentOperations.length;
+  session.changeStudentParameter(id, "first", 3, "mouse");
+  assert.equal(cardOf(session).args.crossed, 3);
+  assert.equal(session.studentOperations.length, before + 1, "one operation");
+  const operation = session.studentOperations.at(-1) as unknown as { kind: string; target: { path: string }; before: unknown; after: unknown };
+  assert.deepEqual([operation.kind, operation.target.path, operation.before, operation.after], ["parameter_change", "first", { value: 8 }, { value: 3 }]);
+  const control = componentControlModels(session.projection.board).find((model) => model.path === "crossed")!;
+  assert.equal(control.max, 3);
+  session.tapStudentCard(id, { kind: "empty", place: 3 });
+  assert.deepEqual([cardOf(session).args.first, cardOf(session).args.crossed], [4, 3]);
+  // Raising the count back does not restore the crossed-out counters.
+  session.changeStudentParameter(id, "first", 8, "mouse");
+  assert.equal(cardOf(session).args.crossed, 3);
+});
