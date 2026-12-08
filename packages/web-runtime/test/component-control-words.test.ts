@@ -185,31 +185,38 @@ test("the controls view with componentControlWords: labels, aria-labels, the sec
     for (const definition of FIRST_PARTY_COMPONENTS) {
       for (const args of CALLS[definition.id]!) {
         const models = modelsOf(definition, args);
-        const read: Record<string, { labels: string[]; arias: string[]; sections: string[]; options: string[] }> = {};
+        type Read = { labels: string[]; arias: string[]; sections: string[]; options: string[] };
+        const readView = (container: FakeElement): Read => {
+          const elements = container.all();
+          const controls = elements.filter((element) => element.className === "oll-component-control");
+          return {
+            labels: controls.map((control) => control.firstElementChild!.textContent),
+            arias: controls.map((control) => control.children[1]!.getAttribute("aria-label")!),
+            sections: elements.filter((element) => element.tagName === "summary").map((element) => element.textContent).filter(Boolean),
+            options: elements.filter((element) => element.tagName === "option").map((element) => element.textContent),
+          };
+        };
+        const read: Record<string, Read> = {}, switched: Record<string, Read> = {};
         for (const locale of LOCALES) {
           const container = new FakeElement("div");
           let language: string = locale;
           const view = new ComponentControlsView(container as unknown as HTMLElement, () => undefined, (source, values) => componentControlWords(source, values, language));
           view.render(models);
-          const elements = container.all();
-          const controls = elements.filter((element) => element.className === "oll-component-control");
-          const labels = controls.map((control) => control.firstElementChild!.textContent);
-          const arias = controls.map((control) => control.children[1]!.getAttribute("aria-label")!);
-          const sections = elements.filter((element) => element.tagName === "summary").map((element) => element.textContent).filter(Boolean);
-          const options = elements.filter((element) => element.tagName === "option").map((element) => element.textContent);
-          read[locale] = { labels, arias, sections, options };
+          const { labels, arias, sections, options } = read[locale] = readView(container);
           assert.deepEqual(arias, labels, `${definition.id} ${locale}: aria-labels`);
           for (const text of [...labels, ...sections, ...options]) {
             assert.doesNotMatch(text, /[{}]/u, `${definition.id} ${locale}: ${text}`);
             // A row's own label is the lesson's text, never translated (these fixtures write them in English).
             if (locale === "en-US") assert.doesNotMatch(text, CHINESE, `${definition.id} ${locale}: ${text}`);
           }
-          // The view follows the host's language at its next render, as Learn's switch does.
+          // The view follows the host's language at its next render, as Learn's switch does: the same elements now
+          // read as a view made in the other language.
           language = locale === "en-US" ? "zh-CN" : "en-US";
           view.render(models);
-          const other = container.all().filter((element) => element.className === "oll-component-control").map((control) => control.firstElementChild!.textContent);
-          assert.equal(other.length, labels.length);
+          switched[language] = readView(container);
         }
+        for (const locale of LOCALES) assert.deepEqual(switched[locale], read[locale], `${definition.id}: switched to ${locale}`);
+        assert.notDeepEqual(read["zh-CN"], read["en-US"], definition.id);
         // Chinese is each source text with its numbers, as the controls showed it before (the main controls, then
         // the rows' section).
         const inPlace = [...models.filter((model) => model.section === "main"), ...models.filter((model) => model.section === "rows")];
