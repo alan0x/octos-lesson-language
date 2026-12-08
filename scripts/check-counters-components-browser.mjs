@@ -12,8 +12,8 @@
 //   the cells drawn (to 10 on a card planned for 7, 5 on five frames planned for 3) while the sliders reach 20; an empty
 //   cell adds past a total of 20 and changes nothing with the colour being added at 20; five frames the same; locked
 //   while the lesson plays its set of the card;
-// - the smallest tap targets (the learner at 20 + 20 on cards planned for 7 and for 3, counts written and not): the
-//   cell in the card's own units, on this page (the board's starting camera scale, 0.78, which this page never moves),
+// - the smallest tap targets (the learner at 20 + 20 on cards planned for 7 and for 3, counts written and not, the
+//   cells the same either way): the cell in the card's own units, on this page (the board's starting camera scale, 0.78, which this page never moves),
 //   and as the teaching camera would fit the card (at most 1.3).
 // Screenshots are saved in dist/counters-components-check/ (OLL_COUNTERS_COMPONENTS_SCREENSHOTS names another folder).
 import { chromium } from "playwright-core";
@@ -318,10 +318,11 @@ try {
     }
     // The smallest tap targets: the learner at 20 + 20 on cards the lesson planned for 7 (ten frames) and for 3 (five
     // frames), with the counts written and not. The frames take the arrangement with the largest cell in the card's own
-    // size; the card keeps its size. On screen a cell is its size in the card times the board camera's scale: this page
+    // size above the counts' row, kept either way: ticking the counts never moves a cell; the card keeps its size. On screen a cell is its size in the card times the board camera's scale: this page
     // never moves the camera, so it stays at the board's starting scale (0.78) at every width; the teaching camera fits
     // the card on the screen, at most 1.3 (as check:data-chart-components-browser reports it), and that is reported too.
-    for (const [name, label] of [["tenSeven", "ten frames planned for 7"], ["five", "five frames planned for 3"]]) {
+    for (const [name, label, expected] of [["tenSeven", "ten frames planned for 7", 25.3], ["five", "five frames planned for 3", 19.2]]) {
+      let cellsBefore;
       for (const counts of [false, true]) {
         const planned = await open(name);
         await page.evaluate((counts) => { window.learner("show_count", counts); window.learner("first", 20); window.learner("second", 20); }, counts);
@@ -329,6 +330,10 @@ try {
         check(worst.cells.length === 40, `${width} ${name}: 40 cells`);
         check(worst.own.width === planned.own.width && worst.own.height === planned.own.height, `${width} ${name} counts ${counts}: the card keeps its size: ${JSON.stringify(planned.own)} → ${JSON.stringify(worst.own)}`);
         check(worst.outside.length === 0, `${width} ${name} counts ${counts}: drawn inside the picture: ${worst.outside}`);
+        check(worst.cellUnits === expected, `${width} ${name} counts ${counts}: a cell ${expected} units: ${worst.cellUnits}`);
+        const cells = JSON.stringify(worst.cells.map((cell) => [Math.round(cell.box.x - worst.box.x), Math.round(cell.box.y - worst.box.y), Math.round(cell.box.width)]));
+        if (cellsBefore) check(cells === cellsBefore, `${width} ${name}: ticking the counts moves no cell`);
+        cellsBefore = cells;
         report.push({
           width, card: `${label}, learner 20 + 20, counts ${counts ? "written" : "not written"}`,
           cellInCard: worst.cellUnits, cellOnScreen: Number(worst.cells[0].box.width.toFixed(1)), cameraScale: Number((worst.box.width / worst.own.width).toFixed(3)),

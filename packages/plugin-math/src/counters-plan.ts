@@ -31,7 +31,7 @@ export interface TenFramePlan {
   height: number;
   /**
    * The box the frames are drawn in: the frames' room (the box the card keeps), or, when the learner's total needs more
-   * frames than the room, the whole picture above the counts' row (the counts' row too while the counts are not written).
+   * frames than the room, the whole picture above the counts' row (kept whether or not the counts are written).
    */
   box: Box;
   frames: Box[];
@@ -49,7 +49,7 @@ function framesGrid(frames: number, columns: number, frameWidth: number, frameHe
   return { width: columns * frameWidth + (columns - 1) * FRAME_GAP, height: rows * frameHeight + (rows - 1) * FRAME_GAP };
 }
 
-export function planTenFrame(picture: Pick<TenFramePicture, "frame_size" | "frames" | "room"> & { show_count?: boolean }): TenFramePlan {
+export function planTenFrame(picture: Pick<TenFramePicture, "frame_size" | "frames" | "room">): TenFramePlan {
   const rowsPerFrame = picture.frame_size === 10 ? 2 : 1;
   const frameWidth = 5 * TEN_FRAME_CELL, frameHeight = rowsPerFrame * TEN_FRAME_CELL;
   // The room: two frames a row, as many rows as the lesson's largest total needs; up to two frames never shrink. The
@@ -60,10 +60,10 @@ export function planTenFrame(picture: Pick<TenFramePicture, "frame_size" | "fram
   const count = { x: 0, y: roomBox.y + roomBox.height + 10, width: COUNTERS_WIDTH, height: COUNTERS_TEXT_ROW };
   const height = count.y + count.height;
   // More frames than the room (the learner's total past the lesson's): drawn in the whole picture, edge to edge, above
-  // the counts' row, or down to the picture's foot while the counts are not written, so their cells are as large as the
-  // card's own size allows. The lesson's frames are drawn in the room as before.
+  // the counts' row (kept whether or not the counts are written, so ticking `show_count` never moves the frames), so
+  // their cells are as large as the card's own size allows. The lesson's frames are drawn in the room as before.
   const box = picture.frames <= roomFrames ? roomBox
-    : { x: 8, y: 8, width: COUNTERS_WIDTH - 16, height: (picture.show_count ? count.y - 10 : height - 4) - 8 };
+    : { x: 8, y: 8, width: COUNTERS_WIDTH - 16, height: count.y - 10 - 8 };
   // The frames drawn: as many to a row as draws them largest in the box (two a row when that is as large).
   let best = { columns: 1, scale: 0 };
   for (let columns = 1; columns <= picture.frames; columns += 1) {
