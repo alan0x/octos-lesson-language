@@ -230,7 +230,10 @@ export const FIRST_PARTY_EXTENSIONS: readonly ExecutionExtension[] = Object.free
     plugin: { id: MATH_PLUGIN_MANIFEST.id, version: MATH_PLUGIN_MANIFEST.version },
     features: { [NUMBER_LINE_FEATURE]: NUMBER_LINE_PLUGIN_VERSION, [NUMBER_LINE_JUMP_LANES_FEATURE]: NUMBER_LINE_JUMP_LANES_VERSION, [FRACTION_MODEL_FEATURE]: FRACTION_MODEL_PLUGIN_VERSION, [BASE_TEN_TRADE_FEATURE]: BASE_TEN_TRADE_PLUGIN_VERSION, [BASE_TEN_TRADE_LANGUAGE_FEATURE]: BASE_TEN_TRADE_LANGUAGE_VERSION, [BASE_TEN_TRADE_SLIDER_FEATURE]: BASE_TEN_TRADE_SLIDER_VERSION, [PLACE_VALUE_CHART_FEATURE]: PLACE_VALUE_CHART_PLUGIN_VERSION, [PLACE_VALUE_TRADE_FEATURE]: PLACE_VALUE_TRADE_PLUGIN_VERSION, [MAKE_TEN_FEATURE]: MAKE_TEN_PLUGIN_VERSION, [PLACE_VALUE_TIMES_TEN_FEATURE]: PLACE_VALUE_TIMES_TEN_PLUGIN_VERSION, [PLACE_VALUE_TIMES_TEN_DIGIT_ONE_TIMES_FEATURE]: PLACE_VALUE_TIMES_TEN_DIGIT_ONE_TIMES_VERSION, [PLACE_VALUE_COMPARE_FEATURE]: PLACE_VALUE_COMPARE_PLUGIN_VERSION, [NUMBER_LINE_SOLUTION_COMPONENT_FEATURE]: NUMBER_LINE_SOLUTION_COMPONENT_PLUGIN_VERSION, ...pluginComponentFeatures("math") },
     detect(content, kind, use, lesson) {
-      if (calls(content, kind, NUMBER_LINE_SOLUTION_COMPONENT_ID)) use(NUMBER_LINE_SOLUTION_COMPONENT_FEATURE);
+      // A call of any of the plugin's components (the solution set; counters and groups, decision 0035).
+      for (const definition of FIRST_PARTY_COMPONENTS) {
+        if (definition.plugin.id === "math" && kind === "component" && content.component === `${definition.id}@${definition.major}`) use(definition.feature);
+      }
       if (kind === NUMBER_LINE_KIND || (kind === undefined && looksLikeNumberLine(content))) {
         use(NUMBER_LINE_FEATURE);
         if (usesJumpLanes(content as unknown as NumberLineContent)) use(NUMBER_LINE_JUMP_LANES_FEATURE);

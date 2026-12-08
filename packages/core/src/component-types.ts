@@ -36,6 +36,12 @@ export interface ComponentParameter {
    * that writes it or `set`s it needs that version: it is its own feature (`componentParameterFeature`).
    */
   since?: string;
+  /**
+   * Required only when the named choice parameter has this value (decision 0035 §2): the model must write it then,
+   * and may not write it otherwise (a call that does is refused, as one that leaves it out is). `required` is false
+   * on such a parameter. No component of decisions 0032 and 0034 uses it, so their signatures are unchanged.
+   */
+  required_when?: { parameter: string; equals: string };
 }
 
 /**
@@ -128,4 +134,18 @@ export interface ComponentDefinition {
    * `show_mean` off). Undefined: the component computes nothing a lesson would state.
    */
   facts?(args: JsonObject, frame: JsonObject): ComponentFact[];
+  /**
+   * A learner's tap on a piece of the picture as a change of one adjustable parameter (decision 0035 §5): the same
+   * change a control makes, through the same entry, within the same limits. `kind` and `place` are the piece's, as the
+   * view marks it. Undefined: the tap changes nothing. A component without it takes no taps.
+   */
+  tap?(args: JsonObject, frame: JsonObject, tap: { kind: string; place: number }): { path: string; value: number | boolean | string } | undefined;
+  /**
+   * The values that depend on another, settled into their range in the same change (review of #164): after `changed`
+   * (a path) is set by the lesson, the learner or a tap, a value past a bound that change lowered is brought to the bound
+   * (a ten frame's `crossed` to the total); at a call `changed` is undefined. Returns the arguments and a record per value
+   * changed (the field is the parameter's name). Raising the bound again never restores the old value: it is gone.
+   * Undefined: nothing depends on anything (every component of decisions 0032 and 0034).
+   */
+  dependents?(args: JsonObject, changed: string | undefined): { args: JsonObject; records: SettleRecord[] };
 }

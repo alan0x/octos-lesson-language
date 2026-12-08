@@ -16,6 +16,7 @@ import { renderPlaceValueChart, updatePlaceValueChart, type PlaceValueChartViewC
 import { planPlaceValueChart } from "../../plugin-math/src/place-value-chart.js";
 import { renderPlaceValueTrade, updatePlaceValueTrade, type PlaceValueTradeViewContext } from "../../plugin-math/src/place-value-trade-view.js";
 import { renderMakeTen, updateMakeTen, type MakeTenViewContext } from "../../plugin-math/src/make-ten-view.js";
+import { renderCounters } from "../../plugin-math/src/counters-view.js";
 import { renderPlaceValueTimesTen, updatePlaceValueTimesTen, type PlaceValueTimesTenViewContext } from "../../plugin-math/src/place-value-times-ten-view.js";
 import { renderPlaceValueCompare, updatePlaceValueCompare, type PlaceValueCompareViewContext } from "../../plugin-math/src/place-value-compare-view.js";
 import { tapCardKind, type CardTap } from "../../core/src/cards.js";
@@ -2357,6 +2358,8 @@ function renderContent(
   placeValueTimesTen?: PlaceValueTimesTenViewContext,
   /** A place-value compare card's state of play on the board: live, and a refused tap with its notice (decision 0029). */
   placeValueCompare?: PlaceValueCompareViewContext,
+  /** A counters component's picture takes the learner's taps now (decision 0035 §5: a ten frame, unless the lesson is changing it). */
+  countersLive?: boolean,
 ): void {
   const content = node.content ?? {};
   const title = cardHeading(node);
@@ -2409,6 +2412,14 @@ function renderContent(
   // The math plugin's place-value compare card (decision 0029): two numbers compared by place; taps arrive as the trade card's do.
   if (node.kind === "place_value_compare") {
     renderPlaceValueCompare(parent, content, placeValueCompare ?? { applyEmphasis: (element, id) => applyEmphasisClass(element, latestEmphasis(node, id)) });
+    return;
+  }
+  // A counters-and-groups component's picture (decision 0035); its words follow the board's language.
+  if (node.kind === "counters") {
+    renderCounters(parent, content, {
+      live: countersLive === true,
+      localize: (element, apply) => bindUi(parent, element, "counters", () => apply((source, values) => ui(parent, source, values))),
+    });
     return;
   }
   if (node.kind === "plot") { renderPlotExplorer(parent, node, variables, drawPlot, plotAnimation); return; }
@@ -3304,6 +3315,13 @@ export class InfiniteBoardView {
     const spec = (target as HTMLElement | SVGElement).dataset?.ollTap;
     if (!handler || !nodeId || !spec || !handler.live(nodeId)) return false;
     const [kind, placeText] = spec.split(":");
+    // A counters component's piece (decision 0035 §5): the session turns the tap into the same change a control makes.
+    if (this.board?.nodes[nodeId]?.kind === "counters") {
+      const at = Number(placeText);
+      if (!kind || !Number.isInteger(at) || at < 0) return false;
+      handler.tap(nodeId, { kind, place: at }, input);
+      return true;
+    }
     const card = tapCardKind(this.board?.nodes[nodeId]?.kind);
     const place = Number(placeText);
     if (!card || !card.taps.includes(kind ?? "") || !Number.isInteger(place) || place < 0 || place >= card.places.length) return false;
@@ -3644,7 +3662,8 @@ export class InfiniteBoardView {
         + (kind === "place_value_trade" ? JSON.stringify([this.cardTapHandler?.live(node.id) ?? false, this.cardNotices.get(node.id) ?? "", this.cardRefusals.get(node.id) ?? null]) : "")
         + (kind === "make_ten" ? JSON.stringify([this.cardTapHandler?.live(node.id) ?? false, this.cardNotices.get(node.id) ?? "", this.cardRefusals.get(node.id) ?? null]) : "")
         + (kind === "place_value_times_ten" ? JSON.stringify([this.cardTapHandler?.live(node.id) ?? false, this.cardNotices.get(node.id) ?? "", this.cardRefusals.get(node.id) ?? null]) : "")
-        + (kind === "place_value_compare" ? JSON.stringify([this.cardTapHandler?.live(node.id) ?? false, this.cardNotices.get(node.id) ?? "", this.cardRefusals.get(node.id) ?? null]) : "");
+        + (kind === "place_value_compare" ? JSON.stringify([this.cardTapHandler?.live(node.id) ?? false, this.cardNotices.get(node.id) ?? "", this.cardRefusals.get(node.id) ?? null]) : "")
+        + (kind === "counters" ? JSON.stringify([this.cardTapHandler?.live(node.id) ?? false]) : "");
       if (this.nodeContentSignatures.get(node.id) !== signature) {
         let updated = false;
         if (kind === "plot") {
@@ -3775,6 +3794,7 @@ export class InfiniteBoardView {
             makeTenContext,
             timesTenContext,
             compareContext,
+            kind === "counters" ? this.cardTapHandler?.live(node.id) ?? false : undefined,
           );
           if (kind === "ink") this.inkShownStrokes.set(node.id, shownStrokeCount(node));
           if (cardContext) { updateBaseTenTrade(element, node.content ?? {}, cardContext); this.cardFrames.set(node.id, cardFrame); this.cardSteps.delete(node.id); }

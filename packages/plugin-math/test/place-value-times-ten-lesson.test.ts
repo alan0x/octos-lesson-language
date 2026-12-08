@@ -75,7 +75,7 @@ test("the registry entry: row taps, the row sets and the card's numbers card-lev
   assert.equal(MATH_BUILDERS.place_value_times_ten, buildPlaceValueTimesTen);
   // The compare card (0029) and a stated digit-1 times pair (0028 revision 4) moved the manifest on since; a
   // times-ten lesson needs math 0.11.0, or 0.12.1 when it asks a times pair whose digit is 1.
-  assert.equal(MATH_PLUGIN_MANIFEST.version, "0.17.0");
+  assert.equal(MATH_PLUGIN_MANIFEST.version, "0.19.0");
 });
 
 test("the complete fact: judged on each tap; done, the task's own problem at its own start unit, every row moved", () => {

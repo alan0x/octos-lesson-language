@@ -23,8 +23,10 @@ export const MATH_PLUGIN_MANIFEST = {
   // amendment 2); such lessons require the player's 0.23.0 `geometry:constructions`. 0.16.0: a point given from another
   // that lies on a line or a circle and keeps its distance or its angle (0030 amendment 3); one that moves requires the
   // player's 0.24.0 `geometry:line-circle-crossing` where a line meets a circle. 0.17.0: the solution-set component
-  // `math/number_line_solution@1`, run by the player (decision 0032); its lessons require player 0.26.0.
-  version: "0.17.0",
+  // `math/number_line_solution@1`, run by the player (decision 0032); its lessons require player 0.26.0. 0.19.0 (0.18.0
+  // is the Fourier drawing's): counters and groups, the components `math/ten_frame@1`, `math/part_whole@1`,
+  // `math/equal_groups@1` and `math/share@1` (decision 0035); their lessons require player 0.26.0.
+  version: "0.19.0",
   // Every subject plugin depends on the shared tools (decision 0012).
   depends: { shared: "0.4.0" },
   ollCore: ">=0.10.0",
