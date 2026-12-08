@@ -2,7 +2,7 @@ import { checkNumericAnswer, checkNumericRow, numericRowBlanks, scene3dViewForIn
 import {
   SET_ACTION_OP, componentCardAt, componentDefinition, componentParameterValue, componentTargetMet, componentTaskStart, learnerCanSet,
   parameterAddress, parameterValue, planLessonSet, withParameter,
-  type ComponentCardState,
+  type ComponentCardState, type ComponentDefinition,
 } from "../../core/src/components.js";
 import { createStudentParameterOperation, type StudentParameterOperation } from "./student-operations.js";
 import { baseTenMat, baseTenSliderMove, type BaseTenRefusal, type BaseTenStep, type BaseTenTap } from "../../plugin-math/src/base-ten-trade.js";
@@ -1468,12 +1468,26 @@ export class BrowserLessonSession {
     return this.studentTasks.find((task) => task.task_id === taskId)!;
   }
 
+  /** The component of a component card whose picture takes taps (decision 0035 §5), if this node is one. */
+  private tappableComponent(nodeId: string): ComponentDefinition | undefined {
+    const node = this.player.snapshot.board?.nodes?.[nodeId];
+    if (node?.kind !== "component" || node.hidden) return undefined;
+    const reference = (node.content as unknown as ComponentCardState | undefined)?.component;
+    try {
+      const definition = componentDefinition(reference);
+      return definition.tap ? definition : undefined;
+    } catch { return undefined; }
+  }
+
   /**
    * Whether the open task lets the learner tap this card now (decision 0023). Outside such a task (the
    * lesson playing, another task open, a practice pile still arriving) the card is inert, so taps never
    * fight the lesson and the picture never changes under a typed answer.
    */
   studentCardLive(nodeId: string): boolean {
+    // A component the learner taps (decision 0035 §5: the ten frame) is live as its controls are: always, except while
+    // the lesson plays its change of this card (P5), or the lesson has failed or is between phases.
+    if (this.tappableComponent(nodeId)) return !this.failureState && !this.phaseState.transition && !(this.parameterAnimation?.nodeId === nodeId && this.playing);
     if (this.failureState || !this.studentTaskWindowOpen) return false;
     const active = this.studentTaskProgressLog.tasks.find((task) => task.status !== "succeeded");
     const definition = this.studentTaskDefinitions.find((task) => task.as === active?.task_id);
@@ -1487,13 +1501,27 @@ export class BrowserLessonSession {
    * nothing, is not logged, and returns the card's reason for the learner.
    */
   tapStudentCard(nodeId: string, tap: BaseTenTap, input?: StudentInputMethod): { operation: StudentCardTapOperation } | { refused: BaseTenRefusal | "inert"; message: string };
+  /**
+   * On a tap card the operation is a card tap; on a component's picture (the ten frame, decision 0035 §5) it is the
+   * parameter change the tap made (`kind: "parameter_change"`), as `changeStudentParameter` returns it.
+   */
   tapStudentCard(nodeId: string, tap: CardTap, input?: StudentInputMethod): { operation: StudentCardTapOperation } | { refused: string; message: string };
   tapStudentCard(
     nodeId: string,
     tap: CardTap,
     input: StudentInputMethod = "unknown",
-  ): { operation: StudentCardTapOperation } | { refused: string; message: string } {
+  ): { operation: StudentCardTapOperation | StudentParameterOperation } | { refused: string; message: string } {
     if (!this.studentCardLive(nodeId)) return { refused: "inert", message: "" };
+    // A tap on a component's picture (decision 0035 §5) is the change its control makes, through the same entry
+    // (`handleStudentParameterInput`), within the same limits; a change past them is left alone, as a control's is.
+    const component = this.tappableComponent(nodeId);
+    if (component) {
+      const card = this.player.snapshot.board!.nodes[nodeId]!.content as unknown as ComponentCardState;
+      const change = component.tap!(card.args, card.frame, tap);
+      if (!change || !learnerCanSet(component, card, change.path, change.value)) return { refused: "inert", message: "" };
+      const operation = this.changeStudentParameter(nodeId, change.path, change.value, input);
+      return operation ? { operation } : { refused: "inert", message: "" };
+    }
     const node = this.player.snapshot.board?.nodes?.[nodeId];
     const card = tapCardKind(node?.kind);
     if (!node || !card) throw new Error(`Card '${nodeId}' is not a card the learner taps`);

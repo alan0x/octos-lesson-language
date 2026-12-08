@@ -118,6 +118,11 @@ const PRESENTERS: Readonly<Record<string, ComponentPresenter>> = {
     kind: "plot",
     content: componentPlotContent(card.derived.plot as unknown as ComponentPlotPicture, scatterPlotLines(card.derived.best_fit as unknown as ScatterFit, card.derived.own_line as unknown as { slope: number; height: number } | "off", words), words),
   }),
+  // Counters and groups (decision 0035): drawn as `counters`, the picture's own kind, from the derived picture.
+  "math/ten_frame@1": (card) => ({ kind: "counters", content: structuredClone(card.derived) }),
+  "math/part_whole@1": (card) => ({ kind: "counters", content: structuredClone(card.derived) }),
+  "math/equal_groups@1": (card) => ({ kind: "counters", content: structuredClone(card.derived) }),
+  "math/share@1": (card) => ({ kind: "counters", content: structuredClone(card.derived) }),
   // The words row is always there, empty but for a no-break space when the set is not empty, so the card keeps one height.
   "math/number_line_solution@1": (card, words) => ({
     kind: "number_line", content: { ...structuredClone(card.derived.line as Record<string, unknown>), caption: card.derived.empty ? words.noSolution : " " },

@@ -43,6 +43,11 @@ const CALLS: Record<string, JsonObject[]> = {
     { x_label: "Hours", y_label: "Score", pairs: rows(16, (index) => ({ x: index, y: 2 * index })) },
     { x_label: "Hours", y_label: "Score", pairs: rows(3, (index) => (index === 1 ? { x: index, y: index, label: "Ann" } : { x: index, y: index })) },
   ],
+  // Counters and groups (decision 0035): part_whole once per `given`.
+  "math/ten_frame": [{ first: 7, second: 5, crossed: 2 }],
+  "math/part_whole": [{ given: "parts", parts: rows(3, (index) => ({ value: index + 2 })) }, { given: "whole_and_part", whole: 10, part: 6 }],
+  "math/equal_groups": [{ groups: 3, size: 4 }],
+  "math/share": [{ total: 12, by: "groups", count: 3 }],
 };
 
 function boardOf(card: ComponentCardState): SemanticBoardState {
