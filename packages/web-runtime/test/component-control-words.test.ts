@@ -24,6 +24,8 @@ function signatureWords(definition: ComponentDefinition): { source: string; row:
         || !parameter.rows.fields.some((field) => field.name === "label")) words.push({ source: labels[`${parameter.name}.*`] ?? "第 {n} 个数", row: true });
     } else if (parameter.access === "adjustable") {
       words.push({ source: labels[parameter.name] ?? parameter.name, row: false });
+      // Words that follow a choice's value (`count?by=group_size`).
+      for (const [key, source] of Object.entries(labels)) if (key.startsWith(`${parameter.name}?`)) words.push({ source, row: false });
       // A choice of solution forms joins two parts with "or".
       if (parameter.type === "choice") words.push({ source: "或", row: false });
     }
@@ -47,7 +49,7 @@ const CALLS: Record<string, JsonObject[]> = {
   "math/ten_frame": [{ first: 7, second: 5, crossed: 2 }],
   "math/part_whole": [{ given: "parts", parts: rows(3, (index) => ({ value: index + 2 })) }, { given: "whole_and_part", whole: 10, part: 6 }],
   "math/equal_groups": [{ groups: 3, size: 4 }],
-  "math/share": [{ total: 12, by: "groups", count: 3 }],
+  "math/share": [{ total: 12, by: "groups", count: 3 }, { total: 12, by: "group_size", count: 3 }],
 };
 
 function boardOf(card: ComponentCardState): SemanticBoardState {
@@ -88,6 +90,20 @@ test("the controls ask for exactly the words the signatures give, and real calls
     }
     assert.deepEqual([...asked].sort(), [...expected].sort(), definition.id);
   }
+});
+
+test("share's count is named by what by gives: Groups, or Group size (owner, 2026-12-08)", () => {
+  const share = FIRST_PARTY_COMPONENTS.find((candidate) => candidate.id === "math/share")!;
+  const countWords = (by: string) => {
+    const model = modelsOf(share, { total: 12, by, count: 3 }).find((candidate) => candidate.path === "count")!;
+    return LOCALES.map((locale) => componentControlWords(sourceOf(model.label)!, undefined, locale));
+  };
+  assert.deepEqual(countWords("groups"), ["组数", "Groups"]);
+  assert.deepEqual(countWords("group_size"), ["每组几个", "Group size"]);
+  // Equal groups' size uses the same words.
+  const equal = FIRST_PARTY_COMPONENTS.find((candidate) => candidate.id === "math/equal_groups")!;
+  const size = modelsOf(equal, { groups: 3, size: 4 }).find((candidate) => candidate.path === "size")!;
+  assert.equal(componentControlWords(sourceOf(size.label)!, undefined, "en-US"), "Group size");
 });
 
 test("truth table: every control word × every language, placeholders filled, English with no Chinese, Chinese as the source", () => {

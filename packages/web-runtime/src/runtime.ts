@@ -2309,18 +2309,18 @@ export class BrowserLessonSession {
     const set = parameterValue(change.start, address);
     // Counters and groups (decision 0035): a parameter left out is drawn as its default or its body's rule for an
     // unset one (equal groups' `shown`: every group; share's `dealt`: the whole total), and the set starts from what is
-    // drawn (review of #164). The components shipped before keep main's start below, unchanged: whether the dot plot,
-    // line graph and scatter plot should start from their count too (they start from 0) is an open question for the
-    // owner.
+    // drawn (review of #164). The components shipped before start a `shown` left out from what is drawn, below.
     const from = set === undefined && COUNTERS_COMPONENT_IDS.has(definition.id)
       ? componentParameterValue({ ...before, args: change.start }, action.parameter.path) : set;
     const to = parameterValue(change.end, address);
     if ((type !== "number" && type !== "integer") || typeof from !== "number" || typeof to !== "number" || from === to) {
-      // The bar chart's `shown` left out means all: a step-by-step reveal from it starts at the row count.
+      // A data chart's `shown` left out means all: a step-by-step reveal from it starts at what is drawn, the chart's
+      // whole list (its bars, values, points or pairs; owner, 2026-12-08: the dot plot, line graph and scatter plot
+      // started from 0).
       if (!(type === "integer" && from === undefined && typeof to === "number" && address.parameter.name === "shown")) return;
     }
-    const start = typeof from === "number" ? from : (change.start.rows as unknown[] | undefined)?.length ?? 0;
-    if (start === to) return;
+    const start = typeof from === "number" ? from : componentParameterValue({ ...before, args: change.start }, action.parameter.path);
+    if (typeof start !== "number" || start === to) return;
     this.parameterAnimation = {
       action_id: action.action_id, nodeId, path: action.parameter.path, start: change.start,
       from: start, to: to as number, integer: type === "integer", progress: 0,

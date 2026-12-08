@@ -167,7 +167,7 @@ export const SHARE_COMPONENT: ComponentDefinition = {
   plugin: { id: "math", version: COUNTERS_COMPONENTS_PLUGIN_VERSION },
   meaning: "a total of counters shared equally into groups, dealt one at a time or a group at a time, any left over set apart; some groups shaded",
   signature: SIGNATURE,
-  labels: { total: "总数", count: "组数或每组几个", dealt: "放出去的个数", marked: "涂色的组数", reveal: "写出答案" },
+  labels: { total: "总数", count: "组数", "count?by=group_size": "每组几个", dealt: "已分出", marked: "涂色组数", reveal: "写出答案" },
   // Everything within the signature's allowed values is drawn; more dealt or shaded than there is is settled.
   valid: () => true,
   settle,

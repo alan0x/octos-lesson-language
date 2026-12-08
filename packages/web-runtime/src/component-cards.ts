@@ -192,6 +192,21 @@ export function componentRowsSectionLabel(definition: ComponentDefinition, rowsP
   return { source: definition.labels?.[rowsParameter] ?? ROWS_SECTION_FALLBACK };
 }
 
+/**
+ * A parameter's words on this card: `<name>?<choice>=<value>` while the card's choice has that value (as set, else its
+ * default), else `<name>` (owner, 2026-12-08: share's `count` reads Groups or Group size as `by` says).
+ */
+export function componentParameterLabel(definition: ComponentDefinition, args: Readonly<Record<string, unknown>>, name: string): string | undefined {
+  const labels = definition.labels ?? {};
+  for (const [key, words] of Object.entries(labels)) {
+    const match = /^([^?]+)\?([^=]+)=(.+)$/u.exec(key);
+    if (!match || match[1] !== name) continue;
+    const value = args[match[2]!] ?? definition.signature.find((parameter) => parameter.name === match[2])?.default;
+    if (String(value) === match[3]) return words;
+  }
+  return labels[name];
+}
+
 function labelOf(definition: ComponentDefinition, card: ComponentCardState, address: ParameterAddress): ComponentControlLabel {
   if (address.row) {
     const rows = card.args[address.parameter.name] as Array<Record<string, unknown>>;
@@ -201,7 +216,7 @@ function labelOf(definition: ComponentDefinition, card: ComponentCardState, addr
     // A row with no label of its own (a dot plot's value) is named by its place, never by its id (r2).
     return { source: definition.labels?.[`${address.parameter.name}.*`] ?? ROW_FALLBACK, values: { n: index + 1 } };
   }
-  return { source: definition.labels?.[address.parameter.name] ?? address.parameter.name };
+  return { source: componentParameterLabel(definition, card.args, address.parameter.name) ?? address.parameter.name };
 }
 
 export interface ComponentControlOptions {

@@ -168,6 +168,7 @@ export {
   ComponentControlsView,
   componentControlModels,
   componentControlWords,
+  componentParameterLabel,
   componentRowsSectionLabel,
   formatSolutionForm,
   presentComponentCards,
