@@ -58,7 +58,7 @@ export const MATH_COMPONENT_LINES: Readonly<Record<string, string>> = {
   // (math/ten_frame@1 and so on). Asked after every earlier line, so none moves. make_ten's line is unchanged.
   ten_frame: "Ten frames (or five frames) of counters for numbers up to 20, in two colours, some crossed out: counting, a number as ten and some more, the pairs that make ten, joining and taking away within 20.",
   part_whole: "A part-whole diagram (number bond): a whole joined to two or three parts, with one number to find: splitting a number into parts, a missing part, and the related addition and subtraction facts.",
-  equal_groups: "Equal groups of counters, in rings or as an array of rows and columns: multiplication as groups of one size, skip counting by the group size, and an array turned to show the factors can swap.",
+  equal_groups: "Equal groups of counters, in rings or as an array of rows and columns: multiplication as groups of one size, counting the counters group by group, and an array turned to show the factors can swap.",
   share: "Counters shared equally into groups, one at a time or a group at a time, with any left over set apart: division as sharing or as grouping, remainders, odd and even, and a fraction of a set.",
 };
 
