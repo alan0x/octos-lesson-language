@@ -98,7 +98,7 @@ interface ComponentParameter {
 - 只给 `part_whole` 用：`parts` 在 `given = parts` 时必填，`whole` 和 `part` 在 `given = whole_and_part` 时必填。`required` 对这三个是 false。
 - core 的检查：按 `given` 检查该写的有没有写；另一组写了的，调用被拒绝（不是悄悄忽略），和缺了一样。
 - Coach 从这个字段推出提供方的 schema（每个 `given` 一支 `anyOf`）和给模型的说明；Coach 和 Learn 都不为 `part_whole` 写自己的代码。现有六个组件不用这个字段，它们的签名、说明和 schema 一个字节都不变（有测试）。
-- **待验证（付费，一次 Vertex 调用，等产品负责人同意）：** 现在的请求 schema 里没有嵌套的 `anyOf`。Vertex 的 `responseJsonSchema` 如果不干净地接受，就按设计决定 1 的 (b2) 拆成两个函数：`math/part_whole@1`（parts）和 `math/missing_part@1`（whole、part），`required_when` 不加。验证在 Jev 检查之前做，因为 (b2) 会多一行 Jev。
+- **已验证（2026-12-08，产品负责人同意的两次调用）：** 提供方（Gemini API 的 `responseJsonSchema`，gemini-3.6-flash）接受嵌套在段落回复里的 `anyOf`（每个 `given` 一支），两次都选对了分支、没有写另一支的字段（「10 个苹果，6 个红的」→ whole_and_part，10 和 6；「47 分成几个十和几个一」→ parts，40 和 7）。所以 `part_whole` 是一个函数（设计决定 1 的 b1）。
 
 ### 3. 组件算出的数作为事实（0034 第 4 条的同一条路）
 
