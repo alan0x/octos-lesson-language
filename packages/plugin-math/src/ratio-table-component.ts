@@ -199,7 +199,8 @@ export const RATIO_TABLE_COMPONENT: ComponentDefinition = {
   plugin: { id: "math", version: TAPE_COMPONENTS_PLUGIN_VERSION },
   meaning: "equivalent ratios as a table or a double number line: the base ratio, and each column's first quantity; the program works out the other cells",
   signature: SIGNATURE,
-  labels: { quantities: "基本比", "quantities.*": "第 {n} 个量", rows: "每一列", "rows.*": "第 {n} 列", shown: "画出的列数", reveal: "写出答案", show_factors: "写出倍数" },
+  // One rows section holds both lists (the controls view gives a card one), named by the first: the base ratio and the columns.
+  labels: { quantities: "基本比和每一列", "quantities.*": "第 {n} 个量", rows: "每一列", "rows.*": "第 {n} 列", shown: "画出的列数", reveal: "写出答案", show_factors: "写出倍数" },
   valid,
   settle,
   unset: (args, address) => (address.parameter.name === "shown" ? valuesOf(args).length : undefined),

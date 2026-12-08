@@ -12,6 +12,7 @@
   - **Facts** for later sections, from the lesson's values: `difference` or `second` and `sentence`; `unit_value`, `bar_1`…, `total`, `shaded_value`; `pairs` (3 : 5 = 6 : 10) and `unit_rate`.
   - **Jev's component lines:** `compare_bars`, `unit_bars` and `ratio_table` after every earlier line; `part_whole`'s reworded in its place to name the bar (decision 0036 §10). The component question is 8547 characters (+608); the Jev check that measures it is paid and waits for the owner.
   - **The corner tag** of a tape card names it (BARS, RATIO TABLE), not COUNTERS; 0035's cards keep theirs.
+  - **The ratio table's controls:** the controls view gives a card one rows section, so the base ratio's and the columns' sliders share it, titled 基本比和每一列 / Base ratio and columns.
   - **`check:tape-components-browser`** (new): every picture from real calls at 1366×768 and 1920×1080 in English and Chinese, the controls panel, every control to its ends without resizing the card, everything inside the picture, and no two written texts on top of each other. `check:counters-components-browser` passes unchanged.
 
 - **Shorter control words, and share's `count` named by what `by` gives** (owner, 2026-12-08). Words only: no content, feature, parameter or version change; Coach's requests do not carry them.
