@@ -11,7 +11,7 @@ import { BrowserLessonSession, type PlaybackStore } from "../src/runtime.js";
 import type { StudentOperationLog } from "../src/student-operations.js";
 import type { StudentTaskProgressLog } from "../src/student-tasks.js";
 import { uiText } from "../src/ui-localization.js";
-import { countersName, type CountersPicture } from "../../plugin-math/src/index.js";
+import { TAPE_WORDS, countersName, type CountersPicture } from "../../plugin-math/src/index.js";
 
 class MemoryStore implements PlaybackStore {
   values = new Map<string, PlaybackCheckpoint>();
@@ -132,6 +132,8 @@ test("a lesson's set of a value left out starts from what is drawn: equal groups
   for (const [content, path, value, drawn] of [
     [{ component: "math/equal_groups@1", args: { groups: 5, size: 3 } }, "shown", 2, 5],
     [{ component: "math/share@1", args: { total: 12, by: "groups", count: 3 } }, "dealt", 2, 12],
+    // A ratio table's shown left out is every column (decision 0036).
+    [{ component: "math/ratio_table@1", args: { quantities: [{ base: 1 }, { base: 2 }], rows: [{ value: 2 }, { value: 3 }, { value: 4 }, { value: 5 }, { value: 6 }] } }, "shown", 1, 5],
   ] as const) {
     const session = new BrowserLessonSession(events(`unset-${path}`, lesson(content, [{ key: "g", say: "Now.", actions: [{ do: "set", target: `card.${path}`, value }] }])), new MemoryStore(), `unset-${path}`, { reducedMotion: false });
     let frame;
@@ -173,4 +175,49 @@ test("a ten frame drawn as five frames is named five frames for screen readers, 
   assert.deepEqual([name(CALLS.five, "zh-CN"), name(CALLS.five, "en-US")], ["五格框", "Five frames"]);
   assert.deepEqual([name(CALLS.ten, "zh-CN"), name(CALLS.ten, "en-US")], ["十格框", "Ten frames"]);
   assert.deepEqual([name(CALLS.groups, "zh-CN"), name(CALLS.groups, "en-US")], ["相等的组", "Equal groups"]);
+});
+
+// --- Tape diagrams, bar models and ratio tables (decision 0036) ---
+
+const TAPE_CALLS = {
+  partBar: { component: "math/part_whole@1", args: { given: "whole_and_part", whole: 47, part: 40, layout: "bar", show_facts: true } },
+  compare: { component: "math/compare_bars@1", args: { given: "amounts", first: 12, second: 7, first_label: "Tom", second_label: "Ann", show_sentence: true } },
+  fewer: { component: "math/compare_bars@1", args: { given: "difference", first: 4.5, difference: 1.25, direction: "fewer", unit: "kg" } },
+  units: { component: "math/unit_bars@1", args: { bars: [{ units: 3, label: "Boys" }, { units: 5, label: "Girls" }], given: "total", value: 48, shaded: 2 } },
+  percents: { component: "math/unit_bars@1", args: { bars: [{ units: 4 }], given: "bar", known_bar: 1, value: 80, unit_labels: "percents", reveal: true } },
+  table: { component: "math/ratio_table@1", args: { quantities: [{ base: 3, label: "Cups" }, { base: 5, label: "Cookies" }, { base: 2 }], rows: [{ value: 6 }, { value: 9 }, { value: 1.5 }], show_factors: true } },
+  line: { component: "math/ratio_table@1", args: { quantities: [{ base: 1, label: "km" }, { base: 1000, label: "m" }], rows: [{ value: 2 }, { value: 3.5 }], layout: "double_number_line", show_factors: true } },
+};
+
+test("each tape component is drawn as a counters card; every adjustable parameter has a slider or a checkbox; the card's size never follows the learner", () => {
+  for (const [name, call] of Object.entries(TAPE_CALLS)) {
+    const session = played(`tape-${name}`, call);
+    const id = idOf(session);
+    const node = presentComponentNode(session.projection.board!.nodes[id]!, { noSolution: "" });
+    assert.equal(node.kind, "counters", name);
+    assert.equal((node.content as { picture: string }).picture, call.component.slice(5, -2), name);
+    const size = sizeOf(session);
+    const definition = componentDefinition(call.component);
+    const models = componentControlModels(session.projection.board);
+    assert.deepEqual(models.map((model) => model.path), adjustableAddresses(definition, cardOf(session).args).map((address) => address.path), name);
+    for (const model of models.filter((each) => !each.hidden)) {
+      assert.ok(model.type === "boolean" || model.type === "integer" || model.type === "number", `${name} ${model.path}: a slider or a checkbox`);
+      const values = model.type === "boolean" ? [true, false] : [model.min!, model.max!];
+      for (const value of values) {
+        session.changeStudentParameter(id, model.path, value, "mouse");
+        assert.equal(sizeOf(session), size, `${name} ${model.path} = ${String(value)}: the card keeps its size`);
+      }
+    }
+  }
+});
+
+test("the tape pictures are named for screen readers, in English and Chinese, and their own words are translated", () => {
+  const name = (call: Record<string, unknown>, locale: string) => uiText(locale, countersName(cardOf(played(`tape-name-${JSON.stringify(call)}`, call)).derived as unknown as CountersPicture));
+  assert.deepEqual([name(TAPE_CALLS.partBar, "zh-CN"), name(TAPE_CALLS.partBar, "en-US")], ["部分与整体", "Part-whole diagram"]);
+  assert.deepEqual([name(TAPE_CALLS.compare, "zh-CN"), name(TAPE_CALLS.compare, "en-US")], ["比较线段图", "Comparison bars"]);
+  assert.deepEqual([name(TAPE_CALLS.units, "zh-CN"), name(TAPE_CALLS.units, "en-US")], ["等份线段图", "Bars of equal units"]);
+  assert.deepEqual([name(TAPE_CALLS.table, "zh-CN"), name(TAPE_CALLS.table, "en-US")], ["比例表", "Ratio table"]);
+  assert.deepEqual([name(TAPE_CALLS.line, "zh-CN"), name(TAPE_CALLS.line, "en-US")], ["双数轴", "Double number line"]);
+  for (const source of Object.values(TAPE_WORDS)) assert.notEqual(uiText("en-US", source, { n: 3 }), uiText("zh-CN", source, { n: 3 }), source);
+  assert.equal(uiText("en-US", TAPE_WORDS.oneUnit, { n: "≈ 3.33" }), "One unit ≈ 3.33");
 });

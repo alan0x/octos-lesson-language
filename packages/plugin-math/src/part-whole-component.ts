@@ -5,10 +5,15 @@
  * fields are required by `required_when` (§2): the call writes exactly that set.
  *
  * One function (b1; the provider check passed, 2026-12-08), with one body per set behind the `given` dispatch.
+ *
+ * `layout` (decision 0036 §1, added in math 0.20.0): the same numbers drawn as a bar cut into parts, the whole's bar
+ * above. A lesson that leaves it out draws, settles and requires exactly what it did before.
  */
 import type { ComponentDefinition, ComponentFact, ComponentParameter, ParameterAddress, SettleRecord } from "../../core/src/component-types.js";
 import type { JsonObject } from "../../core/src/types.js";
 import { COUNTERS_COMPONENTS_PLUGIN_VERSION, COUNTERS_LABEL_LENGTH, countText } from "./counters-common.js";
+import { TAPE_COMPONENTS_PLUGIN_VERSION } from "./tape-common.js";
+import { planPartWholeBar } from "./tape-plan.js";
 
 export const PART_WHOLE_COMPONENT_ID = "math/part_whole";
 export const PART_WHOLE_COMPONENT_FEATURE = "plugin:math/part-whole@1";
@@ -39,12 +44,19 @@ const SHARED: readonly ComponentParameter[] = [
   { name: "label", meaning: "what the numbers count", type: "text", required: false, allowed: { max_length: COUNTERS_LABEL_LENGTH }, access: "hidden" },
 ];
 
+/** Drawn as a number bond or as a bar (decision 0036 §1): last, so every earlier parameter keeps its place. */
+export const PART_WHOLE_LAYOUT_PARAMETER: ComponentParameter = {
+  name: "layout", meaning: "how it is drawn: a number bond, or a bar cut into the parts under the whole's bar", type: "choice", required: false,
+  default: "bond", allowed: { choices: ["bond", "bar"] }, access: "hidden", since: TAPE_COMPONENTS_PLUGIN_VERSION,
+};
+
 const SIGNATURE: readonly ComponentParameter[] = [
   { name: "given", meaning: "which facts the question gives: the parts, or the whole and one part", type: "choice", required: true, default: "parts", allowed: { choices: ["parts", "whole_and_part"] }, access: "hidden" },
   PART_WHOLE_PARTS_PARAMETER,
   PART_WHOLE_WHOLE_PARAMETER,
   PART_WHOLE_PART_PARAMETER,
   ...SHARED,
+  PART_WHOLE_LAYOUT_PARAMETER,
 ];
 
 /** A number on the diagram: its value (none: not written, a part larger than the whole) and whether the program worked it out. */
@@ -65,6 +77,8 @@ export interface PartWholePicture {
   reveal: boolean;
   show_facts: boolean;
   label?: string;
+  /** Drawn as a bar (decision 0036 §1); left out for a number bond, so a bond's picture is as before. */
+  layout?: "bar";
 }
 
 // --- The two bodies ---
@@ -125,7 +139,28 @@ export function planPartWholeFrame(numbers: readonly number[]): { max: number; s
   return { max, step };
 }
 
+/**
+ * A bar's segments too narrow for their numbers are widened (decision 0036 §1), recorded once: the first time the
+ * lesson's numbers need it. The frame keeps `widened` from then on; a number bond's frame never has it.
+ */
+function settleWidened(result: { frame: JsonObject; records: SettleRecord[] }, previous: JsonObject | undefined, lesson: JsonObject): { frame: JsonObject; records: SettleRecord[] } {
+  if (lesson.layout !== "bar") return result;
+  const picture = derivePartWhole(lesson);
+  const widened = planPartWholeBar(picture).widened;
+  if (!widened.length) return result;
+  const frame = { ...result.frame, widened: true };
+  if (previous?.widened === true) return { frame, records: result.records };
+  return {
+    frame,
+    records: [...result.records, { field: "widened", from: { widened: false }, to: { widened: true, parts: widened.map((index) => index + 1) }, reason: "a part too narrow for its number on the bar: drawn wide enough to write it" }],
+  };
+}
+
 function settle(args: JsonObject, previous: JsonObject | undefined, lesson?: JsonObject): { frame: JsonObject; records: SettleRecord[] } {
+  return settleWidened(settleReach(args, previous, lesson), previous, lesson ?? args);
+}
+
+function settleReach(args: JsonObject, previous: JsonObject | undefined, lesson?: JsonObject): { frame: JsonObject; records: SettleRecord[] } {
   const planned = planPartWholeFrame(lessonNumbers(lesson ?? args));
   if (!previous) return { frame: planned as unknown as JsonObject, records: [] };
   // A lesson's set only widens the reach and makes the step finer: a learner value on the old steps stays on a step.
@@ -150,6 +185,7 @@ export function derivePartWhole(args: JsonObject): PartWholePicture {
     picture: "part_whole", given: givenOf(args), ...body(args),
     reveal: args.reveal === true, show_facts: args.show_facts === true,
     ...(typeof args.label === "string" ? { label: args.label } : {}),
+    ...(args.layout === "bar" ? { layout: "bar" as const } : {}),
   };
 }
 

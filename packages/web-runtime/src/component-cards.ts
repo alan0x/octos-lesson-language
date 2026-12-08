@@ -123,6 +123,10 @@ const PRESENTERS: Readonly<Record<string, ComponentPresenter>> = {
   "math/part_whole@1": (card) => ({ kind: "counters", content: structuredClone(card.derived) }),
   "math/equal_groups@1": (card) => ({ kind: "counters", content: structuredClone(card.derived) }),
   "math/share@1": (card) => ({ kind: "counters", content: structuredClone(card.derived) }),
+  // Tape diagrams, bar models and ratio tables (decision 0036): drawn as `counters` too.
+  "math/compare_bars@1": (card) => ({ kind: "counters", content: structuredClone(card.derived) }),
+  "math/unit_bars@1": (card) => ({ kind: "counters", content: structuredClone(card.derived) }),
+  "math/ratio_table@1": (card) => ({ kind: "counters", content: structuredClone(card.derived) }),
   // The words row is always there, empty but for a no-break space when the set is not empty, so the card keeps one height.
   "math/number_line_solution@1": (card, words) => ({
     kind: "number_line", content: { ...structuredClone(card.derived.line as Record<string, unknown>), caption: card.derived.empty ? words.noSolution : " " },

@@ -57,9 +57,15 @@ export const MATH_COMPONENT_LINES: Readonly<Record<string, string>> = {
   // Counters and groups (decision 0035 §8), verbatim: Jev's names; Coach reads each as its route B component
   // (math/ten_frame@1 and so on). Asked after every earlier line, so none moves. make_ten's line is unchanged.
   ten_frame: "Ten frames (or five frames) of counters for numbers up to 20, in two colours, some crossed out: counting, a number as ten and some more, the pairs that make ten, joining and taking away within 20.",
-  part_whole: "A part-whole diagram (number bond): a whole joined to two or three parts, with one number to find: splitting a number into parts, a missing part, and the related addition and subtraction facts.",
+  // part_whole's line names the bar too (decision 0036 §10); it keeps its place.
+  part_whole: "A part-whole diagram, as a number bond or a bar: a whole and two or three parts, with one number to find: splitting a number into parts, a missing part, and the related addition and subtraction facts.",
   equal_groups: "Equal groups of counters, in rings or as an array of rows and columns: multiplication as groups of one size, counting the counters group by group, and an array turned to show the factors can swap.",
   share: "Counters shared equally into groups, one at a time or a group at a time, with any left over set apart: division as sharing or as grouping, remainders, odd and even, and a fraction of a set.",
+  // Tape diagrams, bar models and ratio tables (decision 0036 §10), verbatim: asked after every earlier line, so none
+  // moves. The 0.12 floor is read again after the Jev check (paid; the owner's go-ahead first).
+  compare_bars: "Two bars lined up at the left, with the difference between them marked: comparing two amounts, how many more or fewer, how much longer or shorter, and finding one amount from the other.",
+  unit_bars: "Bars made of equal units, with one value known: a fraction or percent of an amount, sharing a quantity equally, dividing in a ratio, and one amount as a number of times another.",
+  ratio_table: "A ratio table or a double number line of equivalent pairs: equivalent ratios, unit rates and unit prices, converting units, scale drawings and maps, and scaling a proportional relationship.",
 };
 
 /** A lesson number driving a recipe, as the caller's OLL expression. */
@@ -401,7 +407,14 @@ export * from "./part-whole-component.js";
 export * from "./equal-groups-component.js";
 export * from "./share-component.js";
 export * from "./counters-plan.js";
-export { renderCounters, countersName, COUNTERS_WORDS, type CountersViewContext } from "./counters-view.js";
+export { renderCounters, countersName, COUNTERS_WORDS, TAPE_WORDS, type CountersViewContext } from "./counters-view.js";
+// Tape diagrams, bar models and ratio tables (decision 0036).
+export * from "./tape-common.js";
+export * from "./compare-bars-component.js";
+export * from "./unit-bars-component.js";
+export * from "./ratio-table-component.js";
+export * from "./tape-plan.js";
+export { tapeShown } from "./tape-view.js";
 // Function-plot derivations shared by Coach and Studio (decision 0018): marks, domain and range bars.
 export * from "./plot-tokens.js";
 export { PLOT_MARKS, markParts, polynomialOf, type MarkPart, type PlotMark } from "./plot-marks.js";

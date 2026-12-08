@@ -113,7 +113,7 @@ test("a trade lesson with a practice pair and a typed answer: validated, normali
 
 test("a trade lesson requires the card's feature, its fact and the card-level bindings: player 0.17.0, math 0.9.0", () => {
   // The make-ten (0027), times-ten (0028) and compare (0029) cards moved both on since; a trade lesson still needs only player 0.17.0 and math 0.9.0.
-  assert.equal(MATH_PLUGIN_MANIFEST.version, "0.19.0");
+  assert.equal(MATH_PLUGIN_MANIFEST.version, "0.20.0");
   assert.equal(OLL_PLAYER_EXECUTION_VERSION, "0.28.0"); // 0.28.0: card tasks without hints, their target marked (decision 0032 amendment 5)
   const events = normalizeAuthoringLesson(add(), tradeHost("pt"));
   const requirements = deriveExecutionRequirements(events);

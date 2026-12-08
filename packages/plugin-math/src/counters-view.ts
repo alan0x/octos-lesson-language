@@ -3,12 +3,19 @@
  * Numbers are written as the picture gives them (the same formatter as the facts); the component's own words
  * (「总数」「剩下」「余下」「这一部分比整体大」, the remainder's 「余」) come from `localize`, the runtime's
  * translator, so they follow the board's language. A live ten frame marks each cell for a tap (`data-oll-tap`:
- * `empty`, `counter` or `crossed`, with the cell's place); the board sends it to the card's component.
+ * `empty`, `counter` or `crossed`, with the cell's place); the board sends it to the card's component. The tape
+ * pictures (decision 0036) are drawn by `tape-view.ts`; the part-whole bar here, beside the bond.
  */
 import { countText } from "./counters-common.js";
+import { element, round, SVG, textAt, words, type CountersViewContext, type Text } from "./counters-svg.js";
 import {
   planCounters, type CountersPicture, type EqualGroupsPlan, type PartWholePlan, type SharePlan, type TenFramePlan,
 } from "./counters-plan.js";
+import type { CompareBarsPlan, PartWholeBarPlan, RatioLinePlan, RatioTablePlan, UnitBarsPlan } from "./tape-plan.js";
+import { drawCompareBars, drawRatioLine, drawRatioTable, drawUnitBars, TAPE_WORDS } from "./tape-view.js";
+
+export type { CountersViewContext } from "./counters-svg.js";
+export { TAPE_WORDS } from "./tape-view.js";
 import type { EqualGroupsPicture } from "./equal-groups-component.js";
 import type { PartWholePicture, PartWholeTerm } from "./part-whole-component.js";
 import type { SharePicture } from "./share-component.js";
@@ -31,40 +38,6 @@ export const COUNTERS_WORDS = {
   equalGroups: "相等的组",
   share: "平均分",
 } as const;
-
-type Text = (source: string, values?: Record<string, string | number>) => string;
-
-export interface CountersViewContext {
-  /** Writes an element's words now and again whenever the board's language changes. Default: the source text. */
-  localize?(element: Element, apply: (text: Text) => void): void;
-  /** The learner can tap the ten frame now (not while the lesson changes this card). */
-  live?: boolean;
-}
-
-const SVG = "http://www.w3.org/2000/svg";
-const round = (value: number) => Math.round(value * 100) / 100;
-
-function element<K extends keyof SVGElementTagNameMap>(name: K, attributes: Record<string, string | number>, className?: string): SVGElementTagNameMap[K] {
-  const node = document.createElementNS(SVG, name);
-  for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, typeof value === "number" ? String(round(value)) : value);
-  if (className) node.setAttribute("class", className);
-  return node;
-}
-
-function sourceText(source: string, values: Record<string, string | number> = {}): string {
-  return source.replace(/\{(\w+)\}/g, (token, name: string) => (values[name] == null ? token : String(values[name])));
-}
-
-function words(context: CountersViewContext, target: Element, write: (text: Text) => void): void {
-  if (context.localize) context.localize(target, write);
-  else write(sourceText);
-}
-
-function textAt(parent: Element, x: number, y: number, size: number, className: string, anchor = "middle"): SVGTextElement {
-  const text = element("text", { x, y, "font-size": size, "text-anchor": anchor, "dominant-baseline": "central" }, className);
-  parent.append(text);
-  return text;
-}
 
 function counter(parent: Element, x: number, y: number, r: number, className: string): SVGCircleElement {
   const circle = element("circle", { cx: x, cy: y, r }, `counters-counter ${className}`);
@@ -163,6 +136,30 @@ function drawPartWhole(svg: SVGSVGElement, picture: PartWholePicture, plan: Part
   }
 }
 
+/** The part-whole numbers as a bar (decision 0036 §1): the whole's bar above, the parts' segments under it. */
+function drawPartWholeBar(svg: SVGSVGElement, picture: PartWholePicture, plan: PartWholeBarPlan, context: CountersViewContext): void {
+  const bar = (box: { x: number; y: number; width: number; height: number }, value: Exclude<PartWholeTerm, string>, role: string) => {
+    svg.append(element("rect", { x: box.x, y: box.y, width: Math.max(0, box.width), height: box.height }, `tape-bar tape-${role}${value.unknown ? " tape-unknown" : ""}`));
+    const written = termShown(value, picture.reveal);
+    textAt(svg, box.x + box.width / 2, box.y + box.height / 2, written.length > 4 ? 18 : 22, "counters-number").textContent = written;
+  };
+  bar(plan.whole, picture.whole, "whole");
+  picture.parts.forEach((part, index) => {
+    const box = plan.parts[index];
+    if (box) bar(box, part, "part");
+  });
+  if (plan.note && picture.too_big) {
+    const note = textAt(svg, plan.width / 2, plan.note.y + plan.note.height / 2, 18, "counters-note");
+    words(context, note, (text) => { note.textContent = text(COUNTERS_WORDS.tooBig); });
+  }
+  if (picture.show_facts) {
+    picture.equations.forEach((terms, index) => {
+      const row = plan.facts[index]!;
+      textAt(svg, plan.width / 2, row.y + row.height / 2, 20, "counters-fact").textContent = terms.map((term) => (typeof term === "string" ? term : termShown(term, picture.reveal))).join(" ");
+    });
+  }
+}
+
 // --- Equal groups ---
 
 function drawEqualGroups(svg: SVGSVGElement, picture: EqualGroupsPicture, plan: EqualGroupsPlan): void {
@@ -206,14 +203,20 @@ function drawShare(svg: SVGSVGElement, picture: SharePicture, plan: SharePlan, c
 
 const NAMES: Record<CountersPicture["picture"], string> = {
   ten_frame: COUNTERS_WORDS.tenFrame, part_whole: COUNTERS_WORDS.partWhole, equal_groups: COUNTERS_WORDS.equalGroups, share: COUNTERS_WORDS.share,
+  compare_bars: TAPE_WORDS.compareBars, unit_bars: TAPE_WORDS.unitBars, ratio_table: TAPE_WORDS.ratioTable,
 };
 
-/** The picture's name for screen readers, in the source language: a ten frame drawn as five frames is named so. */
+/**
+ * The picture's name for screen readers, in the source language: a ten frame drawn as five frames is named so, and a
+ * ratio table drawn as a double number line.
+ */
 export function countersName(picture: CountersPicture): string {
-  return picture.picture === "ten_frame" && picture.frame_size === 5 ? COUNTERS_WORDS.fiveFrame : NAMES[picture.picture];
+  if (picture.picture === "ten_frame" && picture.frame_size === 5) return COUNTERS_WORDS.fiveFrame;
+  if (picture.picture === "ratio_table" && picture.layout === "double_number_line") return TAPE_WORDS.doubleNumberLine;
+  return NAMES[picture.picture];
 }
 
-/** Draws one of the four pictures into the card. */
+/** Draws one of the pictures drawn as `counters` cards into the card. */
 export function renderCounters(parent: HTMLElement, content: Record<string, unknown>, context: CountersViewContext = {}): void {
   const picture = content as unknown as CountersPicture;
   const plan = planCounters(picture);
@@ -221,8 +224,13 @@ export function renderCounters(parent: HTMLElement, content: Record<string, unkn
   svg.dataset.picture = picture.picture;
   words(context, svg, (text) => svg.setAttribute("aria-label", text(countersName(picture))));
   if (picture.picture === "ten_frame") drawTenFrame(svg, picture, plan as TenFramePlan, context);
+  else if (picture.picture === "part_whole" && picture.layout === "bar") drawPartWholeBar(svg, picture, plan as PartWholeBarPlan, context);
   else if (picture.picture === "part_whole") drawPartWhole(svg, picture, plan as PartWholePlan, context);
   else if (picture.picture === "equal_groups") drawEqualGroups(svg, picture, plan as EqualGroupsPlan);
-  else drawShare(svg, picture, plan as SharePlan, context);
+  else if (picture.picture === "share") drawShare(svg, picture, plan as SharePlan, context);
+  else if (picture.picture === "compare_bars") drawCompareBars(svg, picture, plan as CompareBarsPlan);
+  else if (picture.picture === "unit_bars") drawUnitBars(svg, picture, plan as UnitBarsPlan, context);
+  else if (picture.layout === "double_number_line") drawRatioLine(svg, picture, plan as RatioLinePlan);
+  else drawRatioTable(svg, picture, plan as RatioTablePlan);
   parent.append(svg);
 }

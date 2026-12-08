@@ -41,9 +41,9 @@ const beat = (key: string, ...actions: unknown[]) => ({ key, say: "Look.", actio
 const reduce = (document: AuthoringLesson) => reduceCanonicalEvents(normalizeAuthoringLesson(document, host));
 const cardOf = (state: ReturnType<typeof reduce>, id = "l:node:chart") => state.nodes[id]!.content as unknown as ComponentCardState;
 
-test("the static list holds the two pilots, the data-chart family and counters and groups; each signature exports as JSON", () => {
+test("the static list holds the two pilots, the data-chart family, counters and groups, and the tape family; each signature exports as JSON", () => {
   assert.deepEqual(FIRST_PARTY_COMPONENTS.map((definition) => `${definition.id}@${definition.major}`), ["shared/bar_chart@1", "math/number_line_solution@1", "shared/line_graph@1", "shared/picture_graph@1", "shared/dot_plot@1", "shared/scatter_plot@1",
-    "math/ten_frame@1", "math/part_whole@1", "math/equal_groups@1", "math/share@1"]);
+    "math/ten_frame@1", "math/part_whole@1", "math/equal_groups@1", "math/share@1", "math/compare_bars@1", "math/unit_bars@1", "math/ratio_table@1"]);
   const signature = componentSignature(BAR_CHART_COMPONENT);
   assert.equal(signature.component, "shared/bar_chart@1");
   assert.deepEqual(JSON.parse(JSON.stringify(signature)), signature);
@@ -416,9 +416,11 @@ test("a parameter added later is a feature of its own, named after the component
   assert.deepEqual(componentParameterUses(laterMean, { path: "shown" }), []);
   assert.deepEqual(componentParameterUses(laterRowField, { path: "rows.r2.value" }), ["plugin:shared/bar-chart-rows-value@1"]);
   assert.deepEqual(componentParameterUses(laterRowField, { args: fruitCall.args }), ["plugin:shared/bar-chart-rows-value@1"]);
-  // The bar chart's show_table came in shared 0.4.0 (decision 0034 §2); no other first-party parameter is later.
+  // The bar chart's show_table came in shared 0.4.0 (decision 0034 §2), part_whole's layout in math 0.20.0 (decision
+  // 0036 §1); no other first-party parameter is later.
   for (const definition of FIRST_PARTY_COMPONENTS) {
-    const later = definition === BAR_CHART_COMPONENT ? { "plugin:shared/bar-chart-show-table@1": "0.4.0" } : {};
+    const later = definition === BAR_CHART_COMPONENT ? { "plugin:shared/bar-chart-show-table@1": "0.4.0" }
+      : definition.id === "math/part_whole" ? { "plugin:math/part-whole-layout@1": "0.20.0" } : {};
     assert.deepEqual(componentFeatures(definition), { [definition.feature]: definition.plugin.version, ...later }, definition.id);
   }
 });

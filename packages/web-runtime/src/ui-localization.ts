@@ -63,6 +63,11 @@ const EN: Readonly<Record<string, string>> = {
   "每个部分": "Parts", "第 {n} 部分": "Part {n}", "整体": "Whole", "部分": "Part", "写出答案": "Show answer", "写出算式": "Show facts",
   "组数": "Groups", "每组几个": "Group size", "转过来": "Turn", "画出的组数": "Groups shown", "写出总数": "Show total",
   "总数": "Total", "已分出": "Dealt", "涂色组数": "Groups shaded",
+  // Tape diagrams, bar models and ratio tables (decision 0036 §9): the pictures' own words and their controls.
+  "一份 {n}": "One unit {n}", "比较线段图": "Comparison bars", "等份线段图": "Bars of equal units", "比例表": "Ratio table", "双数轴": "Double number line",
+  "第一个数": "First amount", "第二个数": "Second amount", "相差": "Difference",
+  "每条的份数": "Units per bar", "第 {n} 条": "Bar {n}", "已知的数": "Known value", "涂色份数": "Units shaded",
+  "基本比": "Base ratio", "第 {n} 个量": "Quantity {n}", "每一列": "Columns", "第 {n} 列": "Column {n}", "写出倍数": "Show factors",
 };
 
 /** 1st, 2nd, 3rd, 4th … 11th, 12th, 13th, 21st. */

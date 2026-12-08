@@ -50,6 +50,18 @@ const CALLS: Record<string, JsonObject[]> = {
   "math/part_whole": [{ given: "parts", parts: rows(3, (index) => ({ value: index + 2 })) }, { given: "whole_and_part", whole: 10, part: 6 }],
   "math/equal_groups": [{ groups: 3, size: 4 }],
   "math/share": [{ total: 12, by: "groups", count: 3 }, { total: 12, by: "group_size", count: 3 }],
+  // Tape diagrams, bar models and ratio tables (decision 0036): every given, both layouts, rows without labels.
+  "math/compare_bars": [{ given: "amounts", first: 12, second: 7 }, { given: "difference", first: 12, difference: 5, direction: "more" }],
+  "math/unit_bars": [
+    { bars: rows(3, (index) => ({ units: index + 2 })), given: "total", value: 36 },
+    { bars: rows(2, (index) => ({ units: index + 2 })), given: "bar", known_bar: 2, value: 12 },
+    { bars: rows(2, (index) => ({ units: index + 2 })), given: "difference", value: 4 },
+    { bars: rows(1, () => ({ units: 5 })), given: "unit", value: 4 },
+  ],
+  "math/ratio_table": [
+    { quantities: rows(3, (index) => ({ base: index + 1 })), rows: rows(8, (index) => ({ value: index + 2 })) },
+    { quantities: rows(2, (index) => ({ base: index + 2 })), rows: rows(2, (index) => ({ value: 4 + index * 2 })), layout: "double_number_line" },
+  ],
 };
 
 function boardOf(card: ComponentCardState): SemanticBoardState {

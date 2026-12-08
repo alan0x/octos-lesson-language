@@ -137,6 +137,10 @@ export const COMPONENT_IDS = [
   "part_whole",
   "equal_groups",
   "share",
+  // Tape diagrams, bar models and ratio tables (decision 0036 §10): after every earlier line, so none moves.
+  "compare_bars",
+  "unit_bars",
+  "ratio_table",
 ] as const;
 
 const PLUGIN_COMPONENT_LINES: Readonly<Record<string, string>> = {

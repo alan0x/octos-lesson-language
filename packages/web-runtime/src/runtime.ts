@@ -11,6 +11,9 @@ import { cardSliderAliases, cardSliderTarget, type CardSliderTarget } from "./ca
 import { DEMONSTRATION_SLOT_MS } from "../../plugin-math/src/demonstration-pace.js";
 import { EQUAL_GROUPS_COMPONENT_ID } from "../../plugin-math/src/equal-groups-component.js";
 import { PART_WHOLE_COMPONENT_ID } from "../../plugin-math/src/part-whole-component.js";
+import { COMPARE_BARS_COMPONENT_ID } from "../../plugin-math/src/compare-bars-component.js";
+import { UNIT_BARS_COMPONENT_ID } from "../../plugin-math/src/unit-bars-component.js";
+import { RATIO_TABLE_COMPONENT_ID } from "../../plugin-math/src/ratio-table-component.js";
 import { SHARE_COMPONENT_ID } from "../../plugin-math/src/share-component.js";
 import { TEN_FRAME_COMPONENT_ID } from "../../plugin-math/src/ten-frame-component.js";
 import {
@@ -365,8 +368,14 @@ export interface BrowserLessonSessionOptions {
   reducedMotion?: boolean;
 }
 
-/** The counters and groups components (decision 0035): a lesson's set of one left out starts from what is drawn. */
-const COUNTERS_COMPONENT_IDS: ReadonlySet<string> = new Set([TEN_FRAME_COMPONENT_ID, PART_WHOLE_COMPONENT_ID, EQUAL_GROUPS_COMPONENT_ID, SHARE_COMPONENT_ID]);
+/**
+ * The components drawn as `counters` cards (decisions 0035 and 0036): a lesson's set of one left out starts from what
+ * is drawn (a ratio table's `shown`: every column).
+ */
+const COUNTERS_COMPONENT_IDS: ReadonlySet<string> = new Set([
+  TEN_FRAME_COMPONENT_ID, PART_WHOLE_COMPONENT_ID, EQUAL_GROUPS_COMPONENT_ID, SHARE_COMPONENT_ID,
+  COMPARE_BARS_COMPONENT_ID, UNIT_BARS_COMPONENT_ID, RATIO_TABLE_COMPONENT_ID,
+]);
 
 export class BrowserLessonSession {
   private player: HeadlessLessonPlayer;

@@ -17,6 +17,14 @@ import { planPlaceValueChart } from "../../plugin-math/src/place-value-chart.js"
 import { renderPlaceValueTrade, updatePlaceValueTrade, type PlaceValueTradeViewContext } from "../../plugin-math/src/place-value-trade-view.js";
 import { renderMakeTen, updateMakeTen, type MakeTenViewContext } from "../../plugin-math/src/make-ten-view.js";
 import { renderCounters } from "../../plugin-math/src/counters-view.js";
+
+/** A tape picture's corner tag (decision 0036): bars, or a ratio table; none for the counters pictures of 0035. */
+function tapeCardTag(content: unknown): string | undefined {
+  const picture = (content as { picture?: unknown; layout?: unknown } | undefined) ?? {};
+  if (picture.picture === "compare_bars" || picture.picture === "unit_bars" || (picture.picture === "part_whole" && picture.layout === "bar")) return "bars";
+  if (picture.picture === "ratio_table") return "ratio table";
+  return undefined;
+}
 import { renderPlaceValueTimesTen, updatePlaceValueTimesTen, type PlaceValueTimesTenViewContext } from "../../plugin-math/src/place-value-times-ten-view.js";
 import { renderPlaceValueCompare, updatePlaceValueCompare, type PlaceValueCompareViewContext } from "../../plugin-math/src/place-value-compare-view.js";
 import { tapCardKind, type CardTap } from "../../core/src/cards.js";
@@ -3648,6 +3656,10 @@ export class InfiniteBoardView {
       // A card that grows (or grows another) is framed with its block, not on its own.
       if (layout.blocks?.[node.id] || (node.placement?.relation === "continues" && layout.blocks && !layout.blocks[node.id])) element.classList.add("continued");
       element.dataset.kind = kind;
+      // The corner tag names a tape picture drawn on a counters card by what it is (decision 0036), not "counters".
+      const tag = kind === "counters" ? tapeCardTag(node.content) : undefined;
+      if (tag) element.dataset.tag = tag;
+      else delete element.dataset.tag;
       element.dataset.plotViewScope = board.board_id;
       if (created && node.id === activeCreateId) element.classList.add("active");
       if (board.focus.includes(node.id)) element.classList.add("focused");

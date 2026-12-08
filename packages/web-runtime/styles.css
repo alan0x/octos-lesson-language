@@ -11,6 +11,7 @@
 .connection-label-layer { pointer-events: none; z-index: 3; }
 .board-node { position: absolute; box-sizing: border-box; min-height: 72px; padding: 16px 18px; border: 1px solid #d8d0c2; border-radius: 16px; background: rgba(255,253,247,.97); box-shadow: 0 8px 24px rgba(68,57,41,.08); overflow: hidden; }
 .board-node::before { content: attr(data-kind); position: absolute; right: 10px; top: 8px; color: #aaa194; font: 9px/1 monospace; text-transform: uppercase; }
+.board-node[data-tag]::before { content: attr(data-tag); }
 .board-node.active { border-color: #2a9386; box-shadow: 0 0 0 3px rgba(42,147,134,.13), 0 10px 28px rgba(68,57,41,.1); animation: write-in .34s ease both; }
 .board-node.focused { border-color: #7a5aa3; box-shadow: 0 0 0 4px rgba(122,90,163,.13); }
 .board-node.focus-arrive { animation: focus-arrive .72s cubic-bezier(.22,1,.36,1); }
@@ -595,3 +596,30 @@
 .counters-ring { fill: #fff; stroke: #4f5b57; stroke-width: 2; }
 .counters-ring-marked { fill: #fde7a8; stroke: #b07d00; }
 .counters-pile, .counters-aside { fill: #f6f3ec; stroke: #c9c1b1; stroke-width: 1.5; stroke-dasharray: 5 4; }
+/* Tape diagrams, bar models and ratio tables (decision 0036), drawn on `counters` cards. */
+.tape-bar { stroke: #1d2433; stroke-width: 2; }
+.tape-whole { fill: #f5efe3; }
+.tape-part { fill: #fff; }
+.tape-first { fill: #f6d9d9; }
+.tape-second { fill: #d9e5f8; }
+.tape-unknown { stroke-dasharray: 6 4; }
+.tape-gap { fill: none; stroke: #1d2433; stroke-width: 2; stroke-dasharray: 6 4; }
+.tape-zero { stroke: #1d2433; stroke-width: 3; }
+.tape-unit { fill: #fff; stroke: #1d2433; stroke-width: 1.2; }
+.tape-shaded { fill: #fde7a8; }
+.tape-outline { fill: none; stroke: #1d2433; stroke-width: 2.5; }
+.tape-bracket, .tape-arc { fill: none; stroke: #4f5b57; stroke-width: 2; stroke-linecap: round; }
+.tape-cell { fill: #fff; stroke: #1d2433; stroke-width: 1.5; }
+.tape-base { fill: #f5efe3; }
+.tape-cell-waiting { fill: #fafaf7; stroke: #c9c1b1; }
+.tape-line { stroke: #1d2433; stroke-width: 2.5; }
+.tape-arrow { fill: #1d2433; }
+.tape-tick { stroke: #1d2433; stroke-width: 2; }
+.tape-link { stroke: #9aa3b5; stroke-width: 1; stroke-dasharray: 3 4; }
+.tape-leader { stroke: #6b7385; stroke-width: 1; fill: none; }
+.tape-label, .tape-number, .tape-worked, .tape-difference, .tape-factor, .tape-unit-text { fill: #1d2433; font-variant-numeric: tabular-nums; }
+.tape-number { font-weight: 700; }
+.tape-worked { font-weight: 700; fill: #2f5fa8; }
+.tape-label { font-weight: 600; }
+.tape-difference { font-weight: 700; }
+.tape-factor { fill: #4f5b57; font-weight: 600; }

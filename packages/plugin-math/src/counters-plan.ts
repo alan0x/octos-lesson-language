@@ -4,12 +4,17 @@
  * card's size comes only from what the layout keeps (`places`, the ten frame's room), never from the counts the
  * learner moves: past what is kept, the picture is drawn smaller in the same room ("数多了图变小").
  */
+import type { CompareBarsPicture } from "./compare-bars-component.js";
 import type { EqualGroupsPicture } from "./equal-groups-component.js";
 import type { PartWholePicture } from "./part-whole-component.js";
+import type { RatioTablePicture } from "./ratio-table-component.js";
 import type { SharePicture } from "./share-component.js";
+import { planCompareBars, planPartWholeBar, planRatioLine, planRatioTable, planUnitBars, type TapePlan } from "./tape-plan.js";
 import type { TenFramePicture } from "./ten-frame-component.js";
+import type { UnitBarsPicture } from "./unit-bars-component.js";
 
-export type CountersPicture = TenFramePicture | PartWholePicture | EqualGroupsPicture | SharePicture;
+/** The pictures drawn as `counters` cards: 0035's four, and the tape pictures of decision 0036. */
+export type CountersPicture = TenFramePicture | PartWholePicture | EqualGroupsPicture | SharePicture | CompareBarsPicture | UnitBarsPicture | RatioTablePicture;
 
 /** The picture's width: every card of the four is as wide, whatever its counts. */
 export const COUNTERS_WIDTH = 560;
@@ -256,14 +261,17 @@ export function planShare(picture: Pick<SharePicture, "total" | "groups" | "per"
   };
 }
 
-export type CountersPlan = TenFramePlan | PartWholePlan | EqualGroupsPlan | SharePlan;
+export type CountersPlan = TenFramePlan | PartWholePlan | EqualGroupsPlan | SharePlan | TapePlan;
 
-/** The plan of any of the four pictures. */
+/** The plan of any of the pictures drawn as `counters` cards. */
 export function planCounters(picture: CountersPicture): CountersPlan {
   switch (picture.picture) {
     case "ten_frame": return planTenFrame(picture);
-    case "part_whole": return planPartWhole(picture);
+    case "part_whole": return picture.layout === "bar" ? planPartWholeBar(picture) : planPartWhole(picture);
     case "equal_groups": return planEqualGroups(picture);
     case "share": return planShare(picture);
+    case "compare_bars": return planCompareBars(picture);
+    case "unit_bars": return planUnitBars(picture);
+    case "ratio_table": return picture.layout === "double_number_line" ? planRatioLine(picture) : planRatioTable(picture);
   }
 }
