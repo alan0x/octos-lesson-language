@@ -185,6 +185,8 @@ try {
           check(tag === "en" ? /Total 13/u.test(joined) && /Crossed out 3/u.test(joined) && /Left 10/u.test(joined) : /总数 13/u.test(joined) && /划掉 3/u.test(joined) && /剩下 10/u.test(joined), `${tag} ten: the counts written in the board's language: ${joined}`);
           check(state.counters === 13, `${tag} ten: 13 counters drawn: ${state.counters}`);
         }
+        // The picture's name for screen readers: five frames are named so (not "Ten frames").
+        if (name === "five" || name === "ten") check(state.aria === (name === "five" ? (tag === "en" ? "Five frames" : "五格框") : (tag === "en" ? "Ten frames" : "十格框")), `${width} ${tag} ${name}: named for screen readers: ${state.aria}`);
         if (name === "tooBig") check(tag === "en" ? joined.includes("This part is larger than the whole") : joined.includes("这一部分比整体大"), `${tag} tooBig: the note: ${joined}`);
         if (name === "missing") check(joined.includes("47 − 40 = 7") && !joined.includes("?"), `${tag} missing: revealed facts: ${joined}`);
         if (name === "bond") check(joined.includes("6 + 4 = ?") && joined.includes("? − 6 = 4"), `${tag} bond: the whole is ? until revealed: ${joined}`);

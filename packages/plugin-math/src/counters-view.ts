@@ -26,6 +26,7 @@ export const COUNTERS_WORDS = {
   counter: "圆片",
   crossedCounter: "划掉的圆片",
   tenFrame: "十格框",
+  fiveFrame: "五格框",
   partWhole: "部分与整体",
   equalGroups: "相等的组",
   share: "平均分",
@@ -207,13 +208,18 @@ const NAMES: Record<CountersPicture["picture"], string> = {
   ten_frame: COUNTERS_WORDS.tenFrame, part_whole: COUNTERS_WORDS.partWhole, equal_groups: COUNTERS_WORDS.equalGroups, share: COUNTERS_WORDS.share,
 };
 
+/** The picture's name for screen readers, in the source language: a ten frame drawn as five frames is named so. */
+export function countersName(picture: CountersPicture): string {
+  return picture.picture === "ten_frame" && picture.frame_size === 5 ? COUNTERS_WORDS.fiveFrame : NAMES[picture.picture];
+}
+
 /** Draws one of the four pictures into the card. */
 export function renderCounters(parent: HTMLElement, content: Record<string, unknown>, context: CountersViewContext = {}): void {
   const picture = content as unknown as CountersPicture;
   const plan = planCounters(picture);
   const svg = element("svg", { viewBox: `0 0 ${round(plan.width)} ${round(plan.height)}`, role: "group" }, `counters counters-${picture.picture}${context.live ? " counters-live" : ""}`);
   svg.dataset.picture = picture.picture;
-  words(context, svg, (text) => svg.setAttribute("aria-label", text(NAMES[picture.picture])));
+  words(context, svg, (text) => svg.setAttribute("aria-label", text(countersName(picture))));
   if (picture.picture === "ten_frame") drawTenFrame(svg, picture, plan as TenFramePlan, context);
   else if (picture.picture === "part_whole") drawPartWhole(svg, picture, plan as PartWholePlan, context);
   else if (picture.picture === "equal_groups") drawEqualGroups(svg, picture, plan as EqualGroupsPlan);

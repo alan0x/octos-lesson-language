@@ -56,7 +56,7 @@ const EN: Readonly<Record<string, string>> = {
   "总数 {n}": "Total {n}", "划掉 {n}": "Crossed out {n}", "剩下 {n}": "Left {n}", "余下": "Left over",
   "这一部分比整体大": "This part is larger than the whole", "{total} ÷ {divisor} = {quotient} 余 {remainder}": "{total} ÷ {divisor} = {quotient} remainder {remainder}",
   "空格": "Empty cell", "圆片": "Counter", "划掉的圆片": "Crossed-out counter",
-  "十格框": "Ten frames", "部分与整体": "Part-whole diagram", "相等的组": "Equal groups", "平均分": "Sharing",
+  "十格框": "Ten frames", "五格框": "Five frames", "部分与整体": "Part-whole diagram", "相等的组": "Equal groups", "平均分": "Sharing",
   "第一种颜色": "First colour", "第二种颜色": "Second colour", "划掉的个数": "Crossed out", "写出个数": "Show counts",
   "每个部分": "Parts", "第 {n} 部分": "Part {n}", "整体": "Whole", "已知的部分": "Given part", "写出答案": "Show answer", "写出相关的算式": "Show related facts",
   "组数": "Groups", "每组几个": "In each group", "转过来": "Turn", "画出的组数": "Groups shown", "写出总数": "Show total",

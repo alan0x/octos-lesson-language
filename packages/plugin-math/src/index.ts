@@ -401,7 +401,7 @@ export * from "./part-whole-component.js";
 export * from "./equal-groups-component.js";
 export * from "./share-component.js";
 export * from "./counters-plan.js";
-export { renderCounters, COUNTERS_WORDS, type CountersViewContext } from "./counters-view.js";
+export { renderCounters, countersName, COUNTERS_WORDS, type CountersViewContext } from "./counters-view.js";
 // Function-plot derivations shared by Coach and Studio (decision 0018): marks, domain and range bars.
 export * from "./plot-tokens.js";
 export { PLOT_MARKS, markParts, polynomialOf, type MarkPart, type PlotMark } from "./plot-marks.js";
