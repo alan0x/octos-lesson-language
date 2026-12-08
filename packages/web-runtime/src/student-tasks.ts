@@ -62,6 +62,14 @@ export interface StudentTaskSnapshot extends StudentTaskProgress {
   current_hint?: string;
 }
 
+/**
+ * A task's hints: none for a card task that writes none (decision 0032 amendment 5; the program marks the target's
+ * control instead). Normalization writes `[]`; a canonical task from before it always has hints.
+ */
+export function studentTaskHints(task: AuthoringStudentTask): string[] {
+  return task.hints ?? [];
+}
+
 export function emptyStudentTaskProgressLog(
   lessonId: string,
   tasks: AuthoringStudentTask[],
@@ -138,7 +146,7 @@ export function parseStudentTaskProgressLog(
     tasksById.set(progress.task_id, {
       task_id: progress.task_id,
       status: progress.status as StudentTaskStatus,
-      hints_revealed: Math.min(progress.hints_revealed as number, definition.hints.length),
+      hints_revealed: Math.min(progress.hints_revealed as number, studentTaskHints(definition).length),
       attempts,
     });
   }
@@ -288,9 +296,10 @@ export function evaluateStudentTaskOperation(
     ...(answers !== undefined ? { answers } : {}),
   });
   const hintThreshold = task.hint_after_attempts ?? 2;
+  // A task with no hints never asks for one (decision 0032 amendment 5): it stays in progress until it succeeds.
   progress.status = succeeded
     ? "succeeded"
-    : progress.attempts.length >= hintThreshold
+    : progress.attempts.length >= hintThreshold && studentTaskHints(task).length > 0
       ? "needs_hint"
       : "in_progress";
   return true;
@@ -304,8 +313,9 @@ export function taskSnapshots(
   const activeTaskIndex = log.tasks.findIndex((task) => task.status !== "succeeded");
   return definitions.map((task, index) => {
     const progress = log.tasks.find((candidate) => candidate.task_id === task.as)!;
+    const hints = studentTaskHints(task);
     const currentHint = progress.hints_revealed > 0
-      ? task.hints[Math.min(progress.hints_revealed, task.hints.length) - 1]
+      ? hints[Math.min(progress.hints_revealed, hints.length) - 1]
       : undefined;
     return {
       ...structuredClone(progress),
@@ -313,7 +323,7 @@ export function taskSnapshots(
         && task.availability.kind === "after_lesson"
         && (progress.status === "succeeded" || index === activeTaskIndex),
       prompt: task.prompt,
-      hints: [...task.hints],
+      hints: [...hints],
       ...(task.completion.kind === "card_fact" && !(task.allowed_operations as Array<{ kind: string }>).some((operation) => operation.kind === "card_submit") ? { auto_submit: true as const } : {}),
       ...(task.success_message ? { success_message: task.success_message } : {}),
       ...(currentHint ? { current_hint: currentHint } : {}),

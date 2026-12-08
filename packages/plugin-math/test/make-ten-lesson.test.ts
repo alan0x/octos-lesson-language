@@ -104,7 +104,7 @@ test("a make-ten lesson with a practice pair and the row anchored on the card: v
 test("a make-ten lesson requires the card's feature, its fact, the card-level bindings and the row: player 0.18.0, math 0.10.0", () => {
   // The times-ten (0028) and compare (0029) cards moved both on since; a make-ten lesson still needs only player 0.18.0 and math 0.10.0.
   assert.equal(MATH_PLUGIN_MANIFEST.version, "0.19.0");
-  assert.equal(OLL_PLAYER_EXECUTION_VERSION, "0.27.0"); // 0.27.0: practice targets on component parameters (decision 0032 amendment 3)
+  assert.equal(OLL_PLAYER_EXECUTION_VERSION, "0.28.0"); // 0.28.0: card tasks without hints, their target marked (decision 0032 amendment 5)
   const events = normalizeAuthoringLesson(lesson86(), makeTenHost("mt"));
   const requirements = deriveExecutionRequirements(events);
   for (const feature of [MAKE_TEN_FEATURE, "card:make_ten", "student-tasks:card_fact:complete", "value-bindings:card-field", "student-tasks:numeric_row"]) {

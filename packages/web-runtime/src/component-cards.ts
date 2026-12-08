@@ -253,6 +253,10 @@ export function componentControlWords(source: string, values: Readonly<Record<st
   return uiText(locale, source, values);
 }
 
+/** What a screen reader hears about the open card task's target control (decision 0032 amendment 5). */
+export const COMPONENT_TARGET_WORDS = "练习要改的这一项";
+let markIds = 0;
+
 export type ComponentParameterInputPhase = "start" | "update" | "commit";
 export type ComponentParameterInputHandler = (
   nodeId: string, path: string, value: number | boolean | string,
@@ -271,6 +275,10 @@ export function formatSolutionForm(form: string, or: string): string {
 export class ComponentControlsView {
   private readonly cards = new Map<string, { group: HTMLElement; main: HTMLElement; rows: HTMLDetailsElement; rowList: HTMLElement }>();
   private readonly controls = new Map<string, { element: HTMLElement; input: HTMLInputElement | HTMLSelectElement; output?: HTMLOutputElement; model: ComponentControlModel }>();
+  /** The open card task's target (`mark`), kept across renders. */
+  private target: { nodeId: string; path: string } | undefined;
+  /** The words a screen reader hears for the marked control: one hidden element, made when first needed. */
+  private description: HTMLElement | undefined;
 
   constructor(
     private readonly container: HTMLElement,
@@ -308,6 +316,60 @@ export class ComponentControlsView {
       card.group.hidden = ofCard.every((model) => model.hidden);
     }
     this.container.hidden = models.every((model) => model.hidden);
+    this.applyMark();
+  }
+
+  /**
+   * Marks the control of the open card task's target (decision 0032 amendment 5; owner, 2026-12-08: a card task
+   * carries no hints; the program shows which control the task changes): `{ nodeId, path }` while the task is open,
+   * `undefined` when it closes. The view keeps it and applies it at every `render`, so a host may call it on every
+   * render or once per opening. The mark is a ring just outside the row (an outline, no border, padding or margin), so
+   * no control moves and it touches no word; the row list keeps 4px of room for it (a host that restyles the list keeps
+   * that room); a closed section holding it is marked too. Screen readers hear
+   * `COMPONENT_TARGET_WORDS` in the view's words. Returns the marked control's element, undefined when there is none.
+   */
+  mark(target: { nodeId: string; path: string } | undefined): HTMLElement | undefined {
+    this.target = target ? { nodeId: target.nodeId, path: target.path } : undefined;
+    return this.applyMark();
+  }
+
+  private applyMark(): HTMLElement | undefined {
+    const key = this.target ? `${this.target.nodeId}|${this.target.path}` : undefined;
+    let marked: HTMLElement | undefined;
+    for (const [controlKey, control] of this.controls) {
+      const on = controlKey === key;
+      if (on) {
+        marked = control.element;
+        if (control.element.dataset.target !== "true") control.element.dataset.target = "true";
+        const description = this.describe();
+        if (control.input.getAttribute("aria-describedby") !== description.id) control.input.setAttribute("aria-describedby", description.id);
+        if (description.parentElement !== control.element) control.element.append(description);
+      } else if (control.element.dataset.target !== undefined) {
+        delete control.element.dataset.target;
+        control.input.removeAttribute("aria-describedby");
+      }
+    }
+    if (!marked && this.description?.parentElement) this.description.remove();
+    const section = key ? this.controls.get(key)?.model.section : undefined;
+    for (const [nodeId, card] of this.cards) {
+      // A target in the rows section marks the section too, so it is in sight while the learner has it closed.
+      const on = section === "rows" && nodeId === this.target?.nodeId;
+      if (on && card.rows.dataset.target !== "true") card.rows.dataset.target = "true";
+      else if (!on && card.rows.dataset.target !== undefined) delete card.rows.dataset.target;
+    }
+    return marked;
+  }
+
+  private describe(): HTMLElement {
+    if (!this.description) {
+      this.description = document.createElement("span");
+      this.description.id = `oll-component-target-${++markIds}`;
+      // Hidden, so it takes no place in the row; aria-describedby still reads a hidden element's text.
+      this.description.hidden = true;
+    }
+    const words = this.words(COMPONENT_TARGET_WORDS);
+    if (this.description.textContent !== words) this.description.textContent = words;
+    return this.description;
   }
 
   /**

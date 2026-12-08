@@ -21,7 +21,7 @@ const plainNumbers = (count: number) => Array.from({ length: count }, (_, index)
 
 test("the builder is the math plugin's `figure` recipe; the player is at 0.24.0 (amendment 3)", () => {
   assert.equal(MATH_BUILDERS.figure, buildFigure);
-  assert.equal(OLL_PLAYER_EXECUTION_VERSION, "0.27.0"); // 0.27.0: practice targets on component parameters (decision 0032 amendment 3)
+  assert.equal(OLL_PLAYER_EXECUTION_VERSION, "0.28.0"); // 0.28.0: card tasks without hints, their target marked (decision 0032 amendment 5)
 });
 
 test("every example question's figure builds into a lesson that validates, normalizes and plays its steps", () => {

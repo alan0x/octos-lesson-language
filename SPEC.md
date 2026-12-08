@@ -400,8 +400,7 @@ Lesson 可以声明供多个白板节点共同读取的数值变量：
 {
   "as": "bananas", "prompt": "Make the bananas' bar 6.", "availability": {"kind": "after_lesson"},
   "allowed_operations": [{"kind": "parameter_change", "node": "chart", "parameter": "rows.r2.value"}],
-  "completion": {"kind": "component_target", "node": "chart", "parameter": "rows.r2.value", "value": 6},
-  "hints": ["The bananas are the second bar."]
+  "completion": {"kind": "component_target", "node": "chart", "parameter": "rows.r2.value", "value": 6}
 }
 ```
 
@@ -410,7 +409,8 @@ Lesson 可以声明供多个白板节点共同读取的数值变量：
 - 任务打开的时候，卡片回到课最后设的值，再依次加上同一张卡片前面每个任务的目标；学生动过的值不留，画框不变（`openComponentTask`）。每次课播完都这样打开一次；重做一个任务时，它从打开的地方重新开始；拖到一半页面重新加载、卡片已显示目标的，恢复时把这一下记为一次尝试；
 - 写课时的检查：`checkComponentTarget(card, parameter, value)`，在任务打开时的那张卡片上（`componentTaskStart`）。卡片在课结束时必须在板上、没有藏起来；参数是可调的；值的类型对、在控件此刻的范围里、在控件的刻度上、组合有效、不是卡片已经显示的值。校验器拒绝不符合的课（`OLL_INVALID_STUDENT_TASK`）；Coach 用同一个函数，把不行的任务留在课外并记录；
 - 不能有 `start`（练习起点只给课的数）；
-- Web Runtime：`ComponentControlsView.reveal(nodeId, parameter)` 把这个参数的控件放到眼前（在可展开的一节里时打开那一节），返回控件的元素，宿主可以滚动到它；模型从不写控件。
+- Web Runtime：`ComponentControlsView.reveal(nodeId, parameter)` 把这个参数的控件放到眼前（在可展开的一节里时打开那一节），返回控件的元素，宿主可以滚动到它；模型从不写控件；
+- 卡片任务可以不写 `hints`（决定 0032 修订 5）：不写时也不能写 `hint_after_attempts`，规范化后是 `hints: []`，需要能力 `student-tasks:component_target:no_hints`（播放器 0.28.0）；这样的任务不会进入 `needs_hint`。任务开着的时候宿主调用 `ComponentControlsView.mark({ nodeId, path })` 标出目标控件（紧贴行外的描边和浅色底，控件区大小不变，行列表左右和下边留 4px；视图记住它，每次 `render` 都重新标），任务关上时 `mark(undefined)`。其他任务仍然必须写 `hints`。
 
 ### 5.6 学生笔迹资源不属于 OLL
 

@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   callComponent, checkComponentTarget, componentTargetMet, componentTaskStart, deriveExecutionRequirements, normalizeAuthoringLesson,
-  openComponentTask, reduceCanonicalEvents, setComponentParameter, validateAuthoringLesson,
+  openComponentTask, reduceCanonicalEvents, setComponentParameter, validateAuthoringLesson, validateAuthoringSchema,
   type AuthoringLesson, type ComponentCardState,
 } from "../src/index.js";
 
@@ -120,6 +120,48 @@ test("a component target validates, normalizes to the card's node, and needs pla
   const requirements = deriveExecutionRequirements(events);
   assert.ok(requirements.requiredCapabilities.includes("student-tasks:component_target"));
   assert.equal(requirements.minimumPlayerVersion, "0.27.0");
+});
+
+/** The task without its hints (decision 0032 amendment 5). */
+const hintless = (task: Record<string, unknown>) => { const { hints: _hints, ...rest } = task; return rest; };
+const schemaErrors = (document: AuthoringLesson) => validateAuthoringSchema(document).errors.map((error) => `${error.instancePath} ${error.keyword} ${error.message}`);
+
+test("a card task may leave out its hints, and then has no hint_after_attempts; every other task still needs hints", () => {
+  // The schema: component_target without hints is valid; with hint_after_attempts but no hints it is not.
+  assert.deepEqual(schemaErrors(lesson([hintless(target("bananas", "rows.r2.value", 6))])), []);
+  assert.deepEqual(schemaErrors(lesson([target("bananas", "rows.r2.value", 6)])), [], "a card task with hints is as before");
+  assert.ok(schemaErrors(lesson([{ ...hintless(target("bananas", "rows.r2.value", 6)), hint_after_attempts: 2 }])).some((error) => /dependentRequired/.test(error)));
+  // Hints written follow the rules they always had: at least one, none empty.
+  assert.ok(schemaErrors(lesson([{ ...target("bananas", "rows.r2.value", 6), hints: [] }])).some((error) => /minItems/.test(error)));
+  // A typed answer task without hints is refused by the schema and by the validator, as before.
+  const row = { as: "row", prompt: "Fill the row.", anchor: "chart", availability: { kind: "after_lesson" }, allowed_operations: [{ kind: "row_entry" }], completion: { kind: "numeric_row", parts: [{ blank: { as: "a", answer: "20" } }] } };
+  const answer = { as: "sum", prompt: "How many?", anchor: "chart", availability: { kind: "after_lesson" }, allowed_operations: [{ kind: "answer_entry" }], completion: { kind: "numeric_answer", answer: "20" } };
+  assert.deepEqual(schemaErrors(lesson([{ ...answer, hints: ["Add them."] }])), []);
+  assert.ok(schemaErrors(lesson([answer])).some((error) => /required/.test(error) && /hints/.test(error)), JSON.stringify(schemaErrors(lesson([answer]))));
+  const where = (document: AuthoringLesson) => { try { validateAuthoringLesson(document); } catch (error) { return `${(error as { path?: string }).path} ${(error as Error).message}`; } return "accepted"; };
+  assert.match(where(lesson([answer])), /^\/lesson\/tasks\/0\/hints /);
+  assert.match(where(lesson([row])), /^\/lesson\/tasks\/0\/hints /);
+  assert.ok(schemaErrors(lesson([row])).some((error) => /hints/.test(error)));
+  // The validator, on its own (a host may skip the schema): the same rules.
+  validateAuthoringLesson(lesson([hintless(target("bananas", "rows.r2.value", 6))]));
+  assert.match(refusal(lesson([{ ...hintless(target("bananas", "rows.r2.value", 6)), hint_after_attempts: 2 }])), /hint_after_attempts needs hints/);
+  assert.match(refusal(lesson([{ ...target("bananas", "rows.r2.value", 6), hints: [" "] }])), /hints must not be empty/);
+});
+
+test("a card task without hints normalizes to hints [] and needs player 0.28.0; with hints, as before", () => {
+  const document = lesson([hintless(target("bananas", "rows.r2.value", 6)), target("more", "shown", 3)]);
+  validateAuthoringLesson(document);
+  const events = normalizeAuthoringLesson(document, host);
+  const tasks = (events[0] as { lesson: { tasks: Array<{ hints?: string[] }> } }).lesson.tasks;
+  assert.deepEqual(tasks.map((task) => task.hints), [[], ["Use the chart."]]);
+  assert.equal((document.lesson.tasks![0] as { hints?: unknown }).hints, undefined, "the authoring document is not changed");
+  const requirements = deriveExecutionRequirements(events);
+  assert.ok(requirements.requiredCapabilities.includes("student-tasks:component_target:no_hints"));
+  assert.equal(requirements.minimumPlayerVersion, "0.28.0");
+  // Every card task with hints: the feature is not derived and 0.27.0 still plays it.
+  const hinted = deriveExecutionRequirements(normalizeAuthoringLesson(lesson([target("bananas", "rows.r2.value", 6)]), host));
+  assert.ok(!hinted.requiredCapabilities.includes("student-tasks:component_target:no_hints"));
+  assert.equal(hinted.minimumPlayerVersion, "0.27.0");
 });
 
 test("the validator refuses a target the task could not run, judged on the card where it opens, in task order", () => {
