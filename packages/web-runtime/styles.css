@@ -574,6 +574,7 @@
 .counters-frame { fill: #fff; stroke: #1d2433; stroke-width: 2.5; }
 .counters-cell-box { fill: transparent; stroke: #1d2433; stroke-width: 1.2; }
 .counters-counter { stroke: rgba(29, 36, 51, .55); stroke-width: 1.2; }
+/* The ten frame's controls name these colours (红 / Red, 蓝 / Blue), and lessons call them red and blue: keep them red and blue. */
 .counters-first { fill: #d64545; }
 .counters-second { fill: #2f6fd6; }
 .counters-crossed { opacity: .45; }
