@@ -22,7 +22,8 @@ import { renderPlaceValueCompare, updatePlaceValueCompare, type PlaceValueCompar
 import { tapCardKind, type CardTap } from "../../core/src/cards.js";
 import { numberLineDragValue, NUMBER_LINE_ZOOM, type NumberLineContent, type NumberLineWindow } from "../../plugin-math/src/number-line.js";
 import { limitInkStrokes, prepareStrokeReplay, sanitizeInkSvg } from "./ink-snapshot.js";
-import { OLL_PLUGIN_NODE_KINDS, inlineMathSegments, referencedMathVariables, type CanonicalAction, type CanonicalTarget, type SemanticBoardState } from "../../core/src/index.js";
+import { inlineMathSegments, referencedMathVariables, type CanonicalAction, type CanonicalTarget, type SemanticBoardState } from "../../core/src/index.js";
+import { PLUGIN_PICTURE_KINDS } from "./teaching-layout.js";
 // The inline-math rule lives in core so the player shortens titles by it too; re-exported for hosts.
 export { inlineMathSegments, type InlineTextSegment } from "../../core/src/index.js";
 import type { PlaybackOperation } from "../../player-core/src/index.js";
@@ -285,7 +286,7 @@ const PRIMARY_TEACHING_VISUAL_KINDS = new Set<string>([
   "image",
   "ink",
   "table",
-  ...OLL_PLUGIN_NODE_KINDS,
+  ...PLUGIN_PICTURE_KINDS,
 ]);
 
 function connectionPeerId(

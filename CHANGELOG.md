@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **A counters card is laid out as the visual it is** (decision 0035; Learn, 2026-12-08). The layout, the teaching stage and the camera did not count the `counters` picture as a visual, so a counters card's controls and practice got no place and Learn put them over the math and notes below it. The web runtime's visual sets now read `PLUGIN_PICTURE_KINDS` (teaching-layout): the plugin node kinds and the counters picture. `OLL_PLUGIN_NODE_KINDS` and the capability surface are unchanged (a lesson never writes `counters`).
 - **Jev's `equal_groups` line says "counting the counters group by group"** instead of "skip counting by the group size", which drew a count-by-fifths question in the Jev check (decision 0035 §8; owner). No other line changes; the component question is 7939 characters.
 - **A ten frame drawn as five frames is named "Five frames" (五格框) for screen readers**, not "Ten frames" (`countersName`). Drawing only: no content, feature or version change.
 - **Counters and groups as components: `math/ten_frame@1`, `math/part_whole@1`, `math/equal_groups@1`, `math/share@1`** (decision 0035; math 0.19.0, a feature each: `plugin:math/ten-frame@1`, `plugin:math/part-whole@1`, `plugin:math/equal-groups@1`, `plugin:math/share@1`). The model writes the question's facts; the program draws them, works out the rest (a total, a missing part, a product, a quotient and remainder) and writes it in the board's language. Drawn as a new internal card kind, `counters`, whose size is planned from the lesson's values only and never follows the learner's.

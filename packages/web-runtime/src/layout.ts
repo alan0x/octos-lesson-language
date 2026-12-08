@@ -1,5 +1,5 @@
-import { layoutTeachingRegion } from "./teaching-layout.js";
-import { OLL_PLUGIN_NODE_KINDS, type SemanticBoardState } from "../../core/src/index.js";
+import { PLUGIN_PICTURE_KINDS, layoutTeachingRegion } from "./teaching-layout.js";
+import { type SemanticBoardState } from "../../core/src/index.js";
 import { planFractionModel } from "../../plugin-math/src/fraction-model.js";
 import { planDataChart } from "../../plugin-shared/src/data-chart.js";
 import { planBaseTenTrade } from "../../plugin-math/src/base-ten-trade.js";
@@ -118,7 +118,7 @@ const MAX_READING_COLUMN_ITEMS = 4;
 const MAX_AUTHORED_COLUMN_HEIGHT = 1_150;
 // Plugin visuals (the number line) take the visual lane like a plot; as text, a number line was
 // stacked into the reading column with the cards that explain it.
-const VISUAL_LANE_KINDS = new Set<string>(["geometry", "scene3d", "plot", "image", "ink", "diagram", ...OLL_PLUGIN_NODE_KINDS]);
+const VISUAL_LANE_KINDS = new Set<string>(["geometry", "scene3d", "plot", "image", "ink", "diagram", ...PLUGIN_PICTURE_KINDS]);
 
 interface RegionCursor {
   x: number;
