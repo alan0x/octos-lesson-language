@@ -135,6 +135,15 @@ try {
           aria: svg?.getAttribute("aria-label") ?? null,
           cells: svg ? [...svg.querySelectorAll(".counters-cell")].map((cell) => ({ tap: cell.dataset.ollTap ?? null, box: (() => { const b = cell.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2, width: b.width, height: b.height }; })() })) : [],
           counters: svg ? svg.querySelectorAll(".counters-counter").length : 0,
+          // Every word, counter, cell, ring and line drawn inside the picture (half a pixel of rounding).
+          outside: svg ? (() => {
+            const own = svg.getBoundingClientRect();
+            return [...svg.querySelectorAll("text, circle, rect, line, path, ellipse")].filter((element) => {
+              const b = element.getBoundingClientRect();
+              if (b.width === 0 && b.height === 0) return false;
+              return b.left < own.left - 0.5 || b.top < own.top - 0.5 || b.right > own.right + 0.5 || b.bottom > own.bottom + 0.5;
+            }).map((element) => `${element.tagName}.${element.getAttribute("class") ?? ""} ${element.textContent ?? ""}`.trim());
+          })() : [],
           args,
         };
       };
@@ -160,6 +169,7 @@ try {
         if (width === 1920 && tag === "zh" && !["ten", "missing", "rings", "share"].includes(name)) continue;
         const state = await open(name, locale);
         check(state.kind === "counters", `${width} ${tag} ${name}: drawn as counters: ${state.kind}`);
+        check(state.outside.length === 0, `${width} ${tag} ${name}: drawn inside the picture: ${state.outside}`);
         check(state.texts.every((text) => tag === "zh" || !/[⺀-鿿]/u.test(text)), `${width} en ${name}: no Chinese words: ${state.texts}`);
         await shot(`${name}-${tag}`);
         const joined = state.texts.join(" | ");
@@ -202,8 +212,10 @@ try {
       for (const slider of await page.evaluate(() => window.sliders())) {
         for (const value of slider.type === "boolean" ? [true, false] : [slider.min, slider.max]) {
           await page.evaluate(({ path, value }) => window.learner(path, value), { path: slider.path, value });
-          const now = await page.evaluate(() => window.read().own);
+          const read = await page.evaluate(() => window.read());
+          const now = read.own;
           check(now.width === before.width && now.height === before.height, `${width} ${name} ${slider.path} = ${value}: the card keeps its size: ${JSON.stringify(before)} → ${JSON.stringify(now)}`);
+          check(read.outside.length === 0, `${width} ${name} ${slider.path} = ${value}: drawn inside the picture: ${read.outside}`);
         }
       }
     }
@@ -242,6 +254,46 @@ try {
       check(state.args.first === 20 && state.args.second === 0, `${width} ${name}: at 20 an empty cell changes nothing: ${JSON.stringify(state.args)}`);
       check(await page.evaluate(() => window.session.studentOperations.length) === operations, `${width} ${name}: nothing logged at 20`);
       await shot(`${name}-at-20`);
+    }
+    // How far taps alone reach, recorded for the reviewer (decision 0035 §1 and §5 leave it open; see the report):
+    // empty cells tapped until none is left, on the card planned for 7 and on the five frames planned for 3; and an empty
+    // cell tapped at 12 + 8 on a card the lesson planned for 20 + 5.
+    for (const name of ["tenSeven", "five"]) {
+      let state = await open(name);
+      let taps = 0;
+      for (; taps < 45; taps += 1) {
+        const cell = state.cells.find((each) => each.tap?.startsWith("empty:"));
+        if (!cell) break;
+        await page.mouse.click(cell.box.x, cell.box.y);
+        await page.waitForTimeout(60);
+        state = await page.evaluate(() => window.read());
+      }
+      report.push({ width, card: name, tapsReach: { taps, first: state.args.first, second: state.args.second ?? 0, cells: state.cells.length, emptyLeft: state.cells.some((each) => each.tap?.startsWith("empty:")) } });
+      if (width === 1366) await shot(`${name}-taps-reach`);
+    }
+    {
+      let state = await open("full");
+      await page.evaluate(() => { window.learner("first", 12); window.learner("second", 8); });
+      state = await page.evaluate(() => window.read());
+      const cell = state.cells.find((each) => each.tap?.startsWith("empty:"));
+      if (cell) { await page.mouse.click(cell.box.x, cell.box.y); await page.waitForTimeout(100); }
+      const after = await page.evaluate(() => window.read());
+      report.push({ width, card: "full (lesson 20 + 5), learner 12 + 8, one empty cell tapped", emptyCell: Boolean(cell), after: { first: after.args.first, second: after.args.second } });
+      if (width === 1366) await shot("full-past-20");
+    }
+    // The keyboard: a focused cell takes Enter and Space as a tap.
+    {
+      let state = await open("tenSeven");
+      await page.focus('#board [data-oll-tap^="empty:"]');
+      await page.keyboard.press("Enter");
+      await page.waitForTimeout(100);
+      state = await page.evaluate(() => window.read());
+      check(state.args.first === 8, `${width} keyboard: Enter on an empty cell adds a counter: ${state.args.first}`);
+      await page.focus('#board [data-oll-tap^="counter:"]');
+      await page.keyboard.press(" ");
+      await page.waitForTimeout(100);
+      state = await page.evaluate(() => window.read());
+      check(state.args.crossed === 1, `${width} keyboard: Space on a counter crosses it out: ${state.args.crossed}`);
     }
     // The worst case for a tap's target: the learner at 20 + 20 on the card the lesson planned for 7.
     await open("tenSeven");
