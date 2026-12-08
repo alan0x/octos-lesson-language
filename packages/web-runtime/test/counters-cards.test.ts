@@ -10,6 +10,8 @@ import { measureSemanticNode } from "../src/layout.js";
 import { BrowserLessonSession, type PlaybackStore } from "../src/runtime.js";
 import type { StudentOperationLog } from "../src/student-operations.js";
 import type { StudentTaskProgressLog } from "../src/student-tasks.js";
+import { uiText } from "../src/ui-localization.js";
+import { countersName, type CountersPicture } from "../../plugin-math/src/index.js";
 
 class MemoryStore implements PlaybackStore {
   values = new Map<string, PlaybackCheckpoint>();
@@ -161,4 +163,14 @@ test("the learner lowering a bound settles what depends on it in the same change
   // Raising the count back does not restore the crossed-out counters.
   session.changeStudentParameter(id, "first", 8, "mouse");
   assert.equal(cardOf(session).args.crossed, 3);
+});
+
+test("a ten frame drawn as five frames is named five frames for screen readers, in English and Chinese", () => {
+  const name = (call: Record<string, unknown>, locale: string) => {
+    const session = played(`name-${JSON.stringify(call)}`, call);
+    return uiText(locale, countersName(cardOf(session).derived as unknown as CountersPicture));
+  };
+  assert.deepEqual([name(CALLS.five, "zh-CN"), name(CALLS.five, "en-US")], ["五格框", "Five frames"]);
+  assert.deepEqual([name(CALLS.ten, "zh-CN"), name(CALLS.ten, "en-US")], ["十格框", "Ten frames"]);
+  assert.deepEqual([name(CALLS.groups, "zh-CN"), name(CALLS.groups, "en-US")], ["相等的组", "Equal groups"]);
 });
