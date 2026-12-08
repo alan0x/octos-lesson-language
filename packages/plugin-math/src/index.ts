@@ -54,6 +54,12 @@ export const MATH_COMPONENT_LINES: Readonly<Record<string, string>> = {
   // ("on a slider" became "that changes").
   right_triangle_leg: "A right triangle with a hypotenuse of fixed length and one known leg that changes, the other leg following: finding a missing leg with the Pythagorean theorem.",
   point_mirror_in_axis: "A point on x-y coordinate axes and its mirror image in the x-axis or the y-axis, moving together with both coordinates shown: reflection in an axis and how the coordinates change.",
+  // Counters and groups (decision 0035 §8), verbatim: Jev's names; Coach reads each as its route B component
+  // (math/ten_frame@1 and so on). Asked after every earlier line, so none moves. make_ten's line is unchanged.
+  ten_frame: "One or two ten frames (or five frames) of counters for numbers up to 20, in two colours, some crossed out: counting how many, a number as ten and some more, the pairs that make ten, joining two amounts and taking away within 20.",
+  part_whole: "A part-whole diagram (number bond): a whole joined to two or three parts, with one number to find: splitting a number into parts, a missing part, and the related addition and subtraction facts.",
+  equal_groups: "Equal groups of counters, in rings or as an array of rows and columns: multiplication as a number of groups of one size, skip counting by the group size, and an array turned a quarter turn to show the factors can swap.",
+  share: "A total of counters shared equally into groups, dealt one at a time or a whole group at a time, with any left over set apart: division as sharing or as grouping, remainders, odd and even numbers, and a fraction of a set as some of the groups.",
 };
 
 /** A lesson number driving a recipe, as the caller's OLL expression. */
@@ -388,6 +394,14 @@ export { buildNumberLine, type BuilderValue, type BuiltNumberLine, type DrivenVa
 export * from "./number-line.js";
 export * from "./number-line-form.js";
 export * from "./number-line-solution-component.js";
+// Counters and groups (decision 0035).
+export * from "./counters-common.js";
+export * from "./ten-frame-component.js";
+export * from "./part-whole-component.js";
+export * from "./equal-groups-component.js";
+export * from "./share-component.js";
+export * from "./counters-plan.js";
+export { renderCounters, COUNTERS_WORDS, type CountersViewContext } from "./counters-view.js";
 // Function-plot derivations shared by Coach and Studio (decision 0018): marks, domain and range bars.
 export * from "./plot-tokens.js";
 export { PLOT_MARKS, markParts, polynomialOf, type MarkPart, type PlotMark } from "./plot-marks.js";

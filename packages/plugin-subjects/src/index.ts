@@ -132,6 +132,11 @@ export const COMPONENT_IDS = [
   "line_graph",
   "scatter_plot",
   "picture_graph",
+  // Counters and groups (decision 0035 §8): after every earlier line, so none moves.
+  "ten_frame",
+  "part_whole",
+  "equal_groups",
+  "share",
 ] as const;
 
 const PLUGIN_COMPONENT_LINES: Readonly<Record<string, string>> = {

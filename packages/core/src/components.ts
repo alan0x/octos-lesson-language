@@ -11,6 +11,10 @@ import { PICTURE_GRAPH_COMPONENT } from "../../plugin-shared/src/picture-graph-c
 import { DOT_PLOT_COMPONENT } from "../../plugin-shared/src/dot-plot-component.js";
 import { SCATTER_PLOT_COMPONENT } from "../../plugin-shared/src/scatter-plot-component.js";
 import { NUMBER_LINE_SOLUTION_COMPONENT } from "../../plugin-math/src/number-line-solution-component.js";
+import { TEN_FRAME_COMPONENT } from "../../plugin-math/src/ten-frame-component.js";
+import { PART_WHOLE_COMPONENT } from "../../plugin-math/src/part-whole-component.js";
+import { EQUAL_GROUPS_COMPONENT } from "../../plugin-math/src/equal-groups-component.js";
+import { SHARE_COMPONENT } from "../../plugin-math/src/share-component.js";
 
 export type { ComponentDefinition, ComponentFact, ComponentParameter, ParameterAddress, ParameterLimits, SettleRecord } from "./component-types.js";
 
@@ -22,6 +26,8 @@ export const FIRST_PARTY_COMPONENTS: readonly ComponentDefinition[] = Object.fre
   BAR_CHART_COMPONENT, NUMBER_LINE_SOLUTION_COMPONENT,
   // The data-chart family (decision 0034).
   LINE_GRAPH_COMPONENT, PICTURE_GRAPH_COMPONENT, DOT_PLOT_COMPONENT, SCATTER_PLOT_COMPONENT,
+  // Counters and groups (decision 0035).
+  TEN_FRAME_COMPONENT, PART_WHOLE_COMPONENT, EQUAL_GROUPS_COMPONENT, SHARE_COMPONENT,
 ]);
 
 const ROW_NAME = /^[a-z][a-z0-9_]{0,15}$/;
@@ -116,9 +122,21 @@ function checkRows(parameter: ComponentParameter, value: unknown, path: string, 
 }
 
 /**
+ * Whether a parameter applies to these arguments: always, unless it is required only when a choice has a value
+ * (`required_when`, decision 0035 §2) and the choice (as written, else its default) has another.
+ */
+export function parameterApplies(definition: ComponentDefinition, args: JsonObject, parameter: ComponentParameter): boolean {
+  const when = parameter.required_when;
+  if (!when) return true;
+  const choice = definition.signature.find((candidate) => candidate.name === when.parameter);
+  return (args[when.parameter] ?? choice?.default) === when.equals;
+}
+
+/**
  * A call's arguments checked against the signature (decision 0032 §2): every required parameter written, each of
- * its type and allowed values, no unknown one, and the component's own rule. Returns the arguments with each row
- * named; nothing else is filled in.
+ * its type and allowed values, no unknown one, and the component's own rule. A parameter required only when a choice
+ * has a value (decision 0035 §2) is required then and refused otherwise: a call that writes the other set's fields is
+ * refused, never quietly ignored. Returns the arguments with each row named; nothing else is filled in.
  */
 export function checkComponentArgs(definition: ComponentDefinition, args: unknown, path: string, fail: Fail = throwing): JsonObject {
   if (!args || typeof args !== "object" || Array.isArray(args)) fail(path, "The arguments are an object");
@@ -131,6 +149,12 @@ export function checkComponentArgs(definition: ComponentDefinition, args: unknow
   const checked: JsonObject = {};
   for (const parameter of definition.signature) {
     const value = record[parameter.name];
+    const when = parameter.required_when;
+    if (when) {
+      const applies = parameterApplies(definition, record, parameter);
+      if (value === undefined && applies) fail(`${path}/${parameter.name}`, `'${parameter.name}' is required when ${when.parameter} is ${when.equals}: ${parameter.meaning}`);
+      if (value !== undefined && !applies) fail(`${path}/${parameter.name}`, `'${parameter.name}' is written only when ${when.parameter} is ${when.equals}`);
+    }
     if (value === undefined) {
       if (parameter.required) fail(`${path}/${parameter.name}`, `'${parameter.name}' is required: ${parameter.meaning}`);
       continue;
@@ -271,8 +295,13 @@ export interface ComponentCardState {
 export function callComponent(content: JsonObject, path = "content", fail: Fail = throwing, components?: readonly ComponentDefinition[]): ComponentCardState {
   const definition = componentDefinition(content.component, `${path}/component`, fail, components);
   const args = checkComponentArgs(definition, content.args, `${path}/args`, fail);
-  const { frame } = definition.settle(args, undefined, args);
-  return { component: `${definition.id}@${definition.major}`, args, frame, derived: definition.derive(args, frame), lesson_args: structuredClone(args), moved: [] };
+  const { frame, records } = definition.settle(args, undefined, args);
+  // A bound settled for a value the call writes (decision 0035 §6: more crossed out than there are counters) is
+  // recorded as a set's is. The components of decisions 0032 and 0034 record nothing at a call: their cards are as before.
+  return {
+    component: `${definition.id}@${definition.major}`, args, frame, derived: definition.derive(args, frame), lesson_args: structuredClone(args), moved: [],
+    ...(records.length ? { settled: records } : {}),
+  };
 }
 
 /**
@@ -304,6 +333,7 @@ export interface ParameterChange {
  */
 export function planLessonSet(definition: ComponentDefinition, card: ComponentCardState, path: string, value: unknown, fail: Fail = throwing): ParameterChange {
   const address = parameterAddress(definition.signature, card.args, path, "target", fail);
+  if (!parameterApplies(definition, card.args, address.parameter)) fail("target", `'${address.parameter.name}' is written only when ${address.parameter.required_when!.parameter} is ${address.parameter.required_when!.equals}`);
   checkValue(address.row?.field ?? address.parameter, value, "value", fail);
   let start = card.args;
   let end = withParameter(start, address, value);
@@ -333,11 +363,12 @@ export function parameterLimits(definition: ComponentDefinition, card: Component
   return definition.limits(card.args, card.frame, address);
 }
 
-function withinLimits(limits: ParameterLimits, value: unknown): boolean {
+function withinLimits(limits: ParameterLimits, value: unknown, parameter?: ComponentParameter): boolean {
   if (limits.type === "boolean") return typeof value === "boolean";
   if (limits.type === "choice") return typeof value === "string" && limits.choices.includes(value);
   if (typeof value !== "number" || !Number.isFinite(value) || value < limits.min - 1e-9 || value > limits.max + 1e-9) return false;
-  return limits.type !== "integer" || Number.isInteger(value);
+  // A whole-number parameter stays whole on a control that moves in steps of ten (decision 0035 §4).
+  return (limits.type !== "integer" && parameter?.type !== "integer") || Number.isInteger(value);
 }
 
 /**
@@ -347,8 +378,9 @@ function withinLimits(limits: ParameterLimits, value: unknown): boolean {
 export function learnerCanSet(definition: ComponentDefinition, card: ComponentCardState, path: string, value: unknown): boolean {
   let address: ParameterAddress;
   try { address = parameterAddress(definition.signature, card.args, path); } catch { return false; }
+  if (!parameterApplies(definition, card.args, address.parameter)) return false;
   const limits = definition.limits(card.args, card.frame, address);
-  if (!limits || !withinLimits(limits, value)) return false;
+  if (!limits || !withinLimits(limits, value, address.row?.field ?? address.parameter)) return false;
   return definition.valid(withParameter(card.args, address, value)) === true;
 }
 
@@ -359,9 +391,9 @@ export function learnerCanSet(definition: ComponentDefinition, card: ComponentCa
  */
 export function applyLearnerSet(definition: ComponentDefinition, card: ComponentCardState, path: string, value: unknown, fail: Fail = throwing): ComponentCardState {
   const address = parameterAddress(definition.signature, card.args, path, "target", fail);
-  const limits = definition.limits(card.args, card.frame, address);
+  const limits = parameterApplies(definition, card.args, address.parameter) ? definition.limits(card.args, card.frame, address) : undefined;
   if (!limits) fail("target", `The learner cannot change '${path}' now`);
-  if (!withinLimits(limits, value)) fail("value", `'${path}' cannot be set to ${JSON.stringify(value)} here`);
+  if (!withinLimits(limits, value, address.row?.field ?? address.parameter)) fail("value", `'${path}' cannot be set to ${JSON.stringify(value)} here`);
   const end = withParameter(card.args, address, value);
   const verdict = definition.valid(end);
   if (verdict !== true) fail("value", verdict.reason);
@@ -454,11 +486,12 @@ export function checkComponentTarget(card: ComponentCardState, path: unknown, va
   let address: ParameterAddress;
   try { address = parameterAddress(definition.signature, card.args, String(path)); }
   catch (error) { return { code: "parameter", reason: (error as Error).message }; }
+  if (!parameterApplies(definition, card.args, address.parameter)) return { code: "parameter", reason: `'${address.parameter.name}' is written only when ${address.parameter.required_when!.parameter} is ${address.parameter.required_when!.equals}` };
   try { checkValue(address.row?.field ?? address.parameter, value, "value", throwing); }
   catch (error) { return { code: "type", reason: (error as Error).message }; }
   const limits = definition.limits(card.args, card.frame, address);
   if (!limits) return { code: "range", reason: `The learner cannot change '${address.path}' on this card` };
-  if (!withinLimits(limits, value)) {
+  if (!withinLimits(limits, value, address.row?.field ?? address.parameter)) {
     const span = limits.type === "number" || limits.type === "integer" ? `${limits.min} to ${limits.max}` : limits.type === "choice" ? limits.choices.join(", ") : "true or false";
     return { code: "range", reason: `'${address.path}' can be set to ${span} here, not ${JSON.stringify(value)}` };
   }
