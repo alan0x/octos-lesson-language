@@ -12,7 +12,7 @@ import {
 } from "../../core/src/index.js";
 import {
   COMPARE_BARS_COMPONENT, PART_WHOLE_COMPONENT, RATIO_TABLE_COMPONENT, UNIT_BARS_COMPONENT, amountText, barSegments, planCounters, planTapeReach,
-  ratioFactorText, segmentFloor, spreadLabels, tapeShown, tapeTermsText,
+  fitText, heldAmount, ratioFactorText, segmentFloor, spreadLabels, tapeShown, tapeTextWidth, tapeTermsText, TAPE_MIN_FONT,
   type CompareBarsPicture, type CompareBarsPlan, type CountersPicture, type PartWholeBarPlan, type PartWholePicture, type RatioLinePlan,
   type RatioTablePicture, type RatioTablePlan, type UnitBarsPicture, type UnitBarsPlan,
 } from "../src/index.js";
@@ -70,7 +70,15 @@ test("amounts are written to at most two decimal places, a worked-out one that t
   assert.deepEqual(planTapeReach([2.25]), { max: 10, step: 0.01 });
   assert.deepEqual(planTapeReach([40, 70]), { max: 200, step: 10 });
   assert.deepEqual(planTapeReach([0]), { max: 10, step: 1 });
-  assert.deepEqual(planTapeReach([10_000]), { max: 10_000, step: 10_000 });
+  // At least ten steps: a number alone that a large power of ten divides moves by a tenth of the reach or less.
+  assert.deepEqual(planTapeReach([10_000]), { max: 10_000, step: 1000 });
+  assert.deepEqual(planTapeReach([1000]), { max: 2000, step: 100 });
+  assert.deepEqual(planTapeReach([5]), { max: 10, step: 1 });
+  // An animation passing between steps is read at the nearest step (the lesson's and the learner's values are on it).
+  assert.equal(heldAmount(13.4712, 1), 13);
+  assert.equal(heldAmount(13.4712, 0.1), 13.5);
+  assert.equal(heldAmount(13.4712, undefined), 13.47);
+  assert.equal(heldAmount("12", 1), "12");
   // More than two decimal places is refused at the call, by every tape component.
   assert.throws(() => call("math/compare_bars@1", { given: "amounts", first: 3.333, second: 2 }), /'first' is 3.333: amounts have at most two decimal places/);
   assert.throws(() => call("math/unit_bars@1", { bars: [{ units: 3 }], given: "total", value: 1.005 }), /at most two decimal places/);
@@ -133,9 +141,13 @@ test("part_whole: a bar segment widened for the lesson's numbers is recorded onc
   const wide = call("math/part_whole@1", { given: "parts", parts: [{ value: 9990 }, { value: 10 }], layout: "bar" });
   assert.deepEqual(wide.settled, [{ field: "widened", from: { widened: false }, to: { widened: true, parts: [2] }, reason: "a part too narrow for its number on the bar: drawn wide enough to write it" }]);
   assert.equal(wide.frame.widened, true);
-  // A later set that still needs it records nothing again.
+  // A later set that still needs it records nothing again, nor one after a set that needs no widening.
   const again = planLessonSet(PART_WHOLE_COMPONENT, wide, "parts.r1.value", 9980, failing).card;
   assert.equal(again.settled!.length, 1);
+  const even = planLessonSet(PART_WHOLE_COMPONENT, wide, "parts.r1.value", 10, failing).card;
+  assert.equal(even.frame.widened, true);
+  const back = planLessonSet(PART_WHOLE_COMPONENT, even, "parts.r1.value", 9990, failing).card;
+  assert.equal(back.settled!.filter((record) => record.field === "widened").length, 1);
   // The bond: no widening, no layout in its picture or frame, as 0035 drew it.
   const bond = call("math/part_whole@1", { given: "parts", parts: [{ value: 9990 }, { value: 10 }] });
   assert.equal(bond.settled, undefined);
@@ -447,4 +459,41 @@ test("ratio_table: the facts are the pairs and the unit rate, as the card writes
   assert.equal(tapeShown(ratio(hidden).columns[1]!.cells[1]!, false), "?");
   assert.equal(tapeShown(ratio(hidden).columns[1]!.cells[0]!, false), "6");
   assert.equal(componentCardFacts(hidden)[0]!.text, "3 : 5 = 6 : 10");
+});
+
+test("review of the 2B-3 build: animations read at their step, each quantity its own reach, names and numbers fitted inside the card", () => {
+  // compare_bars 12 → 20 animated: the card counts, it never writes "≈" for an amount the lesson gives.
+  const compare = call("math/compare_bars@1", { given: "amounts", first: 12, second: 7, unit: "cm", show_sentence: true });
+  const passing = COMPARE_BARS_COMPONENT.derive({ ...compare.args, first: 13.4712 }, compare.frame) as unknown as CompareBarsPicture;
+  assert.equal(passing.first.value, 13);
+  assert.equal(tapeTermsText(passing.equation, "cm"), "13 cm − 7 cm = 6 cm");
+  const units = call("math/unit_bars@1", { bars: [{ units: 4 }], given: "total", value: 40 });
+  assert.equal((UNIT_BARS_COMPONENT.derive({ ...units.args, value: 47.31 }, units.frame) as unknown as UnitBarsPicture).total.value, 47);
+  // ratio_table 1 km : 1000 m: the km sliders on km (0 to 10 by 0.1), the metres' base on its own reach.
+  const km = call("math/ratio_table@1", { quantities: [{ base: 1, label: "km" }, { base: 1000, label: "m" }], rows: [{ value: 2 }, { value: 3.5 }, { value: 5 }], layout: "double_number_line" });
+  assert.deepEqual(parameterLimits(RATIO_TABLE_COMPONENT, km, "rows.r1.value"), { type: "number", min: 0, max: 10, step: 0.1 });
+  assert.deepEqual(parameterLimits(RATIO_TABLE_COMPONENT, km, "quantities.r1.base"), { type: "number", min: 0.1, max: 10, step: 0.1 });
+  assert.deepEqual(parameterLimits(RATIO_TABLE_COMPONENT, km, "quantities.r2.base"), { type: "number", min: 100, max: 2000, step: 100 });
+  const animated = RATIO_TABLE_COMPONENT.derive({ ...km.args, rows: [{ name: "r1", value: 2.4371 }, { name: "r2", value: 3.5 }, { name: "r3", value: 5 }] }, km.frame) as unknown as RatioTablePicture;
+  assert.equal(animated.columns[1]!.cells[0]!.value, 2.4);
+  // A set past a quantity's reach records it under that quantity.
+  const wider = planLessonSet(RATIO_TABLE_COMPONENT, km, "quantities.r2.base", 5000, failing).card;
+  assert.deepEqual(wider.settled!.filter((record) => record.field !== "spread").map((record) => record.field), ["quantity_2_reach"]);
+  assert.deepEqual(parameterLimits(RATIO_TABLE_COMPONENT, wider, "rows.r1.value"), { type: "number", min: 0, max: 10, step: 0.1 });
+  // A name too long for its column is written smaller, then on two lines, never past the card's left edge.
+  const long = fitText("Length of the red ribbon", 134, 18);
+  assert.equal(long.lines.length, 2);
+  assert.ok(long.size >= TAPE_MIN_FONT && long.lines.every((line) => tapeTextWidth(line, long.size) <= 134 + 0.01));
+  const cjk = fitText("一".repeat(24), 134, 18);
+  assert.ok(cjk.size >= TAPE_MIN_FONT && cjk.lines.every((line) => tapeTextWidth(line, cjk.size) <= 134 + 0.01));
+  assert.deepEqual(fitText("Tom", 134, 18), { size: 18, lines: ["Tom"] });
+  const named = call("math/compare_bars@1", { given: "amounts", first: 12, second: 7, first_label: "Length of the red ribbon", second_label: "Blue" });
+  const plan = planOf(named) as CompareBarsPlan;
+  assert.ok(plan.labelsRight - plan.labels.room >= 0, "the names' column starts inside the card");
+  // A value after the longest bar fits its room: "≈ 266.67 cm" on bars of 1 and 2 units with a total of 400.
+  const after = call("math/unit_bars@1", { bars: [{ units: 1 }, { units: 2 }], given: "total", value: 400, unit: "cm", reveal: true });
+  const bars = planOf(after) as UnitBarsPlan;
+  const room = bars.width - 8 - bars.bars[1]!.valueAt.x;
+  const fitted = fitText(tapeShown((after.derived as unknown as UnitBarsPicture).bars[1]!.value, true, "cm"), room, 20);
+  assert.ok(fitted.lines.every((line) => tapeTextWidth(line, fitted.size) <= room + 0.01), JSON.stringify(fitted));
 });

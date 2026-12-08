@@ -144,12 +144,15 @@ export function planPartWholeFrame(numbers: readonly number[]): { max: number; s
  * lesson's numbers need it. The frame keeps `widened` from then on; a number bond's frame never has it.
  */
 function settleWidened(result: { frame: JsonObject; records: SettleRecord[] }, previous: JsonObject | undefined, lesson: JsonObject): { frame: JsonObject; records: SettleRecord[] } {
-  if (lesson.layout !== "bar") return result;
+  // Recorded once per card: a frame that has recorded it keeps the mark, whatever a later set's reach or parts.
+  const already = previous?.widened === true;
+  const kept = already ? { frame: { ...result.frame, widened: true }, records: result.records } : result;
+  if (lesson.layout !== "bar") return kept;
   const picture = derivePartWhole(lesson);
   const widened = planPartWholeBar(picture).widened;
-  if (!widened.length) return result;
+  if (!widened.length) return kept;
   const frame = { ...result.frame, widened: true };
-  if (previous?.widened === true) return { frame, records: result.records };
+  if (already) return { frame, records: result.records };
   return {
     frame,
     records: [...result.records, { field: "widened", from: { widened: false }, to: { widened: true, parts: widened.map((index) => index + 1) }, reason: "a part too narrow for its number on the bar: drawn wide enough to write it" }],

@@ -11,6 +11,7 @@ import { settleBounds } from "./counters-common.js";
 import {
   TAPE_COMPONENTS_PLUGIN_VERSION, TAPE_LABEL_LENGTH, TAPE_MAX, amountText, decimalsRefusal, finiteOr, inHundredths, known,
   planTapeReach, settleTapeReach, tapeSlider, worked, type TapeNumber,
+  heldAmount,
 } from "./tape-common.js";
 import { planRatioLineLabels } from "./tape-plan.js";
 
@@ -94,7 +95,24 @@ export function ratioColumns(bases: readonly number[], values: readonly number[]
   ];
 }
 
-export function deriveRatioTable(args: JsonObject, frame: JsonObject = {}): RatioTablePicture {
+/** The reach of each quantity after the first, in the frame (`quantity_reach`), by its place from the second. */
+const quantityReach = (frame: JsonObject, index: number): JsonObject | undefined => {
+  const each = Array.isArray(frame.quantity_reach) ? frame.quantity_reach[index - 1] : undefined;
+  return each && typeof each === "object" && !Array.isArray(each) ? each as JsonObject : undefined;
+};
+
+/**
+ * The amounts as the card holds them: an animation's value between steps is read at its step (`heldAmount`): the first
+ * quantity and the columns on the frame's step, each other quantity on its own.
+ */
+function held(args: JsonObject, frame: JsonObject): JsonObject {
+  const quantities = quantitiesOf(args).map((row, index) => ({ ...row, base: heldAmount(row.base, index === 0 ? frame.step : quantityReach(frame, index)?.step) }));
+  const rows = (Array.isArray(args.rows) ? args.rows : []) as ValueRow[];
+  return { ...args, quantities, rows: rows.map((row) => ({ ...row, value: heldAmount(row.value, frame.step) })) } as JsonObject;
+}
+
+export function deriveRatioTable(written: JsonObject, frame: JsonObject = {}): RatioTablePicture {
+  const args = held(written, frame);
   const bases = basesOf(args), values = valuesOf(args);
   const columns = ratioColumns(bases, values);
   const firsts = [bases[0] ?? 1, ...values];
@@ -110,14 +128,20 @@ export function deriveRatioTable(args: JsonObject, frame: JsonObject = {}): Rati
 function settle(args: JsonObject, previous: JsonObject | undefined, lesson?: JsonObject): { frame: JsonObject; records: SettleRecord[] } {
   const own = lesson ?? args;
   const firsts = [basesOf(own)[0] ?? 1, ...valuesOf(own)];
-  const { reach, records } = settleTapeReach(planTapeReach([...basesOf(own), ...valuesOf(own)]), previous);
+  // The sliders' reach: the first quantity's (its base and every column, which are amounts of it), then each other
+  // quantity's base on its own, so 1 km : 1000 m keeps the km sliders on km (decision 0036 §6).
+  const { reach, records } = settleTapeReach(planTapeReach(firsts), previous);
+  const others = basesOf(own).slice(1).map((base, index) => {
+    const settled = settleTapeReach(planTapeReach([base]), previous ? quantityReach(previous, index + 1) : undefined);
+    return { reach: settled.reach, records: settled.records.map((record) => ({ ...record, field: `quantity_${index + 2}_reach` })) };
+  });
   // The double number line's scale: the lesson's largest first quantity; a lesson's set only lengthens it.
   const span = Math.max(Number(previous?.span ?? 0) || 0, ...firsts);
   const bounds: Record<string, { written: number; drawn: number }> = {};
   if (typeof own.shown === "number" && own.shown > valuesOf(own).length) bounds.shown = { written: own.shown, drawn: valuesOf(own).length };
-  const settled = settleBounds({ ...(previous ?? {}), ...reach, span: span > 0 ? span : 1 }, previous, bounds, () => "more columns shown than there are: every column is shown");
+  const settled = settleBounds({ ...(previous ?? {}), ...reach, quantity_reach: others.map((each) => each.reach), span: span > 0 ? span : 1 }, previous, bounds, () => "more columns shown than there are: every column is shown");
   const frame = settled.frame;
-  const all = [...records, ...settled.records];
+  const all = [...records, ...others.flatMap((each) => each.records), ...settled.records];
   // Ticks close together on the double number line: their numbers are spread apart, each joined to its tick; recorded once.
   if (layoutOf(own) === "double_number_line") {
     const spread = planRatioLineLabels(deriveRatioTable({ ...own, reveal: true, shown: valuesOf(own).length }, frame)).spread;
@@ -130,7 +154,10 @@ function settle(args: JsonObject, previous: JsonObject | undefined, lesson?: Jso
 function limits(args: JsonObject, frame: JsonObject, address: ParameterAddress) {
   const name = address.parameter.name;
   if (address.row) {
-    if (address.row.field.name === "base") return tapeSlider(frame, "step");
+    if (address.row.field.name === "base") {
+      const index = quantitiesOf(args).findIndex((row) => row.name === address.row!.name);
+      return tapeSlider(index > 0 ? quantityReach(frame, index) ?? planTapeReach([basesOf(args)[index] ?? 1]) : frame, "step");
+    }
     if (address.row.field.name === "value") return tapeSlider(frame);
     return undefined;
   }

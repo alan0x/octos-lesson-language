@@ -12,8 +12,11 @@ export const TAPE_COMPONENTS_PLUGIN_VERSION = "0.20.0";
 /** The largest amount a lesson writes (the owner's default, 2026-12-08). */
 export const TAPE_MAX = 10_000;
 
-/** A bar's or a quantity's name, and a unit: short text, hidden from the learner's controls. */
-export const TAPE_LABEL_LENGTH = 32;
+/**
+ * A bar's or a quantity's name, and a unit: short text, hidden from the learner's controls. A name fits its column at
+ * 10 px or more on two lines (24 CJK characters are two lines of 120 units in a column of 134).
+ */
+export const TAPE_LABEL_LENGTH = 24;
 export const TAPE_UNIT_LENGTH = 12;
 
 /** A number on a tape picture: its value (none: it cannot be found) and whether the program worked it out. */
@@ -65,7 +68,8 @@ export function decimalsRefusal(entries: ReadonlyArray<readonly [string, unknown
 /**
  * The sliders' reach (decision 0036 §6, 0035's `part_whole` rule with hundredths): from 0 to twice the lesson's largest
  * number, rounded up to a round number (its leading digit's place), at least 10 and at most 10,000; in steps of the
- * largest power of ten, from 0.01, that divides every number of the lesson (4.5 and 12 move by 0.1, 40 and 70 by 10).
+ * largest power of ten, from 0.01, that divides every number of the lesson (4.5 and 12 move by 0.1, 40 and 70 by 10),
+ * and at most a tenth of the reach, so a slider has at least ten steps (1000 alone moves by 100 up to 2000, not by 1000).
  * Every lesson number is on a step, so every one can be reached. A lesson of zeros only moves by 1.
  */
 export function planTapeReach(numbers: readonly number[]): { max: number; step: number } {
@@ -77,6 +81,8 @@ export function planTapeReach(numbers: readonly number[]): { max: number; step: 
   if (!nonzero.length) return { max, step: 1 };
   let step = 1;
   while (step < 1_000_000 && nonzero.every((value) => value % (step * 10) === 0)) step *= 10;
+  // Smaller by tens (each still divides every lesson number) until the reach holds at least ten steps.
+  while (step > 1 && step * 10 > max * 100) step /= 10;
   return { max, step: step / 100 };
 }
 
@@ -90,6 +96,17 @@ export function settleTapeReach(planned: { max: number; step: number }, previous
   const reach = { max: Math.max(before.max, planned.max), step: Math.min(before.step, planned.step) };
   if (reach.max === before.max && reach.step === before.step) return { reach: before, records: [] };
   return { reach, records: [{ field: "reach", from: { ...before }, to: { ...reach }, reason: "a number the lesson set lies past the sliders' reach or between their steps" }] };
+}
+
+/**
+ * An amount as the card holds it: on the reach's step (in hundredths without one). A lesson's and a learner's amounts
+ * are always on it (§6); a value between steps is a set's animation passing through, read at its nearest step, so the
+ * card counts 12, 13 … 20 and never writes "≈ 13.47" for an amount the lesson gives.
+ */
+export function heldAmount(value: unknown, step: unknown): unknown {
+  if (typeof value !== "number" || !Number.isFinite(value)) return value;
+  const each = Math.max(1, hundredths(Number(step) > 0 ? Number(step) : 0.01));
+  return (Math.round((value * 100) / each) * each) / 100;
 }
 
 /** A slider on an amount, from `min` (0, or one step for a ratio's base) to the frame's reach. */

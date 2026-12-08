@@ -8,7 +8,7 @@ import type { CompareBarsPicture } from "./compare-bars-component.js";
 import { element, textAt, words, type CountersViewContext } from "./counters-svg.js";
 import type { RatioTablePicture } from "./ratio-table-component.js";
 import { amountText, withUnit, type TapeNumber, type TapeTerm } from "./tape-common.js";
-import { ARC_RISE, ARC_TEXT, tapeTextWidth, type CompareBarsPlan, type RatioFactorArc, type RatioLinePlan, type RatioTablePlan, type UnitBarsPlan } from "./tape-plan.js";
+import { ARC_RISE, ARC_TEXT, fitText, tapeTextWidth, type TapeLabels, type CompareBarsPlan, type RatioFactorArc, type RatioLinePlan, type RatioTablePlan, type UnitBarsPlan } from "./tape-plan.js";
 import type { UnitBarsPicture } from "./unit-bars-component.js";
 
 /** The tape components' own words, as source texts the runtime localizes. */
@@ -36,8 +36,22 @@ function rect(parent: Element, box: { x: number; y: number; width: number; heigh
   return node;
 }
 
-function label(svg: SVGSVGElement, x: number, y: number, text: string | undefined): void {
-  if (text) textAt(svg, x, y, 18, "tape-label", "end").textContent = text;
+/** A text fitted to its room (`fitText`): one line, or two around `y`. */
+function written(svg: SVGSVGElement, x: number, y: number, fit: { size: number; lines: string[] }, className: string, anchor: "start" | "middle" | "end"): void {
+  const height = fit.size * 1.15;
+  fit.lines.forEach((line, index) => {
+    textAt(svg, x, y + (index - (fit.lines.length - 1) / 2) * height, fit.size, className, anchor).textContent = line;
+  });
+}
+
+/** A bar's or a quantity's name, ending at the column's right edge, at the column's size. */
+function label(svg: SVGSVGElement, x: number, y: number, text: string | undefined, labels: TapeLabels): void {
+  if (text) written(svg, x, y, fitText(text, labels.room, labels.size), "tape-label", "end");
+}
+
+/** A number written after a bar, within the picture (`fitText`). */
+function after(svg: SVGSVGElement, width: number, x: number, y: number, text: string, size: number): void {
+  written(svg, x, y, fitText(text, width - 8 - x, size), "tape-number", "start");
 }
 
 /** A curved arrow from one x to another, its top `ARC_RISE` above its line, with its text over it at the plan's place. */
@@ -53,9 +67,8 @@ function arc(svg: SVGSVGElement, at: RatioFactorArc, text: string): void {
 // --- Comparison bars ---
 
 export function drawCompareBars(svg: SVGSVGElement, picture: CompareBarsPicture, plan: CompareBarsPlan): void {
-  label(svg, plan.labelsRight, plan.first.y + plan.first.height / 2, picture.first_label);
-  label(svg, plan.labelsRight, plan.second.y + plan.second.height / 2, picture.second_label);
-  rect(svg, plan.first, "tape-bar tape-first");
+  label(svg, plan.labelsRight, plan.first.y + plan.first.height / 2, picture.first_label, plan.labels);
+  label(svg, plan.labelsRight, plan.second.y + plan.second.height / 2, picture.second_label, plan.labels);
   // A bar of 0 is a mark at the start, so the learner sees it is there and empty.
   for (const [box, number, role] of [[plan.first, picture.first, "first"], [plan.second, picture.second, "second"]] as const) {
     if (box.width > 0.5) rect(svg, box, `tape-bar tape-${role}${number.unknown ? " tape-unknown" : ""}`);
@@ -64,7 +77,9 @@ export function drawCompareBars(svg: SVGSVGElement, picture: CompareBarsPicture,
   if (plan.gap) rect(svg, plan.gap, "tape-gap", 0);
   [picture.first, picture.second].forEach((number, index) => {
     const at = plan.numbers[index]!;
-    textAt(svg, at.x, at.y, 20, "tape-number", at.anchor).textContent = tapeShown(number, picture.reveal, picture.unit);
+    const text = tapeShown(number, picture.reveal, picture.unit);
+    if (at.anchor === "start") after(svg, plan.width, at.x, at.y, text, 20);
+    else textAt(svg, at.x, at.y, 20, "tape-number", at.anchor).textContent = text;
   });
   textAt(svg, plan.differenceAt.x, plan.differenceAt.y, 18, "tape-difference").textContent = tapeShown(picture.difference, picture.reveal, picture.unit);
   if (picture.show_sentence) {
@@ -87,9 +102,12 @@ export function drawUnitBars(svg: SVGSVGElement, picture: UnitBarsPicture, plan:
   const unitWritten = picture.reveal ? unitText(picture) : "";
   const size = Math.min(16, plan.cell * 0.42);
   const fits = (text: string) => text !== "" && tapeTextWidth(text, size) <= plan.cell - 4 && size >= 9;
+  // Every bar's value at one size: the largest at which each fits after its bar.
+  const valueSize = Math.min(...picture.bars.map((bar, index) =>
+    fitText(tapeShown(bar.value, picture.reveal, picture.unit), plan.width - 8 - plan.bars[index]!.valueAt.x, 20).size));
   picture.bars.forEach((bar, index) => {
     const drawn = plan.bars[index]!;
-    label(svg, plan.labelsRight, drawn.box.y + drawn.box.height / 2, bar.label);
+    label(svg, plan.labelsRight, drawn.box.y + drawn.box.height / 2, bar.label, plan.labels);
     drawn.cells.forEach((cell, unit) => {
       rect(svg, cell, `tape-unit${index === 0 && unit < picture.shaded ? " tape-shaded" : ""}`, 0);
       // The known unit is written in the first bar's first unit; once revealed, every unit is.
@@ -97,7 +115,7 @@ export function drawUnitBars(svg: SVGSVGElement, picture: UnitBarsPicture, plan:
       if (fits(written)) textAt(svg, cell.x + cell.width / 2, cell.y + cell.height / 2, size, "tape-unit-text").textContent = written;
     });
     rect(svg, drawn.box, "tape-outline", 0);
-    textAt(svg, drawn.valueAt.x, drawn.valueAt.y, 20, "tape-number", "start").textContent = tapeShown(bar.value, picture.reveal, picture.unit);
+    after(svg, plan.width, drawn.valueAt.x, drawn.valueAt.y, tapeShown(bar.value, picture.reveal, picture.unit), valueSize);
   });
   if (plan.difference && picture.difference) {
     const { from, to, y, textY } = plan.difference;
@@ -126,7 +144,7 @@ export function drawUnitBars(svg: SVGSVGElement, picture: UnitBarsPicture, plan:
 export function drawRatioTable(svg: SVGSVGElement, picture: RatioTablePicture, plan: RatioTablePlan): void {
   picture.labels.forEach((text, quantity) => {
     const cell = plan.cells[0]![quantity]!;
-    label(svg, plan.labelsRight, cell.y + cell.height / 2, text);
+    label(svg, plan.labelsRight, cell.y + cell.height / 2, text, plan.labels);
   });
   picture.columns.forEach((column, index) => {
     const drawn = index <= picture.shown;
@@ -145,7 +163,7 @@ export function drawRatioTable(svg: SVGSVGElement, picture: RatioTablePicture, p
 
 export function drawRatioLine(svg: SVGSVGElement, picture: RatioTablePicture, plan: RatioLinePlan): void {
   plan.lines.forEach((line, quantity) => {
-    label(svg, plan.labelsRight, line.y, picture.labels[quantity]);
+    label(svg, plan.labelsRight, line.y, picture.labels[quantity], plan.labels);
     svg.append(element("line", { x1: line.x1, y1: line.y, x2: line.x2, y2: line.y }, "tape-line"));
     svg.append(element("path", { d: `M${line.x2 + 10} ${line.y}l-12 -6v12z` }, "tape-arrow"));
   });

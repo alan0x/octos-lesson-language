@@ -26,10 +26,45 @@ export function tapeTextWidth(text: string, size: number): number {
   return width;
 }
 
-/** The labels' column at the left: as wide as the longest label (at most `most`), none without labels. */
-function labelColumn(labels: ReadonlyArray<string | undefined>, size: number, most: number): number {
-  const widths = labels.filter((label): label is string => !!label).map((label) => tapeTextWidth(label, size));
-  return widths.length ? Math.min(most, Math.max(...widths) + 16) : 0;
+/** The smallest size a tape picture writes a name or a number at. */
+export const TAPE_MIN_FONT = 10;
+
+/** A text in two lines: at the space nearest its middle, else at its middle. */
+function inTwo(text: string): string[] {
+  const characters = [...text];
+  const middle = characters.length / 2;
+  let at = -1;
+  characters.forEach((character, index) => { if (character === " " && (at < 0 || Math.abs(index - middle) < Math.abs(at - middle))) at = index; });
+  if (at > 0) return [characters.slice(0, at).join(""), characters.slice(at + 1).join("")];
+  const cut = Math.ceil(middle);
+  return [characters.slice(0, cut).join(""), characters.slice(cut).join("")];
+}
+
+/**
+ * A text fitted to `width` (decision 0036: every word inside the picture): at `size`, smaller down to `TAPE_MIN_FONT`,
+ * and past that on two lines, at the largest size both fit (a name, or a number and its unit: "≈ 266.67" over "cm").
+ */
+export function fitText(text: string, width: number, size: number): { size: number; lines: string[] } {
+  const fits = (lines: readonly string[]) => Math.floor(Math.min(size, ...lines.map((line) => (size * width) / Math.max(1e-9, tapeTextWidth(line, size)))) * 10) / 10;
+  const one = fits([text]);
+  if (one >= TAPE_MIN_FONT || [...text].length < 2) return { size: Math.max(TAPE_MIN_FONT, one), lines: [text] };
+  const two = inTwo(text);
+  return { size: Math.max(TAPE_MIN_FONT, fits(two)), lines: two };
+}
+
+/** The names' column at the left: as wide as the longest name at 18 (at most `most`), none without names. */
+export interface TapeLabels {
+  /** The column's width, its room for text (its width less 16) and the one size every name is written at. */
+  column: number;
+  room: number;
+  size: number;
+}
+function labelColumn(labels: ReadonlyArray<string | undefined>, most: number): TapeLabels {
+  const named = labels.filter((label): label is string => !!label);
+  if (!named.length) return { column: 0, room: 0, size: 18 };
+  const column = Math.min(most, Math.max(...named.map((label) => tapeTextWidth(label, 18))) + 16);
+  const room = column - 16;
+  return { column, room, size: Math.min(...named.map((label) => fitText(label, room, 18).size)) };
 }
 
 // --- Segments of one bar ---
@@ -125,6 +160,7 @@ export interface CompareBarsPlan {
   height: number;
   /** The labels' right edge (labels end there), when there are labels. */
   labelsRight: number;
+  labels: TapeLabels;
   first: Box;
   second: Box;
   /** The dashed part of the shorter bar, up to the longer's end; none when they are as long. */
@@ -140,8 +176,8 @@ export const COMPARE_BAR = 46;
 const COMPARE_GAP = 36;
 
 export function planCompareBars(picture: CompareBarsPicture): CompareBarsPlan {
-  const labelWidth = labelColumn([picture.first_label, picture.second_label], 18, 150);
-  const left = 16 + labelWidth, track = TAPE_WIDTH - 16 - 80 - left;
+  const labels = labelColumn([picture.first_label, picture.second_label], 150);
+  const left = 16 + labels.column, track = TAPE_WIDTH - 16 - 80 - left;
   const first = picture.first.value ?? 0, second = picture.second.value ?? 0;
   // The lesson's longer bar at 80% of the track; a learner's longer one is drawn to fit.
   const span = Math.max(picture.span / 0.8, first, second, 1e-9);
@@ -162,7 +198,7 @@ export function planCompareBars(picture: CompareBarsPicture): CompareBarsPlan {
   const y = secondBox.y + COMPARE_BAR + 14;
   const sentence = [0, 1].map((index) => ({ x: 0, y: y + index * 30, width: TAPE_WIDTH, height: 30 }));
   return {
-    picture: "compare_bars", width: TAPE_WIDTH, height: y + 2 * 30 + 6, labelsRight: left - 10,
+    picture: "compare_bars", width: TAPE_WIDTH, height: y + 2 * 30 + 6, labelsRight: left - 10, labels,
     first: firstBox, second: secondBox, ...(gap ? { gap } : {}), differenceAt,
     numbers: [numberAt(firstBox, picture.first.value), numberAt(secondBox, picture.second.value)], sentence,
   };
@@ -175,6 +211,7 @@ export interface UnitBarsPlan {
   width: number;
   height: number;
   labelsRight: number;
+  labels: TapeLabels;
   /** Each bar's outline and its units' cells. */
   bars: Array<{ box: Box; cells: Box[]; valueAt: { x: number; y: number } }>;
   /** The width of a unit as drawn. */
@@ -190,8 +227,8 @@ export const UNIT_BAR = 44;
 const UNIT_GAP = 40;
 
 export function planUnitBars(picture: UnitBarsPicture): UnitBarsPlan {
-  const labelWidth = labelColumn(picture.bars.map((bar) => bar.label), 18, 150);
-  const left = 16 + labelWidth, track = TAPE_WIDTH - 16 - 96 - left;
+  const labels = labelColumn(picture.bars.map((bar) => bar.label), 150);
+  const left = 16 + labels.column, track = TAPE_WIDTH - 16 - 96 - left;
   const room = Math.max(picture.room, ...picture.bars.map((bar) => bar.units));
   const cell = track / room;
   const top = picture.given === "difference" ? 44 : 16;
@@ -214,7 +251,7 @@ export function planUnitBars(picture: UnitBarsPicture): UnitBarsPlan {
   y += TAPE_TEXT_ROW;
   const shaded = { x: 0, y, width: TAPE_WIDTH, height: TAPE_TEXT_ROW };
   y += TAPE_TEXT_ROW;
-  return { picture: "unit_bars", width: TAPE_WIDTH, height: y + 6, labelsRight: left - 10, bars, cell, ...(difference ? { difference } : {}), summary, shaded };
+  return { picture: "unit_bars", width: TAPE_WIDTH, height: y + 6, labelsRight: left - 10, labels, bars, cell, ...(difference ? { difference } : {}), summary, shaded };
 }
 
 // --- Ratio table ---
@@ -231,6 +268,7 @@ export interface RatioTablePlan {
   width: number;
   height: number;
   labelsRight: number;
+  labels: TapeLabels;
   /** `cells[column][quantity]`, the base column first. */
   cells: Box[][];
   fontSize: number;
@@ -245,8 +283,8 @@ export const ARC_TEXT = 11;
 const FACTOR_FONT = 16;
 
 export function planRatioTable(picture: RatioTablePicture): RatioTablePlan {
-  const labelWidth = labelColumn(picture.labels, 18, 160);
-  const left = 16 + labelWidth, columns = picture.columns.length;
+  const labels = labelColumn(picture.labels, 160);
+  const left = 16 + labels.column, columns = picture.columns.length;
   const columnWidth = (TAPE_WIDTH - 16 - left) / columns;
   const top = 50;
   const cells = picture.columns.map((column, index) => column.cells.map((_, quantity) => ({ x: left + index * columnWidth, y: top + quantity * RATIO_ROW, width: columnWidth, height: RATIO_ROW })));
@@ -255,7 +293,7 @@ export function planRatioTable(picture: RatioTablePicture): RatioTablePlan {
   const arcs = picture.columns.slice(1).map((_, index) => ({ from: left + (index + 0.5) * columnWidth, to: left + (index + 1.5) * columnWidth }));
   const placed = spreadLabels(arcs.map((arc, index) => ({ x: (arc.from + arc.to) / 2, width: tapeTextWidth(picture.factors[index] ?? "", FACTOR_FONT) })), left, TAPE_WIDTH - 8, FACTOR_FONT);
   const factors = arcs.map((arc, index) => ({ ...arc, y: top - 4, textX: placed.at[index]! }));
-  return { picture: "ratio_table", layout: "table", width: TAPE_WIDTH, height: top + picture.labels.length * RATIO_ROW + 12, labelsRight: left - 10, cells, fontSize, factors };
+  return { picture: "ratio_table", layout: "table", width: TAPE_WIDTH, height: top + picture.labels.length * RATIO_ROW + 12, labelsRight: left - 10, labels, cells, fontSize, factors };
 }
 
 /**
@@ -302,6 +340,7 @@ export interface RatioLinePlan {
   width: number;
   height: number;
   labelsRight: number;
+  labels: TapeLabels;
   /** The two lines: from their 0 to their arrow. */
   lines: [{ x1: number; x2: number; y: number }, { x1: number; x2: number; y: number }];
   ticks: RatioLineTick[];
@@ -317,8 +356,8 @@ export interface RatioLinePlan {
 const LINE_FONT = 17;
 
 export function planRatioLine(picture: RatioTablePicture): RatioLinePlan {
-  const labelWidth = labelColumn(picture.labels, 18, 150);
-  const left = 16 + labelWidth + 10, right = TAPE_WIDTH - 30, track = right - left - 12;
+  const labels = labelColumn(picture.labels, 150);
+  const left = 16 + labels.column + 10, right = TAPE_WIDTH - 30, track = right - left - 12;
   const drawn = picture.columns.slice(0, picture.shown + 1);
   const firsts = drawn.map((column) => column.cells[0]!.value ?? 0);
   // The lesson's largest first quantity at 90% of the line; a learner's larger one is drawn to fit.
@@ -340,7 +379,7 @@ export function planRatioLine(picture: RatioTablePicture): RatioLinePlan {
   const arcs = drawn.slice(1).map((_, index) => ({ from: ticks[index + 1]!.x, to: ticks[index + 2]!.x }));
   const factorPlaces = spreadLabels(arcs.map((arc, index) => ({ x: (arc.from + arc.to) / 2, width: tapeTextWidth(picture.factors[index] ?? "", FACTOR_FONT) })), left - 12, right + 8, FACTOR_FONT);
   return {
-    picture: "ratio_table", layout: "double_number_line", width: TAPE_WIDTH, height: y2 + 46, labelsRight: left - 14,
+    picture: "ratio_table", layout: "double_number_line", width: TAPE_WIDTH, height: y2 + 46, labelsRight: left - 14, labels,
     lines: [{ x1: left, x2: right, y: y1 }, { x1: left, x2: right, y: y2 }], ticks,
     top: y1 - 30, bottom: y2 + 30, fontSize: placed.font,
     factors: arcs.map((arc, index) => ({ ...arc, y: y1 - 48, textX: factorPlaces.at[index]! })),

@@ -10,6 +10,7 @@ import { settleBounds, settleDependent } from "./counters-common.js";
 import {
   TAPE_COMPONENTS_PLUGIN_VERSION, TAPE_LABEL_LENGTH, TAPE_MAX, TAPE_UNIT_LENGTH, amountText, decimalsRefusal, finiteOr, known,
   planTapeReach, settleTapeReach, tapeSlider, withUnit, worked, type TapeNumber,
+  heldAmount,
 } from "./tape-common.js";
 
 export const UNIT_BARS_COMPONENT_ID = "math/unit_bars";
@@ -84,7 +85,8 @@ export function unitBarsUnit(units: readonly number[], given: Given, value: numb
 }
 
 export function deriveUnitBars(args: JsonObject, frame: JsonObject = {}): UnitBarsPicture {
-  const units = unitsOf(args), given = givenOf(args), value = finiteOr(args.value, 0);
+  // The value as the card holds it: an animation's value between steps is read at its step (`heldAmount`).
+  const units = unitsOf(args), given = givenOf(args), value = finiteOr(heldAmount(args.value, frame.step), 0);
   const knownBar = given === "bar" ? knownBarOf(args, units.length) : undefined;
   const { unit, over } = unitBarsUnit(units, given, value, knownBar);
   // Each bar is units × one unit, worked out from the value as units × value ÷ over, so a known bar is the value exactly.

@@ -50,6 +50,10 @@ const calls = {
   tableThree: { component: "math/ratio_table@1", args: { quantities: [{ base: 1 }, { base: 2 }, { base: 3 }], rows: [{ value: 2 }, { value: 4 }, { value: 0 }, { value: 8 }, { value: 16 }, { value: 32 }, { value: 64 }, { value: 128 }], show_factors: true, shown: 6 } },
   tableHidden: { component: "math/ratio_table@1", args: { quantities: [{ base: 4 }, { base: 3.5 }], rows: [{ value: 8 }, { value: 2 }], reveal: false } },
   line: { component: "math/ratio_table@1", args: { quantities: [{ base: 1, label: "km" }, { base: 1000, label: "m" }], rows: [{ value: 2 }, { value: 3.5 }, { value: 5 }], layout: "double_number_line", show_factors: true } },
+  // The review's cases: a name too long for its column (smaller, then two lines), and a value with its unit after the
+  // longest bar ("≈ 266.67 cm"), each inside the card.
+  longNames: { component: "math/compare_bars@1", args: { given: "amounts", first: 12, second: 7, first_label: "Length of the red ribbon", second_label: "Blue ribbon length (May)" } },
+  unitsAfter: { component: "math/unit_bars@1", args: { bars: [{ units: 1, label: "Ann" }, { units: 2, label: "Bo" }], given: "total", value: 400, unit: "cm", reveal: true } },
   lineClose: { component: "math/ratio_table@1", args: { quantities: [{ base: 1, label: "Hours" }, { base: 60, label: "Miles" }], rows: [{ value: 1.25 }, { value: 1.5 }, { value: 10 }, { value: 0.5 }], layout: "double_number_line" } },
 };
 const events = Object.fromEntries(Object.entries(calls).map(([name, call]) => [name, normalizeAuthoringLesson(lesson(call), host(name))]));
@@ -174,6 +178,7 @@ try {
         if (name === "unitsTotal") check((tag === "en" ? joined.includes("Total 48") && joined.includes("One unit 6") : joined.includes("总数 48") && joined.includes("一份 6")) && joined.includes("18") && joined.includes("30"), `${tag} unitsTotal: the total, one unit and each bar: ${joined}`);
         if (name === "unitsBar") check(joined.includes("3/5 × 40 kg = ?") && joined.includes("40 kg"), `${tag} unitsBar: the shaded fraction: ${joined}`);
         if (name === "unitsDifference") check(joined.includes("18") && joined.includes("12") && joined.includes("30") && joined.includes("6"), `${tag} unitsDifference: one unit 6, bars 12, 30 and 6: ${joined}`);
+        if (name === "unitsAfter") check(joined.includes("≈ 266.67") && joined.includes("≈ 133.33"), `${tag} unitsAfter: ${joined}`);
         if (name === "unitsPercent") check(joined.includes("25%") && joined.includes("75% × 80 = 60"), `${tag} unitsPercent: ${joined}`);
         if (name === "unitsThirds") check(joined.includes("≈ 3.33") && joined.includes("10"), `${tag} unitsThirds: ≈ for a unit two decimals cannot write: ${joined}`);
         if (name === "table") check(["3", "5", "6", "10", "9", "15", "1.5", "2.5", "×2", "÷6"].every((text) => state.texts.includes(text)), `${tag} table: every cell and factor: ${joined}`);

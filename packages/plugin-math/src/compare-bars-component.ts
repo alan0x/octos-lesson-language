@@ -9,6 +9,7 @@ import type { JsonObject } from "../../core/src/types.js";
 import {
   TAPE_COMPONENTS_PLUGIN_VERSION, TAPE_LABEL_LENGTH, TAPE_MAX, TAPE_UNIT_LENGTH, amountText, decimalsRefusal, finiteOr, hundredths, known,
   planTapeReach, settleTapeReach, tapeSlider, withUnit, worked, type TapeNumber, type TapeTerm,
+  heldAmount,
 } from "./tape-common.js";
 
 export const COMPARE_BARS_COMPONENT_ID = "math/compare_bars";
@@ -121,7 +122,10 @@ function valid(args: JsonObject): true | { reason: string } {
   return true;
 }
 
-export function deriveCompareBars(args: JsonObject, frame: JsonObject = {}): CompareBarsPicture {
+export function deriveCompareBars(written: JsonObject, frame: JsonObject = {}): CompareBarsPicture {
+  // The amounts as the card holds them: an animation's value between steps is read at its step (`heldAmount`).
+  const args: JsonObject = { ...written };
+  for (const name of ["first", "second", "difference"]) if (name in args) args[name] = heldAmount(args[name], frame.step) as JsonObject[string];
   const text = (name: string) => (typeof args[name] === "string" ? { [name]: args[name] as string } : {});
   return {
     picture: "compare_bars", given: givenOf(args), ...compareBarsBody(args),
