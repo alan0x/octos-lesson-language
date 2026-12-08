@@ -4,9 +4,7 @@
  * one part, and the program works out the other part. The worked-out number is written "?" until `reveal`. Each set's
  * fields are required by `required_when` (§2): the call writes exactly that set.
  *
- * Built as two bodies behind one `given` dispatch, so that if the provider's schema check rules out (b1) the split into
- * `math/part_whole@1` (parts) and `math/missing_part@1` (whole and part), option (b2), is two definitions over these
- * bodies with `required_when` dropped.
+ * One function (b1; the provider check passed, 2026-12-08), with one body per set behind the `given` dispatch.
  */
 import type { ComponentDefinition, ComponentFact, ComponentParameter, ParameterAddress, SettleRecord } from "../../core/src/component-types.js";
 import type { JsonObject } from "../../core/src/types.js";
