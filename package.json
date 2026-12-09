@@ -48,6 +48,7 @@
     "check:data-chart-components-browser": "npm run build && node scripts/check-data-chart-components-browser.mjs",
     "check:counters-components-browser": "npm run build && node scripts/check-counters-components-browser.mjs",
     "check:tape-components-browser": "npm run build && node scripts/check-tape-components-browser.mjs",
+    "check:fraction-components-browser": "npm run build && node scripts/check-fraction-components-browser.mjs",
     "check:base-ten-trade-browser": "npm run build && node scripts/check-base-ten-trade-browser.mjs",
     "check:place-value-chart-browser": "npm run build && node scripts/check-place-value-chart-browser.mjs",
     "check:place-value-trade-browser": "npm run build && node scripts/check-place-value-trade-browser.mjs",

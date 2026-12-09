@@ -305,3 +305,15 @@ test("a ratio table's column names the quantity its number is in once any column
   // Every column in the first quantity: as before.
   assert.deepEqual(columnWords({ quantities: [{ base: 3, label: "Flour" }, { base: 5, label: "Sugar" }], rows: [{ value: 6, of: 1 }] }), [["第 1 列", "Column 1"]]);
 });
+
+test("a fraction strip's two sliders each name their field: by the strip's place, or its name (decision 0037 §9)", () => {
+  const strips = FIRST_PARTY_COMPONENTS.find((candidate) => candidate.id === "math/fraction_strips")!;
+  const words = (args: JsonObject) => modelsOf(strips, args).filter((model) => model.path.startsWith("strips."))
+    .map((model) => LOCALES.map((locale) => componentControlWords(sourceOf(model.label)!, "source" in model.label ? model.label.values : undefined, locale)));
+  assert.deepEqual(words({ strips: [{ numerator: 1, denominator: 2 }, { numerator: 2, denominator: 3 }] }), [
+    ["第 1 条的分子", "Strip 1 numerator"], ["第 1 条的分母", "Strip 1 denominator"], ["第 2 条的分子", "Strip 2 numerator"], ["第 2 条的分母", "Strip 2 denominator"],
+  ]);
+  assert.deepEqual(words({ strips: [{ numerator: 1, denominator: 2, label: "Ana" }, { numerator: 2, denominator: 3 }] }), [
+    ["Ana：分子", "Ana: numerator"], ["Ana：分母", "Ana: denominator"], ["第 2 条的分子", "Strip 2 numerator"], ["第 2 条的分母", "Strip 2 denominator"],
+  ]);
+});

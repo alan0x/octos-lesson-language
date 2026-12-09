@@ -35,8 +35,7 @@ function drawTerms(svg: SVGSVGElement, terms: readonly FractionTerm[], box: Box,
   const group = element("g", {}, "fraction-line");
   terms.forEach((term, index) => {
     const x = start + lefts[index]!;
-    if (term === "=" || term === "<") { textAt(group, x + size * 0.8, cy, size, "fraction-sign").textContent = term; return; }
-    if (term === "?") { textAt(group, x + 2, cy, size * 1.2, "fraction-text", "start").textContent = "?"; return; }
+    if (term === "=" || term === "<" || term === "?") { textAt(group, x + size * 0.8, cy, term === "?" ? size * 1.1 : size, term === "?" ? "fraction-text" : "fraction-sign").textContent = term; return; }
     if ("text" in term) { textAt(group, x + 2, cy, size * 1.1, "fraction-text", "start").textContent = term.text; return; }
     let left = x;
     if (term.whole !== undefined) {
@@ -64,8 +63,8 @@ function wedgePath(cx: number, cy: number, r: number, from: number, to: number):
 }
 
 export function drawFractionParts(svg: SVGSVGElement, picture: FractionPartsPicture, plan: FractionPartsPlan): void {
-  if (plan.caption && picture.label) {
-    const fit = fitText(picture.label, plan.caption.width, 20);
+  if (plan.caption && picture.whole_name) {
+    const fit = fitText(picture.whole_name, plan.caption.width, 20);
     const caption = textAt(svg, plan.width / 2, plan.caption.y + plan.caption.height / 2, fit.size, "fraction-caption");
     caption.textContent = fit.lines.join(" ");
   }

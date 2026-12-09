@@ -44,7 +44,8 @@ export interface FractionPartsPicture {
   /** As written under the picture: the fraction, and its recut when `split` is above 1. */
   written: FractionForm[];
   reveal: boolean;
-  label?: string;
+  /** What one whole is, written above the picture (not `label`, which the board would write again as the card's heading). */
+  whole_name?: string;
 }
 
 const numeratorOf = (args: JsonObject) => integerOf(args.numerator, 3, 0, FRACTION_MAX_WHOLES * FRACTION_MAX_DENOMINATOR);
@@ -78,7 +79,7 @@ export function deriveFractionParts(args: JsonObject, frame: JsonObject = {}): F
     grid: rectangleGrid(denominator),
     written: fractionPartsWritten(numerator, denominator, split, args.as_mixed === true),
     reveal: args.reveal !== false,
-    ...(label ? { label } : {}),
+    ...(label ? { whole_name: label } : {}),
   };
 }
 

@@ -27,8 +27,8 @@ const digitsWidth = (value: number, size: number) => tapeTextWidth(String(value)
 
 /** A term's width at `size`: a stacked fraction as wide as its longer number, a whole number in front of it larger. */
 export function fractionTermWidth(term: FractionTerm, size: number): number {
-  if (term === "=" || term === "<") return size * 1.6;
-  if (term === "?") return tapeTextWidth("?", size * 1.2) + 4;
+  // A sign, or ? between two strips until revealed, with room either side.
+  if (term === "=" || term === "<" || term === "?") return size * 1.6;
   if ("text" in term) return tapeTextWidth(term.text, size * 1.1) + 4;
   const whole = term.whole !== undefined ? digitsWidth(term.whole, size * 1.3) + (term.numerator !== undefined ? 4 : 0) : 0;
   const fraction = term.numerator !== undefined && term.denominator !== undefined ? Math.max(digitsWidth(term.numerator, size), digitsWidth(term.denominator, size)) + 8 : 0;
@@ -103,7 +103,7 @@ function wholeParts(picture: FractionPartsPicture, box: Box): FractionWholePlan 
 
 export function planFractionParts(picture: FractionPartsPicture): FractionPartsPlan {
   let y = 14;
-  const caption = picture.label ? { x: 16, y: 4, width: FRACTION_WIDTH - 32, height: 32 } : undefined;
+  const caption = picture.whole_name ? { x: 16, y: 4, width: FRACTION_WIDTH - 32, height: 32 } : undefined;
   if (caption) y = caption.y + caption.height + 6;
   const boxes: Box[] = [];
   if (picture.shape === "bar") {

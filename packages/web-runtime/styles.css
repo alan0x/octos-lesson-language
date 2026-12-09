@@ -627,7 +627,7 @@
 .fraction-part, .fraction-cell { fill: #fff; stroke: #1d2433; stroke-width: 1.6; }
 .fraction-cell { stroke: #b9b2a3; stroke-width: 0.8; }
 .fraction-shaded { fill: #fde7a8; }
-.fraction-cut { stroke: #6b7385; stroke-width: 1; stroke-dasharray: 3 3; }
+.fraction-cut { stroke: #8a93a6; stroke-width: 1; }
 .fraction-tenth { stroke: #6b7385; stroke-width: 1.4; }
 .fraction-outline { fill: none; stroke: #1d2433; stroke-width: 2.5; }
 .fraction-bar { stroke: #1d2433; stroke-width: 2; }
