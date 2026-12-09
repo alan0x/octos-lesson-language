@@ -157,7 +157,10 @@ export interface ComponentDefinition {
    * (a path) is set by the lesson, the learner or a tap, a value past a bound that change lowered is brought to the bound
    * (a ten frame's `crossed` to the total); at a call `changed` is undefined. Returns the arguments and a record per value
    * changed (the field is the parameter's name). Raising the bound again never restores the old value: it is gone.
-   * Undefined: nothing depends on anything (every component of decisions 0032 and 0034).
+   * Undefined: nothing depends on anything (every component of decisions 0032 and 0034). `previous` is the arguments
+   * the change starts from (undefined at a call): a value re-expressed when another changes (a hundred grid's `shaded`
+   * when the lesson switches its `unit`, decision 0037 amendment 1) is converted only when that value really changed,
+   * so setting it to what it already is converts nothing. Components that do not read it are unchanged.
    */
-  dependents?(args: JsonObject, changed: string | undefined): { args: JsonObject; records: SettleRecord[] };
+  dependents?(args: JsonObject, changed: string | undefined, previous?: JsonObject): { args: JsonObject; records: SettleRecord[] };
 }

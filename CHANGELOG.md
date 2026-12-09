@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Fraction models, amendment 1** (decision 0037 amendment 1, owner 2026-12-08, after the confirming run; math stays 0.21.0: no released Coach has written these components):
+  - **A lesson can switch a hundred grid's `unit`.** `unit` is now adjustable for the lesson's `set`, with no learner control (`limits` gives none, so no card task can target it).
+    - The switch re-expresses `shaded` as the same amount in the new unit (6 tenths become 60 hundredths), recorded, and only when the unit really changes: a `shaded` set after the switch in the same moment is in the new unit and is never converted again.
+    - A switch to tenths of an amount that is not whole tenths (35 hundredths) is refused.
+    - OLL applies a moment's actions in the order written. The frame, the squares drawn and the card's size stay the same.
+  - **Core: `dependents` takes an optional `previous`**, the arguments the change starts from (undefined at a call). The five components that define `dependents` do not read it and are unchanged.
+  - **A fraction strip's label that is only a fraction is not drawn** ("3/4", " 3 / 4 ", "3／4"): not in the picture, the facts or the control names, which fall back to Strip 1 numerator / 第 1 条的分子. Labels with words or decimals are kept. The lesson's arguments are unchanged.
+  - The 0037 §11 note records the owner's rulings after the Jev check (A2, B3, C1). Jev's component question is unchanged.
+
 - **Fraction models as components: `math/fraction_parts@1`, `math/fraction_strips@1`, `math/hundred_grid@1`** (decision 0037; math 0.21.0, a feature each: `plugin:math/fraction-parts@1`, `plugin:math/fraction-strips@1`, `plugin:math/hundred-grid@1`). The model writes the fractions; the program works out the wholes, the shading, the recut, the order, the common unit and the other forms. Drawn on `counters` cards, 560 wide.
   - **Parts of wholes.** One fraction (`numerator` 0–72, `denominator` 1–12) on 1 to 6 wholes, as bars, circles or rectangles (rows by columns nearest a square), shaded whole by whole.
     - `split` (1–4) cuts each part again with thin lines, the area shaded unchanged (3/4 = 6/8), at most 24 pieces a whole.
