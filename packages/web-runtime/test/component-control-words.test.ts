@@ -59,8 +59,8 @@ const CALLS: Record<string, JsonObject[]> = {
     { bars: rows(1, () => ({ units: 5 })), given: "unit", value: 4 },
   ],
   "math/ratio_table": [
-    { quantities: rows(3, (index) => ({ base: index + 1 })), rows: rows(8, (index) => ({ value: index + 2 })) },
-    { quantities: rows(2, (index) => ({ base: index + 2 })), rows: rows(2, (index) => ({ value: 4 + index * 2 })), layout: "double_number_line" },
+    { quantities: rows(3, (index) => ({ base: index + 1 })), rows: rows(8, (index) => ({ value: index + 2, of: (index % 3) + 1 })) },
+    { quantities: rows(2, (index) => ({ base: index + 2 })), rows: rows(2, (index) => ({ value: 4 + index * 2, of: index + 1 })), layout: "double_number_line" },
   ],
 };
 

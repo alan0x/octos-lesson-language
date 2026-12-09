@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **The ratio table's columns name their quantity: `of`, required** (decision 0036, amendment 1; math stays 0.20.0, unreleased in Coach):
+  - Each row of `rows` writes its number (`value`) and which quantity it is in (`of`, 1 to the number of quantities). The program works out the others. A row without `of`, or with `of` past the quantities, is refused by name.
+  - Cause: the confirming run's TB-05 wrote kilometres where the signature took the first quantity (fuel), so the card showed 250 L ↔ ≈ 4166.67 km while the speech said 15 L.
+  - Each quantity's reach is its base plus the columns written in it, and a column's slider moves on its own quantity's reach. Factors come from each column's multiple of the base. On a double number line, a worked-out number on either line is drawn as worked.
+  - **Factor arcs' arrowheads follow the curve's end tangent** (`arcHeadPath`: two strokes 28° either side of it). They no longer look like crooked hooks on wide arcs.
+  - **A double number line's corner tag reads DOUBLE NUMBER LINE**, not RATIO TABLE.
+
 - **Tape diagrams, bar models and ratio tables as components: `math/compare_bars@1`, `math/unit_bars@1`, `math/ratio_table@1`, and `part_whole`'s bar** (decision 0036; math 0.20.0, a feature each: `plugin:math/compare-bars@1`, `plugin:math/unit-bars@1`, `plugin:math/ratio-table@1`, `plugin:math/part-whole-layout@1`). The model writes the question's facts and which value is unknown; the program works out the rest. Drawn on `counters` cards (no new card kind); their size comes from what the lesson fixes (bars, quantities, columns), never from the learner's amounts.
   - **Part-whole as a bar.** A hidden `layout` (`bond`, the default, or `bar`), added in 0.20.0 (`since`): the whole's bar above, the parts as segments in proportion beneath it. A segment too narrow for its number is widened to it, the others giving way in proportion, recorded once (`widened`). A part larger than the whole: both to one scale, the part's bar longer. A lesson without `layout` draws, settles and requires exactly what it did (math 0.19.0).
   - **Comparison bars.** `given` is `amounts` (the difference worked out) or `difference` with `direction` more or fewer (the second worked out); two bars lined up at the left, the shorter dashed to the longer's end with the difference over it; `show_sentence` writes the equation and the comparison (12 − 7 = 5; 12 > 7), with the `unit` after each number. Fewer by more than the first is refused (`valid`) at the call, a lesson's set and the learner alike; fewer by the difference, the difference's slider stops at the first amount and the first's at the difference.

@@ -54,13 +54,34 @@ function after(svg: SVGSVGElement, width: number, x: number, y: number, text: st
   written(svg, x, y, fitText(text, width - 8 - x, size), "tape-number", "start");
 }
 
+/** A factor arc's arrowhead: each stroke's length, and its angle from the curve. */
+const ARC_HEAD = 8;
+const ARC_HEAD_ANGLE = (28 * Math.PI) / 180;
+
+/**
+ * The arrowhead of a factor arc: two strokes back from its end along the curve's end tangent. The arc is a quadratic
+ * curve whose control point is above its middle, so the tangent at its end runs from that point to the end.
+ */
+export function arcHeadPath(from: number, to: number, y: number): string {
+  const dx = to - (from + to) / 2, dy = 2 * ARC_RISE;
+  const length = Math.hypot(dx, dy) || 1;
+  const ux = dx / length, uy = dy / length;
+  const wing = (angle: number) => {
+    const cos = Math.cos(angle), sin = Math.sin(angle);
+    // Back from the tip: the tangent turned by ±angle, reversed.
+    return [-(ux * cos - uy * sin) * ARC_HEAD, -(ux * sin + uy * cos) * ARC_HEAD];
+  };
+  const [ax, ay] = wing(ARC_HEAD_ANGLE), [bx, by] = wing(-ARC_HEAD_ANGLE);
+  const at = (value: number) => Math.round(value * 100) / 100;
+  return `M${at(to + ax)} ${at(y + ay)}L${at(to)} ${at(y)}L${at(to + bx)} ${at(y + by)}`;
+}
+
 /** A curved arrow from one x to another, its top `ARC_RISE` above its line, with its text over it at the plan's place. */
 function arc(svg: SVGSVGElement, at: RatioFactorArc, text: string): void {
   const { from, to, y } = at;
   const middle = (from + to) / 2;
   svg.append(element("path", { d: `M${from} ${y}Q${middle} ${y - 2 * ARC_RISE} ${to} ${y}` }, "tape-arc"));
-  const side = to >= from ? -1 : 1;
-  svg.append(element("path", { d: `M${to} ${y}l${side * 7} -5M${to} ${y}l${side * 2} -8` }, "tape-arc"));
+  svg.append(element("path", { d: arcHeadPath(from, to, y) }, "tape-arc"));
   textAt(svg, at.textX, y - ARC_RISE - ARC_TEXT, 16, "tape-factor").textContent = text;
 }
 
@@ -180,7 +201,7 @@ export function drawRatioLine(svg: SVGSVGElement, picture: RatioTablePicture, pl
     const column = tick.column >= 0 ? picture.columns[tick.column]! : undefined;
     const upper = column ? tapeShown(column.cells[0]!, picture.reveal) : "0";
     const lower = column ? tapeShown(column.cells[1]!, picture.reveal) : "0";
-    textAt(svg, tick.labelX, plan.top, plan.fontSize, "tape-number").textContent = upper;
+    textAt(svg, tick.labelX, plan.top, plan.fontSize, column && column.cells[0]!.unknown ? "tape-worked" : "tape-number").textContent = upper;
     textAt(svg, tick.labelX, plan.bottom, plan.fontSize, column && column.cells[1]!.unknown ? "tape-worked" : "tape-number").textContent = lower;
   }
   if (!picture.show_factors) return;
