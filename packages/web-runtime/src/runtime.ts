@@ -102,6 +102,16 @@ export interface PlaybackStore {
   removeStudentTaskProgress?(key: string): void;
 }
 
+/**
+ * A task's meaning, for comparing a saved lesson with the delivered one: its practice queue (decision 0038) says when
+ * it opens, not what it asks, so a host that starts naming queues keeps the learner's saved playback.
+ */
+function taskMeaning(task: AuthoringStudentTask | undefined): string {
+  if (!task) return JSON.stringify(task);
+  const { queue: _queue, ...availability } = task.availability;
+  return JSON.stringify({ ...task, availability });
+}
+
 function lessonOpenCanExtend(
   delivered: CanonicalEvent,
   saved: CanonicalEvent,
@@ -142,7 +152,7 @@ function lessonOpenCanExtend(
   return savedVariables.every((variable) =>
     JSON.stringify(deliveredByAlias.get(variable.as)) === JSON.stringify(variable))
     && savedTasks.every((task) =>
-      JSON.stringify(deliveredTasksByAlias.get(task.as)) === JSON.stringify(task))
+      taskMeaning(deliveredTasksByAlias.get(task.as)) === taskMeaning(task))
     && savedReflections.every((reflection) =>
       JSON.stringify(deliveredReflectionsByAlias.get(reflection.as)) === JSON.stringify(reflection));
 }

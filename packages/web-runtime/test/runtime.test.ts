@@ -2842,3 +2842,25 @@ test("a queue's done-card picture comes only from its own tasks: another queue's
   assert.deepEqual(values(), midPractice, "the other queue's card keeps the learner's pile");
   assert.equal(session.studentCardLive(card), true, "and its task stays open");
 });
+
+test("a saved board whose tasks named no queue keeps its playback when the host now names queues (decision 0038)", () => {
+  const store = new MemoryStore();
+  const oldPrefix = structuredClone(unitCircleEvents.slice(0, 2));
+  oldPrefix[0]!.lesson!.tasks = [{
+    as: "reach-sine-maximum", prompt: "把圆周点拖到 sin θ = 1", availability: { kind: "after_lesson" },
+    allowed_operations: [{ kind: "variable_change", variable: "theta", controls: ["slider"] }],
+    completion: { kind: "expression_target", expression: "sin(theta)", value: 1, tolerance: 0.01 }, hints: ["把角度移到 π/2 附近。"],
+  }];
+  const first = new BrowserLessonSession(oldPrefix, store, "queue-named-later", { incremental: true });
+  while (first.status !== "waiting") first.advance();
+  const savedCursor = first.cursor;
+  assert.ok(savedCursor > 0);
+  const delivered = structuredClone(oldPrefix);
+  delivered[0]!.lesson!.tasks![0]!.availability = { kind: "after_lesson", queue: "lesson-2" };
+  const restored = new BrowserLessonSession([structuredClone(delivered[0]!)], store, "queue-named-later", { incremental: true, deliveredProgram: delivered });
+  assert.equal(restored.cursor, savedCursor, "a queue says when a task opens, not what it asks");
+  // A changed meaning is still refused, queue or not.
+  delivered[0]!.lesson!.tasks![0]!.prompt = "把圆周点拖到 sin θ = 0";
+  const changed = new BrowserLessonSession([structuredClone(delivered[0]!)], store, "queue-named-later", { incremental: true, deliveredProgram: delivered });
+  assert.equal(changed.cursor, 0);
+});
