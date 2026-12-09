@@ -13,6 +13,9 @@ import { SCATTER_PLOT_COMPONENT } from "../../plugin-shared/src/scatter-plot-com
 import { NUMBER_LINE_SOLUTION_COMPONENT } from "../../plugin-math/src/number-line-solution-component.js";
 import { TEN_FRAME_COMPONENT } from "../../plugin-math/src/ten-frame-component.js";
 import { PART_WHOLE_COMPONENT } from "../../plugin-math/src/part-whole-component.js";
+import { COMPARE_BARS_COMPONENT } from "../../plugin-math/src/compare-bars-component.js";
+import { UNIT_BARS_COMPONENT } from "../../plugin-math/src/unit-bars-component.js";
+import { RATIO_TABLE_COMPONENT } from "../../plugin-math/src/ratio-table-component.js";
 import { EQUAL_GROUPS_COMPONENT } from "../../plugin-math/src/equal-groups-component.js";
 import { SHARE_COMPONENT } from "../../plugin-math/src/share-component.js";
 
@@ -28,6 +31,8 @@ export const FIRST_PARTY_COMPONENTS: readonly ComponentDefinition[] = Object.fre
   LINE_GRAPH_COMPONENT, PICTURE_GRAPH_COMPONENT, DOT_PLOT_COMPONENT, SCATTER_PLOT_COMPONENT,
   // Counters and groups (decision 0035).
   TEN_FRAME_COMPONENT, PART_WHOLE_COMPONENT, EQUAL_GROUPS_COMPONENT, SHARE_COMPONENT,
+  // Tape diagrams, bar models and ratio tables (decision 0036): after every earlier component.
+  COMPARE_BARS_COMPONENT, UNIT_BARS_COMPONENT, RATIO_TABLE_COMPONENT,
 ]);
 
 const ROW_NAME = /^[a-z][a-z0-9_]{0,15}$/;
