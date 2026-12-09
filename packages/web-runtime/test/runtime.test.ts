@@ -2753,3 +2753,92 @@ test("a host that does not say reduced motion gets the page's: a demonstration a
     (globalThis as { matchMedia?: unknown }).matchMedia = original;
   }
 });
+
+// Decision 0038: practice queues. Tasks with the same queue open one after another; queues are independent.
+function queueLesson(options: { queues?: Array<string | undefined>; starts?: boolean } = {}) {
+  const [first, second, third] = options.queues ?? ["first", "first", "second"];
+  const task = (as: string, variable: string, value: number, queue: string | undefined) => ({
+    as, prompt: `Make ${variable} ${value}.`, availability: { kind: "after_lesson", ...(queue ? { queue } : {}) },
+    ...(options.starts ? { start: { kind: "practice", variables: [variable] } } : {}),
+    allowed_operations: [{ kind: "variable_change", variable, controls: ["slider"] }],
+    completion: { kind: "expression_target", expression: variable, value, tolerance: .01 }, hints: ["Move the slider."],
+  });
+  const source = {
+    dsl: "octos.lesson", version: "0.1", profile: "authoring",
+    lesson: { mode: "explain", title: "Two lessons' practice", language: "en-US", goals: ["Practice by lesson"],
+      variables: ["a", "b"].map((as) => ({ as, initial: 1, min: 0, max: 8, control: { kind: "slider", step: 1 } })),
+      tasks: [task("a-four", "a", 4, first), task("a-six", "a", 6, second), task("b-three", "b", 3, third)],
+    },
+    steps: [{ key: "demo", purpose: "Show", beats: [
+      { key: "first", actions: [{ do: "write", as: "prompt", kind: "text", role: "problem", content: { text: "Watch a and b" }, place: { relation: "new_region" } },
+        { do: "animate", variable: "a", value: 5, easing: "linear", duration_intent: "brief" }, { do: "animate", variable: "b", value: 5, easing: "linear", duration_intent: "brief" }] },
+    ] }], close: { summary: "Practice.", focus: ["prompt"] },
+  } as unknown as AuthoringLesson;
+  return normalizeAuthoringLesson(source, { lessonId: "queues", boardId: "queue-board", baseRevision: 0 });
+}
+
+const availableTasks = (session: BrowserLessonSession) => Object.fromEntries(session.studentTasks.map((task) => [task.task_id, task.available]));
+
+test("practice queues: a later queue's task opens while an earlier queue's task is unfinished, and progress restores (decision 0038)", () => {
+  const store = new MemoryStore();
+  const session = new BrowserLessonSession(queueLesson(), store, "queues", { reducedMotion: true });
+  assert.deepEqual(availableTasks(session), { "a-four": false, "a-six": false, "b-three": false }, "nothing opens while the lesson plays");
+  while (session.status !== "completed") assert.ok(session.advance());
+  assert.deepEqual(availableTasks(session), { "a-four": true, "a-six": false, "b-three": true });
+  session.changeStudentVariable("b", 3, { control: "slider", input: "mouse" });
+  const tasks = Object.fromEntries(session.studentTasks.map((task) => [task.task_id, task]));
+  assert.equal(tasks["b-three"]!.status, "succeeded", "the second queue's task is done first");
+  assert.equal(tasks["a-four"]!.attempts.length, 0, "a change of b is no attempt at the first queue's task");
+  assert.deepEqual(availableTasks(session), { "a-four": true, "a-six": false, "b-three": true }, "within a queue, tasks stay in order");
+  session.changeStudentVariable("a", 4, { control: "slider", input: "mouse" });
+  assert.deepEqual(availableTasks(session), { "a-four": true, "a-six": true, "b-three": true });
+  const restored = new BrowserLessonSession(queueLesson(), store, "queues", { reducedMotion: true });
+  assert.deepEqual(restored.studentTasks.map((task) => [task.task_id, task.status, task.available]),
+    [["a-four", "succeeded", true], ["a-six", "not_started", true], ["b-three", "succeeded", true]]);
+});
+
+test("without queues, practice opens one task at a time across the lesson, as before (decision 0038)", () => {
+  const session = new BrowserLessonSession(queueLesson({ queues: [undefined, undefined, undefined] }), new MemoryStore(), "one-queue", { reducedMotion: true });
+  while (session.status !== "completed") assert.ok(session.advance());
+  assert.deepEqual(availableTasks(session), { "a-four": true, "a-six": false, "b-three": false });
+  session.changeStudentVariable("b", 3, { control: "slider", input: "mouse" });
+  assert.equal(session.studentTasks.find((task) => task.task_id === "b-three")!.status, "not_started");
+  assert.throws(() => session.requestStudentTaskHint("b-three"), /not currently available/);
+});
+
+test("each queue's practice start is laid in its turn with no learner input, and both open (decision 0038)", (context) => {
+  context.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
+  const session = new BrowserLessonSession(queueLesson({ starts: true }), new MemoryStore(), "queue-starts");
+  while (session.status !== "completed") assert.ok(session.advance());
+  assert.deepEqual(session.activePhaseTransition?.to, { a: 1 }, "the first queue's start eases in first");
+  assert.deepEqual(availableTasks(session), { "a-four": false, "a-six": false, "b-three": false });
+  tickElapsed(context, variableAnimationDuration("brief") + 40);
+  assert.deepEqual(session.activePhaseTransition?.to, { b: 1 }, "then the second queue's");
+  tickElapsed(context, variableAnimationDuration("brief") + 40);
+  assert.equal(session.activePhaseTransition, undefined);
+  assert.deepEqual([session.projection.board?.variables?.a?.value, session.projection.board?.variables?.b?.value], [1, 1]);
+  assert.deepEqual(availableTasks(session), { "a-four": true, "a-six": false, "b-three": true });
+
+  const reduced = new BrowserLessonSession(queueLesson({ starts: true }), new MemoryStore(), "queue-starts-reduced", { reducedMotion: true });
+  while (reduced.status !== "completed") assert.ok(reduced.advance());
+  assert.equal(reduced.activePhaseTransition, undefined);
+  assert.deepEqual(availableTasks(reduced), { "a-four": true, "a-six": false, "b-three": true }, "with reduced motion both open at once");
+});
+
+test("a queue's done-card picture comes only from its own tasks: another queue's card mid-practice is left as the learner has it (decision 0038)", () => {
+  const events = tradingLesson();
+  const tasks = (events[0] as { lesson: { tasks: Array<{ as: string; availability: { kind: string; queue?: string } }> } }).lesson.tasks;
+  for (const task of tasks) task.availability.queue = task.as === "trade" ? "first" : "second";
+  const session = new BrowserLessonSession(events, new MemoryStore(), "queue-trade", { reducedMotion: true });
+  const card = "trade:node:mat";
+  while (session.projection.status !== "completed") session.advance();
+  assert.deepEqual(availableTasks(session), { trade: true, number: true });
+  assert.ok("operation" in session.tapStudentCard(card, { kind: "gather", place: 0 }));
+  const values = () => Object.fromEntries(Object.entries(session.projection.board?.variables ?? {}).map(([k, v]) => [k, v.value]));
+  const midPractice = values();
+  assert.notDeepEqual(midPractice, { ones: 17, tray_ones: 0, tens: 2 }, "the learner has moved the pile");
+  const answered = session.submitStudentAnswer("number", "37");
+  assert.ok(!("unreadable" in answered) && answered.status === "succeeded");
+  assert.deepEqual(values(), midPractice, "the other queue's card keeps the learner's pile");
+  assert.equal(session.studentCardLive(card), true, "and its task stays open");
+});

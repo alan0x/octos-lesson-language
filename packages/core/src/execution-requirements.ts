@@ -27,7 +27,7 @@ import type { ComponentDefinition } from "./component-types.js";
 import { FIRST_PARTY_COMPONENTS, SET_ACTION_OP, componentFeatures, componentParameterUses } from "./components.js";
 
 /** Executable feature versions, independent of the npm prerelease label. */
-export const OLL_PLAYER_EXECUTION_VERSION = "0.28.0";
+export const OLL_PLAYER_EXECUTION_VERSION = "0.29.0";
 export const OLL_EXECUTION_FEATURES: Readonly<Record<string, string>> = Object.freeze({
   "canonical:0.1": "0.1.0",
   ...Object.fromEntries(OLL_NODE_KINDS.map(kind => [`node:${kind}`, "0.1.0"])),
@@ -50,6 +50,8 @@ export const OLL_EXECUTION_FEATURES: Readonly<Record<string, string>> = Object.f
   // Decision 0032 amendment 5: a card task with no hints; the player marks the target's control while it is open and
   // never asks the learner to look at a hint. An older player shows neither a hint nor a mark.
   "student-tasks:component_target:no_hints": "0.28.0",
+  // Decision 0038: practice queues; an older player would open one task at a time across the whole board.
+  "student-tasks:queue": "0.29.0",
   // Decision 0023: the learner taps a card and says "done"; an older player has no taps or card facts.
   "student-tasks:card_fact": "0.14.0",
   // Decision 0023 amendment 5: a count the learner taps the card to; an older player knows only no_trade_left.
@@ -434,6 +436,7 @@ export function deriveExecutionRequirements(events: readonly CanonicalEvent[], o
     if (event.lesson?.reflections?.length) add("reflections", `${path}/lesson/reflections`);
     for (const task of event.lesson?.tasks ?? []) {
       if (task.start) add("practice-start", `${path}/lesson/tasks/${task.as}/start`);
+      if (task.availability?.queue !== undefined) add("student-tasks:queue", `${path}/lesson/tasks/${task.as}/availability/queue`);
       add(`student-tasks:${task.completion.kind}`, `${path}/lesson/tasks/${task.as}`);
       // Every fact after the first (no_trade_left) needs the player that introduced it.
       if (task.completion.kind === "card_fact" && task.completion.fact !== "no_trade_left") add(`student-tasks:card_fact:${String(task.completion.fact)}`, `${path}/lesson/tasks/${task.as}/completion/fact`);

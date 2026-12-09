@@ -41,7 +41,7 @@ function lesson(revisionContent: Record<string, unknown>, target = "f"): Authori
 const grownContent = () => (buildFigure({ as: "f", role: "main_visual", place: figurePlace, ...grown }).actions[0] as any).content;
 
 test("a figure revised by a later section keeps its bindings: the added parts move with the slider", () => {
-  assert.equal(OLL_PLAYER_EXECUTION_VERSION, "0.28.0"); // 0.28.0: card tasks without hints, their target marked (decision 0032 amendment 5)
+  assert.equal(OLL_PLAYER_EXECUTION_VERSION, "0.29.0"); // 0.29.0: practice queues (decision 0038)
   const revised = lesson(grownContent());
   assertAuthoringSchema(revised);
   validateAuthoringLesson(revised);
