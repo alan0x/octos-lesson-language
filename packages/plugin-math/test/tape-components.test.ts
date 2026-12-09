@@ -555,3 +555,14 @@ test("a factor arc's arrowhead lies along the curve's end tangent, for narrow, w
     assert.ok(Math.abs(turns[0]! + 28) < 0.5 && Math.abs(turns[1]! - 28) < 0.5, `${from}→${to}: ${turns}`);
   }
 });
+
+test("a double number line's repeated tick writes its numbers once, known where any column there gives them (0036 amendment 1)", () => {
+  // 2 km given, then 2000 m given: one place, the same numbers; both are the lesson's.
+  const card = call("math/ratio_table@1", { quantities: [{ base: 1, label: "km" }, { base: 1000, label: "m" }], rows: [{ value: 2, of: 1 }, { value: 2000, of: 2 }, { value: 3, of: 1 }], layout: "double_number_line" });
+  const plan = planOf(card) as RatioLinePlan;
+  const at2 = plan.ticks.filter((tick) => tick.column === 1 || tick.column === 2);
+  assert.deepEqual(at2.map((tick) => [tick.repeat, tick.known]), [[false, [true, true]], [true, [true, true]]]);
+  // Alone, a column's worked-out number is drawn as worked.
+  assert.deepEqual(plan.ticks.find((tick) => tick.column === 3)!.known, [true, false]);
+  assert.deepEqual(plan.ticks.find((tick) => tick.column === -1)!.known, [true, true]);
+});

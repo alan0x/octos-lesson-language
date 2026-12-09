@@ -217,7 +217,11 @@ function labelOf(definition: ComponentDefinition, card: ComponentCardState, addr
     const index = rows.findIndex((candidate) => candidate.name === address.row!.name);
     const label = rows[index]?.label;
     if (typeof label === "string" && label.trim()) return { text: label };
-    // A row with no label of its own (a dot plot's value) is named by its place, never by its id (r2).
+    // A row with no label of its own (a dot plot's value) is named by its place, never by its id (r2); the component
+    // may pick other words of its own for it (`rowLabel`: a ratio table's column names its quantity).
+    const picked = definition.rowLabel?.(card.args, address.parameter.name, index);
+    const words = picked ? definition.labels?.[picked.key] : undefined;
+    if (picked && words) return { source: words, values: { ...picked.values, n: index + 1 } };
     return { source: definition.labels?.[`${address.parameter.name}.*`] ?? ROW_FALLBACK, values: { n: index + 1 } };
   }
   return { source: componentParameterLabel(definition, card.args, address.parameter.name) ?? address.parameter.name };

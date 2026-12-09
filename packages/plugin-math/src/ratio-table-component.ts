@@ -238,7 +238,20 @@ export const RATIO_TABLE_COMPONENT: ComponentDefinition = {
   meaning: "equivalent ratios as a table or a double number line: the base ratio, and each column's given number and the quantity it is in; the program works out the other cells",
   signature: SIGNATURE,
   // One rows section holds both lists (the controls view gives a card one), named by the first: the base ratio and the columns.
-  labels: { quantities: "基本比和每一列", "quantities.*": "第 {n} 个量", rows: "每一列", "rows.*": "第 {n} 列", shown: "画出的列数", reveal: "写出答案", show_factors: "写出倍数" },
+  labels: {
+    quantities: "基本比和每一列", "quantities.*": "第 {n} 个量", rows: "每一列", "rows.*": "第 {n} 列",
+    // A column's slider names the quantity its number is in, once any column is given in another than the first.
+    "rows.*@quantity": "第 {n} 列（{quantity}）", "rows.*@place": "第 {n} 列（第 {q} 个量）",
+    shown: "画出的列数", reveal: "写出答案", show_factors: "写出倍数",
+  },
+  rowLabel: (args, parameter, index): { key: string; values: Record<string, string | number> } | undefined => {
+    if (parameter !== "rows") return undefined;
+    const count = quantitiesOf(args).length;
+    const places = rowsOf(args).map((row) => placeOf(row, count));
+    if (places.every((place) => place === 0) || places[index] === undefined) return undefined;
+    const label = quantitiesOf(args)[places[index]!]?.label;
+    return typeof label === "string" && label.trim() ? { key: "rows.*@quantity", values: { quantity: label } } : { key: "rows.*@place", values: { q: places[index]! + 1 } };
+  },
   valid,
   settle,
   unset: (args, address) => (address.parameter.name === "shown" ? valuesOf(args).length : undefined),

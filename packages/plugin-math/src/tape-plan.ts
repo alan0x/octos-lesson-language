@@ -332,6 +332,11 @@ export interface RatioLineTick {
   labelX: number;
   /** Another tick at the same place with the same numbers has them written already. */
   repeat: boolean;
+  /**
+   * Each line's number given by the lesson (drawn as known), not worked out: given if any column at this place with
+   * these numbers gives it, since a repeat's numbers are written once (0036 amendment 1: columns given on either line).
+   */
+  known: [boolean, boolean];
 }
 
 export interface RatioLinePlan {
@@ -364,18 +369,23 @@ export function planRatioLine(picture: RatioTablePicture): RatioLinePlan {
   const span = Math.max(picture.span / 0.9, ...firsts, 1e-9);
   const y1 = 96, y2 = 160;
   const marks = [
-    { column: -1, x: left, texts: ["0", "0"] },
-    ...drawn.map((column, index) => ({ column: index, x: left + ((column.cells[0]!.value ?? 0) / span) * track, texts: column.cells.map((cell) => cellText(cell.value)) })),
+    { column: -1, x: left, texts: ["0", "0"], known: [true, true] },
+    ...drawn.map((column, index) => ({ column: index, x: left + ((column.cells[0]!.value ?? 0) / span) * track, texts: column.cells.map((cell) => cellText(cell.value)), known: column.cells.map((cell) => !cell.unknown) })),
   ];
+  const same = (a: (typeof marks)[number], b: (typeof marks)[number]) => Math.abs(a.x - b.x) < 0.5 && a.texts.join("|") === b.texts.join("|");
   // A tick at another's place with the same numbers is not written twice.
-  const repeat = marks.map((mark, index) => marks.slice(0, index).some((other) => Math.abs(other.x - mark.x) < 0.5 && other.texts.join("|") === mark.texts.join("|")));
+  const repeat = marks.map((mark, index) => marks.slice(0, index).some((other) => same(other, mark)));
   const written = marks.map((_, index) => index).filter((index) => !repeat[index]);
   const placed = spreadLabels(written.map((index) => ({ x: marks[index]!.x, width: Math.max(...marks[index]!.texts.map((text) => tapeTextWidth(text, LINE_FONT))) })), left - 12, right + 8, LINE_FONT);
   const labelX = marks.map((mark) => mark.x);
   written.forEach((index, place) => { labelX[index] = placed.at[place]!; });
   // A repeat's numbers are its first's.
-  marks.forEach((mark, index) => { if (repeat[index]) labelX[index] = labelX[marks.findIndex((other) => Math.abs(other.x - mark.x) < 0.5 && other.texts.join("|") === mark.texts.join("|"))]!; });
-  const ticks: RatioLineTick[] = marks.map((mark, index) => ({ column: mark.column, x: mark.x, labelX: labelX[index]!, repeat: repeat[index]! }));
+  marks.forEach((mark, index) => { if (repeat[index]) labelX[index] = labelX[marks.findIndex((other) => same(other, mark))]!; });
+  const knownAt = (mark: (typeof marks)[number]): [boolean, boolean] => {
+    const all = marks.filter((other) => same(other, mark));
+    return [all.some((other) => other.known[0] === true), all.some((other) => other.known[1] === true)];
+  };
+  const ticks: RatioLineTick[] = marks.map((mark, index) => ({ column: mark.column, x: mark.x, labelX: labelX[index]!, repeat: repeat[index]!, known: knownAt(mark) }));
   const arcs = drawn.slice(1).map((_, index) => ({ from: ticks[index + 1]!.x, to: ticks[index + 2]!.x }));
   const factorPlaces = spreadLabels(arcs.map((arc, index) => ({ x: (arc.from + arc.to) / 2, width: tapeTextWidth(picture.factors[index] ?? "", FACTOR_FONT) })), left - 12, right + 8, FACTOR_FONT);
   return {

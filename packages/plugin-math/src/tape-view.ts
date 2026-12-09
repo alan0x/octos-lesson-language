@@ -201,8 +201,8 @@ export function drawRatioLine(svg: SVGSVGElement, picture: RatioTablePicture, pl
     const column = tick.column >= 0 ? picture.columns[tick.column]! : undefined;
     const upper = column ? tapeShown(column.cells[0]!, picture.reveal) : "0";
     const lower = column ? tapeShown(column.cells[1]!, picture.reveal) : "0";
-    textAt(svg, tick.labelX, plan.top, plan.fontSize, column && column.cells[0]!.unknown ? "tape-worked" : "tape-number").textContent = upper;
-    textAt(svg, tick.labelX, plan.bottom, plan.fontSize, column && column.cells[1]!.unknown ? "tape-worked" : "tape-number").textContent = lower;
+    textAt(svg, tick.labelX, plan.top, plan.fontSize, tick.known[0] ? "tape-number" : "tape-worked").textContent = upper;
+    textAt(svg, tick.labelX, plan.bottom, plan.fontSize, tick.known[1] ? "tape-number" : "tape-worked").textContent = lower;
   }
   if (!picture.show_factors) return;
   plan.factors.forEach((at, index) => {
