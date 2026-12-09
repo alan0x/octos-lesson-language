@@ -67,7 +67,7 @@ const EN: Readonly<Record<string, string>> = {
   "一份 {n}": "One unit {n}", "比较线段图": "Comparison bars", "等份线段图": "Bars of equal units", "比例表": "Ratio table", "双数轴": "Double number line",
   "第一个数": "First amount", "第二个数": "Second amount", "相差": "Difference",
   "每条的份数": "Units per bar", "第 {n} 条": "Bar {n}", "已知的数": "Known value", "涂色份数": "Units shaded",
-  "基本比和每一列": "Base ratio and columns", "第 {n} 个量": "Quantity {n}", "每一列": "Columns", "第 {n} 列": "Column {n}", "写出倍数": "Show factors",
+  "基本比和每一列": "Base ratio and columns", "第 {n} 个量": "Quantity {n}", "每一列": "Columns", "第 {n} 列": "Column {n}", "第 {n} 列（{quantity}）": "Column {n} ({quantity})", "第 {n} 列（第 {q} 个量）": "Column {n} (quantity {q})", "写出倍数": "Show factors",
 };
 
 /** 1st, 2nd, 3rd, 4th … 11th, 12th, 13th, 21st. */

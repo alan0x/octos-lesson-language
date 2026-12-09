@@ -110,9 +110,16 @@ export interface ComponentDefinition {
    * sit in (`rows`); `<rows>.*` for a row with no label of its own, with `{n}` its place (`第 {n} 个数`). A row's
    * own label wins. A parameter with no words is named by its name. `<name>?<choice>=<value>` gives the words while the
    * card's `<choice>` (as set, else its default) has that value (share's `count?by=group_size`: 每组几个), ahead of
-   * `<name>`, which every adjustable parameter still has.
+   * `<name>`, which every adjustable parameter still has. `<rows>.*@<variant>`: other words for a row with no label of
+   * its own, which `rowLabel` picks per row.
    */
   labels?: Readonly<Record<string, string>>;
+  /**
+   * Which words a row with no label of its own is named by, when its place alone does not say enough: the key of a
+   * `<rows>.*@<variant>` entry of `labels`, and its values (`{n}`, its place, is always given). Undefined: `<rows>.*`.
+   * The ratio table names the quantity a column's number is in (decision 0036 amendment 1).
+   */
+  rowLabel?(args: JsonObject, parameter: string, index: number): { key: string; values?: Readonly<Record<string, string | number>> } | undefined;
   /** The component's only validity rule: a combination the lesson itself could set (owner 2026-12-06). */
   valid(args: JsonObject): true | { reason: string };
   /**

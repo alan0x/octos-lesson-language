@@ -46,15 +46,18 @@ const calls = {
   unitsUnit: { component: "math/unit_bars@1", args: { bars: [{ units: 20 }, { units: 7 }], given: "unit", value: 125, reveal: true } },
   unitsPercent: { component: "math/unit_bars@1", args: { bars: [{ units: 4 }], given: "bar", known_bar: 1, value: 80, shaded: 3, unit_labels: "percents", reveal: true } },
   unitsThirds: { component: "math/unit_bars@1", args: { bars: [{ units: 3 }], given: "total", value: 10, shaded: 1, reveal: true } },
-  table: { component: "math/ratio_table@1", args: { quantities: [{ base: 3, label: "Cups of flour" }, { base: 5, label: "Cookies" }], rows: [{ value: 6 }, { value: 9 }, { value: 1.5 }], show_factors: true } },
-  tableThree: { component: "math/ratio_table@1", args: { quantities: [{ base: 1 }, { base: 2 }, { base: 3 }], rows: [{ value: 2 }, { value: 4 }, { value: 0 }, { value: 8 }, { value: 16 }, { value: 32 }, { value: 64 }, { value: 128 }], show_factors: true, shown: 6 } },
-  tableHidden: { component: "math/ratio_table@1", args: { quantities: [{ base: 4 }, { base: 3.5 }], rows: [{ value: 8 }, { value: 2 }], reveal: false } },
-  line: { component: "math/ratio_table@1", args: { quantities: [{ base: 1, label: "km" }, { base: 1000, label: "m" }], rows: [{ value: 2 }, { value: 3.5 }, { value: 5 }], layout: "double_number_line", show_factors: true } },
+  table: { component: "math/ratio_table@1", args: { quantities: [{ base: 3, label: "Cups of flour" }, { base: 5, label: "Cookies" }], rows: [{ value: 6, of: 1 }, { value: 9, of: 1 }, { value: 1.5, of: 1 }], show_factors: true } },
+  tableThree: { component: "math/ratio_table@1", args: { quantities: [{ base: 1 }, { base: 2 }, { base: 3 }], rows: [{ value: 2, of: 1 }, { value: 4, of: 1 }, { value: 0, of: 1 }, { value: 8, of: 1 }, { value: 16, of: 1 }, { value: 32, of: 1 }, { value: 64, of: 1 }, { value: 128, of: 1 }], show_factors: true, shown: 6 } },
+  tableHidden: { component: "math/ratio_table@1", args: { quantities: [{ base: 4 }, { base: 3.5 }], rows: [{ value: 8, of: 1 }, { value: 2, of: 1 }], reveal: false } },
+  line: { component: "math/ratio_table@1", args: { quantities: [{ base: 1, label: "km" }, { base: 1000, label: "m" }], rows: [{ value: 2, of: 1 }, { value: 3.5, of: 1 }, { value: 5, of: 1 }], layout: "double_number_line", show_factors: true } },
+  // Amendment 1 of 0036: columns given in the second quantity (the confirming run's TB-05), on a table and a line.
+  tableSecond: { component: "math/ratio_table@1", args: { quantities: [{ base: 6, label: "Fuel (L)" }, { base: 100, label: "Distance (km)" }], rows: [{ value: 250, of: 2 }, { value: 400, of: 2 }], show_factors: true } },
+  lineSecond: { component: "math/ratio_table@1", args: { quantities: [{ base: 1, label: "in" }, { base: 2.54, label: "cm" }], rows: [{ value: 2, of: 1 }, { value: 12.7, of: 2 }], layout: "double_number_line", show_factors: true } },
   // The review's cases: a name too long for its column (smaller, then two lines), and a value with its unit after the
   // longest bar ("≈ 266.67 cm"), each inside the card.
   longNames: { component: "math/compare_bars@1", args: { given: "amounts", first: 12, second: 7, first_label: "Length of the red ribbon", second_label: "Blue ribbon length (May)" } },
   unitsAfter: { component: "math/unit_bars@1", args: { bars: [{ units: 1, label: "Ann" }, { units: 2, label: "Bo" }], given: "total", value: 400, unit: "cm", reveal: true } },
-  lineClose: { component: "math/ratio_table@1", args: { quantities: [{ base: 1, label: "Hours" }, { base: 60, label: "Miles" }], rows: [{ value: 1.25 }, { value: 1.5 }, { value: 10 }, { value: 0.5 }], layout: "double_number_line" } },
+  lineClose: { component: "math/ratio_table@1", args: { quantities: [{ base: 1, label: "Hours" }, { base: 60, label: "Miles" }], rows: [{ value: 1.25, of: 1 }, { value: 1.5, of: 1 }, { value: 10, of: 1 }, { value: 0.5, of: 1 }], layout: "double_number_line" } },
 };
 const events = Object.fromEntries(Object.entries(calls).map(([name, call]) => [name, normalizeAuthoringLesson(lesson(call), host(name))]));
 
@@ -130,7 +133,7 @@ try {
           if (x > 1 && y > 1) overlaps.push(`${a.text} / ${b.text}`);
         }
         return {
-          kind: card.dataset.kind, own: { width: card.offsetWidth, height: card.offsetHeight },
+          kind: card.dataset.kind, tag: card.dataset.tag ?? null, own: { width: card.offsetWidth, height: card.offsetHeight },
           texts: boxes.map((box) => box.text), aria: svg?.getAttribute("aria-label") ?? null, overlaps,
           outside: svg ? [...svg.querySelectorAll("text, circle, rect, line, path")].filter((element) => {
             const b = element.getBoundingClientRect();
@@ -184,6 +187,11 @@ try {
         if (name === "table") check(["3", "5", "6", "10", "9", "15", "1.5", "2.5", "×2", "÷6"].every((text) => state.texts.includes(text)), `${tag} table: every cell and factor: ${joined}`);
         if (name === "tableHidden") check(state.texts.filter((text) => text === "?").length === 2 && state.texts.includes("8"), `${tag} tableHidden: ? until revealed: ${joined}`);
         if (name === "line") check(["0", "2", "2000", "3.5", "3500", "×1.75"].every((text) => state.texts.includes(text)), `${tag} line: both lines' numbers and a factor: ${joined}`);
+        if (name === "tableSecond") check(["6", "100", "15", "250", "24", "400", "×2.5", "×1.6"].every((text) => state.texts.includes(text)), `${tag} tableSecond: columns given in km, fuel worked out: ${joined}`);
+        if (name === "lineSecond") check(["1", "2.54", "2", "5.08", "5", "12.7", "×2", "×2.5"].every((text) => state.texts.includes(text)), `${tag} lineSecond: a column given in cm, inches worked out: ${joined}`);
+        // The corner tag names the picture (amendment 1): a double number line is not called a ratio table.
+        const corner = { compare: "bars", unitsTotal: "bars", partBar: "bars", table: "ratio table", tableSecond: "ratio table", line: "double number line", lineSecond: "double number line" }[name];
+        if (corner) check(state.tag === corner, `${width} ${tag} ${name}: corner tag ${state.tag}`);
         if (name === "compare" || name === "line" || name === "unitsTotal") {
           const expected = { compare: ["Comparison bars", "比较线段图"], line: ["Double number line", "双数轴"], unitsTotal: ["Bars of equal units", "等份线段图"] }[name];
           check(state.aria === (tag === "en" ? expected[0] : expected[1]), `${width} ${tag} ${name}: named for screen readers: ${state.aria}`);

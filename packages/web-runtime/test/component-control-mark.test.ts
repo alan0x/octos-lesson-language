@@ -209,7 +209,7 @@ const STATES: Record<string, Array<{ condition: string; args: JsonObject }>> = {
     condition: `given ${given}`, args: { bars: [{ units: 3 }, { units: 5 }], given, value: 24, shaded: 1, ...(given === "bar" ? { known_bar: 2 } : {}) },
   })),
   "math/ratio_table": choices("math/ratio_table", "layout").map((layout) => ({
-    condition: `layout ${layout}`, args: { quantities: [{ base: 3 }, { base: 5 }], rows: rows(3, (index) => ({ value: 6 + 3 * index })), layout, shown: 2 },
+    condition: `layout ${layout}`, args: { quantities: [{ base: 3 }, { base: 5 }], rows: rows(3, (index) => ({ value: 6 + 3 * index, of: index === 1 ? 2 : 1 })), layout, shown: 2 },
   })),
 };
 

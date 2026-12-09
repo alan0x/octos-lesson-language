@@ -22,6 +22,7 @@ function signatureWords(definition: ComponentDefinition): { source: string; row:
       // A row with a label of its own is named by the lesson's text; one without, by its place.
       if (parameter.rows.fields.some((field) => field.name === "label" && !field.required)
         || !parameter.rows.fields.some((field) => field.name === "label")) words.push({ source: labels[`${parameter.name}.*`] ?? "第 {n} 个数", row: true });
+      for (const [key, source] of Object.entries(labels)) if (key.startsWith(`${parameter.name}.*@`)) words.push({ source, row: true });
     } else if (parameter.access === "adjustable") {
       words.push({ source: labels[parameter.name] ?? parameter.name, row: false });
       // Words that follow a choice's value (`count?by=group_size`).
@@ -59,8 +60,9 @@ const CALLS: Record<string, JsonObject[]> = {
     { bars: rows(1, () => ({ units: 5 })), given: "unit", value: 4 },
   ],
   "math/ratio_table": [
-    { quantities: rows(3, (index) => ({ base: index + 1 })), rows: rows(8, (index) => ({ value: index + 2 })) },
-    { quantities: rows(2, (index) => ({ base: index + 2 })), rows: rows(2, (index) => ({ value: 4 + index * 2 })), layout: "double_number_line" },
+    { quantities: rows(3, (index) => ({ base: index + 1 })), rows: rows(8, (index) => ({ value: index + 2, of: (index % 3) + 1 })) },
+    { quantities: rows(2, (index) => ({ base: index + 2, label: `q${index + 1}` })), rows: rows(2, (index) => ({ value: 4 + index * 2, of: index + 1 })), layout: "double_number_line" },
+    { quantities: rows(2, (index) => ({ base: index + 2 })), rows: rows(3, (index) => ({ value: 4 + index, of: 1 })) },
   ],
 };
 
@@ -123,7 +125,8 @@ test("truth table: every control word × every language, placeholders filled, En
   for (const definition of FIRST_PARTY_COMPONENTS) {
     for (const { source, row } of signatureWords(definition)) {
       for (const n of row ? [1, 2, 3, 4, 11, 12, 13, 21, 22, 23, 30] : [undefined]) {
-        const values = n === undefined ? undefined : { n };
+        // A row's other placeholders (a ratio table's column: its quantity's name, or its place) filled too.
+        const values = n === undefined ? undefined : { n, quantity: "km", q: 2 };
         for (const locale of LOCALES) {
           const text = componentControlWords(source, values, locale);
           const cell = `${definition.id} ${source} ${n ?? ""} ${locale}: ${text}`;
@@ -275,4 +278,21 @@ test("the controls view with componentControlWords: labels, aria-labels, the sec
     globals.document = saved.document;
     globals.HTMLSelectElement = saved.HTMLSelectElement;
   }
+});
+
+test("a ratio table's column names the quantity its number is in once any column is given in another (0036 amendment 1)", () => {
+  const table = FIRST_PARTY_COMPONENTS.find((candidate) => candidate.id === "math/ratio_table")!;
+  const columnWords = (args: JsonObject) => modelsOf(table, args).filter((model) => /^rows\.r\d+\.value$/u.test(model.path))
+    .map((model) => LOCALES.map((locale) => componentControlWords(sourceOf(model.label)!, "source" in model.label ? model.label.values : undefined, locale)));
+  // Mixed, with names: each column says its quantity's.
+  assert.deepEqual(columnWords({ quantities: [{ base: 1, label: "km" }, { base: 1000, label: "m" }], rows: [{ value: 2, of: 1 }, { value: 3500, of: 2 }] }),
+    [["第 1 列（km）", "Column 1 (km)"], ["第 2 列（m）", "Column 2 (m)"]]);
+  // Every column in the second quantity (TB-05): named too, since the top row is not what the slider moves.
+  assert.deepEqual(columnWords({ quantities: [{ base: 6, label: "Fuel (L)" }, { base: 100, label: "Distance (km)" }], rows: [{ value: 250, of: 2 }] }),
+    [["第 1 列（Distance (km)）", "Column 1 (Distance (km))"]]);
+  // No names: the quantity's place.
+  assert.deepEqual(columnWords({ quantities: [{ base: 1 }, { base: 2 }], rows: [{ value: 2, of: 1 }, { value: 6, of: 2 }] }),
+    [["第 1 列（第 1 个量）", "Column 1 (quantity 1)"], ["第 2 列（第 2 个量）", "Column 2 (quantity 2)"]]);
+  // Every column in the first quantity: as before.
+  assert.deepEqual(columnWords({ quantities: [{ base: 3, label: "Flour" }, { base: 5, label: "Sugar" }], rows: [{ value: 6, of: 1 }] }), [["第 1 列", "Column 1"]]);
 });

@@ -133,7 +133,7 @@ test("a lesson's set of a value left out starts from what is drawn: equal groups
     [{ component: "math/equal_groups@1", args: { groups: 5, size: 3 } }, "shown", 2, 5],
     [{ component: "math/share@1", args: { total: 12, by: "groups", count: 3 } }, "dealt", 2, 12],
     // A ratio table's shown left out is every column (decision 0036).
-    [{ component: "math/ratio_table@1", args: { quantities: [{ base: 1 }, { base: 2 }], rows: [{ value: 2 }, { value: 3 }, { value: 4 }, { value: 5 }, { value: 6 }] } }, "shown", 1, 5],
+    [{ component: "math/ratio_table@1", args: { quantities: [{ base: 1 }, { base: 2 }], rows: [{ value: 2, of: 1 }, { value: 3, of: 1 }, { value: 4, of: 1 }, { value: 5, of: 1 }, { value: 6, of: 1 }] } }, "shown", 1, 5],
   ] as const) {
     const session = new BrowserLessonSession(events(`unset-${path}`, lesson(content, [{ key: "g", say: "Now.", actions: [{ do: "set", target: `card.${path}`, value }] }])), new MemoryStore(), `unset-${path}`, { reducedMotion: false });
     let frame;
@@ -185,8 +185,8 @@ const TAPE_CALLS = {
   fewer: { component: "math/compare_bars@1", args: { given: "difference", first: 4.5, difference: 1.25, direction: "fewer", unit: "kg" } },
   units: { component: "math/unit_bars@1", args: { bars: [{ units: 3, label: "Boys" }, { units: 5, label: "Girls" }], given: "total", value: 48, shaded: 2 } },
   percents: { component: "math/unit_bars@1", args: { bars: [{ units: 4 }], given: "bar", known_bar: 1, value: 80, unit_labels: "percents", reveal: true } },
-  table: { component: "math/ratio_table@1", args: { quantities: [{ base: 3, label: "Cups" }, { base: 5, label: "Cookies" }, { base: 2 }], rows: [{ value: 6 }, { value: 9 }, { value: 1.5 }], show_factors: true } },
-  line: { component: "math/ratio_table@1", args: { quantities: [{ base: 1, label: "km" }, { base: 1000, label: "m" }], rows: [{ value: 2 }, { value: 3.5 }], layout: "double_number_line", show_factors: true } },
+  table: { component: "math/ratio_table@1", args: { quantities: [{ base: 3, label: "Cups" }, { base: 5, label: "Cookies" }, { base: 2 }], rows: [{ value: 6, of: 1 }, { value: 9, of: 1 }, { value: 1.5, of: 1 }], show_factors: true } },
+  line: { component: "math/ratio_table@1", args: { quantities: [{ base: 1, label: "km" }, { base: 1000, label: "m" }], rows: [{ value: 2, of: 1 }, { value: 3.5, of: 1 }], layout: "double_number_line", show_factors: true } },
 };
 
 test("each tape component is drawn as a counters card; every adjustable parameter has a slider or a checkbox; the card's size never follows the learner", () => {

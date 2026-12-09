@@ -82,7 +82,7 @@ test("amounts are written to at most two decimal places, a worked-out one that t
   // More than two decimal places is refused at the call, by every tape component.
   assert.throws(() => call("math/compare_bars@1", { given: "amounts", first: 3.333, second: 2 }), /'first' is 3.333: amounts have at most two decimal places/);
   assert.throws(() => call("math/unit_bars@1", { bars: [{ units: 3 }], given: "total", value: 1.005 }), /at most two decimal places/);
-  assert.throws(() => call("math/ratio_table@1", { quantities: [{ base: 1.5 }, { base: 2 }], rows: [{ value: 0.125 }] }), /'rows 1 value' is 0.125/);
+  assert.throws(() => call("math/ratio_table@1", { quantities: [{ base: 1.5 }, { base: 2 }], rows: [{ value: 0.125, of: 1 }] }), /'rows 1 value' is 0.125/);
 });
 
 // --- Part-whole as a bar ---
@@ -388,12 +388,12 @@ function checkRatio(card: ComponentCardState, at: string): void {
 
 test("ratio_table: 2 and 3 quantities, 1 and 8 rows, a row of 0, rows out of order, decimals, both layouts, shown 0 to all", () => {
   const shapes: JsonObject[] = [
-    { quantities: [{ base: 3 }, { base: 5 }], rows: [{ value: 6 }] },
-    { quantities: [{ base: 3, label: "Flour" }, { base: 5, label: "Sugar" }], rows: [{ value: 6 }, { value: 9 }, { value: 12 }, { value: 15 }, { value: 18 }, { value: 21 }, { value: 24 }, { value: 27 }] },
-    { quantities: [{ base: 1 }, { base: 2 }, { base: 3 }], rows: [{ value: 4 }, { value: 2 }, { value: 0 }] },
-    { quantities: [{ base: 1, label: "km" }, { base: 1000, label: "m" }], rows: [{ value: 0.5 }, { value: 2.25 }, { value: 10 }] },
-    { quantities: [{ base: 4 }, { base: 3.5 }], rows: [{ value: 1 }, { value: 8 }, { value: 2 }] },
-    { quantities: [{ base: 10_000 }, { base: 0.01 }], rows: [{ value: 10_000 }, { value: 0 }] },
+    { quantities: [{ base: 3 }, { base: 5 }], rows: [{ value: 6, of: 1 }] },
+    { quantities: [{ base: 3, label: "Flour" }, { base: 5, label: "Sugar" }], rows: [{ value: 6, of: 1 }, { value: 9, of: 1 }, { value: 12, of: 1 }, { value: 15, of: 1 }, { value: 18, of: 1 }, { value: 21, of: 1 }, { value: 24, of: 1 }, { value: 27, of: 1 }] },
+    { quantities: [{ base: 1 }, { base: 2 }, { base: 3 }], rows: [{ value: 4, of: 1 }, { value: 2, of: 1 }, { value: 0, of: 1 }] },
+    { quantities: [{ base: 1, label: "km" }, { base: 1000, label: "m" }], rows: [{ value: 0.5, of: 1 }, { value: 2.25, of: 1 }, { value: 10, of: 1 }] },
+    { quantities: [{ base: 4 }, { base: 3.5 }], rows: [{ value: 1, of: 1 }, { value: 8, of: 1 }, { value: 2, of: 1 }] },
+    { quantities: [{ base: 10_000 }, { base: 0.01 }], rows: [{ value: 10_000, of: 1 }, { value: 0, of: 1 }] },
   ];
   let checked = 0;
   for (const shape of shapes) {
@@ -412,29 +412,29 @@ test("ratio_table: 2 and 3 quantities, 1 and 8 rows, a row of 0, rows out of ord
 });
 
 test("ratio_table: a double number line has two quantities — three are refused at the call and at a lesson's set; the learner changes neither", () => {
-  assert.throws(() => call("math/ratio_table@1", { quantities: [{ base: 1 }, { base: 2 }, { base: 3 }], rows: [{ value: 2 }], layout: "double_number_line" }), /a double number line draws two quantities/);
-  const table = call("math/ratio_table@1", { quantities: [{ base: 1 }, { base: 2 }, { base: 3 }], rows: [{ value: 2 }] });
+  assert.throws(() => call("math/ratio_table@1", { quantities: [{ base: 1 }, { base: 2 }, { base: 3 }], rows: [{ value: 2, of: 1 }], layout: "double_number_line" }), /a double number line draws two quantities/);
+  const table = call("math/ratio_table@1", { quantities: [{ base: 1 }, { base: 2 }, { base: 3 }], rows: [{ value: 2, of: 1 }] });
   assert.equal(ratio(table).layout, "table");
   assert.throws(() => planLessonSet(RATIO_TABLE_COMPONENT, table, "layout", "double_number_line", failing), /fixed once the component is called/);
-  const line = call("math/ratio_table@1", { quantities: [{ base: 1 }, { base: 2 }], rows: [{ value: 2 }], layout: "double_number_line" });
+  const line = call("math/ratio_table@1", { quantities: [{ base: 1 }, { base: 2 }], rows: [{ value: 2, of: 1 }], layout: "double_number_line" });
   assert.throws(() => parameterLimits(RATIO_TABLE_COMPONENT, line, "layout"), /'layout' is fixed once the component is called/);
   assert.throws(() => planLessonSet(RATIO_TABLE_COMPONENT, line, "quantities", [{ base: 1 }, { base: 2 }, { base: 3 }], failing));
   // A base of 0 gives no ratio: below the allowed values, refused.
-  assert.throws(() => call("math/ratio_table@1", { quantities: [{ base: 0 }, { base: 2 }], rows: [{ value: 2 }] }), /at least 0.01/);
+  assert.throws(() => call("math/ratio_table@1", { quantities: [{ base: 0 }, { base: 2 }], rows: [{ value: 2, of: 1 }] }), /at least 0.01/);
   assert.deepEqual(parameterLimits(RATIO_TABLE_COMPONENT, line, "quantities.r1.base"), { type: "number", min: 1, max: 10, step: 1 });
 });
 
 test("ratio_table: §7 — shown past the rows and crowded ticks are settled with a record; factors are written ×n, ÷n or to two decimals", () => {
-  const over = call("math/ratio_table@1", { quantities: [{ base: 3 }, { base: 5 }], rows: [{ value: 6 }, { value: 9 }], shown: 5 });
+  const over = call("math/ratio_table@1", { quantities: [{ base: 3 }, { base: 5 }], rows: [{ value: 6, of: 1 }, { value: 9, of: 1 }], shown: 5 });
   assert.equal(ratio(over).shown, 2);
   assert.deepEqual(over.settled, [{ field: "bounds", from: {}, to: { shown: { written: 5, drawn: 2 } }, reason: "more columns shown than there are: every column is shown" }]);
-  const crowded = call("math/ratio_table@1", { quantities: [{ base: 1 }, { base: 1000 }], rows: [{ value: 1.25 }, { value: 1.5 }, { value: 100 }], layout: "double_number_line" });
+  const crowded = call("math/ratio_table@1", { quantities: [{ base: 1 }, { base: 1000 }], rows: [{ value: 1.25, of: 1 }, { value: 1.5, of: 1 }, { value: 100, of: 1 }], layout: "double_number_line" });
   assert.deepEqual(crowded.settled, [{ field: "spread", from: { spread: false }, to: { spread: true }, reason: "ticks close together on the double number line: their numbers are spread apart, each joined to its tick" }]);
   assert.ok((planOf(crowded) as RatioLinePlan).ticks.some((tick) => Math.abs(tick.labelX - tick.x) > 0.5));
-  const spaced = call("math/ratio_table@1", { quantities: [{ base: 1 }, { base: 2 }], rows: [{ value: 4 }, { value: 8 }], layout: "double_number_line" });
+  const spaced = call("math/ratio_table@1", { quantities: [{ base: 1 }, { base: 2 }], rows: [{ value: 4, of: 1 }, { value: 8, of: 1 }], layout: "double_number_line" });
   assert.equal(spaced.settled, undefined);
   // A row equal to another (or to 0) is written once.
-  const repeat = planOf(call("math/ratio_table@1", { quantities: [{ base: 2 }, { base: 3 }], rows: [{ value: 0 }, { value: 4 }, { value: 4 }], layout: "double_number_line" })) as RatioLinePlan;
+  const repeat = planOf(call("math/ratio_table@1", { quantities: [{ base: 2 }, { base: 3 }], rows: [{ value: 0, of: 1 }, { value: 4, of: 1 }, { value: 4, of: 1 }], layout: "double_number_line" })) as RatioLinePlan;
   assert.equal(repeat.ticks.filter((tick) => tick.repeat).length, 2);
   assert.equal(repeat.spread, false);
   assert.deepEqual([[3, 6], [6, 3], [2, 3], [3, 4], [4, 1], [0, 5], [5, 0], [6, 6], [20, 9], [2000, 3.5], [4, 3]].map(([from, to]) => ratioFactorText(from!, to!)),
@@ -448,7 +448,7 @@ test("ratio_table: §7 — shown past the rows and crowded ticks are settled wit
 });
 
 test("ratio_table: the facts are the pairs and the unit rate, as the card writes them, from the lesson's values; reveal defaults on", () => {
-  const card = call("math/ratio_table@1", { quantities: [{ base: 3 }, { base: 5 }], rows: [{ value: 6 }, { value: 4.5 }] });
+  const card = call("math/ratio_table@1", { quantities: [{ base: 3 }, { base: 5 }], rows: [{ value: 6, of: 1 }, { value: 4.5, of: 1 }] });
   assert.equal(ratio(card).reveal, true);
   assert.deepEqual(componentCardFacts(card).map(({ name, value, text }) => ({ name, value, text })), [
     { name: "pairs", value: "3 : 5 = 6 : 10 = 4.5 : 7.5", text: "3 : 5 = 6 : 10 = 4.5 : 7.5" },
@@ -456,7 +456,7 @@ test("ratio_table: the facts are the pairs and the unit rate, as the card writes
   ]);
   const moved = applyLearnerSet(RATIO_TABLE_COMPONENT, card, "rows.r1.value", 9, failing);
   assert.deepEqual(componentCardFacts(moved), componentCardFacts(card));
-  const hidden = call("math/ratio_table@1", { quantities: [{ base: 3 }, { base: 5 }], rows: [{ value: 6 }], reveal: false });
+  const hidden = call("math/ratio_table@1", { quantities: [{ base: 3 }, { base: 5 }], rows: [{ value: 6, of: 1 }], reveal: false });
   assert.equal(tapeShown(ratio(hidden).columns[1]!.cells[1]!, false), "?");
   assert.equal(tapeShown(ratio(hidden).columns[1]!.cells[0]!, false), "6");
   assert.equal(componentCardFacts(hidden)[0]!.text, "3 : 5 = 6 : 10");
@@ -471,11 +471,11 @@ test("review of the 2B-3 build: animations read at their step, each quantity its
   const units = call("math/unit_bars@1", { bars: [{ units: 4 }], given: "total", value: 40 });
   assert.equal((UNIT_BARS_COMPONENT.derive({ ...units.args, value: 47.31 }, units.frame) as unknown as UnitBarsPicture).total.value, 47);
   // ratio_table 1 km : 1000 m: the km sliders on km (0 to 10 by 0.1), the metres' base on its own reach.
-  const km = call("math/ratio_table@1", { quantities: [{ base: 1, label: "km" }, { base: 1000, label: "m" }], rows: [{ value: 2 }, { value: 3.5 }, { value: 5 }], layout: "double_number_line" });
+  const km = call("math/ratio_table@1", { quantities: [{ base: 1, label: "km" }, { base: 1000, label: "m" }], rows: [{ value: 2, of: 1 }, { value: 3.5, of: 1 }, { value: 5, of: 1 }], layout: "double_number_line" });
   assert.deepEqual(parameterLimits(RATIO_TABLE_COMPONENT, km, "rows.r1.value"), { type: "number", min: 0, max: 10, step: 0.1 });
   assert.deepEqual(parameterLimits(RATIO_TABLE_COMPONENT, km, "quantities.r1.base"), { type: "number", min: 0.1, max: 10, step: 0.1 });
   assert.deepEqual(parameterLimits(RATIO_TABLE_COMPONENT, km, "quantities.r2.base"), { type: "number", min: 100, max: 2000, step: 100 });
-  const animated = RATIO_TABLE_COMPONENT.derive({ ...km.args, rows: [{ name: "r1", value: 2.4371 }, { name: "r2", value: 3.5 }, { name: "r3", value: 5 }] }, km.frame) as unknown as RatioTablePicture;
+  const animated = RATIO_TABLE_COMPONENT.derive({ ...km.args, rows: [{ name: "r1", value: 2.4371, of: 1 }, { name: "r2", value: 3.5, of: 1 }, { name: "r3", value: 5, of: 1 }] }, km.frame) as unknown as RatioTablePicture;
   assert.equal(animated.columns[1]!.cells[0]!.value, 2.4);
   // A set past a quantity's reach records it under that quantity.
   const wider = planLessonSet(RATIO_TABLE_COMPONENT, km, "quantities.r2.base", 5000, failing).card;
@@ -497,4 +497,72 @@ test("review of the 2B-3 build: animations read at their step, each quantity its
   const room = bars.width - 8 - bars.bars[1]!.valueAt.x;
   const fitted = fitText(tapeShown((after.derived as unknown as UnitBarsPicture).bars[1]!.value, true, "cm"), room, 20);
   assert.ok(fitted.lines.every((line) => tapeTextWidth(line, fitted.size) <= room + 0.01), JSON.stringify(fitted));
+});
+
+// --- Amendment 1 of 0036: each column's number names its quantity (`of`, required) ---
+
+test("ratio_table: a column's number is in the quantity `of` names; the program works out every other quantity from it", () => {
+  // TB-05 of the confirming run: 6 L for every 100 km, the columns given in km (the second quantity).
+  const fuel = call("math/ratio_table@1", { quantities: [{ base: 6, label: "Fuel (L)" }, { base: 100, label: "Distance (km)" }], rows: [{ value: 250, of: 2 }, { value: 400, of: 2 }], show_factors: true });
+  const picture = fuel.derived as unknown as RatioTablePicture;
+  assert.deepEqual(picture.columns.map((column) => column.cells.map((cell) => [cell.value, cell.unknown])), [
+    [[6, false], [100, false]], [[15, true], [250, false]], [[24, true], [400, false]],
+  ]);
+  assert.deepEqual(picture.factors, ["×2.5", "×1.6"]);
+  assert.deepEqual(componentCardFacts(fuel).map((fact) => fact.text), ["6 : 100 = 15 : 250 = 24 : 400", "≈ 16.67"]);
+  // Mixed: one column given in km, one in m; each slider on the reach of the quantity its number is in.
+  const km = call("math/ratio_table@1", { quantities: [{ base: 1, label: "km" }, { base: 1000, label: "m" }], rows: [{ value: 2, of: 1 }, { value: 3500, of: 2 }], layout: "double_number_line", show_factors: true });
+  const line = km.derived as unknown as RatioTablePicture;
+  assert.deepEqual(line.columns.map((column) => column.cells.map((cell) => [cell.value, cell.unknown])), [
+    [[1, false], [1000, false]], [[2, false], [2000, true]], [[3.5, true], [3500, false]],
+  ]);
+  assert.deepEqual(line.factors, ["×2", "×1.75"]);
+  assert.equal(line.span, 3.5);
+  assert.deepEqual(parameterLimits(RATIO_TABLE_COMPONENT, km, "rows.r1.value"), { type: "number", min: 0, max: 10, step: 1 });
+  assert.deepEqual(parameterLimits(RATIO_TABLE_COMPONENT, km, "rows.r2.value"), { type: "number", min: 0, max: 7000, step: 100 });
+  assert.deepEqual(parameterLimits(RATIO_TABLE_COMPONENT, km, "quantities.r2.base"), { type: "number", min: 100, max: 7000, step: 100 });
+  // The learner moves a column given in m: it stays in m, and the km cell is worked out.
+  const moved = applyLearnerSet(RATIO_TABLE_COMPONENT, km, "rows.r2.value", 5000, failing);
+  assert.deepEqual((moved.derived as unknown as RatioTablePicture).columns[2]!.cells.map((cell) => cell.value), [5, 5000]);
+  // A three-quantity table with a column given in the third.
+  const three = call("math/ratio_table@1", { quantities: [{ base: 1 }, { base: 2 }, { base: 4 }], rows: [{ value: 12, of: 3 }] });
+  assert.deepEqual((three.derived as unknown as RatioTablePicture).columns[1]!.cells.map((cell) => [cell.value, cell.unknown]), [[3, true], [6, true], [12, false]]);
+});
+
+test("ratio_table: `of` is required, and names one of the quantities", () => {
+  assert.throws(() => call("math/ratio_table@1", { quantities: [{ base: 3 }, { base: 5 }], rows: [{ value: 6 }] }), /'of'/);
+  assert.throws(() => call("math/ratio_table@1", { quantities: [{ base: 3 }, { base: 5 }], rows: [{ value: 6, of: 1 }, { value: 10, of: 3 }] }), /'rows 2 of' is 3, but there are 2 quantities/);
+  assert.throws(() => call("math/ratio_table@1", { quantities: [{ base: 3 }, { base: 5 }], rows: [{ value: 6, of: 0 }] }), /of/);
+  // The learner never changes which quantity a column's number is in.
+  const card = call("math/ratio_table@1", { quantities: [{ base: 3 }, { base: 5 }], rows: [{ value: 6, of: 1 }] });
+  assert.equal(learnerCanSet(RATIO_TABLE_COMPONENT, card, "rows.r1.of", 2), false);
+  assert.equal(learnerCanSet(RATIO_TABLE_COMPONENT, card, "rows.r1.value", 9), true);
+});
+
+test("a factor arc's arrowhead lies along the curve's end tangent, for narrow, wide and leftward arcs", async () => {
+  const { arcHeadPath } = await import("../src/tape-view.js");
+  const { ARC_RISE } = await import("../src/tape-plan.js");
+  for (const [from, to] of [[100, 130], [100, 400], [400, 100], [50, 52]] as const) {
+    const y = 60;
+    const numbers = arcHeadPath(from, to, y).match(/-?\d+(?:\.\d+)?/gu)!.map(Number);
+    const [ax, ay, tipX, tipY, bx, by] = numbers as [number, number, number, number, number, number];
+    assert.deepEqual([tipX, tipY], [to, y]);
+    // The curve arrives along (to − middle, 2·ARC_RISE): each stroke goes back from the tip at 28° either side of it.
+    const tangent = Math.atan2(2 * ARC_RISE, to - (from + to) / 2);
+    const back = (x: number, yy: number) => Math.atan2(tipY - yy, tipX - x);
+    const turn = (angle: number) => Math.atan2(Math.sin(angle - tangent), Math.cos(angle - tangent)) * (180 / Math.PI);
+    const turns = [turn(back(ax, ay)), turn(back(bx, by))].sort((p, q) => p - q);
+    assert.ok(Math.abs(turns[0]! + 28) < 0.5 && Math.abs(turns[1]! - 28) < 0.5, `${from}→${to}: ${turns}`);
+  }
+});
+
+test("a double number line's repeated tick writes its numbers once, known where any column there gives them (0036 amendment 1)", () => {
+  // 2 km given, then 2000 m given: one place, the same numbers; both are the lesson's.
+  const card = call("math/ratio_table@1", { quantities: [{ base: 1, label: "km" }, { base: 1000, label: "m" }], rows: [{ value: 2, of: 1 }, { value: 2000, of: 2 }, { value: 3, of: 1 }], layout: "double_number_line" });
+  const plan = planOf(card) as RatioLinePlan;
+  const at2 = plan.ticks.filter((tick) => tick.column === 1 || tick.column === 2);
+  assert.deepEqual(at2.map((tick) => [tick.repeat, tick.known]), [[false, [true, true]], [true, [true, true]]]);
+  // Alone, a column's worked-out number is drawn as worked.
+  assert.deepEqual(plan.ticks.find((tick) => tick.column === 3)!.known, [true, false]);
+  assert.deepEqual(plan.ticks.find((tick) => tick.column === -1)!.known, [true, true]);
 });
