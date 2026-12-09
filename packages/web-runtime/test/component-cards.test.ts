@@ -541,3 +541,31 @@ test("a scatter plot component writes its equation to the label step its card sh
     assert.equal(plotLabelStep(y), card.step, `${y.min}..${y.max}`);
   }
 });
+
+test("two lessons' practice targets on two cards open together; each change counts only for its own card's task (decision 0038)", () => {
+  const target = (as: string, node: string, parameter: string, value: unknown, queue?: string) => ({
+    as, prompt: "Make it so.", availability: { kind: "after_lesson", ...(queue ? { queue } : {}) }, hints: ["Use the chart."],
+    allowed_operations: [{ kind: "parameter_change", node, parameter }],
+    completion: { kind: "component_target", node, parameter, value },
+  });
+  const authored = lesson(fruit, [{ key: "second", say: "And another.", actions: [
+    { do: "write", as: "card2", kind: "component", role: "diagram", content: fruit, place: { relation: "new_region" } }] }]);
+  (authored.lesson as { tasks?: unknown[] }).tasks = [
+    target("first-bananas", "card", "rows.r2.value", 4), target("first-mean", "card", "show_mean", false),
+    target("second-apples", "card2", "rows.r1.value", 2, "lesson-2"),
+  ];
+  const session = new BrowserLessonSession(events("two-cards", authored), new MemoryStore(), "two-cards");
+  playThrough(session);
+  const [first, second] = Object.keys(session.projection.board!.nodes);
+  const values = (id: string) => ((session.projection.board!.nodes[id]!.content as unknown as ComponentCardState).args.rows as Array<{ value: number }>).map((row) => row.value);
+  const available = () => session.studentTasks.map((task) => [task.task_id, task.available]);
+  assert.deepEqual(available(), [["first-bananas", true], ["first-mean", false], ["second-apples", true]]);
+  // The learner moves another bar on the first card, then does the second card's task.
+  session.changeStudentParameter(first!, "rows.r1.value", 3, "mouse");
+  session.changeStudentParameter(second!, "rows.r1.value", 2, "mouse");
+  assert.deepEqual(session.studentTasks.map((task) => [task.status, task.attempts.length]), [["not_started", 0], ["not_started", 0], ["succeeded", 1]]);
+  assert.deepEqual(values(first!), [3, 9, 4], "the first card keeps the learner's state");
+  assert.deepEqual(available(), [["first-bananas", true], ["first-mean", false], ["second-apples", true]]);
+  session.changeStudentParameter(first!, "rows.r2.value", 4, "mouse");
+  assert.deepEqual(available(), [["first-bananas", true], ["first-mean", true], ["second-apples", true]]);
+});

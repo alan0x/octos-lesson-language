@@ -2110,6 +2110,9 @@ export class BrowserLessonSession {
     this.phaseState.ready.push(transition.key);
     this.phaseState.transition = undefined;
     this.stopPhaseTimer();
+    // The next queue's practice is laid in its turn (decision 0038), however this one finished (its timer, or a
+    // host's advance).
+    if (transition.kind === "practice") this.activatePractice();
   }
 
   private freezePhaseTransition(): void {
@@ -2133,8 +2136,6 @@ export class BrowserLessonSession {
         this.applyPhaseProgress(progress);
         if (progress >= 1) {
           this.completePhaseTransition();
-          // The next queue's practice is laid in its turn (decision 0038).
-          if (transition.kind === "practice") this.activatePractice();
           this.persist();
           this.emit();
           if (this.playing) this.tick();

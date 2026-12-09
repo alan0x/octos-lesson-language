@@ -2819,6 +2819,16 @@ test("each queue's practice start is laid in its turn with no learner input, and
   assert.deepEqual([session.projection.board?.variables?.a?.value, session.projection.board?.variables?.b?.value], [1, 1]);
   assert.deepEqual(availableTasks(session), { "a-four": true, "a-six": false, "b-three": true });
 
+  // A host's advance finishes a practice start too (as at lesson completion): the next queue's start follows.
+  const advanced = new BrowserLessonSession(queueLesson({ starts: true }), new MemoryStore(), "queue-starts-advanced");
+  while (advanced.status !== "completed") assert.ok(advanced.advance());
+  assert.deepEqual(advanced.activePhaseTransition?.to, { a: 1 });
+  advanced.advance();
+  assert.deepEqual(advanced.activePhaseTransition?.to, { b: 1 }, "an advance that finishes one queue's start begins the next");
+  advanced.advance();
+  assert.equal(advanced.activePhaseTransition, undefined);
+  assert.deepEqual(availableTasks(advanced), { "a-four": true, "a-six": false, "b-three": true });
+
   const reduced = new BrowserLessonSession(queueLesson({ starts: true }), new MemoryStore(), "queue-starts-reduced", { reducedMotion: true });
   while (reduced.status !== "completed") assert.ok(reduced.advance());
   assert.equal(reduced.activePhaseTransition, undefined);
