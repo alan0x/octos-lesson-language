@@ -68,6 +68,11 @@ const EN: Readonly<Record<string, string>> = {
   "第一个数": "First amount", "第二个数": "Second amount", "相差": "Difference",
   "每条的份数": "Units per bar", "第 {n} 条": "Bar {n}", "已知的数": "Known value", "涂色份数": "Units shaded",
   "基本比和每一列": "Base ratio and columns", "第 {n} 个量": "Quantity {n}", "每一列": "Columns", "第 {n} 列": "Column {n}", "第 {n} 列（{quantity}）": "Column {n} ({quantity})", "第 {n} 列（第 {q} 个量）": "Column {n} (quantity {q})", "写出倍数": "Show factors",
+  // Fraction models (decision 0037 §9): the pictures' names and their controls.
+  "分数": "Fractions", "分数条": "Fraction strips", "百格图": "Hundred grid",
+  "分子": "Numerator", "分母": "Denominator", "每份再分": "Split each part", "写成带分数": "Mixed number", "通分": "Common unit",
+  "第 {n} 条的分子": "Strip {n} numerator", "第 {n} 条的分母": "Strip {n} denominator", "{label}：分子": "{label}: numerator", "{label}：分母": "{label}: denominator",
+  "涂色格数": "Squares shaded", "涂色列数": "Columns shaded", "写出分数": "Show fraction", "写出小数": "Show decimal", "写出百分数": "Show percent",
 };
 
 /** 1st, 2nd, 3rd, 4th … 11th, 12th, 13th, 21st. */

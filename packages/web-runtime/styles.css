@@ -623,3 +623,13 @@
 .tape-label { font-weight: 600; }
 .tape-difference { font-weight: 700; }
 .tape-factor { fill: #4f5b57; font-weight: 600; }
+/* Fraction models (decision 0037): the parts' lines bold, a recut's thin, so the area shaded reads the same. */
+.fraction-part, .fraction-cell { fill: #fff; stroke: #1d2433; stroke-width: 1.6; }
+.fraction-cell { stroke: #b9b2a3; stroke-width: 0.8; }
+.fraction-shaded { fill: #fde7a8; }
+.fraction-cut { stroke: #6b7385; stroke-width: 1; stroke-dasharray: 3 3; }
+.fraction-tenth { stroke: #6b7385; stroke-width: 1.4; }
+.fraction-outline { fill: none; stroke: #1d2433; stroke-width: 2.5; }
+.fraction-bar { stroke: #1d2433; stroke-width: 2; }
+.fraction-text, .fraction-sign, .fraction-caption { fill: #1d2433; font-variant-numeric: tabular-nums; font-weight: 600; }
+.fraction-sign { font-weight: 500; }

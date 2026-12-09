@@ -15,6 +15,9 @@ import { COMPARE_BARS_COMPONENT_ID } from "../../plugin-math/src/compare-bars-co
 import { UNIT_BARS_COMPONENT_ID } from "../../plugin-math/src/unit-bars-component.js";
 import { RATIO_TABLE_COMPONENT_ID } from "../../plugin-math/src/ratio-table-component.js";
 import { SHARE_COMPONENT_ID } from "../../plugin-math/src/share-component.js";
+import { FRACTION_PARTS_COMPONENT_ID } from "../../plugin-math/src/fraction-parts-component.js";
+import { FRACTION_STRIPS_COMPONENT_ID } from "../../plugin-math/src/fraction-strips-component.js";
+import { HUNDRED_GRID_COMPONENT_ID } from "../../plugin-math/src/hundred-grid-component.js";
 import { TEN_FRAME_COMPONENT_ID } from "../../plugin-math/src/ten-frame-component.js";
 import {
   HeadlessLessonPlayer,
@@ -375,6 +378,7 @@ export interface BrowserLessonSessionOptions {
 const COUNTERS_COMPONENT_IDS: ReadonlySet<string> = new Set([
   TEN_FRAME_COMPONENT_ID, PART_WHOLE_COMPONENT_ID, EQUAL_GROUPS_COMPONENT_ID, SHARE_COMPONENT_ID,
   COMPARE_BARS_COMPONENT_ID, UNIT_BARS_COMPONENT_ID, RATIO_TABLE_COMPONENT_ID,
+  FRACTION_PARTS_COMPONENT_ID, FRACTION_STRIPS_COMPONENT_ID, HUNDRED_GRID_COMPONENT_ID,
 ]);
 
 export class BrowserLessonSession {

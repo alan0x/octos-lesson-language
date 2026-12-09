@@ -27,8 +27,10 @@ export const MATH_PLUGIN_MANIFEST = {
   // is the Fourier drawing's): counters and groups, the components `math/ten_frame@1`, `math/part_whole@1`,
   // `math/equal_groups@1` and `math/share@1` (decision 0035); their lessons require player 0.26.0. 0.20.0: tape
   // diagrams, bar models and ratio tables, the components `math/compare_bars@1`, `math/unit_bars@1` and
-  // `math/ratio_table@1`, and `part_whole`'s `layout` (decision 0036); their lessons require player 0.26.0.
-  version: "0.20.0",
+  // `math/ratio_table@1`, and `part_whole`'s `layout` (decision 0036); their lessons require player 0.26.0. 0.21.0:
+  // fraction models, the components `math/fraction_parts@1`, `math/fraction_strips@1` and `math/hundred_grid@1`
+  // (decision 0037); their lessons require player 0.26.0.
+  version: "0.21.0",
   // Every subject plugin depends on the shared tools (decision 0012).
   depends: { shared: "0.4.0" },
   ollCore: ">=0.10.0",

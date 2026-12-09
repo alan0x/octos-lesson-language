@@ -98,7 +98,7 @@
   - 卡片的 frame 记下课画的个数：`wholes`（课的数里最大的那个分数要几个整体）和 `grids`（课的 `shaded` 超过一个整体时是 2）。
   - 画多少个整体或方块只看 frame。学生的分数小了，多出的整体或方块照画、不涂。
   - 学生的滑杆停在 frame 能画的范围：`numerator` 最多 `wholes` × 现在的 denominator；`shaded` 最多 `grids` × 100（tenths 时 × 10）。
-  - 学生把 denominator 拖小，numerator 超出时跟着变小（0035 的 `dependents`）。
+  - 学生的 denominator 最小是 numerator ÷ `wholes` 向上取整：要画的整体不会多于 frame 的，所以学生的操作从不改动另一个值。要把 7/4 拖成 7/3 以下，学生先把 numerator 拖小。
   - 课自己的 `sets` 可以加大 frame，像 0036 的 `room` 和滑杆范围：只加大，不缩小，第一次加大时记一条记录（`wholes`、`grids`）。
 - **其他不变的**：
   - `fraction_strips` 的条数学生改不了，`split` 和 `common_unit` 只加细线、不改大小，`as_mixed` 和 `show_*` 只改写出的字，写字的行总是留着。
@@ -109,13 +109,13 @@
 | 卡片 | 参数 | 范围 |
 | --- | --- | --- |
 | fraction_parts | numerator | 0 到 `wholes` × denominator，步长 1 |
-| fraction_parts | denominator | 1 到 12 |
+| fraction_parts | denominator | numerator ÷ `wholes` 向上取整（至少 1）到 12，且 denominator × split ≤ 24 |
 | fraction_parts | split | 1 到 4，且 denominator × split ≤ 24 |
 | fraction_strips | 每行 numerator | 0 到这一行的 denominator |
 | fraction_strips | 每行 denominator | 1 到 12 |
 | hundred_grid | shaded | 0 到 `grids` × 100（tenths 时 × 10） |
 
-- 学生把 denominator 拖大到 denominator × split > 24 时，`split` 跟着变小（`dependents`）。
+- `fraction_parts` 的三个滑杆互相限制范围，不互相改值：`dependents` 看不到 frame 的 `wholes`，而范围看得到。
 - 把 `fraction_strips` 一行的 denominator 拖到比 numerator 小时，numerator 跟着变小。
 - 所有滑杆都是整数，至多 72 步，都走得到每个值。
 
@@ -156,8 +156,8 @@
 - `fraction_model` 一行从 Jev 的组件问题中去掉（`COMPONENT_IDS`）。
   - **原因**：它退休了，Coach 不再提供；但 Jev 若仍看到它，会把分数题的一部分分给一个不提供的组件，从 `fraction_parts` 拿走分数。
   - **影响**：这一行之后的各行往前移一位。这是第一次去掉一行。Jev 检查（付费，等产品负责人同意）会看它前后各行的题是否仍然选对。
-- 三行新的加在所有行的后面：
-  - `fraction_parts`：One fraction shown as equal parts of a shape, a bar, circle or rectangle, with some parts shaded: naming and making fractions, unit fractions, fractions equal to one or more than one whole, mixed numbers, and cutting each part again for equal fractions.
+- 三行新的加在所有行的后面（每行最多 200 个字符；`fraction_parts` 的一行比设计文档的短）：
+  - `fraction_parts`：One fraction as equal parts of a bar, circle or rectangle, some shaded: naming fractions, unit fractions, fractions of one or more wholes, mixed numbers, and each part cut again for equal fractions.
   - `fraction_strips`：Two to four fractions on strips of the same whole, one above another: a fraction wall, comparing and ordering fractions, equivalent fractions, and fractions recut to a common unit.
   - `hundred_grid`：A ten-by-ten grid of hundredths with some squares shaded: hundredths and tenths as fractions and decimals, decimals and percents of one whole, and amounts over one whole on a second grid.
 - `share` 和 `unit_bars` 的行不变：它们已经写着「a fraction of a set」和「a fraction or percent of an amount」。

@@ -19,9 +19,11 @@ function signatureWords(definition: ComponentDefinition): { source: string; row:
     if (parameter.type === "rows") {
       if (!parameter.rows?.fields.some((field) => field.access === "adjustable")) continue;
       words.push({ source: labels[parameter.name] ?? "每一行的数", row: false });
-      // A row with a label of its own is named by the lesson's text; one without, by its place.
-      if (parameter.rows.fields.some((field) => field.name === "label" && !field.required)
-        || !parameter.rows.fields.some((field) => field.name === "label")) words.push({ source: labels[`${parameter.name}.*`] ?? "第 {n} 个数", row: true });
+      // A row with a label of its own is named by the lesson's text; one without, by its place; a row whose every
+      // adjustable field has words of its own (a fraction strip's numerator and denominator, decision 0037 §9), by those.
+      const byField = parameter.rows.fields.filter((field) => field.access === "adjustable").every((field) => labels[`${parameter.name}.*@${field.name}`]);
+      if (!byField && (parameter.rows.fields.some((field) => field.name === "label" && !field.required)
+        || !parameter.rows.fields.some((field) => field.name === "label"))) words.push({ source: labels[`${parameter.name}.*`] ?? "第 {n} 个数", row: true });
       for (const [key, source] of Object.entries(labels)) if (key.startsWith(`${parameter.name}.*@`)) words.push({ source, row: true });
     } else if (parameter.access === "adjustable") {
       words.push({ source: labels[parameter.name] ?? parameter.name, row: false });
@@ -64,6 +66,13 @@ const CALLS: Record<string, JsonObject[]> = {
     { quantities: rows(2, (index) => ({ base: index + 2, label: `q${index + 1}` })), rows: rows(2, (index) => ({ value: 4 + index * 2, of: index + 1 })), layout: "double_number_line" },
     { quantities: rows(2, (index) => ({ base: index + 2 })), rows: rows(3, (index) => ({ value: 4 + index, of: 1 })) },
   ],
+  // Fraction models (decision 0037): a strip's two sliders by its place, and by its name when it has one (§9).
+  "math/fraction_parts": [{ numerator: 7, denominator: 4, split: 2 }],
+  "math/fraction_strips": [
+    { strips: rows(4, (index) => ({ numerator: 1, denominator: index + 2 })) },
+    { strips: rows(2, (index) => ({ numerator: 1, denominator: index + 2, label: `s${index + 1}` })) },
+  ],
+  "math/hundred_grid": [{ shaded: 35 }, { shaded: 7, unit: "tenths" }],
 };
 
 function boardOf(card: ComponentCardState): SemanticBoardState {
@@ -125,8 +134,8 @@ test("truth table: every control word × every language, placeholders filled, En
   for (const definition of FIRST_PARTY_COMPONENTS) {
     for (const { source, row } of signatureWords(definition)) {
       for (const n of row ? [1, 2, 3, 4, 11, 12, 13, 21, 22, 23, 30] : [undefined]) {
-        // A row's other placeholders (a ratio table's column: its quantity's name, or its place) filled too.
-        const values = n === undefined ? undefined : { n, quantity: "km", q: 2 };
+        // A row's other placeholders (a ratio table's column: its quantity's name, or its place; a fraction strip's name) filled too.
+        const values = n === undefined ? undefined : { n, quantity: "km", q: 2, label: "Ana" };
         for (const locale of LOCALES) {
           const text = componentControlWords(source, values, locale);
           const cell = `${definition.id} ${source} ${n ?? ""} ${locale}: ${text}`;

@@ -44,7 +44,7 @@ test("plugins are selected from Jev's probabilities with T1 0.6 and T2 0.05", ()
   assert.equal(selectSubjectPlugins(undefined, installed), undefined);
 });
 
-test("the Jev component question is the 2026-11-28 probe's question plus the figure's line, its two components' lines, the bar chart's, the data-chart family's, counters and groups' and the tape family's, key for key and byte for byte", () => {
+test("the Jev component question is the 2026-11-28 probe's question plus the figure's line, its two components' lines, the bar chart's, the data-chart family's, counters and groups', the tape family's and the fraction models', less the retired fraction model's, key for key and byte for byte", () => {
   const question = componentQuestion("en-US");
   assert.equal(COMPONENT_QUESTION_NAME, "component");
   assert.deepEqual(Object.keys(question.criteria), [
@@ -52,9 +52,10 @@ test("the Jev component question is the 2026-11-28 probe's question plus the fig
     "function_surface_with_section", "implicit_surface_with_section", "coordinate_circle", "rectangle_unit_square_array",
     "geometric_rearrangement", "circle_area_rearrangement", "process_diagram", "number_line", "number_line_compare",
     "number_line_solution", "number_line_rounding", "number_line_steps", "solid_3d", "base_ten_trade", "place_value_chart",
-    "constant_speed_motion", "fraction_model", "place_value_trade", "make_ten", "place_value_times_ten", "place_value_compare",
+    "constant_speed_motion", "place_value_trade", "make_ten", "place_value_times_ten", "place_value_compare",
     "figure", "right_triangle_leg", "point_mirror_in_axis", "bar_chart", "dot_plot", "line_graph", "scatter_plot", "picture_graph",
-    "ten_frame", "part_whole", "equal_groups", "share", "compare_bars", "unit_bars", "ratio_table", "none",
+    "ten_frame", "part_whole", "equal_groups", "share", "compare_bars", "unit_bars", "ratio_table",
+    "fraction_parts", "fraction_strips", "hundred_grid", "none",
   ]);
   assert.equal(question.type, "choice");
   assert.equal(question.instructions, "Which interactive component best helps teach this request? Choose none when no component fits.");
@@ -78,10 +79,13 @@ test("the Jev component question is the 2026-11-28 probe's question plus the fig
   // is the fit); it now says "counting the counters group by group": 7939 characters (sha256 3385d9f4…8246). This one
   // adds the tape family's three lines after it (decision 0036 §10: compare_bars, unit_bars, ratio_table) and rewords
   // part_whole's in its place to name the bar, as decision 0036 §10 writes them; measured by the Jev check before
-  // hosts take it (paid, the owner's go-ahead first).
+  // hosts take it (paid, the owner's go-ahead first): 8547 characters (sha256 7d7792bf…b0a7). This one drops the
+  // retired fraction model's line (decision 0037 §1, §10: the first line taken out, so every later line moves up one
+  // place) and adds the three fraction models' lines after every other (fraction_parts, fraction_strips, hundred_grid);
+  // measured by the Jev check before hosts take it (paid, the owner's go-ahead first).
   const json = JSON.stringify(question);
-  assert.equal(json.length, 8547);
-  assert.equal(createHash("sha256").update(json).digest("hex"), "7d7792bf8b56abdeec11c06f4aea4cd0c980f51b11162530dc4abdbd7f5fb0a7");
+  assert.equal(json.length, 8977);
+  assert.equal(createHash("sha256").update(json).digest("hex"), "493774ed3bc860c6d1c73c59926331dfbd12f8b4973147b650155eae01680e66");
 });
 
 test("the component question is the same for every lesson language: the lines stay English", () => {
@@ -94,8 +98,9 @@ test("each component line is owned by exactly one plugin, and every owned line i
   assert.equal(new Set(owned).size, owned.length);
   assert.deepEqual([...owned].sort(), [...COMPONENT_IDS].sort());
   assert.deepEqual(Object.keys(PHYSICS_COMPONENT_LINES), ["spring_and_mass", "constant_speed_motion"]);
-  assert.deepEqual(Object.keys(MATH_COMPONENT_LINES).slice(-7), ["ten_frame", "part_whole", "equal_groups", "share", "compare_bars", "unit_bars", "ratio_table"]);
-  assert.deepEqual(COMPONENT_IDS.slice(-7), ["ten_frame", "part_whole", "equal_groups", "share", "compare_bars", "unit_bars", "ratio_table"], "after every earlier line");
+  assert.deepEqual(Object.keys(MATH_COMPONENT_LINES).slice(-10), ["ten_frame", "part_whole", "equal_groups", "share", "compare_bars", "unit_bars", "ratio_table", "fraction_parts", "fraction_strips", "hundred_grid"]);
+  assert.ok(!("fraction_model" in MATH_COMPONENT_LINES), "the retired fraction model is not asked (decision 0037 §1)");
+  assert.deepEqual(COMPONENT_IDS.slice(-10), ["ten_frame", "part_whole", "equal_groups", "share", "compare_bars", "unit_bars", "ratio_table", "fraction_parts", "fraction_strips", "hundred_grid"], "after every earlier line");
   assert.deepEqual(Object.keys(SHARED_COMPONENT_LINES), ["process_diagram", "bar_chart", "dot_plot", "line_graph", "scatter_plot", "picture_graph"]);
   for (const id of COMPONENT_IDS) {
     assert.ok(COMPONENT_LINES[id]!.length <= 200, `${id} line is at most 200 characters`);

@@ -115,7 +115,8 @@ export const COMPONENT_IDS = [
   "base_ten_trade",
   "place_value_chart",
   "constant_speed_motion",
-  "fraction_model",
+  // fraction_model (decision 0021) is retired (decision 0037 §1, §10): no longer asked, so it takes no fraction
+  // question's score from fraction_parts; every later line moves up one place.
   "place_value_trade",
   "make_ten",
   "place_value_times_ten",
@@ -141,6 +142,10 @@ export const COMPONENT_IDS = [
   "compare_bars",
   "unit_bars",
   "ratio_table",
+  // Fraction models (decision 0037 §10): after every earlier line.
+  "fraction_parts",
+  "fraction_strips",
+  "hundred_grid",
 ] as const;
 
 const PLUGIN_COMPONENT_LINES: Readonly<Record<string, string>> = {

@@ -13,9 +13,12 @@ import {
 } from "./counters-plan.js";
 import type { CompareBarsPlan, PartWholeBarPlan, RatioLinePlan, RatioTablePlan, UnitBarsPlan } from "./tape-plan.js";
 import { drawCompareBars, drawRatioLine, drawRatioTable, drawUnitBars, TAPE_WORDS } from "./tape-view.js";
+import type { FractionPartsPlan, FractionStripsPlan, HundredGridPlan } from "./fraction-plan.js";
+import { drawFractionParts, drawFractionStrips, drawHundredGrid, FRACTION_WORDS } from "./fraction-view.js";
 
 export type { CountersViewContext } from "./counters-svg.js";
 export { TAPE_WORDS } from "./tape-view.js";
+export { FRACTION_WORDS } from "./fraction-view.js";
 import type { EqualGroupsPicture } from "./equal-groups-component.js";
 import type { PartWholePicture, PartWholeTerm } from "./part-whole-component.js";
 import type { SharePicture } from "./share-component.js";
@@ -204,6 +207,7 @@ function drawShare(svg: SVGSVGElement, picture: SharePicture, plan: SharePlan, c
 const NAMES: Record<CountersPicture["picture"], string> = {
   ten_frame: COUNTERS_WORDS.tenFrame, part_whole: COUNTERS_WORDS.partWhole, equal_groups: COUNTERS_WORDS.equalGroups, share: COUNTERS_WORDS.share,
   compare_bars: TAPE_WORDS.compareBars, unit_bars: TAPE_WORDS.unitBars, ratio_table: TAPE_WORDS.ratioTable,
+  fraction_parts: FRACTION_WORDS.fractionParts, fraction_strips: FRACTION_WORDS.fractionStrips, hundred_grid: FRACTION_WORDS.hundredGrid,
 };
 
 /**
@@ -230,6 +234,9 @@ export function renderCounters(parent: HTMLElement, content: Record<string, unkn
   else if (picture.picture === "share") drawShare(svg, picture, plan as SharePlan, context);
   else if (picture.picture === "compare_bars") drawCompareBars(svg, picture, plan as CompareBarsPlan);
   else if (picture.picture === "unit_bars") drawUnitBars(svg, picture, plan as UnitBarsPlan, context);
+  else if (picture.picture === "fraction_parts") drawFractionParts(svg, picture, plan as FractionPartsPlan);
+  else if (picture.picture === "fraction_strips") drawFractionStrips(svg, picture, plan as FractionStripsPlan);
+  else if (picture.picture === "hundred_grid") drawHundredGrid(svg, picture, plan as HundredGridPlan);
   else if (picture.layout === "double_number_line") drawRatioLine(svg, picture, plan as RatioLinePlan);
   else drawRatioTable(svg, picture, plan as RatioTablePlan);
   parent.append(svg);

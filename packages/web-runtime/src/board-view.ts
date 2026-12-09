@@ -18,11 +18,15 @@ import { renderPlaceValueTrade, updatePlaceValueTrade, type PlaceValueTradeViewC
 import { renderMakeTen, updateMakeTen, type MakeTenViewContext } from "../../plugin-math/src/make-ten-view.js";
 import { renderCounters } from "../../plugin-math/src/counters-view.js";
 
-/** A tape picture's corner tag (decision 0036): bars, a ratio table or a double number line; none for the counters pictures of 0035. */
+/** A tape or fraction picture's corner tag (decisions 0036, 0037): bars, a ratio table or a double number line; none for the counters pictures of 0035. */
 function tapeCardTag(content: unknown): string | undefined {
   const picture = (content as { picture?: unknown; layout?: unknown } | undefined) ?? {};
   if (picture.picture === "compare_bars" || picture.picture === "unit_bars" || (picture.picture === "part_whole" && picture.layout === "bar")) return "bars";
   if (picture.picture === "ratio_table") return picture.layout === "double_number_line" ? "double number line" : "ratio table";
+  // The fraction pictures (decision 0037 §12).
+  if (picture.picture === "fraction_parts") return "fractions";
+  if (picture.picture === "fraction_strips") return "fraction strips";
+  if (picture.picture === "hundred_grid") return "hundred grid";
   return undefined;
 }
 import { renderPlaceValueTimesTen, updatePlaceValueTimesTen, type PlaceValueTimesTenViewContext } from "../../plugin-math/src/place-value-times-ten-view.js";

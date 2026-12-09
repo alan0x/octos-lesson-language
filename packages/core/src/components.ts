@@ -18,6 +18,9 @@ import { UNIT_BARS_COMPONENT } from "../../plugin-math/src/unit-bars-component.j
 import { RATIO_TABLE_COMPONENT } from "../../plugin-math/src/ratio-table-component.js";
 import { EQUAL_GROUPS_COMPONENT } from "../../plugin-math/src/equal-groups-component.js";
 import { SHARE_COMPONENT } from "../../plugin-math/src/share-component.js";
+import { FRACTION_PARTS_COMPONENT } from "../../plugin-math/src/fraction-parts-component.js";
+import { FRACTION_STRIPS_COMPONENT } from "../../plugin-math/src/fraction-strips-component.js";
+import { HUNDRED_GRID_COMPONENT } from "../../plugin-math/src/hundred-grid-component.js";
 
 export type { ComponentDefinition, ComponentFact, ComponentParameter, ParameterAddress, ParameterLimits, SettleRecord } from "./component-types.js";
 
@@ -33,6 +36,8 @@ export const FIRST_PARTY_COMPONENTS: readonly ComponentDefinition[] = Object.fre
   TEN_FRAME_COMPONENT, PART_WHOLE_COMPONENT, EQUAL_GROUPS_COMPONENT, SHARE_COMPONENT,
   // Tape diagrams, bar models and ratio tables (decision 0036): after every earlier component.
   COMPARE_BARS_COMPONENT, UNIT_BARS_COMPONENT, RATIO_TABLE_COMPONENT,
+  // Fraction models (decision 0037): after every earlier component.
+  FRACTION_PARTS_COMPONENT, FRACTION_STRIPS_COMPONENT, HUNDRED_GRID_COMPONENT,
 ]);
 
 const ROW_NAME = /^[a-z][a-z0-9_]{0,15}$/;
