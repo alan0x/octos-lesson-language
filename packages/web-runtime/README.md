@@ -168,7 +168,10 @@ Validated `lesson.tasks` become available only after playback reaches
 and completion state. A committed slider, geometry-point, or allowed 3D-view
 operation is judged
 against only the first unfinished task; the gesture that completes one task is
-not reused as an answer to the next task.
+not reused as an answer to the next task. Tasks that name a practice queue
+(`availability.queue`, decision 0038) are ordered within their queue only: each
+queue's first unfinished task is open, and an operation is an attempt at one
+open task at most (the first, in lesson order, that accepts it).
 
 Use `requestStudentTaskHint(taskId)` to reveal the next planned hint and
 `retryStudentTask(taskId)` to restore the task variables to their initial

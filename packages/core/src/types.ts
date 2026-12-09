@@ -223,6 +223,11 @@ interface AuthoringStudentTaskBase {
   prompt: string;
   availability: {
     kind: "after_lesson";
+    /**
+     * Practice queue (decision 0038). Tasks with the same queue open one after another, in lesson order; queues are
+     * independent of each other. Absent: the one shared queue, as before.
+     */
+    queue?: Alias;
   };
   hints: string[];
   hint_after_attempts?: number;

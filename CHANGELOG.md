@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Practice queues** (decision 0038, owner 2026-12-09, after live lessons; player 0.29.0):
+  - **What.** A task's `availability` may name a `queue` (an alias). Tasks in the same queue open one after another as before; queues do not wait for each other. Tasks without a queue share one queue, so a lesson that names none plays exactly as before.
+  - **Why.** Learn merges every lesson on a whiteboard into one, and "the first unfinished task" was the whole board's. One unfinished practice in the first lesson kept every later lesson's practice locked.
+  - **When tasks open.** As before, only after the lesson ends. A task with a start, or on a component card, opens once its practice is laid. Practice that eases in does so one queue at a time, in lesson order, each starting the next with no learner input; with reduced motion all are laid at once.
+  - **Attempts.** An operation is an attempt at one open task at most: the first, in lesson order, that accepts it.
+  - **Done cards.** A done card task's pile (decision 0023) is shown only to later tasks in its own queue.
+  - **Capability.** `student-tasks:queue`, required when any task names a queue. The authoring schema admits `queue`.
+  - **Saved boards.** A saved lesson is matched to the delivered one with each task's queue left out (a queue says when a task opens, not what it asks), so a board saved before its host named queues keeps its playback.
 - **Fraction models, amendment 1** (decision 0037 amendment 1, owner 2026-12-08, after the confirming run; math stays 0.21.0: no released Coach has written these components):
   - **A lesson can switch a hundred grid's `unit`.** `unit` is now adjustable for the lesson's `set`, with no learner control (`limits` gives none, so no card task can target it).
     - The switch re-expresses `shaded` as the same amount in the new unit (6 tenths become 60 hundredths), recorded, and only when the unit really changes: a `shaded` set after the switch in the same moment is in the new unit and is never converted again.

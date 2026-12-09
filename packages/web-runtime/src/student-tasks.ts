@@ -305,13 +305,46 @@ export function evaluateStudentTaskOperation(
   return true;
 }
 
+/** A task's practice queue (decision 0038); tasks without one share the one queue, "". */
+export function studentTaskQueue(task: AuthoringStudentTask): string {
+  return task.availability.queue ?? "";
+}
+
+/**
+ * Each practice queue's tasks in lesson order, with its first unfinished task (decision 0038): a queue's tasks open one
+ * after another, and queues are independent. `active` is undefined once every task of the queue has succeeded.
+ */
+export function studentTaskQueues(
+  definitions: AuthoringStudentTask[],
+  log: StudentTaskProgressLog,
+): Array<{ queue: string; tasks: AuthoringStudentTask[]; active: AuthoringStudentTask | undefined }> {
+  const queues = new Map<string, AuthoringStudentTask[]>();
+  for (const task of definitions) {
+    const queue = studentTaskQueue(task);
+    queues.set(queue, [...(queues.get(queue) ?? []), task]);
+  }
+  const succeeded = new Set(log.tasks.filter((task) => task.status === "succeeded").map((task) => task.task_id));
+  return [...queues].map(([queue, tasks]) => ({ queue, tasks, active: tasks.find((task) => !succeeded.has(task.as)) }));
+}
+
+/** The first unfinished task of every practice queue, in lesson order (decision 0038). */
+export function activeStudentTasks(definitions: AuthoringStudentTask[], log: StudentTaskProgressLog): AuthoringStudentTask[] {
+  const active = new Set(studentTaskQueues(definitions, log).flatMap((queue) => queue.active ? [queue.active] : []));
+  return definitions.filter((task) => active.has(task));
+}
+
+/**
+ * `ready`, when given, says whether an active task's practice has been laid (a start or a component card opened);
+ * an active task is available only once it is.
+ */
 export function taskSnapshots(
   definitions: AuthoringStudentTask[],
   log: StudentTaskProgressLog,
   lessonCompleted: boolean,
+  ready: (task: AuthoringStudentTask) => boolean = () => true,
 ): StudentTaskSnapshot[] {
-  const activeTaskIndex = log.tasks.findIndex((task) => task.status !== "succeeded");
-  return definitions.map((task, index) => {
+  const active = new Set(activeStudentTasks(definitions, log));
+  return definitions.map((task) => {
     const progress = log.tasks.find((candidate) => candidate.task_id === task.as)!;
     const hints = studentTaskHints(task);
     const currentHint = progress.hints_revealed > 0
@@ -321,7 +354,7 @@ export function taskSnapshots(
       ...structuredClone(progress),
       available: lessonCompleted
         && task.availability.kind === "after_lesson"
-        && (progress.status === "succeeded" || index === activeTaskIndex),
+        && (progress.status === "succeeded" || (active.has(task) && ready(task))),
       prompt: task.prompt,
       hints: [...hints],
       ...(task.completion.kind === "card_fact" && !(task.allowed_operations as Array<{ kind: string }>).some((operation) => operation.kind === "card_submit") ? { auto_submit: true as const } : {}),

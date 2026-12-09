@@ -859,6 +859,8 @@ function validateStudentTasks(
     if (task.availability.kind !== "after_lesson") {
       fail("OLL_INVALID_STUDENT_TASK", `${path}/availability/kind`, `Unsupported task availability '${String(task.availability.kind)}'`);
     }
+    // Decision 0038: an optional practice queue.
+    if (task.availability.queue !== undefined) requireAlias(task.availability.queue, `${path}/availability/queue`);
     requireObject(task.completion, `${path}/completion`);
     if (task.start && (task.start.kind !== "practice" || (task.completion.kind !== "expression_target" && task.completion.kind !== "card_fact"))) {
       fail("OLL_INVALID_PHASE_START", `${path}/start`, "Practice starts currently require an expression or card task");

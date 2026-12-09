@@ -55,6 +55,8 @@ import {
   evaluateStudentTaskOperation,
   parseStudentTaskProgressLog,
   studentTaskHints,
+  activeStudentTasks,
+  studentTaskQueues,
   taskSnapshots,
   type StudentTaskProgressLog,
   type StudentTaskSnapshot,
@@ -100,6 +102,16 @@ export interface PlaybackStore {
   removeStudentTaskProgress?(key: string): void;
 }
 
+/**
+ * A task's meaning, for comparing a saved lesson with the delivered one: its practice queue (decision 0038) says when
+ * it opens, not what it asks, so a host that starts naming queues keeps the learner's saved playback.
+ */
+function taskMeaning(task: AuthoringStudentTask | undefined): string {
+  if (!task) return JSON.stringify(task);
+  const { queue: _queue, ...availability } = task.availability;
+  return JSON.stringify({ ...task, availability });
+}
+
 function lessonOpenCanExtend(
   delivered: CanonicalEvent,
   saved: CanonicalEvent,
@@ -140,7 +152,7 @@ function lessonOpenCanExtend(
   return savedVariables.every((variable) =>
     JSON.stringify(deliveredByAlias.get(variable.as)) === JSON.stringify(variable))
     && savedTasks.every((task) =>
-      JSON.stringify(deliveredTasksByAlias.get(task.as)) === JSON.stringify(task))
+      taskMeaning(deliveredTasksByAlias.get(task.as)) === taskMeaning(task))
     && savedReflections.every((reflection) =>
       JSON.stringify(deliveredReflectionsByAlias.get(reflection.as)) === JSON.stringify(reflection));
 }
@@ -614,6 +626,7 @@ export class BrowserLessonSession {
       this.studentTaskDefinitions,
       this.studentTaskProgressLog,
       this.studentTaskWindowOpen,
+      (task) => this.studentTaskPracticeLaid(task),
     );
   }
   /**
@@ -1511,10 +1524,8 @@ export class BrowserLessonSession {
     // the lesson plays its change of this card (P5), or the lesson has failed or is between phases.
     if (this.tappableComponent(nodeId)) return !this.failureState && !this.phaseState.transition && !(this.parameterAnimation?.nodeId === nodeId && this.playing);
     if (this.failureState || !this.studentTaskWindowOpen) return false;
-    const active = this.studentTaskProgressLog.tasks.find((task) => task.status !== "succeeded");
-    const definition = this.studentTaskDefinitions.find((task) => task.as === active?.task_id);
-    return definition?.completion.kind === "card_fact"
-      && (definition as AuthoringCardStudentTask).allowed_operations.some((operation) => operation.kind === "card_tap" && operation.node === nodeId);
+    return this.openStudentTasks().some((definition) => definition.completion.kind === "card_fact"
+      && (definition as AuthoringCardStudentTask).allowed_operations.some((operation) => operation.kind === "card_tap" && operation.node === nodeId));
   }
 
   /**
@@ -1586,9 +1597,8 @@ export class BrowserLessonSession {
    * holds it. Returns whether it did (the submission saves and emits).
    */
   private submitJudgedCardTask(nodeId: string, input: StudentInputMethod): boolean {
-    const active = this.studentTaskProgressLog.tasks.find((task) => task.status !== "succeeded");
-    const definition = this.studentTaskDefinitions.find((task) => task.as === active?.task_id);
-    if (definition?.completion.kind !== "card_fact" || definition.completion.node !== nodeId) return false;
+    const definition = this.openStudentTasks().find((task) => task.completion.kind === "card_fact" && task.completion.node === nodeId);
+    if (definition?.completion.kind !== "card_fact") return false;
     const node = this.player.snapshot.board?.nodes?.[nodeId];
     const card = tapCardKind(node?.kind);
     const fact = card && typeof definition.completion.fact === "string" && Object.hasOwn(card.facts, definition.completion.fact) ? card.facts[definition.completion.fact] : undefined;
@@ -1617,18 +1627,20 @@ export class BrowserLessonSession {
    */
   private settleJudgedCardTask(): void {
     if (this.settlingCardTask || this.failureState || !this.studentTaskWindowOpen || this.phaseState.transition) return;
-    const active = this.studentTaskProgressLog.tasks.find((task) => task.status !== "succeeded");
-    const definition = this.studentTaskDefinitions.find((task) => task.as === active?.task_id);
-    if (definition?.completion.kind === "component_target" && this.studentTasks.find((task) => task.task_id === definition.as)?.available) {
-      this.settleComponentTask(definition as AuthoringComponentStudentTask);
-      return;
-    }
-    if (definition?.completion.kind !== "card_fact" || !this.studentTasks.find((task) => task.task_id === definition.as)?.available) return;
-    this.settlingCardTask = true;
-    try {
-      this.submitJudgedCardTask(definition.completion.node, "unknown");
-    } finally {
-      this.settlingCardTask = false;
+    // Every queue's open task (decision 0038).
+    for (const definition of this.openStudentTasks()) {
+      if (this.failureState || this.phaseState.transition) return;
+      if (definition.completion.kind === "component_target") {
+        this.settleComponentTask(definition as AuthoringComponentStudentTask);
+        continue;
+      }
+      if (definition.completion.kind !== "card_fact") continue;
+      this.settlingCardTask = true;
+      try {
+        this.submitJudgedCardTask(definition.completion.node, "unknown");
+      } finally {
+        this.settlingCardTask = false;
+      }
     }
   }
   private settlingCardTask = false;
@@ -1658,10 +1670,8 @@ export class BrowserLessonSession {
   /** Whether the open task lets the learner move this card count's slider (decision 0023 amendment 4). */
   private cardSliderLive(alias: string): boolean {
     if (this.failureState || !this.studentTaskWindowOpen || !cardSliderTarget(this.player.snapshot.board, alias)) return false;
-    const active = this.studentTaskProgressLog.tasks.find((task) => task.status !== "succeeded");
-    const definition = this.studentTaskDefinitions.find((task) => task.as === active?.task_id);
-    return (definition?.allowed_operations as Array<{ kind: string; variable?: string; controls?: string[] }> | undefined)
-      ?.some((operation) => operation.kind === "variable_change" && operation.variable === alias && operation.controls?.includes("slider")) ?? false;
+    return this.openStudentTasks().some((definition) => (definition.allowed_operations as Array<{ kind: string; variable?: string; controls?: string[] }>)
+      .some((operation) => operation.kind === "variable_change" && operation.variable === alias && operation.controls?.includes("slider")));
   }
 
   /** Whether a task lets the learner trade with a slider on a card's count, whether or not the card is drawn yet. */
@@ -1940,11 +1950,21 @@ export class BrowserLessonSession {
     return `practice:${taskId}:${this.phaseState.practiceEpochs[taskId] ?? 0}`;
   }
 
+  /**
+   * Lays each practice queue's practice (decision 0038), one queue after another: a queue whose practice eases in
+   * holds the rest until it has, and its completion calls this again.
+   */
   private activatePractice(): void {
     if (!this.baseStudentTaskWindowOpen || this.phaseState.transition) return;
-    const activeIndex = this.studentTaskProgressLog.tasks.findIndex(task => task.status !== "succeeded");
-    const active = this.studentTaskProgressLog.tasks[activeIndex];
-    const definition = this.studentTaskDefinitions.find(task => task.as === active?.task_id);
+    for (const { tasks, active } of studentTaskQueues(this.studentTaskDefinitions, this.studentTaskProgressLog)) {
+      if (this.failureState || this.phaseState.transition) break;
+      this.activateQueuePractice(tasks, active);
+    }
+    this.settleJudgedCardTask();
+  }
+
+  private activateQueuePractice(tasks: AuthoringStudentTask[], definition: AuthoringStudentTask | undefined): void {
+    const activeIndex = definition ? tasks.indexOf(definition) : -1;
     if (definition?.completion.kind === "component_target") {
       this.openComponentTask(definition as AuthoringComponentStudentTask);
       return;
@@ -1960,7 +1980,8 @@ export class BrowserLessonSession {
       // A card task already done (decision 0023): its mat shows the learner's traded pile while later tasks
       // ask about it, also after a replay (review of #87). Trading never changes the value, so a finished mat
       // holds the practice pile's digits; it is laid tidy, trays empty (a learner may finish with a few in a tray).
-      const done = this.studentTaskDefinitions.slice(0, activeIndex < 0 ? undefined : activeIndex).reverse()
+      // Only this queue's tasks (decision 0038): another lesson's done card is not this task's picture.
+      const done = tasks.slice(0, activeIndex < 0 ? undefined : activeIndex).reverse()
         .find(task => task.completion.kind === "card_fact") as AuthoringCardStudentTask | undefined;
       const traded = done?.start ? this.donePracticePile(done) : undefined;
       if (!done || !traded) return;
@@ -1973,7 +1994,6 @@ export class BrowserLessonSession {
     } catch (error) {
       this.reportFailure("animation", error);
     }
-    this.settleJudgedCardTask();
   }
 
   /**
@@ -2090,6 +2110,9 @@ export class BrowserLessonSession {
     this.phaseState.ready.push(transition.key);
     this.phaseState.transition = undefined;
     this.stopPhaseTimer();
+    // The next queue's practice is laid in its turn (decision 0038), however this one finished (its timer, or a
+    // host's advance).
+    if (transition.kind === "practice") this.activatePractice();
   }
 
   private freezePhaseTransition(): void {
@@ -2567,17 +2590,30 @@ export class BrowserLessonSession {
     if (this.suppressStudentTaskEvaluation || !this.studentTaskWindowOpen) return;
     const board = this.player.snapshot.board;
     if (!board) return;
-    const activeProgress = this.studentTaskProgressLog.tasks.find((task) => task.status !== "succeeded");
-    if (!activeProgress) return;
-    const definition = this.studentTaskDefinitions.find((task) => task.as === activeProgress.task_id);
-    if (definition) evaluateStudentTaskOperation(definition, activeProgress, operation, board);
+    // Each queue's open task in lesson order (decision 0038); an operation is an attempt at one task at most.
+    for (const definition of this.openStudentTasks()) {
+      const progress = this.studentTaskProgressLog.tasks.find((task) => task.task_id === definition.as);
+      if (progress && evaluateStudentTaskOperation(definition, progress, operation, board)) return;
+    }
   }
 
+  /**
+   * The after-lesson window: the lesson has ended and no practice is easing in. A task in it is open when it is its
+   * queue's first unfinished task and its practice is laid (`openStudentTasks`, decision 0038).
+   */
   private get studentTaskWindowOpen(): boolean {
-    if (this.phaseState.transition || !this.baseStudentTaskWindowOpen) return false;
-    const active = this.studentTaskProgressLog.tasks.find(task => task.status !== "succeeded");
-    const definition = this.studentTaskDefinitions.find(task => task.as === active?.task_id);
-    return (!definition?.start && definition?.completion.kind !== "component_target") || this.phaseState.ready.includes(this.practiceKey(definition!.as));
+    return !this.phaseState.transition && this.baseStudentTaskWindowOpen;
+  }
+
+  /** Whether a task's practice is laid: a task with a start, or on a component card, once its practice key is ready. */
+  private studentTaskPracticeLaid(definition: AuthoringStudentTask): boolean {
+    return (!definition.start && definition.completion.kind !== "component_target") || this.phaseState.ready.includes(this.practiceKey(definition.as));
+  }
+
+  /** Every queue's first unfinished task whose practice is laid, in lesson order; none while the window is shut. */
+  private openStudentTasks(): AuthoringStudentTask[] {
+    if (!this.studentTaskWindowOpen) return [];
+    return activeStudentTasks(this.studentTaskDefinitions, this.studentTaskProgressLog).filter((task) => this.studentTaskPracticeLaid(task));
   }
 
   private get baseStudentTaskWindowOpen(): boolean {
