@@ -429,6 +429,14 @@ test("hundred_grid amendment 1: the learner cannot switch the unit, no card task
   const switched = lessonSet(moved, "unit", "hundredths");
   assert.deepEqual([switched.args.shaded, switched.lesson_args.shaded], [80, 60]);
   assert.deepEqual(parameterLimits(HUNDRED_GRID_COMPONENT, switched, "shaded"), { type: "integer", min: 0, max: 100 });
+  // The learner moved shaded to 35 hundredths; the lesson switches to tenths: 3.5 columns is no value, so the learner's
+  // moves are reset to the lesson's own (core's rule for a lesson set the moved card refuses) and 60 becomes 6, reported.
+  const dragged = applyLearnerSet(HUNDRED_GRID_COMPONENT, gridCard({ shaded: 60 }), "shaded", 35, failing);
+  const toTenths = planLessonSet(HUNDRED_GRID_COMPONENT, dragged, "unit", "tenths", failing);
+  assert.deepEqual([toTenths.card.args.shaded, toTenths.card.lesson_args.shaded, toTenths.reset, toTenths.card.moved], [6, 6, ["shaded"], []]);
+  // Moved to a whole number of tenths (40), the learner's value converts with the switch and stays theirs.
+  const whole = planLessonSet(HUNDRED_GRID_COMPONENT, applyLearnerSet(HUNDRED_GRID_COMPONENT, gridCard({ shaded: 60 }), "shaded", 40, failing), "unit", "tenths", failing);
+  assert.deepEqual([whole.card.args.shaded, whole.card.lesson_args.shaded, whole.reset], [4, 6, []]);
 });
 
 test("fraction_strips amendment 1: a label that is only a fraction is no name: not drawn, not in the facts, not in the controls", () => {
