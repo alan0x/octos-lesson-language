@@ -41,7 +41,6 @@ export const MATH_COMPONENT_LINES: Readonly<Record<string, string>> = {
   solid_3d: "Everyday 3D solids (cube, box, cylinder, cone, sphere, prism, pyramid) to turn around, one or two together: volume, surface area, faces, edges and vertices, nets, and horizontal slices.",
   base_ten_trade: "Base-ten blocks for grades 1-2: a pile of loose ones and tens (and hundreds) where ten ones are traded for one ten and ten tens for one hundred, until the pile reads as a two- or three-digit number.",
   place_value_chart: "A place-value chart with value disks for grades 4-5 (to millions and thousandths): build one number from its word name or expanded form, or pull it apart into what each digit is worth.",
-  fraction_model: "Fraction pictures as equal parts of a bar, circle or 10 by 10 grid: show one fraction, compare two, show equivalent fractions, split each part again, or share wholes equally.",
   place_value_trade: "Column addition or subtraction on a place-value chart with disks, each carry or borrow a trade of ten for one: multi-digit numbers up to hundred-thousands, or decimals to hundredths.",
   make_ten: "Two ten frames for adding two one-digit numbers whose sum passes ten: part of one addend fills the other's frame to ten, so the sum becomes ten plus the rest (grade 1 make-ten strategy).",
   place_value_times_ten: "A place-value chart counting the same amount in a different unit: one of a place breaks into ten of the place to its right, ten join into one to its left; also 'ten times' or 'one tenth of'.",
@@ -66,6 +65,11 @@ export const MATH_COMPONENT_LINES: Readonly<Record<string, string>> = {
   compare_bars: "Two bars lined up at the left, with the difference between them marked: comparing two amounts, how many more or fewer, how much longer or shorter, and finding one amount from the other.",
   unit_bars: "Bars made of equal units, with one value known: a fraction or percent of an amount, sharing a quantity equally, dividing in a ratio, and one amount as a number of times another.",
   ratio_table: "A ratio table or a double number line of equivalent pairs: equivalent ratios, unit rates and unit prices, converting units, scale drawings and maps, and scaling a proportional relationship.",
+  // Fraction models (decision 0037 §10), verbatim: asked after every earlier line. fraction_model's line (decision
+  // 0021) is gone: the card is retired (§1), so Jev is no longer asked about it.
+  fraction_parts: "One fraction as equal parts of a bar, circle or rectangle, some shaded: naming fractions, unit fractions, fractions of one or more wholes, mixed numbers, and each part cut again for equal fractions.",
+  fraction_strips: "Two to four fractions on strips of the same whole, one above another: comparing and ordering fractions, equivalent fractions, and fractions recut to a common unit.",
+  hundred_grid: "A ten-by-ten grid of hundredths with some squares shaded: hundredths and tenths as fractions and decimals, decimals and percents of one whole, and amounts over one whole on a second grid.",
 };
 
 /** A lesson number driving a recipe, as the caller's OLL expression. */
@@ -407,7 +411,13 @@ export * from "./part-whole-component.js";
 export * from "./equal-groups-component.js";
 export * from "./share-component.js";
 export * from "./counters-plan.js";
-export { renderCounters, countersName, COUNTERS_WORDS, TAPE_WORDS, type CountersViewContext } from "./counters-view.js";
+export { renderCounters, countersName, COUNTERS_WORDS, TAPE_WORDS, FRACTION_WORDS, type CountersViewContext } from "./counters-view.js";
+// Fraction models (decision 0037).
+export * from "./fraction-common.js";
+export * from "./fraction-parts-component.js";
+export * from "./fraction-strips-component.js";
+export * from "./hundred-grid-component.js";
+export * from "./fraction-plan.js";
 // Tape diagrams, bar models and ratio tables (decision 0036).
 export * from "./tape-common.js";
 export * from "./compare-bars-component.js";

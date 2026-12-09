@@ -2,6 +2,42 @@
 
 ## Unreleased
 
+- **Fraction models as components: `math/fraction_parts@1`, `math/fraction_strips@1`, `math/hundred_grid@1`** (decision 0037; math 0.21.0, a feature each: `plugin:math/fraction-parts@1`, `plugin:math/fraction-strips@1`, `plugin:math/hundred-grid@1`). The model writes the fractions; the program works out the wholes, the shading, the recut, the order, the common unit and the other forms. Drawn on `counters` cards, 560 wide.
+  - **Parts of wholes.** One fraction (`numerator` 0–72, `denominator` 1–12) on 1 to 6 wholes, as bars, circles or rectangles (rows by columns nearest a square), shaded whole by whole.
+    - `split` (1–4) cuts each part again with thin lines, the area shaded unchanged (3/4 = 6/8), at most 24 pieces a whole.
+    - `as_mixed` writes 1 3/4 (8/4: 2). `reveal` (on) writes the fraction stacked, else "?".
+    - A hidden `label` names the whole above the picture.
+    - Refused: more than 6 wholes; more than 24 pieces.
+  - **Strips.** Two to four fractions (each one whole: numerator ≤ denominator), one above another, as long as each other.
+    - `common_unit` recuts every strip to the least common denominator, written beside it (2/3 = 4/6); past 24 it is refused, for the lesson and the learner.
+    - Under the strips: least to greatest, cross-multiplied, = where equal (1/3 < 3/6 = 1/2); until revealed, the lesson's order with ? between.
+    - A strip's denominator lowered below its numerator shades the whole strip (`dependents`).
+  - **Hundred grid.** `shaded` hundredths (0–200), or tenths (`unit: tenths`, 0–20, refused past 20) as columns of the same square, shaded column by column.
+    - A second square past one whole.
+    - `show_fraction`, `show_decimal`, `show_percent` write 35/100 = 7/20 = 0.35 = 35%.
+  - **The card never changes size under the learner** (owner, 2026-12-09):
+    - The frame keeps the wholes (`wholes`) and squares (`grids`) the lesson draws. A lesson's set only widens it, recorded once.
+    - The learner's sliders stop inside it: the numerator at wholes × denominator, the denominator at the numerator ÷ wholes rounded up, the recut at 24 pieces, `shaded` at the squares drawn.
+    - The sliders bound each other and never change each other.
+  - **Facts**, from the lesson's values whatever the switches say:
+    - `fraction`, `mixed`, `recut`;
+    - `strip_1`…, `order`, `common_denominator`, `common_forms`;
+    - `fraction`, `lowest_terms`, `decimal`, `percent`.
+  - **A row with two adjustable fields names each.** The optional hook `rowLabel` now also takes the row's field, and is asked ahead of the row's own label, which its words may hold as `{label}`.
+    - A strip's sliders read Strip 1 numerator / 第 1 条的分子, or Ana: numerator when the strip has a name.
+    - The ratio table's column words are unchanged.
+  - **Jev's component question.**
+    - `fraction_model`'s line (decision 0021) is taken out: the card is retired, and every later line moves up one place.
+    - `fraction_parts`, `fraction_strips` and `hundred_grid` are added after every other line.
+    - The question is 8960 characters. The Jev check that measures it is paid and waits for the owner.
+    - The fraction model card's code is unchanged, and saved lessons play as before.
+  - **The corner tag** reads FRACTIONS, FRACTION STRIPS or HUNDRED GRID.
+  - **`check:fraction-components-browser`** (new), at 1366×768 and 1920×1080, in English and Chinese, from real calls:
+    - every picture, including six wholes at 24 pieces in every shape and four strips recut to 24;
+    - the narrowest piece is at least 8 px on screen (10.3 px at the tightest);
+    - the controls panel;
+    - every control to its ends without resizing the card or changing its wholes or squares.
+
 - **The ratio table's columns name their quantity: `of`, required** (decision 0036, amendment 1; math stays 0.20.0, unreleased in Coach):
   - Each row of `rows` writes its number (`value`) and which quantity it is in (`of`, 1 to the number of quantities). The program works out the others. A row without `of`, or with `of` past the quantities, is refused by name.
   - Cause: the confirming run's TB-05 wrote kilometres where the signature took the first quantity (fuel), so the card showed 250 L ↔ ≈ 4166.67 km while the speech said 15 L.

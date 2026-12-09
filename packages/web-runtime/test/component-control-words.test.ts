@@ -19,9 +19,11 @@ function signatureWords(definition: ComponentDefinition): { source: string; row:
     if (parameter.type === "rows") {
       if (!parameter.rows?.fields.some((field) => field.access === "adjustable")) continue;
       words.push({ source: labels[parameter.name] ?? "每一行的数", row: false });
-      // A row with a label of its own is named by the lesson's text; one without, by its place.
-      if (parameter.rows.fields.some((field) => field.name === "label" && !field.required)
-        || !parameter.rows.fields.some((field) => field.name === "label")) words.push({ source: labels[`${parameter.name}.*`] ?? "第 {n} 个数", row: true });
+      // A row with a label of its own is named by the lesson's text; one without, by its place; a row whose every
+      // adjustable field has words of its own (a fraction strip's numerator and denominator, decision 0037 §9), by those.
+      const byField = parameter.rows.fields.filter((field) => field.access === "adjustable").every((field) => labels[`${parameter.name}.*@${field.name}`]);
+      if (!byField && (parameter.rows.fields.some((field) => field.name === "label" && !field.required)
+        || !parameter.rows.fields.some((field) => field.name === "label"))) words.push({ source: labels[`${parameter.name}.*`] ?? "第 {n} 个数", row: true });
       for (const [key, source] of Object.entries(labels)) if (key.startsWith(`${parameter.name}.*@`)) words.push({ source, row: true });
     } else if (parameter.access === "adjustable") {
       words.push({ source: labels[parameter.name] ?? parameter.name, row: false });
@@ -64,6 +66,13 @@ const CALLS: Record<string, JsonObject[]> = {
     { quantities: rows(2, (index) => ({ base: index + 2, label: `q${index + 1}` })), rows: rows(2, (index) => ({ value: 4 + index * 2, of: index + 1 })), layout: "double_number_line" },
     { quantities: rows(2, (index) => ({ base: index + 2 })), rows: rows(3, (index) => ({ value: 4 + index, of: 1 })) },
   ],
+  // Fraction models (decision 0037): a strip's two sliders by its place, and by its name when it has one (§9).
+  "math/fraction_parts": [{ numerator: 7, denominator: 4, split: 2 }],
+  "math/fraction_strips": [
+    { strips: rows(4, (index) => ({ numerator: 1, denominator: index + 2 })) },
+    { strips: rows(2, (index) => ({ numerator: 1, denominator: index + 2, label: `s${index + 1}` })) },
+  ],
+  "math/hundred_grid": [{ shaded: 35 }, { shaded: 7, unit: "tenths" }],
 };
 
 function boardOf(card: ComponentCardState): SemanticBoardState {
@@ -125,8 +134,8 @@ test("truth table: every control word × every language, placeholders filled, En
   for (const definition of FIRST_PARTY_COMPONENTS) {
     for (const { source, row } of signatureWords(definition)) {
       for (const n of row ? [1, 2, 3, 4, 11, 12, 13, 21, 22, 23, 30] : [undefined]) {
-        // A row's other placeholders (a ratio table's column: its quantity's name, or its place) filled too.
-        const values = n === undefined ? undefined : { n, quantity: "km", q: 2 };
+        // A row's other placeholders (a ratio table's column: its quantity's name, or its place; a fraction strip's name) filled too.
+        const values = n === undefined ? undefined : { n, quantity: "km", q: 2, label: "Ana" };
         for (const locale of LOCALES) {
           const text = componentControlWords(source, values, locale);
           const cell = `${definition.id} ${source} ${n ?? ""} ${locale}: ${text}`;
@@ -295,4 +304,16 @@ test("a ratio table's column names the quantity its number is in once any column
     [["第 1 列（第 1 个量）", "Column 1 (quantity 1)"], ["第 2 列（第 2 个量）", "Column 2 (quantity 2)"]]);
   // Every column in the first quantity: as before.
   assert.deepEqual(columnWords({ quantities: [{ base: 3, label: "Flour" }, { base: 5, label: "Sugar" }], rows: [{ value: 6, of: 1 }] }), [["第 1 列", "Column 1"]]);
+});
+
+test("a fraction strip's two sliders each name their field: by the strip's place, or its name (decision 0037 §9)", () => {
+  const strips = FIRST_PARTY_COMPONENTS.find((candidate) => candidate.id === "math/fraction_strips")!;
+  const words = (args: JsonObject) => modelsOf(strips, args).filter((model) => model.path.startsWith("strips."))
+    .map((model) => LOCALES.map((locale) => componentControlWords(sourceOf(model.label)!, "source" in model.label ? model.label.values : undefined, locale)));
+  assert.deepEqual(words({ strips: [{ numerator: 1, denominator: 2 }, { numerator: 2, denominator: 3 }] }), [
+    ["第 1 条的分子", "Strip 1 numerator"], ["第 1 条的分母", "Strip 1 denominator"], ["第 2 条的分子", "Strip 2 numerator"], ["第 2 条的分母", "Strip 2 denominator"],
+  ]);
+  assert.deepEqual(words({ strips: [{ numerator: 1, denominator: 2, label: "Ana" }, { numerator: 2, denominator: 3 }] }), [
+    ["Ana：分子", "Ana: numerator"], ["Ana：分母", "Ana: denominator"], ["第 2 条的分子", "Strip 2 numerator"], ["第 2 条的分母", "Strip 2 denominator"],
+  ]);
 });

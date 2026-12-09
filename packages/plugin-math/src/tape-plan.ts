@@ -59,7 +59,7 @@ export interface TapeLabels {
   room: number;
   size: number;
 }
-function labelColumn(labels: ReadonlyArray<string | undefined>, most: number): TapeLabels {
+export function labelColumn(labels: ReadonlyArray<string | undefined>, most: number): TapeLabels {
   const named = labels.filter((label): label is string => !!label);
   if (!named.length) return { column: 0, room: 0, size: 18 };
   const column = Math.min(most, Math.max(...named.map((label) => tapeTextWidth(label, 18))) + 16);

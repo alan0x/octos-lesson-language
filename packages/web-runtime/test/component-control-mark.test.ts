@@ -210,7 +210,13 @@ const STATES: Record<string, Array<{ condition: string; args: JsonObject }>> = {
   })),
   "math/ratio_table": choices("math/ratio_table", "layout").map((layout) => ({
     condition: `layout ${layout}`, args: { quantities: [{ base: 3 }, { base: 5 }], rows: rows(3, (index) => ({ value: 6 + 3 * index, of: index === 1 ? 2 : 1 })), layout, shown: 2 },
-  })),
+  })),  // Fraction models (decision 0037).
+  "math/fraction_parts": choices("math/fraction_parts", "shape").map((shape) => ({ condition: `shape ${shape}`, args: { numerator: 7, denominator: 4, shape, split: 2 } })),
+  "math/fraction_strips": [
+    { condition: "strips by place", args: { strips: rows(3, (index) => ({ numerator: 1, denominator: index + 2 })), common_unit: true } },
+    { condition: "strips by name", args: { strips: rows(2, (index) => ({ numerator: index + 1, denominator: 4, label: `s${index}` })) } },
+  ],
+  "math/hundred_grid": choices("math/hundred_grid", "unit").map((unit) => ({ condition: `unit ${unit}`, args: { shaded: unit === "tenths" ? 13 : 135, unit } })),
 };
 
 /** Values to try for a target: the control's own ends, steps near them and its middle, or the type's values. */
@@ -311,7 +317,7 @@ test("coverage: every address a card task can target has a control in sight that
     console.log(["| Component | Address | Admitted when (lesson states; second-task openings) | Openings checked | Control found |", "| --- | --- | --- | --- | --- |",
       ...sorted.map((cell) => `| ${cell.component} | \`${cell.address}\` | ${conditions(cell)} | ${cell.checked} | ${cell.checked === 0 ? "n/a" : cell.found ? "yes" : `NO: ${cell.misses.slice(0, 3).join("; ")}`} |`)].join("\n"));
   }
-  assert.equal(new Set(table.map((cell) => cell.component)).size, 13);
+  assert.equal(new Set(table.map((cell) => cell.component)).size, 16);
   assert.deepEqual(table.filter((cell) => !cell.found).map((cell) => `${cell.component} ${cell.address}: ${cell.misses.slice(0, 3).join("; ")}`), []);
   // Every adjustable parameter is a target somewhere: the sweep reaches them all.
   assert.deepEqual(table.filter((cell) => cell.checked === 0).map((cell) => `${cell.component} ${cell.address}`), []);

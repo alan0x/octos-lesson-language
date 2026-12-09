@@ -45,7 +45,7 @@ function written(svg: SVGSVGElement, x: number, y: number, fit: { size: number; 
 }
 
 /** A bar's or a quantity's name, ending at the column's right edge, at the column's size. */
-function label(svg: SVGSVGElement, x: number, y: number, text: string | undefined, labels: TapeLabels): void {
+export function label(svg: SVGSVGElement, x: number, y: number, text: string | undefined, labels: TapeLabels): void {
   if (text) written(svg, x, y, fitText(text, labels.room, labels.size), "tape-label", "end");
 }
 

@@ -127,6 +127,10 @@ const PRESENTERS: Readonly<Record<string, ComponentPresenter>> = {
   "math/compare_bars@1": (card) => ({ kind: "counters", content: structuredClone(card.derived) }),
   "math/unit_bars@1": (card) => ({ kind: "counters", content: structuredClone(card.derived) }),
   "math/ratio_table@1": (card) => ({ kind: "counters", content: structuredClone(card.derived) }),
+  // Fraction models (decision 0037): drawn as `counters` too.
+  "math/fraction_parts@1": (card) => ({ kind: "counters", content: structuredClone(card.derived) }),
+  "math/fraction_strips@1": (card) => ({ kind: "counters", content: structuredClone(card.derived) }),
+  "math/hundred_grid@1": (card) => ({ kind: "counters", content: structuredClone(card.derived) }),
   // The words row is always there, empty but for a no-break space when the set is not empty, so the card keeps one height.
   "math/number_line_solution@1": (card, words) => ({
     kind: "number_line", content: { ...structuredClone(card.derived.line as Record<string, unknown>), caption: card.derived.empty ? words.noSolution : " " },
@@ -216,12 +220,14 @@ function labelOf(definition: ComponentDefinition, card: ComponentCardState, addr
     const rows = card.args[address.parameter.name] as Array<Record<string, unknown>>;
     const index = rows.findIndex((candidate) => candidate.name === address.row!.name);
     const label = rows[index]?.label;
-    if (typeof label === "string" && label.trim()) return { text: label };
-    // A row with no label of its own (a dot plot's value) is named by its place, never by its id (r2); the component
-    // may pick other words of its own for it (`rowLabel`: a ratio table's column names its quantity).
-    const picked = definition.rowLabel?.(card.args, address.parameter.name, index);
+    const named = typeof label === "string" && label.trim() ? label : undefined;
+    // The component may pick words of its own for a row's control (`rowLabel`: a ratio table's column names its
+    // quantity; a fraction strip's two sliders name their field, with the row's label in them, decision 0037 §9).
+    const picked = definition.rowLabel?.(card.args, address.parameter.name, index, address.row.field.name);
     const words = picked ? definition.labels?.[picked.key] : undefined;
-    if (picked && words) return { source: words, values: { ...picked.values, n: index + 1 } };
+    if (picked && words) return { source: words, values: { ...(named ? { label: named } : {}), ...picked.values, n: index + 1 } };
+    if (named) return { text: named };
+    // A row with no label of its own (a dot plot's value) is named by its place, never by its id (r2).
     return { source: definition.labels?.[`${address.parameter.name}.*`] ?? ROW_FALLBACK, values: { n: index + 1 } };
   }
   return { source: componentParameterLabel(definition, card.args, address.parameter.name) ?? address.parameter.name };

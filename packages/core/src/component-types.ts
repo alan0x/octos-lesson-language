@@ -117,9 +117,12 @@ export interface ComponentDefinition {
   /**
    * Which words a row with no label of its own is named by, when its place alone does not say enough: the key of a
    * `<rows>.*@<variant>` entry of `labels`, and its values (`{n}`, its place, is always given). Undefined: `<rows>.*`.
-   * The ratio table names the quantity a column's number is in (decision 0036 amendment 1).
+   * The ratio table names the quantity a column's number is in (decision 0036 amendment 1). `field` is the row's field
+   * the control sets: a row with two adjustable fields names each (a fraction strip's numerator and denominator,
+   * decision 0037 §9), and those words are asked for first, ahead of the row's own label, which they may write as
+   * `{label}`.
    */
-  rowLabel?(args: JsonObject, parameter: string, index: number): { key: string; values?: Readonly<Record<string, string | number>> } | undefined;
+  rowLabel?(args: JsonObject, parameter: string, index: number, field?: string): { key: string; values?: Readonly<Record<string, string | number>> } | undefined;
   /** The component's only validity rule: a combination the lesson itself could set (owner 2026-12-06). */
   valid(args: JsonObject): true | { reason: string };
   /**
