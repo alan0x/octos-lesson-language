@@ -52,6 +52,18 @@ export function integerOf(value: unknown, fallback: number, min: number, max: nu
 /** A short text argument, when there is one. */
 export const textOf = (value: unknown): string | undefined => (typeof value === "string" && value.trim() ? value : undefined);
 
+/**
+ * A fraction strip's name (decision 0037 amendment 1): its label, unless the label is only a fraction ("3/4", " 3 / 4 ",
+ * "3／4"). The strip's fraction is written on its right by the program, and a learner's drag changes it while a label
+ * stays fixed, so a name that is a fraction would repeat it or contradict it. A label with words ("Ana's ribbon",
+ * "3/4 cup", "四分之三") or a decimal ("0.75") is kept. The picture, the facts and the controls all read this one name.
+ */
+const FRACTION_ONLY = /^\s*\d+\s*[/／⁄]\s*\d+\s*$/u;
+export const stripNameOf = (value: unknown): string | undefined => {
+  const text = textOf(value);
+  return text && !FRACTION_ONLY.test(text) ? text : undefined;
+};
+
 /** The frame's count for the card's size (decision 0037 §5): what the lesson draws; a lesson's set only widens it. */
 export function settleCount(name: string, needed: number, previous: JsonObject | undefined, reason: string) {
   const before = Number(previous?.[name]) || 0;

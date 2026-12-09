@@ -7,7 +7,7 @@ import type { ComponentDefinition, ComponentFact, ComponentParameter, ParameterA
 import type { JsonObject } from "../../core/src/types.js";
 import { settleDependent } from "./counters-common.js";
 import {
-  FRACTION_COMPONENTS_PLUGIN_VERSION, FRACTION_LABEL_LENGTH, FRACTION_MAX_DENOMINATOR, FRACTION_MAX_PIECES, plainFractionText, integerOf, lcm, textOf,
+  FRACTION_COMPONENTS_PLUGIN_VERSION, FRACTION_LABEL_LENGTH, FRACTION_MAX_DENOMINATOR, FRACTION_MAX_PIECES, plainFractionText, integerOf, lcm, stripNameOf,
 } from "./fraction-common.js";
 
 export const FRACTION_STRIPS_COMPONENT_ID = "math/fraction_strips";
@@ -20,7 +20,7 @@ const SIGNATURE: readonly ComponentParameter[] = [
     rows: { fields: [
       { name: "numerator", meaning: "the strip's numerator: parts shaded, at most its denominator (one whole)", type: "integer", required: true, allowed: { min: 0, max: FRACTION_MAX_DENOMINATOR }, access: "adjustable" },
       { name: "denominator", meaning: "the strip's denominator: equal parts it is cut into", type: "integer", required: true, allowed: { min: 1, max: FRACTION_MAX_DENOMINATOR }, access: "adjustable" },
-      { name: "label", meaning: "what the strip stands for", type: "text", required: false, allowed: { max_length: FRACTION_LABEL_LENGTH }, access: "hidden" },
+      { name: "label", meaning: "what the strip stands for (Ana's ribbon), written on its left; the program writes the strip's fraction on its right, so a label that is only a fraction is not drawn", type: "text", required: false, allowed: { max_length: FRACTION_LABEL_LENGTH }, access: "hidden" },
     ] },
   },
   { name: "common_unit", meaning: "every strip recut to the least common denominator (at most 24), written beside it (2/3 = 4/6)", type: "boolean", required: false, default: false, access: "adjustable" },
@@ -45,7 +45,7 @@ type Row = { name: string; numerator?: unknown; denominator?: unknown; label?: u
 const rowsOf = (args: JsonObject): Row[] => (Array.isArray(args.strips) ? args.strips : []) as Row[];
 const stripsOf = (args: JsonObject): FractionStrip[] => rowsOf(args).map((row) => {
   const denominator = integerOf(row.denominator, 1, 1, FRACTION_MAX_DENOMINATOR);
-  const label = textOf(row.label);
+  const label = stripNameOf(row.label);
   return { numerator: integerOf(row.numerator, 0, 0, FRACTION_MAX_DENOMINATOR), denominator, ...(label ? { label } : {}) };
 });
 
@@ -143,7 +143,7 @@ export const FRACTION_STRIPS_COMPONENT: ComponentDefinition = {
   // Two adjustable fields in a row (decision 0037 §9): each control names its field, and the row's name when it has one.
   rowLabel: (args, parameter, index, field) => {
     if (parameter !== "strips" || (field !== "numerator" && field !== "denominator")) return undefined;
-    const label = textOf(rowsOf(args)[index]?.label);
+    const label = stripNameOf(rowsOf(args)[index]?.label);
     return label ? { key: `strips.*@${field}_named`, values: { label } } : { key: `strips.*@${field}` };
   },
   valid,

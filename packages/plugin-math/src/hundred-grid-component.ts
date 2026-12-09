@@ -17,7 +17,7 @@ type Unit = typeof UNITS[number];
 
 const SIGNATURE: readonly ComponentParameter[] = [
   { name: "shaded", meaning: "how many are shaded: hundredths (0 to 200; past 100 on a second square), or tenths when 'unit' is tenths (0 to 20)", type: "integer", required: true, default: 35, allowed: { min: 0, max: 100 * HUNDRED_GRID_MAX_WHOLES }, access: "adjustable" },
-  { name: "unit", meaning: "each square cut into 100 small squares (hundredths) or into 10 columns (tenths)", type: "choice", required: false, default: "hundredths", allowed: { choices: UNITS }, access: "hidden" },
+  { name: "unit", meaning: "each square cut into 100 small squares (hundredths) or into 10 columns (tenths); the lesson may switch it, and the program converts 'shaded' with it (6 tenths become 60 hundredths), so a 'shaded' set in the same moment is in the new unit; the learner cannot switch it", type: "choice", required: false, default: "hundredths", allowed: { choices: UNITS }, access: "adjustable" },
   { name: "show_fraction", meaning: "the fraction written under the squares, in lowest terms too (35/100 = 7/20)", type: "boolean", required: false, default: true, access: "adjustable" },
   { name: "show_decimal", meaning: "the decimal written under the squares (0.35)", type: "boolean", required: false, default: true, access: "adjustable" },
   { name: "show_percent", meaning: "the percent written under the squares (35%)", type: "boolean", required: false, default: false, access: "adjustable" },
@@ -79,9 +79,26 @@ function limits(args: JsonObject, frame: JsonObject, address: ParameterAddress) 
 }
 
 function valid(args: JsonObject): true | { reason: string } {
+  // The raw value: a switch to tenths converts 35 hundredths to 3.5, which is not a whole number of columns (amendment 1).
+  if (args.shaded !== undefined && !Number.isInteger(args.shaded)) return { reason: `'shaded' is ${args.shaded} ${unitOf(args)}: the squares shade whole ${unitOf(args) === "tenths" ? "columns" : "small squares"} only` };
   const unit = unitOf(args), shaded = shadedOf(args);
   if (unit === "tenths" && shaded > 10 * HUNDRED_GRID_MAX_WHOLES) return { reason: `'shaded' is ${shaded} tenths: at most ${10 * HUNDRED_GRID_MAX_WHOLES} (two wholes)` };
   return true;
+}
+
+/**
+ * The lesson switches `unit` (decision 0037 amendment 1): `shaded` is re-expressed in the new unit in the same change,
+ * the same amount (6 tenths become 60 hundredths, 60 hundredths 6 tenths), only when the unit really changed, so setting
+ * the unit it already has converts nothing. A switch to tenths of an amount that is not whole tenths (35 hundredths)
+ * gives 3.5, which `valid` refuses. The learner has no control for `unit` (`limits` gives none).
+ */
+function dependents(args: JsonObject, changed: string | undefined, previous?: JsonObject): { args: JsonObject; records: SettleRecord[] } {
+  if (changed !== "unit" || !previous || unitOf(previous) === unitOf(args)) return { args, records: [] };
+  const from = shadedOf(previous), to = unitOf(args) === "tenths" ? from / 10 : from * 10;
+  return {
+    args: { ...args, shaded: to },
+    records: [{ field: "shaded", from: { shaded: from, unit: unitOf(previous) }, to: { shaded: to, unit: unitOf(args) }, reason: "the lesson switched the unit: the same amount in the new unit" }],
+  };
 }
 
 function facts(args: JsonObject): ComponentFact[] {
@@ -102,9 +119,10 @@ export const HUNDRED_GRID_COMPONENT: ComponentDefinition = {
   plugin: { id: "math", version: FRACTION_COMPONENTS_PLUGIN_VERSION },
   meaning: "hundredths or tenths shaded on a square, column by column, a second square past one whole; the program works out the fraction, decimal and percent",
   signature: SIGNATURE,
-  labels: { shaded: "涂色格数", "shaded?unit=tenths": "涂色列数", show_fraction: "写出分数", show_decimal: "写出小数", show_percent: "写出百分数" },
+  labels: { shaded: "涂色格数", "shaded?unit=tenths": "涂色列数", unit: "格子", show_fraction: "写出分数", show_decimal: "写出小数", show_percent: "写出百分数" },
   valid,
   settle,
+  dependents,
   limits,
   derive: (args, frame) => deriveHundredGrid(args, frame) as unknown as JsonObject,
   facts,

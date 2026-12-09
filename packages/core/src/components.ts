@@ -286,8 +286,8 @@ export function adjustableAddresses(definition: ComponentDefinition, args: JsonO
 }
 
 /** The definition's dependent values settled after a change of `changed` (undefined at a call); as given when it has none. */
-function dependentsOf(definition: ComponentDefinition, args: JsonObject, changed: string | undefined): { args: JsonObject; records: SettleRecord[] } {
-  return definition.dependents?.(args, changed) ?? { args, records: [] };
+function dependentsOf(definition: ComponentDefinition, args: JsonObject, changed: string | undefined, previous?: JsonObject): { args: JsonObject; records: SettleRecord[] } {
+  return definition.dependents?.(args, changed, previous) ?? { args, records: [] };
 }
 
 /** A component card as the board holds it: the call, its frame and picture, and what P7 needs. */
@@ -354,18 +354,18 @@ export function planLessonSet(definition: ComponentDefinition, card: ComponentCa
   if (!parameterApplies(definition, card.args, address.parameter)) fail("target", `'${address.parameter.name}' is written only when ${address.parameter.required_when!.parameter} is ${address.parameter.required_when!.equals}`);
   checkValue(address.row?.field ?? address.parameter, value, "value", fail);
   let start = card.args;
-  let followed = dependentsOf(definition, withParameter(start, address, value), path);
+  let followed = dependentsOf(definition, withParameter(start, address, value), path, start);
   let reset: string[] = [];
   if (card.moved.length && definition.valid(followed.args) !== true) {
     reset = [...card.moved];
     start = card.lesson_args;
-    followed = dependentsOf(definition, withParameter(start, address, value), path);
+    followed = dependentsOf(definition, withParameter(start, address, value), path, start);
   }
   const end = followed.args;
   const verdict = definition.valid(end);
   if (verdict !== true) fail("value", verdict.reason);
   // The lesson's own values follow the same bound, so a later reset (P7) never brings back a value the set settled.
-  const lessonArgs = dependentsOf(definition, withParameter(card.lesson_args, address, value), path).args;
+  const lessonArgs = dependentsOf(definition, withParameter(card.lesson_args, address, value), path, card.lesson_args).args;
   const settled = definition.settle(end, card.frame, lessonArgs);
   const frame = settled.frame, records = [...followed.records, ...settled.records];
   return {
@@ -417,7 +417,7 @@ export function applyLearnerSet(definition: ComponentDefinition, card: Component
   if (!withinLimits(limits, value, address.row?.field ?? address.parameter)) fail("value", `'${path}' cannot be set to ${JSON.stringify(value)} here`);
   // A value past a bound this change lowers is settled to it in the same change (review of #164), recorded as a set's
   // is; it counts as moved by the learner, so the lesson's next set treats it as theirs (P7).
-  const { args: end, records } = dependentsOf(definition, withParameter(card.args, address, value), path);
+  const { args: end, records } = dependentsOf(definition, withParameter(card.args, address, value), path, card.args);
   const verdict = definition.valid(end);
   if (verdict !== true) fail("value", verdict.reason);
   const moved = [...card.moved];

@@ -5,13 +5,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  adjustableAddresses, applyLearnerSet, callComponent, componentCardFacts, deriveExecutionRequirements, learnerCanSet, normalizeAuthoringLesson,
+  adjustableAddresses, applyLearnerSet, callComponent, checkComponentTarget, componentCardFacts, deriveExecutionRequirements, learnerCanSet, normalizeAuthoringLesson,
   parameterLimits, planLessonSet, type AuthoringLesson, type ComponentCardState, type ComponentDefinition, type JsonObject,
 } from "../../core/src/index.js";
 import {
   FRACTION_PARTS_COMPONENT, FRACTION_STRIPS_COMPONENT, HUNDRED_GRID_COMPONENT, FRACTION_WIDTH, compareStrips, decimalText, fractionOrderText,
   fractionPartsTerms, fractionTermWidth, hundredGridTerms, layoutFractionTerms, mixedForm, formText, planCounters, rectangleGrid, stripTerms,
-  stripsComparisonTerms, wholeColumns, type CountersPicture, type FractionPartsPicture, type FractionPartsPlan, type FractionStripsPicture,
+  stripsComparisonTerms, stripNameOf, wholeColumns, type CountersPicture, type FractionPartsPicture, type FractionPartsPlan, type FractionStripsPicture,
   type FractionStripsPlan, type FractionTerm, type HundredGridPicture, type HundredGridPlan,
 } from "../src/index.js";
 
@@ -45,6 +45,8 @@ function learnerReach(definition: ComponentDefinition, start: ComponentCardState
   for (let round = 0; round < 2; round += 1) {
     for (const address of adjustableAddresses(definition, card.args)) {
       const limits = parameterLimits(definition, card, address.path);
+      // A hundred grid's `unit` is the lesson's to switch, never the learner's (amendment 1): it has no control.
+      if (definition === HUNDRED_GRID_COMPONENT && address.path === "unit") { assert.equal(limits, undefined, "unit has no control"); continue; }
       assert.ok(limits, `${address.path} has a control`);
       const values = limits!.type === "integer" ? [limits!.max, limits!.min, Math.round((limits!.min + limits!.max) / 2)] : limits!.type === "boolean" ? [true, false] : [];
       for (const value of values) {
@@ -354,6 +356,103 @@ test("hundred_grid: more than 20 tenths is refused; the facts are every form, wh
   const facts = componentCardFacts(call("math/hundred_grid@1", { shaded: 35, show_fraction: false, show_decimal: false }));
   assert.deepEqual(facts.map((fact) => [fact.name, fact.text, fact.value]), [["fraction", "35/100", 0.35], ["lowest_terms", "7/20", 0.35], ["decimal", "0.35", 0.35], ["percent", "35%", 35]]);
   assert.deepEqual(componentCardFacts(call("math/hundred_grid@1", { shaded: 3, unit: "tenths" })).map((fact) => fact.text), ["3/10", "3/10", "0.3", "30%"]);
+});
+
+// --- Amendment 1 (owner 2026-12-08): the lesson switches a hundred grid's unit; a strip's name that is only a fraction ---
+
+const gridCard = (args: JsonObject) => call("math/hundred_grid@1", args);
+const lessonSet = (card: ComponentCardState, path: string, value: unknown) => planLessonSet(HUNDRED_GRID_COMPONENT, card, path, value, failing).card;
+
+test("hundred_grid amendment 1: a lesson's unit switch converts shaded once, only when the unit changes; the frame and the card's size stay", () => {
+  // The input table: [start, set unit, shaded after, record?, grids]. Same unit, other unit; whole tenths or not; one or two squares.
+  const rows: Array<[JsonObject, string, number | RegExp, boolean, number]> = [
+    [{ shaded: 6, unit: "tenths" }, "hundredths", 60, true, 1],
+    [{ shaded: 13, unit: "tenths" }, "hundredths", 130, true, 2],
+    [{ shaded: 0, unit: "tenths" }, "hundredths", 0, true, 1],
+    [{ shaded: 20, unit: "tenths" }, "hundredths", 200, true, 2],
+    [{ shaded: 60 }, "tenths", 6, true, 1],
+    [{ shaded: 130 }, "tenths", 13, true, 2],
+    [{ shaded: 100 }, "tenths", 10, true, 1],
+    [{ shaded: 35 }, "tenths", /'shaded' is 3\.5 tenths: the squares shade whole columns only/, false, 1],
+    [{ shaded: 135 }, "tenths", /'shaded' is 13\.5 tenths/, false, 2],
+    [{ shaded: 6, unit: "tenths" }, "tenths", 6, false, 1],
+    [{ shaded: 60 }, "hundredths", 60, false, 1],
+    [{ shaded: 35, unit: "hundredths" }, "hundredths", 35, false, 1],
+  ];
+  for (const [args, unit, expected, recorded, grids] of rows) {
+    const card = gridCard(args), at = `${JSON.stringify(args)} → ${unit}`;
+    if (expected instanceof RegExp) { assert.throws(() => lessonSet(card, "unit", unit), expected, at); continue; }
+    const after = lessonSet(card, "unit", unit);
+    assert.equal(after.args.shaded, expected, at);
+    assert.equal(after.lesson_args.shaded, expected, `${at}: the lesson's own values follow`);
+    assert.equal(grid(after).unit, unit, at);
+    assert.equal(grid(after).grids, grids, at);
+    assert.deepEqual(after.frame, card.frame, `${at}: the frame stays`);
+    assert.equal(sizeOf(after), sizeOf(card), `${at}: the card keeps its size (§5)`);
+    assert.equal(grid(after).shaded / grid(after).per_whole, grid(card).shaded / grid(card).per_whole, `${at}: the same amount`);
+    assert.deepEqual(after.settled?.map((record) => [record.field, record.from, record.to]) ?? [], recorded
+      ? [["shaded", { shaded: args.shaded, unit: grid(card).unit }, { shaded: expected, unit }]] : [], at);
+    checkGrid(after, at);
+  }
+});
+
+test("hundred_grid amendment 1: a shaded set in the same moment after the switch is in the new unit, never converted again; written order is applied as written", () => {
+  // FM-07's moment: unit hundredths, then shaded 60 (already in hundredths).
+  const fm07 = lessonSet(lessonSet(gridCard({ shaded: 6, unit: "tenths" }), "unit", "hundredths"), "shaded", 60);
+  assert.deepEqual([fm07.args.unit, fm07.args.shaded, grid(fm07).grids], ["hundredths", 60, 1]);
+  assert.deepEqual(componentCardFacts(fm07).map((fact) => fact.text), ["60/100", "3/5", "0.6", "60%"]);
+  // A shaded set written before the switch is in the old unit: OLL applies the lesson's actions in the order written.
+  const before = lessonSet(lessonSet(gridCard({ shaded: 6, unit: "tenths" }), "shaded", 3), "unit", "hundredths");
+  assert.equal(before.args.shaded, 30);
+  // A shaded set before the switch that the old unit refuses (60 tenths) is refused at the set.
+  assert.throws(() => lessonSet(gridCard({ shaded: 6, unit: "tenths" }), "shaded", 60), /'shaded' is 60 tenths: at most 20/);
+  // The same moment in a whole lesson compiles.
+  const write = { do: "write", as: "g", kind: "component", role: "main_visual", content: { component: "math/hundred_grid@1", args: { shaded: 6, unit: "tenths" } }, place: { relation: "new_region" } };
+  const lesson = (sets: Array<[string, unknown]>) => normalizeAuthoringLesson({
+    dsl: "octos.lesson", version: "0.1", profile: "authoring", lesson: { mode: "explain", language: "zh-CN", title: "百格图", goals: ["看"] },
+    steps: [{ key: "s", purpose: "看", beats: [{ key: "b", say: "看。", actions: [write] }, { key: "c", say: "换成百分之一。", actions: sets.map(([target, value]) => ({ do: "set", target: `g.${target}`, value })) }] }],
+    close: { summary: "好。", focus: ["g"] },
+  } as unknown as AuthoringLesson, { lessonId: "l", boardId: "b", baseRevision: 0, regionIntent: "new_topic" });
+  assert.doesNotThrow(() => lesson([["unit", "hundredths"], ["shaded", 60]]));
+  assert.doesNotThrow(() => lesson([["unit", "hundredths"]]));
+  assert.throws(() => lesson([["shaded", 60], ["unit", "hundredths"]]), /60 tenths: at most 20/);
+});
+
+test("hundred_grid amendment 1: the learner cannot switch the unit, no card task targets it, and a learner's moved value converts with the lesson's switch", () => {
+  const card = gridCard({ shaded: 6, unit: "tenths" });
+  assert.equal(parameterLimits(HUNDRED_GRID_COMPONENT, card, "unit"), undefined);
+  assert.equal(learnerCanSet(HUNDRED_GRID_COMPONENT, card, "unit", "hundredths"), false);
+  assert.throws(() => applyLearnerSet(HUNDRED_GRID_COMPONENT, card, "unit", "hundredths", failing), /The learner cannot change 'unit' now/);
+  assert.deepEqual(checkComponentTarget(card, "unit", "hundredths"), { code: "range", reason: "The learner cannot change 'unit' on this card" });
+  // The learner moved shaded to 8 tenths; the lesson switches to hundredths: their value converts (80), the lesson's own (6) too (60).
+  const moved = applyLearnerSet(HUNDRED_GRID_COMPONENT, card, "shaded", 8, failing);
+  const switched = lessonSet(moved, "unit", "hundredths");
+  assert.deepEqual([switched.args.shaded, switched.lesson_args.shaded], [80, 60]);
+  assert.deepEqual(parameterLimits(HUNDRED_GRID_COMPONENT, switched, "shaded"), { type: "integer", min: 0, max: 100 });
+  // The learner moved shaded to 35 hundredths; the lesson switches to tenths: 3.5 columns is no value, so the learner's
+  // moves are reset to the lesson's own (core's rule for a lesson set the moved card refuses) and 60 becomes 6, reported.
+  const dragged = applyLearnerSet(HUNDRED_GRID_COMPONENT, gridCard({ shaded: 60 }), "shaded", 35, failing);
+  const toTenths = planLessonSet(HUNDRED_GRID_COMPONENT, dragged, "unit", "tenths", failing);
+  assert.deepEqual([toTenths.card.args.shaded, toTenths.card.lesson_args.shaded, toTenths.reset, toTenths.card.moved], [6, 6, ["shaded"], []]);
+  // Moved to a whole number of tenths (40), the learner's value converts with the switch and stays theirs.
+  const whole = planLessonSet(HUNDRED_GRID_COMPONENT, applyLearnerSet(HUNDRED_GRID_COMPONENT, gridCard({ shaded: 60 }), "shaded", 40, failing), "unit", "tenths", failing);
+  assert.deepEqual([whole.card.args.shaded, whole.card.lesson_args.shaded, whole.reset], [4, 6, []]);
+});
+
+test("fraction_strips amendment 1: a label that is only a fraction is no name: not drawn, not in the facts, not in the controls", () => {
+  for (const text of ["3/4", " 3 / 4 ", "3／4", "12⁄5", "10/12"]) assert.equal(stripNameOf(text), undefined, text);
+  for (const text of ["Ana's ribbon", "3/4 cup", "四分之三", "0.75", "Strip 3/4 of a cake", "1/2 + 1/4"]) assert.equal(stripNameOf(text), text, text);
+  assert.equal(stripNameOf("  "), undefined);
+  const card = call("math/fraction_strips@1", { strips: [{ numerator: 3, denominator: 4, label: "3/4" }, { numerator: 5, denominator: 6, label: "Ana's ribbon" }, { numerator: 2, denominator: 4, label: "1/2" }] });
+  assert.deepEqual(strips(card).strips.map((strip) => strip.label), [undefined, "Ana's ribbon", undefined]);
+  assert.deepEqual(componentCardFacts(card).filter((fact) => fact.name.startsWith("strip_")).map((fact) => fact.meaning), ["strip 1", "strip 2 (Ana's ribbon)", "strip 3"]);
+  assert.deepEqual([0, 1, 2].map((index) => FRACTION_STRIPS_COMPONENT.rowLabel!(card.args, "strips", index, "numerator")?.key), ["strips.*@numerator", "strips.*@numerator_named", "strips.*@numerator"]);
+  // After a learner's drag the strip stays unnamed: the name never comes back as a stale fraction.
+  const moved = applyLearnerSet(FRACTION_STRIPS_COMPONENT, card, "strips.r1.numerator", 2, failing);
+  assert.equal(strips(moved).strips[0]!.label, undefined);
+  assert.equal(FRACTION_STRIPS_COMPONENT.rowLabel!(moved.args, "strips", 0, "denominator")?.key, "strips.*@denominator");
+  // The lesson's arguments keep what the model wrote; only the name drawn changes.
+  assert.equal((card.args.strips as JsonObject[])[0]!.label, "3/4");
 });
 
 // --- Versions ---
