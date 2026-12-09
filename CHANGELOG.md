@@ -29,7 +29,7 @@
   - **Jev's component question.**
     - `fraction_model`'s line (decision 0021) is taken out: the card is retired, and every later line moves up one place.
     - `fraction_parts`, `fraction_strips` and `hundred_grid` are added after every other line.
-    - The question is 8977 characters. The Jev check that measures it is paid and waits for the owner.
+    - The question is 8960 characters. The Jev check that measures it is paid and waits for the owner.
     - The fraction model card's code is unchanged, and saved lessons play as before.
   - **The corner tag** reads FRACTIONS, FRACTION STRIPS or HUNDRED GRID.
   - **`check:fraction-components-browser`** (new), at 1366×768 and 1920×1080, in English and Chinese, from real calls:

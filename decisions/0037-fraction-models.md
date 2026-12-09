@@ -157,9 +157,9 @@
 - `fraction_model` 一行从 Jev 的组件问题中去掉（`COMPONENT_IDS`）。
   - **原因**：它退休了，Coach 不再提供；但 Jev 若仍看到它，会把分数题的一部分分给一个不提供的组件，从 `fraction_parts` 拿走分数。
   - **影响**：这一行之后的各行往前移一位。这是第一次去掉一行。Jev 检查（付费，等产品负责人同意）会看它前后各行的题是否仍然选对。
-- 三行新的加在所有行的后面（每行最多 200 个字符；`fraction_parts` 的一行比设计文档的短）：
+- 三行新的加在所有行的后面（每行最多 200 个字符；`fraction_parts` 的一行比设计文档的短；`fraction_strips` 的一行不写「a fraction wall」：Coach 的检查不让说明里出现 wall 这类题目故事里的词，而「同一个整体的条，一条在另一条上面」已经是分数墙）：
   - `fraction_parts`：One fraction as equal parts of a bar, circle or rectangle, some shaded: naming fractions, unit fractions, fractions of one or more wholes, mixed numbers, and each part cut again for equal fractions.
-  - `fraction_strips`：Two to four fractions on strips of the same whole, one above another: a fraction wall, comparing and ordering fractions, equivalent fractions, and fractions recut to a common unit.
+  - `fraction_strips`：Two to four fractions on strips of the same whole, one above another: comparing and ordering fractions, equivalent fractions, and fractions recut to a common unit.
   - `hundred_grid`：A ten-by-ten grid of hundredths with some squares shaded: hundredths and tenths as fractions and decimals, decimals and percents of one whole, and amounts over one whole on a second grid.
 - `share` 和 `unit_bars` 的行不变：它们已经写着「a fraction of a set」和「a fraction or percent of an amount」。
 - 0.12 的下限在 Jev 检查后重读。

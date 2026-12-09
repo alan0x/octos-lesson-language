@@ -68,7 +68,7 @@ export const MATH_COMPONENT_LINES: Readonly<Record<string, string>> = {
   // Fraction models (decision 0037 §10), verbatim: asked after every earlier line. fraction_model's line (decision
   // 0021) is gone: the card is retired (§1), so Jev is no longer asked about it.
   fraction_parts: "One fraction as equal parts of a bar, circle or rectangle, some shaded: naming fractions, unit fractions, fractions of one or more wholes, mixed numbers, and each part cut again for equal fractions.",
-  fraction_strips: "Two to four fractions on strips of the same whole, one above another: a fraction wall, comparing and ordering fractions, equivalent fractions, and fractions recut to a common unit.",
+  fraction_strips: "Two to four fractions on strips of the same whole, one above another: comparing and ordering fractions, equivalent fractions, and fractions recut to a common unit.",
   hundred_grid: "A ten-by-ten grid of hundredths with some squares shaded: hundredths and tenths as fractions and decimals, decimals and percents of one whole, and amounts over one whole on a second grid.",
 };
 

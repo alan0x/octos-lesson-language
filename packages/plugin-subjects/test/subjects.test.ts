@@ -84,8 +84,8 @@ test("the Jev component question is the 2026-11-28 probe's question plus the fig
   // place) and adds the three fraction models' lines after every other (fraction_parts, fraction_strips, hundred_grid);
   // measured by the Jev check before hosts take it (paid, the owner's go-ahead first).
   const json = JSON.stringify(question);
-  assert.equal(json.length, 8977);
-  assert.equal(createHash("sha256").update(json).digest("hex"), "493774ed3bc860c6d1c73c59926331dfbd12f8b4973147b650155eae01680e66");
+  assert.equal(json.length, 8960);
+  assert.equal(createHash("sha256").update(json).digest("hex"), "09ed3867a431509550e47aee68fc214e04140115bdd074ff49a2d971c81d4f46");
 });
 
 test("the component question is the same for every lesson language: the lines stay English", () => {
