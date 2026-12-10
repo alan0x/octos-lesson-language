@@ -201,10 +201,10 @@ export function planLineFrame(values: readonly Exact[], options: { fraction: boo
  * whose values are all at or above 0 stays there (and all at or below 0 likewise): the room never brings in negative
  * numbers a lesson did not draw. The room depends on the lesson's values only, never on a learner's.
  */
-export function lineRoom(values: readonly Exact[], unitStep: number, least = 2 * unitStep): { from: number; to: number } {
+export function lineRoom(values: readonly Exact[], unitStep: number, least = 2 * unitStep, share = 1 / 4): { from: number; to: number } {
   const numbers = values.map(valueOf);
   const lo = Math.min(...numbers), hi = Math.max(...numbers);
-  const pad = Math.max((hi - lo) / 4, 2 * unitStep, least);
+  const pad = Math.max((hi - lo) * share, 2 * unitStep, least);
   return { from: lo >= 0 ? Math.max(0, lo - pad) : lo - pad, to: hi <= 0 ? Math.min(0, hi + pad) : hi + pad };
 }
 
@@ -245,16 +245,27 @@ export function cardValue(value: Exact): number | string {
  * The frame for the lesson's values: `previous` kept while it reaches them, else planned again around them and the
  * old ends (0016's rule: only wider), recorded once. A learner's values never re-plan it (decision 0032 §1).
  */
-export function settleLineFrame(values: readonly Exact[], previous: JsonFrame | undefined, plan: (values: readonly Exact[], from?: number, to?: number) => LineFrame): { frame: LineFrame; changed: boolean } {
+export function settleLineFrame(values: readonly Exact[], previous: JsonFrame | undefined, plan: (values: readonly Exact[], from?: number, to?: number) => LineFrame, options: { room?: (values: readonly Exact[]) => { from: number; to: number } } = {}): { frame: LineFrame; changed: boolean; why?: "off" | "room" } {
   const planned = plan(values);
   if (!previous) return { frame: planned, changed: false };
   const frame = previous as unknown as LineFrame;
   // A frame that reaches the values is kept as it is, ticks and all: a value between two ticks is named by its point.
-  if (frameReaches(frame, values)) return { frame, changed: false };
+  // With room (steps, skips: §8), it must also hold the least room the values need (`room`: two units each side, a skips
+  // line one more unit on every jump), so a lesson's set never leaves the learner a control of one value; when it does
+  // not, the line is planned again with its full room.
+  const reaches = frameReaches(frame, values);
+  const least = options.room?.(values);
+  const roomy = !least || (frame.range.min <= least.from + 1e-9 && frame.range.max >= least.to - 1e-9);
+  if (reaches && roomy) return { frame, changed: false };
   const widened = plan(values, frame.range.min, frame.range.max);
   if (JSON.stringify(widened) === JSON.stringify(frame)) return { frame, changed: false };
-  return { frame: widened, changed: true };
+  return { frame: widened, changed: true, why: reaches ? "room" : "off" };
 }
+/** The record's reason when a lesson's set widens a line (§8). */
+export const SETTLE_REASONS = {
+  off: "a number the lesson set lies off the line or between its ticks",
+  room: "a number the lesson set leaves the learner no room on the line",
+} as const;
 type JsonFrame = Record<string, unknown>;
 
 /** A learner's slider for a value on a unit, inside the frame: number limits stepping in the unit. */

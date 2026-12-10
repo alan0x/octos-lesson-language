@@ -438,34 +438,63 @@ const writtenAt = (card: ComponentCardState, path: string): number | undefined =
   return typeof value === "number" ? value : undefined;
 };
 
-test("§8 room: no control is a single value; each number the lesson wrote can grow by a step; a lesson set inside the line records nothing", () => {
+/** §8 room on one card: no control is a single value, and each number the lesson wrote can grow by a step. */
+function roomOf(definition: ComponentDefinition, card: ComponentCardState, name: string): string[] {
+  const ranges: string[] = [];
+  // The count asked for, with one jump the whole way from the start to the end: no longer jump fits, and the start
+  // cannot move without making the way shorter than the jump (the end still moves).
+  const wholeWay = card.args.unknown === "count" && Math.abs(Math.abs((card.args.end as number) - ((card.args.start as number) ?? 0)) - (card.args.size as number)) < 1e-9;
+  for (const address of adjustableAddresses(definition, card.args)) {
+    const limits = parameterLimits(definition, card, address.path);
+    if (!limits || (limits.type !== "number" && limits.type !== "integer")) continue;
+    const at = `${definition.id} ${name} ${address.path}`;
+    // A start held at 0 by the line's floor (the room never brings in negative numbers) and by its own end one unit
+    // away (the size or the count asked for): it moves once the end does.
+    const floored = address.path === "start" && limits.min === 0 && limits.max === 0 && (card.args.unknown === "size" || card.args.unknown === "count");
+    assert.ok(limits.max > limits.min || (wholeWay && address.path === "start") || floored, `${at}: ${limits.min}..${limits.max} is a single value`);
+    const value = writtenAt(card, address.path);
+    const step = limits.type === "number" ? limits.step : 1;
+    if (value !== undefined) {
+      // A move grows away from 0 (a move back more negative), a size or a count up; a start, an end or a point either way.
+      // Back jumps to 0 are the one exception: the line does not go below 0, so the size and the count grow once the
+      // start moves up (checked below).
+      const magnitude = address.path.startsWith("moves.") || address.path === "size" || address.path === "count";
+      const backToZero = card.args.direction === "back" && (address.path === "size" || address.path === "count");
+      const grows = !magnitude ? value + step <= limits.max + 1e-9 || value - step >= limits.min - 1e-9
+        : value < 0 ? value - step >= limits.min - 1e-9 : value + step <= limits.max + 1e-9;
+      // A points or names value at the line's end grows the other way (their lines have no room: §8).
+      const pinned = definition === NUMBER_LINE_POINTS_COMPONENT || definition === NUMBER_LINE_NAMES_COMPONENT;
+      // A number at its own cap (24 jumps) has nowhere to grow by design.
+      const cap = (address.row ? address.row.field : address.parameter).allowed?.max;
+      const atCap = typeof cap === "number" && Math.abs(value) >= cap - 1e-9;
+      assert.ok(grows || backToZero || pinned || atCap || floored || (wholeWay && (address.path === "size" || address.path === "start")), `${at}: ${value} in ${limits.min}..${limits.max} cannot grow`);
+    }
+    ranges.push(`${address.path} ${limits.min}..${limits.max}`);
+  }
+  return ranges;
+}
+
+test("§8 room: no control is a single value; each number the lesson wrote can grow by a step, after the lesson's own sets too", () => {
   const table: string[] = [];
+  let sets = 0, widened = 0;
   for (const [definition, name, args] of ROOM_ROWS) {
     const card = callComponent({ component: `${definition.id}@${definition.major}`, args }, "content", failing);
-    const ranges: string[] = [];
+    const ranges = roomOf(definition, card, name);
+    const range = (card.frame as unknown as { range: { min: number; max: number } }).range;
+    table.push(`${definition.id.split("/")[1]} ${name}: line ${range.min}..${range.max}; ${ranges.join(", ")}`);
+    // The lesson sets each number to either end of the learner's range: the card it leaves still has room.
     for (const address of adjustableAddresses(definition, card.args)) {
       const limits = parameterLimits(definition, card, address.path);
       if (!limits || (limits.type !== "number" && limits.type !== "integer")) continue;
-      const at = `${definition.id} ${name} ${address.path}`;
-      assert.ok(limits.max > limits.min, `${at}: ${limits.min}..${limits.max} is a single value`);
-      const value = writtenAt(card, address.path);
-      const step = limits.type === "number" ? limits.step : 1;
-      // A move or a jump grows away from 0 (a move back grows more negative); a count, a size or a start grows up or down.
-      if (value !== undefined) {
-        // A move grows away from 0 (a move back more negative), a size or a count up; a start, an end or a point either way.
-        // Back jumps to 0 are the one exception: the line does not go below 0, so the size and the count grow once the
-        // start moves up (checked below).
-        const magnitude = address.path.startsWith("moves.") || address.path === "size" || address.path === "count";
-        const backToZero = card.args.direction === "back" && (address.path === "size" || address.path === "count");
-        const grows = !magnitude ? value + step <= limits.max + 1e-9 || value - step >= limits.min - 1e-9
-          : value < 0 ? value - step >= limits.min - 1e-9 : value + step <= limits.max + 1e-9;
-        assert.ok(grows || backToZero, `${at}: ${value} in ${limits.min}..${limits.max} cannot grow`);
+      for (const value of [limits.min, limits.max]) {
+        const set = planLessonSet(definition, card, address.path, value, failing).card;
+        sets += 1;
+        if (JSON.stringify(set.frame) !== JSON.stringify(card.frame)) widened += 1;
+        roomOf(definition, set, `${name} after ${address.path} = ${value}`);
       }
-      ranges.push(`${address.path} ${limits.min}..${limits.max}`);
     }
-    const range = (card.frame as unknown as { range: { min: number; max: number } }).range;
-    table.push(`${definition.id.split("/")[1]} ${name}: line ${range.min}..${range.max}; ${ranges.join(", ")}`);
   }
+  if (process.env.ROOM_TABLE) console.log(`lesson sets ${sets}, widened ${widened}`);
   // The steps and skips lines' own rows: the start moves, and a move, a count and a size grow (recorded for the report).
   const line = (text: string) => table.find((row) => row.startsWith(text))!;
   assert.match(line("number_line_steps make ten"), /start \d+\.\.\d+/u);
@@ -475,11 +504,17 @@ test("§8 room: no control is a single value; each number the lesson wrote can g
   const numberMax = (card: ComponentCardState, path: string) => (parameterLimits(NUMBER_LINE_SKIPS_COMPONENT, card, path) as { max: number }).max;
   const raised = applyLearnerSet(NUMBER_LINE_SKIPS_COMPONENT, back, "start", numberMax(back, "start"), failing);
   assert.ok(numberMax(raised, "count") > 4);
-  // A lesson set inside the line keeps it, with no record.
+  // A lesson set that leaves room keeps the line, with no record; one that runs to its end widens it once, recorded.
   const card = call("math/number_line_steps@1", { unknown: "end", start: 8, moves: [{ by: 2 }, { by: 3 }] });
-  const set = planLessonSet(NUMBER_LINE_STEPS_COMPONENT, card, "moves.r2.by", 5, failing).card;
-  assert.deepEqual(set.frame, card.frame);
-  assert.equal(set.settled?.length ?? 0, 0);
+  const kept = planLessonSet(NUMBER_LINE_STEPS_COMPONENT, card, "moves.r2.by", 2, failing).card;
+  assert.deepEqual(kept.frame, card.frame);
+  assert.equal(kept.settled?.length ?? 0, 0);
+  const skips = call("math/number_line_skips@1", { unknown: "end", size: 3, count: 4, direction: "forward" });
+  const full = planLessonSet(NUMBER_LINE_SKIPS_COMPONENT, skips, "size", 4, failing).card;
+  assert.notDeepEqual(full.frame, skips.frame);
+  assert.deepEqual(full.settled?.map((record) => record.reason), ["a number the lesson set leaves the learner no room on the line"]);
+  const start = parameterLimits(NUMBER_LINE_SKIPS_COMPONENT, full, "start") as { min: number; max: number };
+  assert.ok(start.max > start.min, JSON.stringify(start));
   if (process.env.ROOM_TABLE) console.log(table.join("\n"));
 });
 

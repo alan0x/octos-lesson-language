@@ -9,7 +9,7 @@ import type { JsonObject } from "../../core/src/types.js";
 import type { NumberLineContent, NumberLineJump, NumberLinePoint } from "./number-line.js";
 import {
   NUMBER_LINE_COMPONENTS_PLUGIN_VERSION, NUMBER_LINE_LABEL_LENGTH, NUMBER_LINE_MAGNITUDE, NUMBER_LINE_UNITS,
-  add, cardValue, compare, exact, exactOf, planRoomyFrame, settleLineFrame, sub, unitLimits, unitOf, unitProblem, valueOf, writeNumber,
+  add, cardValue, compare, exact, exactOf, lineRoom, planRoomyFrame, settleLineFrame, SETTLE_REASONS, sub, unitLimits, unitOf, unitProblem, valueOf, writeNumber,
   type Exact, type LineFrame, type Unit,
 } from "./number-line-common.js";
 
@@ -130,9 +130,9 @@ function settle(args: JsonObject, previous: JsonObject | undefined, lesson?: Jso
   const own = lesson ?? args;
   const path = stepPath(own);
   const plan = planFor(path.unit.kind === "fraction", own.mixed === true, path.unit);
-  const { frame, changed } = settleLineFrame(frameValues(path), previous, plan);
+  const { frame, changed, why } = settleLineFrame(frameValues(path), previous, plan, { room: (values) => lineRoom(values, 1 / path.unit.denominator, undefined, 0) });
   if (!changed) return { frame: frame as unknown as JsonObject, records: [] };
-  return { frame: frame as unknown as JsonObject, records: [{ field: "range", from: structuredClone(previous!), to: frame as unknown as JsonObject, reason: "a number the lesson set lies off the line or between its ticks" }] };
+  return { frame: frame as unknown as JsonObject, records: [{ field: "range", from: structuredClone(previous!), to: frame as unknown as JsonObject, reason: SETTLE_REASONS[why ?? "off"] }] };
 }
 
 /**

@@ -9,7 +9,7 @@ import type { JsonObject } from "../../core/src/types.js";
 import type { NumberLineContent, NumberLineJump, NumberLinePoint } from "./number-line.js";
 import {
   NUMBER_LINE_COMPONENTS_PLUGIN_VERSION, NUMBER_LINE_MAGNITUDE, NUMBER_LINE_UNITS,
-  absolute, add, cardValue, compare, exact, exactOf, exactPlaces, over, planRoomyFrame, settleLineFrame, sub, times, unitLimits, unitOf, unitProblem, valueOf, writeNumber,
+  absolute, add, cardValue, compare, exact, exactOf, exactPlaces, over, lineRoom, planRoomyFrame, settleLineFrame, SETTLE_REASONS, sub, times, unitLimits, unitOf, unitProblem, valueOf, writeNumber,
   type Exact, type LineFrame, type Unit,
 } from "./number-line-common.js";
 
@@ -112,9 +112,9 @@ function settle(args: JsonObject, previous: JsonObject | undefined, lesson?: Jso
   const values = [...landings(skips), skips.end];
   // A jump worked out with no short decimal (7 in 3 jumps: 7/3) is drawn on fraction ticks.
   const fraction = skips.unit.kind === "fraction" || exactPlaces(skips.step) === undefined;
-  const { frame, changed } = settleLineFrame(values, previous, planFor(fraction, own.mixed === true, skips.unit, skips.count));
+  const { frame, changed, why } = settleLineFrame(values, previous, planFor(fraction, own.mixed === true, skips.unit, skips.count), { room: (each) => lineRoom(each, 1 / skips.unit.denominator, skips.count / skips.unit.denominator, 0) });
   if (!changed) return { frame: frame as unknown as JsonObject, records: [] };
-  return { frame: frame as unknown as JsonObject, records: [{ field: "range", from: structuredClone(previous!), to: frame as unknown as JsonObject, reason: "a number the lesson set lies off the line or between its ticks" }] };
+  return { frame: frame as unknown as JsonObject, records: [{ field: "range", from: structuredClone(previous!), to: frame as unknown as JsonObject, reason: SETTLE_REASONS[why ?? "off"] }] };
 }
 
 /** The learner's sliders keep every landing on the line (§8, §9); the count stops at what the line holds. */
