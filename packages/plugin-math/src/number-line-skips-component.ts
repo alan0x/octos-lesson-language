@@ -101,9 +101,10 @@ export function skipSentence(skips: Skips, mixed: boolean, remainder = "r", hide
 }
 
 // With room for the learner's sliders (§8): the start moves, and a jump grows as well as shrinks.
-// Room for one more unit on every jump, too, so the size can grow (§8).
-const planFor = (fraction: boolean, mixed: boolean, unit: Unit, count: number) => (values: readonly Exact[], from?: number, to?: number): LineFrame =>
-  planRoomyFrame(values, 1 / unit.denominator, { fraction, mixed, ...(from !== undefined ? { from } : {}), ...(to !== undefined ? { to } : {}) }, count / unit.denominator);
+// Room for one more jump and for one more unit on every jump, too, so the count and the size can grow (§8).
+const leastRoom = (skips: Skips): number => Math.max(skips.count / skips.unit.denominator, valueOf(skips.size));
+const planFor = (fraction: boolean, mixed: boolean, unit: Unit, least: number) => (values: readonly Exact[], from?: number, to?: number): LineFrame =>
+  planRoomyFrame(values, 1 / unit.denominator, { fraction, mixed, ...(from !== undefined ? { from } : {}), ...(to !== undefined ? { to } : {}) }, least);
 const landings = (skips: Skips): Exact[] => Array.from({ length: skips.count + 1 }, (_, index) => add(skips.start, times(skips.step, index)));
 
 function settle(args: JsonObject, previous: JsonObject | undefined, lesson?: JsonObject): { frame: JsonObject; records: SettleRecord[] } {
@@ -112,7 +113,7 @@ function settle(args: JsonObject, previous: JsonObject | undefined, lesson?: Jso
   const values = [...landings(skips), skips.end];
   // A jump worked out with no short decimal (7 in 3 jumps: 7/3) is drawn on fraction ticks.
   const fraction = skips.unit.kind === "fraction" || exactPlaces(skips.step) === undefined;
-  const { frame, changed, why } = settleLineFrame(values, previous, planFor(fraction, own.mixed === true, skips.unit, skips.count), { room: (each) => lineRoom(each, 1 / skips.unit.denominator, skips.count / skips.unit.denominator, 0) });
+  const { frame, changed, why } = settleLineFrame(values, previous, planFor(fraction, own.mixed === true, skips.unit, leastRoom(skips)), { room: (each) => lineRoom(each, 1 / skips.unit.denominator, leastRoom(skips), 0) });
   if (!changed) return { frame: frame as unknown as JsonObject, records: [] };
   return { frame: frame as unknown as JsonObject, records: [{ field: "range", from: structuredClone(previous!), to: frame as unknown as JsonObject, reason: SETTLE_REASONS[why ?? "off"] }] };
 }

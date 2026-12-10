@@ -196,7 +196,7 @@ export function planLineFrame(values: readonly Exact[], options: { fraction: boo
 
 /**
  * Room around a line's values for the learner's sliders (decision 0039 §8, amended): a quarter of the values' span on each side,
- * at least two steps of the unit (or `least`, as a skips line asks: one more unit on every jump), so a start can move and
+ * at least two steps of the unit (or `least`, as a skips line asks: one more jump, and one more unit on every jump), so a start can move and
  * a jump, a count or a size can grow as well as shrink. A line
  * whose values are all at or above 0 stays there (and all at or below 0 likewise): the room never brings in negative
  * numbers a lesson did not draw. The room depends on the lesson's values only, never on a learner's.
