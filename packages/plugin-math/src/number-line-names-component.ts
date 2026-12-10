@@ -207,6 +207,8 @@ export const NUMBER_LINE_NAMES_COMPONENT: ComponentDefinition = {
   settle,
   limits,
   derive: deriveNames,
+  // A label that is only a number names neither the point nor its control (owner 2026-12-09): Number {n}.
+  labelHolds: (args, _frame, parameter, index) => parameter !== "values" || pointNameOf(valueRows(args)[index]?.label) !== undefined,
   written: {
     read: (args, fail, at) => readRowNumbers(args, "values", "value", fail, at),
     text: addressText,

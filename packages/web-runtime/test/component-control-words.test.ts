@@ -348,3 +348,28 @@ test("a move's label names its control only while the move is the lesson's value
   assert.equal(componentControlWords(sourceOf(named(moved))!, { n: 2 }, "en-US"), "Step 2");
   assert.deepEqual(named(applyLearnerSet(steps, moved, "moves.r2.by", -3)), { text: "take 3" });
 });
+
+test("a lesson's set that changes a labelled move names the control by its place too; a number written as text is a slider (owner 2026-12-09)", async () => {
+  const { planLessonSet } = await import("../../core/src/index.js");
+  const steps = FIRST_PARTY_COMPONENTS.find((each) => each.id === "math/number_line_steps")!;
+  const card = callComponent({ component: "math/number_line_steps@1", args: { unknown: "end", start: "38", moves: [{ by: "5" }, { by: "-3", label: "take 3" }] } });
+  const model = (state: ComponentCardState) => componentControlModels(boardOf(state)).find((each) => each.path === "moves.r2.by")!;
+  assert.deepEqual(model(card).label, { text: "take 3" });
+  assert.equal(model(card).type, "number");
+  const set = planLessonSet(steps, card, "moves.r2.by", "-4").card;
+  assert.equal(componentControlWords(sourceOf(model(set).label)!, { n: 2 }, "en-US"), "Step 2");
+  assert.deepEqual(model(planLessonSet(steps, set, "moves.r2.by", "-3").card).label, { text: "take 3" });
+});
+
+test("a point's label that is only a number does not name its control: its place, 第 {n} 个数 / 1st value; words do (owner 2026-12-09)", () => {
+  for (const id of ["math/number_line_points", "math/number_line_names"]) {
+    const definition = FIRST_PARTY_COMPONENTS.find((each) => each.id === id)!;
+    const values = id.endsWith("points") ? [{ value: "0.37", label: "0.37" }, { value: "1/2", label: "Ana" }] : [{ value: "3/4", label: "3/4" }, { value: "1/2", label: "Home" }];
+    const labels = modelsOf(definition, { values }).filter((each) => each.path.startsWith("values.")).map((each) => each.label);
+    const first = labels[0]!;
+    // The shared place words for a row with no name (dot plot, picture graph …): 0039 §14 wrote "Number {n}" in error.
+    assert.equal(componentControlWords(sourceOf(first)!, { n: 1 }, "en-US"), "1st value", id);
+    assert.equal(componentControlWords(sourceOf(first)!, { n: 1 }, "zh-CN"), "第 1 个数", id);
+    assert.deepEqual(labels[1], { text: values[1]!.label }, id);
+  }
+});

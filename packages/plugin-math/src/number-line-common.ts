@@ -121,11 +121,14 @@ export function pointNameOf(raw: unknown): string | undefined {
 }
 
 type Fail = (path: string, message: string) => never;
-type Read = { value: Exact; unit: Unit };
-/** A number field as written (text, read) or as held (a number on `unit`); undefined when absent. */
+type Read = { value: Exact; unit: Unit; held?: boolean };
+/**
+ * A number field as written (text, read) or as held (a number on `unit`, left as it is: `valid` judges whether it is on
+ * its unit); undefined when absent.
+ */
 function readField(raw: unknown, unit: Unit, fail: Fail, at: string): Read | undefined {
   if (raw === undefined || raw === null) return undefined;
-  if (typeof raw === "number") return { value: exactOf(raw, unit), unit };
+  if (typeof raw === "number") return { value: exactOf(raw, unit), unit, held: true };
   const read = readWrittenNumber(raw);
   if ("problem" in read) fail(at, read.problem);
   return read as Read;
@@ -157,8 +160,8 @@ export function readLineNumbers(args: JsonObject, fields: readonly string[], fai
   }
   const line = lineUnitOf(places.map((place) => place.read));
   if (!line) fail(at, `the numbers ${places.map((place) => writeNumber(place.read.value, place.read.unit)).join(", ")} need a line cut into more than 24 parts: one number line cannot show them all on its ticks`);
-  for (const place of places) place.set(valueOf(place.read.value));
-  out.unit = line!.text;
+  for (const place of places) if (!place.read.held) place.set(valueOf(place.read.value));
+  if (places.some((place) => !place.read.held)) out.unit = line!.text;
   return out;
 }
 
@@ -169,7 +172,7 @@ export function readRowNumbers(args: JsonObject, rowsName: string, field: string
     ...args,
     [rowsName]: (args[rowsName] as JsonObject[]).map((row, index) => {
       const read = readField(row[field], unitOf(row.unit), fail, `${at}/${rowsName}/${index}/${field}`);
-      return read ? { ...row, [field]: valueOf(read.value), unit: read.unit.text } : row;
+      return read && !read.held ? { ...row, [field]: valueOf(read.value), unit: read.unit.text } : row;
     }),
   };
 }

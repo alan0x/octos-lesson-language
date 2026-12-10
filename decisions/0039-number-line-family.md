@@ -244,11 +244,12 @@
 | skips | size | 每次跳多少 | Jump size |
 | skips | count | 跳几次 | Jumps |
 | skips | end | 终点 | End |
-| points | values.* | 第 {n} 个数（有名字时写名字） | Number {n} (or its label) |
-| names | values.* | 第 {n} 个数（有名字时写名字） | Number {n} (or its label) |
+| points | values.* | 第 {n} 个数（有名字时写名字） | {n}th value, as 1st value (or its label) |
+| names | values.* | 第 {n} 个数（有名字时写名字） | {n}th value, as 1st value (or its label) |
 | names | lines.* | 第 {n} 条线：分几份 | Line {n}: parts |
 | 四个都有 | reveal | 写出答案 | Show answer |
 
+- 点和名字的「第 {n} 个数」是 runtime 给没有名字的行共用的话（点图、象形图也用），英文是「1st value」「2nd value」；这张表原来写的「Number {n}」是错的，实现从来是「1st value」（2026-12-09 更正）。只是一个数的 `label` 不算名字（第 6 条）。
 - `names` 的数是一个滑杆（第 2 条的写法），不是分子分母两个，所以设计文档的「第 n 个数的分子 / 分母」两行不用了。
 
 ### 15. 竖的数轴：v1 不画（产品负责人 2026-12-09 决定，选 a）
