@@ -85,6 +85,7 @@ const EN: Readonly<Record<string, string>> = {
   // (the English takes the words of the hours and minutes the picture gives), the lines under them, the buttons, and
   // Chinese money by the parts it has.
   "钟面": "Clock", "钱币": "Coins and notes", "过": "past", "差": "to", "上午{time}": "{time} am", "下午{time}": "{time} pm",
+  "{h}小时{m}分钟": "{h} h {m} min", "{h}小时": "{h} h", "{m}分钟": "{m} min",
   "{h}点整": "{hw} o'clock", "{h}点一刻": "quarter past {hw}", "{h}点半": "half past {hw}", "差一刻{n}点": "quarter to {nw}",
   "{h}点{m}分": "{mw} past {hw}", "差{r}分{n}点": "{rw} to {nw}",
   "一共 {amount}": "Total {amount}", "凑出 {built}，要凑 {target}": "Made {built} of {target}",

@@ -37,6 +37,10 @@ export interface ComponentCardWords {
   /** A time written with a.m. or p.m., its {time} the clock time (decision 0040 §12; default 「上午{time}」「下午{time}」). */
   am?: string;
   pm?: string;
+  /** A time line's time taken, its {h} and {m} the hours and minutes (default 「{h}小时{m}分钟」「{h}小时」「{m}分钟」). */
+  hoursMinutes?: string;
+  hours?: string;
+  minutes?: string;
 }
 
 /** The source texts of a component plot's words; the runtime localizes them (`ui`). */
@@ -53,7 +57,22 @@ export const COMPONENT_PLOT_WORDS = {
   midnight: "午夜",
   am: "上午{time}",
   pm: "下午{time}",
+  hoursMinutes: "{h}小时{m}分钟",
+  hours: "{h}小时",
+  minutes: "{m}分钟",
 } as const;
+
+/**
+ * A time line's time taken (35 min, 1 h 45 min, 13 h, as the plugin writes it) in the board's words: 35分钟, 1小时45分钟
+ * (the browser check, 2026-12-10: a Chinese lesson wrote "+45 min"). Only a time line's texts are passed here.
+ */
+export function withDurationWords(text: string, words: Pick<ComponentCardWords, "hoursMinutes" | "hours" | "minutes">): string {
+  const say = (template: string | undefined, fallback: string, h: string, m: string) => (template ?? fallback).replace("{h}", h).replace("{m}", m);
+  return text
+    .replace(/(\d+) h (\d+) min\b/gu, (_all, h: string, m: string) => say(words.hoursMinutes, COMPONENT_PLOT_WORDS.hoursMinutes, h, m))
+    .replace(/(\d+) h\b/gu, (_all, h: string) => say(words.hours, COMPONENT_PLOT_WORDS.hours, h, ""))
+    .replace(/(\d+) min\b/gu, (_all, m: string) => say(words.minutes, COMPONENT_PLOT_WORDS.minutes, "", m));
+}
 
 /**
  * A clock's and a time line's marks (decision 0040 §4, §12) in the board's words: a time's `{am}` and `{pm}` (3:45 pm,
@@ -132,7 +151,7 @@ type ComponentPresenter = (card: ComponentCardState, words: ComponentCardWords) 
 
 /** A number line family card: its line, its words row (always there, a no-break space when empty, so the card keeps one height) and its own drawing. */
 function numberLineFamily(card: ComponentCardState, words: ComponentCardWords): ReturnType<ComponentPresenter> {
-  const row = typeof card.derived.caption === "string" && card.derived.caption.trim() ? withTimeWords(card.derived.caption.replace("{remainder}", () => words.remainder ?? COMPONENT_PLOT_WORDS.remainder), words) : " ";
+  let row = typeof card.derived.caption === "string" && card.derived.caption.trim() ? withTimeWords(card.derived.caption.replace("{remainder}", () => words.remainder ?? COMPONENT_PLOT_WORDS.remainder), words) : " ";
   const view = card.derived.view ? structuredClone(card.derived.view) as Record<string, unknown> : undefined;
   const line = structuredClone(card.derived.line as Record<string, unknown>);
   // A time line's ticks (decision 0040 §11 (a)): the day marks and the names of noon and midnight, in the board's words.
@@ -144,6 +163,9 @@ function numberLineFamily(card: ComponentCardState, words: ComponentCardWords): 
     } };
     // A time named by its point (between two ticks) in the board's words too.
     if (Array.isArray(line.points)) line.points = (line.points as Array<Record<string, unknown>>).map((point) => (typeof point.label === "string" ? { ...point, label: withTimeWords(point.label, words) } : point));
+    // The time taken, on the jumps and in the sentence, in the board's words.
+    if (Array.isArray(line.jumps)) line.jumps = (line.jumps as Array<Record<string, unknown>>).map((jump) => (typeof jump.label === "string" ? { ...jump, label: withDurationWords(jump.label, words) } : jump));
+    row = withDurationWords(row, words);
   }
   return {
     kind: "number_line", content: { ...line, caption: row },
@@ -581,7 +603,8 @@ export class ComponentControlsView {
       if (Number(input.value) !== model.value) input.value = String(model.value);
       // A component that writes its own value (decision 0040 §13) is shown so, its day marks in the host's words.
       const text = model.valueText !== undefined
-        ? withTimeWords(model.valueText, { nextDay: this.words(COMPONENT_PLOT_WORDS.nextDay), dayBefore: this.words(COMPONENT_PLOT_WORDS.dayBefore), am: this.words(COMPONENT_PLOT_WORDS.am), pm: this.words(COMPONENT_PLOT_WORDS.pm) })
+        ? withDurationWords(withTimeWords(model.valueText, { nextDay: this.words(COMPONENT_PLOT_WORDS.nextDay), dayBefore: this.words(COMPONENT_PLOT_WORDS.dayBefore), am: this.words(COMPONENT_PLOT_WORDS.am), pm: this.words(COMPONENT_PLOT_WORDS.pm) }),
+          { hoursMinutes: this.words(COMPONENT_PLOT_WORDS.hoursMinutes), hours: this.words(COMPONENT_PLOT_WORDS.hours), minutes: this.words(COMPONENT_PLOT_WORDS.minutes) })
         : String(Number(Number(model.value).toPrecision(10)));
       if (output && output.textContent !== text) output.textContent = text;
     }
