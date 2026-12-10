@@ -28,7 +28,7 @@ const SIGNATURE: readonly ComponentParameter[] = [
       { name: "label", meaning: "what the point stands for (Ana, impossible), written over it; the program writes the number, so a label that is only a number is not drawn", type: "text", required: false, allowed: { max_length: NUMBER_LINE_LABEL_LENGTH }, access: "hidden" },
     ] },
   },
-  { name: "show", meaning: "what the program works out and draws: none, order (the numbers from least to greatest under the line), gaps (the difference between each two neighbours) or from_zero (each number's distance from 0)", type: "choice", required: false, default: "none", allowed: { choices: SHOWS }, access: "hidden" },
+  { name: "show", meaning: "what the program works out and draws: none, order (the numbers from least to greatest under the line), gaps (the difference between each two neighbours) or from_zero (each number's distance from 0); the lesson may switch it later (the points first, then their order or distances), and the learner cannot", type: "choice", required: false, default: "none", allowed: { choices: SHOWS }, access: "adjustable" },
   { name: "zoom", meaning: "a second line under the first: the stretch between two ticks around the first number, magnified into ten parts", type: "boolean", required: false, default: false, access: "hidden" },
   { name: "mixed", meaning: "fractions past 1 written as mixed numbers (1 1/2), else as improper fractions (3/2)", type: "boolean", required: false, default: false, access: "hidden" },
   { name: "reveal", meaning: "the order, gaps or distances written; off, they are ? (the points are still drawn)", type: "boolean", required: false, default: true, access: "adjustable" },
@@ -79,7 +79,8 @@ function planFor(points: readonly LinePoint[], args: JsonObject) {
  * its stretches, which the second line magnifies; the other values as they are.
  */
 function frameValues(points: readonly LinePoint[], args: JsonObject): Exact[] {
-  const values = points.map((point) => point.value);
+  // The distances from 0 start at 0, so 0 is on the line (a lesson may switch them on after the call).
+  const values = [...points.map((point) => point.value), ...(args.show === "from_zero" ? [exact(0)] : [])];
   const first = points[0];
   if (args.zoom !== true || !first) return values;
   const grid = coarseOf(first.unit);
@@ -93,9 +94,13 @@ function settle(args: JsonObject, previous: JsonObject | undefined, lesson?: Jso
   const points = pointsOf(own);
   const { frame, changed } = settleLineFrame(frameValues(points, own), previous, planFor(points, own));
   if (!changed) return { frame: frame as unknown as JsonObject, records: [] };
-  return { frame: frame as unknown as JsonObject, records: [{ field: "range", from: structuredClone(previous!), to: frame as unknown as JsonObject, reason: "a number the lesson set lies off the line" }] };
+  const reason = own.show === "from_zero" && previous && !onLine(previous, 0) ? "the distances from 0 need 0 on the line" : "a number the lesson set lies off the line";
+  return { frame: frame as unknown as JsonObject, records: [{ field: "range", from: structuredClone(previous!), to: frame as unknown as JsonObject, reason }] };
 }
 
+const onLine = (frame: JsonObject, value: number) => { const range = (frame as unknown as LineFrame).range; return Boolean(range) && value >= range.min && value <= range.max; };
+
+/** The learner's controls: each value and `reveal`. `show` is the lesson's alone (no control; the hundred grid's unit). */
 function limits(args: JsonObject, frameJson: JsonObject, address: ParameterAddress) {
   const frame = frameJson as unknown as LineFrame;
   if (address.parameter.name === "reveal") return { type: "boolean" as const };
@@ -204,7 +209,7 @@ export const NUMBER_LINE_POINTS_COMPONENT: ComponentDefinition = {
   plugin: { id: "math", version: NUMBER_LINE_COMPONENTS_PLUGIN_VERSION },
   meaning: "two to eight numbers as points on one line; the program works out the ticks, the order, the gaps and each distance from 0",
   signature: SIGNATURE,
-  labels: { values: "这些数", "values.*": "第 {n} 个数", reveal: "写出答案" },
+  labels: { values: "这些数", "values.*": "第 {n} 个数", show: "显示什么", reveal: "写出答案" },
   valid,
   settle,
   limits,

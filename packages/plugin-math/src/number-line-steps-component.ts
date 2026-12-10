@@ -35,6 +35,7 @@ const SIGNATURE: readonly ComponentParameter[] = [
   { name: "via", meaning: "how a move is drawn: direct (one jump), next_ten (a move past a ten is drawn as two jumps, to that ten and the rest) or next_whole (the same at a whole number)", type: "choice", required: false, default: "direct", allowed: { choices: VIAS }, access: "hidden" },
   { name: "unit", meaning: "the unit the line is cut in: the program's, from the numbers as written (6/8 on eighths, 2.50 on hundredths)", type: "choice", required: false, default: "1", allowed: { choices: NUMBER_LINE_UNITS }, access: "hidden", program: true },
   { name: "mixed", meaning: "fractions past 1 written as mixed numbers (1 1/2), else as improper fractions (3/2)", type: "boolean", required: false, default: false, access: "hidden" },
+  { name: "shown", meaning: "how many moves are drawn, the first ones in order, so a lesson can draw the path one move at a time; all when left out. The line is planned for every move, so it keeps its size", type: "integer", required: false, allowed: { min: 0, max: 4 }, access: "adjustable" },
   { name: "reveal", meaning: "the unknown written; off, it is ? (the path is still drawn)", type: "boolean", required: false, default: true, access: "adjustable" },
   { name: "title", meaning: "the line's title", type: "text", required: false, allowed: { max_length: 120 }, access: "hidden" },
 ];
@@ -42,6 +43,8 @@ const SIGNATURE: readonly ComponentParameter[] = [
 type Row = { name: string; by?: unknown; label?: unknown };
 const rowsOf = (args: JsonObject): Row[] => (Array.isArray(args.moves) ? args.moves : []) as Row[];
 const unknownOf = (args: JsonObject): StepUnknown => (STEP_UNKNOWNS as readonly string[]).includes(String(args.unknown)) ? args.unknown as StepUnknown : "end";
+/** How many moves are drawn (`shown`): all when left out, never more than there are (owner 2026-12-10). */
+export const shownOf = (args: JsonObject, moves: number): number => Math.min(moves, Math.max(0, Math.round(typeof args.shown === "number" && Number.isFinite(args.shown) ? args.shown : moves)));
 const labelOf = (raw: unknown): string | undefined => (typeof raw === "string" && raw.trim() ? raw.trim().slice(0, NUMBER_LINE_LABEL_LENGTH) : undefined);
 /**
  * A move's label shows only while the move is the value it was labelled with (owner 2026-12-09, decision 0039 §4:
@@ -155,8 +158,11 @@ function settle(args: JsonObject, previous: JsonObject | undefined, lesson?: Jso
   const { labelled: _carried, ...line } = previous ?? {};
   const { frame, changed, why } = settleLineFrame(frameValues(path), previous ? line : undefined, plan, { room: (values) => lineRoom(values, 1 / path.unit.denominator, undefined, 0) });
   const kept = { ...(frame as unknown as JsonObject), ...(labelled ? { labelled } : {}) };
-  if (!changed) return { frame: kept, records: [] };
-  return { frame: kept, records: [{ field: "range", from: structuredClone(line), to: frame as unknown as JsonObject, reason: SETTLE_REASONS[why ?? "off"] }] };
+  // More moves shown than there are: every move is drawn, recorded (the ratio table's precedent).
+  const records: SettleRecord[] = typeof own.shown === "number" && own.shown > path.moves.length
+    ? [{ field: "shown", from: { shown: own.shown }, to: { shown: path.moves.length }, reason: "more moves shown than there are: every move is drawn" }] : [];
+  if (!changed) return { frame: kept, records };
+  return { frame: kept, records: [{ field: "range", from: structuredClone(line), to: frame as unknown as JsonObject, reason: SETTLE_REASONS[why ?? "off"] }, ...records] };
 }
 
 /**
@@ -170,6 +176,7 @@ function limits(args: JsonObject, frameJson: JsonObject, address: ParameterAddre
   const values = frameValues(path).map(valueOf);
   const name = address.row ? address.row.field.name : address.parameter.name;
   if (name === "reveal") return { type: "boolean" as const };
+  if (name === "shown") return { type: "integer" as const, min: 0, max: path.moves.length };
   // The unknown is worked out, never set.
   if (name === path.unknown) return undefined;
   if (name === "start" || name === "end") {
@@ -244,14 +251,19 @@ export function deriveSteps(args: JsonObject, frameJson: JsonObject): JsonObject
   const mixed = args.mixed === true;
   const reveal = args.reveal !== false;
   const hide = reveal ? undefined : path.unknown;
-  const write = (value: Exact) => writeNumber(value, path.unit, mixed);
+  // The moves drawn so far (`shown`): the path up to the last one's landing; the end only once every move is drawn.
+  const shown = shownOf(args, path.moves.length);
+  const whole = shown === path.moves.length;
+  const drawnJumps = path.jumps.filter((jump) => jump.move < shown);
+  const reached = drawnJumps.length ? add(drawnJumps.at(-1)!.from, drawnJumps.at(-1)!.by) : path.start;
   // The tick under each end writes its number; a point is named only while it is the unknown ("?"). Its row is kept.
   const points: NumberLinePoint[] = [
     { as: "start", value: cardValue(path.start), ...(hide === "start" ? { label: "?" } : {}) },
-    { as: "end", value: cardValue(path.end), ...(hide === "end" ? { label: "?" } : {}) },
+    ...(whole ? [{ as: "end", value: cardValue(path.end), ...(hide === "end" ? { label: "?" } : {}) }]
+      : drawnJumps.length ? [{ as: "reached", value: cardValue(reached), ...(hide === "start" ? { label: "?" } : {}) }] : []),
   ];
   const rows = rowsOf(args);
-  const jumps: NumberLineJump[] = path.jumps.map((jump, index) => {
+  const jumps: NumberLineJump[] = drawnJumps.map((jump, index) => {
     const own = moveLabelHolds(args, frameJson, jump.move) ? labelOf(rows[jump.move]?.label) : undefined;
     const split = path.jumps.some((other) => other !== jump && other.move === jump.move);
     const text = hide === "move" ? "?" : own && !split ? own : signed(jump.by, path.unit, mixed);
@@ -268,7 +280,22 @@ export function deriveSteps(args: JsonObject, frameJson: JsonObject): JsonObject
     points: points as unknown as JsonObject[], jumps: jumps as unknown as JsonObject[],
   };
   const view: JsonObject = { reserve: { lanes: turns ? most : 1, tick_rows: 2, name_rows: 1 }, ...(hidden.length ? { hidden } : {}) };
-  return { line, view, caption: stepSentence(path, mixed, hide) };
+  return { line, view, caption: whole ? stepSentence(path, mixed, hide) : partialSentence(path, shown, mixed, hide) };
+}
+
+/**
+ * The sum of the moves drawn so far (`shown` below every move): "2 3/4 − 1 = 1 3/4", up to the landing reached, never
+ * the end. With `reveal` off, a number worked out from the unknown is "?" (the start, and so every landing, when the
+ * start is unknown); no move is drawn yet: the start alone.
+ */
+export function partialSentence(path: StepPath, shown: number, mixed: boolean, hide?: StepUnknown): string {
+  const write = (value: Exact) => writeNumber(value, path.unit, mixed);
+  const jumps = path.jumps.filter((jump) => jump.move < shown);
+  const start = hide === "start" ? "?" : write(path.start);
+  if (!jumps.length) return start;
+  const term = (by: Exact) => (by.n < 0 ? ` − ${write({ n: -by.n, d: by.d })}` : ` + ${write(by)}`);
+  const reached = add(jumps.at(-1)!.from, jumps.at(-1)!.by);
+  return `${start}${jumps.map((jump) => term(jump.by)).join("")} = ${hide === "start" ? "?" : write(reached)}`;
 }
 
 function facts(args: JsonObject): ComponentFact[] {
@@ -292,12 +319,14 @@ export const NUMBER_LINE_STEPS_COMPONENT: ComponentDefinition = {
   plugin: { id: "math", version: NUMBER_LINE_COMPONENTS_PLUGIN_VERSION },
   meaning: "a path of one to four jumps on a number line, each its own amount; the program works out the landings, the unknown and the sum",
   signature: SIGNATURE,
-  labels: { start: "起点", end: "终点", moves: "每一步", "moves.*": "第 {n} 步", reveal: "写出答案" },
+  labels: { start: "起点", end: "终点", moves: "每一步", "moves.*": "第 {n} 步", shown: "画出的步数", reveal: "写出答案" },
   valid,
   settle,
   limits,
   derive: deriveSteps,
   labelHolds: (args, frame, parameter, index) => parameter !== "moves" || moveLabelHolds(args, frame, index),
+  // `shown` left out is every move: the control and a lesson's reveal start from there (the ratio table's precedent).
+  unset: (args, address) => (address.parameter.name === "shown" ? stepPath(args).moves.length : undefined),
   written: {
     read: (args, fail, at) => readLineNumbers(args, ["start", "end", "moves.by"], fail, at),
     text: addressText,

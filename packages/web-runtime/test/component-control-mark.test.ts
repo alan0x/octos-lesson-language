@@ -338,6 +338,7 @@ test("coverage: every address a card task can target has a control in sight that
   assert.equal(new Set(table.map((cell) => cell.component)).size, 20);
   assert.deepEqual(table.filter((cell) => !cell.found).map((cell) => `${cell.component} ${cell.address}: ${cell.misses.slice(0, 3).join("; ")}`), []);
   // Every adjustable parameter is a target somewhere: the sweep reaches them all. A hundred grid's `unit` is the lesson's
-  // to switch and has no control (decision 0037 amendment 1), so no card task can target it.
-  assert.deepEqual(table.filter((cell) => cell.checked === 0).map((cell) => `${cell.component} ${cell.address}`), ["math/hundred_grid unit"]);
+  // to switch and has no control (decision 0037 amendment 1), so no card task can target it; so is the points line's
+  // `show` (owner 2026-12-10, decision 0039 §6).
+  assert.deepEqual(table.filter((cell) => cell.checked === 0).map((cell) => `${cell.component} ${cell.address}`), ["math/hundred_grid unit", "math/number_line_points show"]);
 });
