@@ -7,7 +7,7 @@
   - **core.** `required_when` may name several values (`in`). `derive` takes the lesson's arguments as an optional third argument, and a definition may say whether a row's label still holds (`labelHolds`); every other component ignores both.
   - **Room (§8, owner accepted).** A steps or skips line leaves a quarter of its span each side, at least two units (skips: one more jump and one more unit per jump), never crossing 0. A lesson set that leaves less widens it once, recorded.
   - **`unknown` required** on steps and skips (owner accepted): the model states which number the question asks.
-  - **A move's label** shows over its jump, and names its control, only while the move is the lesson's value; once the learner changes it, the jump writes its amount and the control "Step {n}" (owner, 3 (a)).
+  - **A move's label** shows over its jump only while the move is the lesson's value; once the learner changes it, the jump writes its amount (owner, 3 (a)). Built the same way and open for the owner: the control's name follows ("Step {n}"), and a lesson's own set of the move counts as the lesson's value.
   - **Vertical lines** are left out of v1 (§15, owner (a)).
   - Every recorded lesson's number-line cards (395) draw as before.
 
