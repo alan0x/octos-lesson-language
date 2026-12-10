@@ -438,6 +438,10 @@ const writtenAt = (card: ComponentCardState, path: string): number | undefined =
   return typeof value === "number" ? value : undefined;
 };
 
+/** How often each §8 exception was what let a control pass (recorded for the report). */
+const EXCEPTIONS: Record<string, number> = { cap: 0, wholeWay: 0, floored: 0, backToZero: 0, pinned: 0 };
+const excused = (name: string, holds: boolean) => { if (holds) EXCEPTIONS[name]! += 1; return holds; };
+
 /** §8 room on one card: no control is a single value, and each number the lesson wrote can grow by a step. */
 function roomOf(definition: ComponentDefinition, card: ComponentCardState, name: string): string[] {
   const ranges: string[] = [];
@@ -450,8 +454,10 @@ function roomOf(definition: ComponentDefinition, card: ComponentCardState, name:
     const at = `${definition.id} ${name} ${address.path}`;
     // A start held at 0 by the line's floor (the room never brings in negative numbers) and by its own end one unit
     // away (the size or the count asked for): it moves once the end does.
-    const floored = address.path === "start" && limits.min === 0 && limits.max === 0 && (card.args.unknown === "size" || card.args.unknown === "count");
-    assert.ok(limits.max > limits.min || (wholeWay && address.path === "start") || floored, `${at}: ${limits.min}..${limits.max} is a single value`);
+    const unitStep = limits.type === "number" ? limits.step : 1;
+    const floored = address.path === "start" && limits.min === 0 && limits.max === 0 && (card.args.unknown === "size" || card.args.unknown === "count")
+      && Math.abs((card.args.end as number) - 0) <= unitStep + 1e-9;
+    assert.ok(limits.max > limits.min || excused("wholeWay", wholeWay && address.path === "start") || excused("floored", floored), `${at}: ${limits.min}..${limits.max} is a single value`);
     const value = writtenAt(card, address.path);
     const step = limits.type === "number" ? limits.step : 1;
     if (value !== undefined) {
@@ -467,7 +473,8 @@ function roomOf(definition: ComponentDefinition, card: ComponentCardState, name:
       // A number at its own cap (24 jumps) has nowhere to grow by design.
       const cap = (address.row ? address.row.field : address.parameter).allowed?.max;
       const atCap = typeof cap === "number" && Math.abs(value) >= cap - 1e-9;
-      assert.ok(grows || backToZero || pinned || atCap || floored || (wholeWay && (address.path === "size" || address.path === "start")), `${at}: ${value} in ${limits.min}..${limits.max} cannot grow`);
+      assert.ok(grows || excused("backToZero", backToZero) || excused("pinned", pinned) || excused("cap", atCap) || excused("floored", floored)
+        || excused("wholeWay", wholeWay && (address.path === "size" || address.path === "start")), `${at}: ${value} in ${limits.min}..${limits.max} cannot grow`);
     }
     ranges.push(`${address.path} ${limits.min}..${limits.max}`);
   }
@@ -494,7 +501,7 @@ test("§8 room: no control is a single value; each number the lesson wrote can g
       }
     }
   }
-  if (process.env.ROOM_TABLE) console.log(`lesson sets ${sets}, widened ${widened}`);
+  if (process.env.ROOM_TABLE) console.log(`lesson sets ${sets}, widened ${widened}; exceptions ${JSON.stringify(EXCEPTIONS)}`);
   // The steps and skips lines' own rows: the start moves, and a move, a count and a size grow (recorded for the report).
   const line = (text: string) => table.find((row) => row.startsWith(text))!;
   assert.match(line("number_line_steps make ten"), /start \d+\.\.\d+/u);
