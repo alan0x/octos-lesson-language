@@ -1,0 +1,203 @@
+/**
+ * `math/number_line_points@1` (decision 0039 §6): two to eight numbers as points on one line. The model writes the
+ * numbers, each on its unit, and what to show; the program works out the ticks, the order, the gaps between
+ * neighbours, each number's distance from zero, and a magnified look between two ticks (`zoom`).
+ */
+import type { ComponentDefinition, ComponentFact, ComponentParameter, ParameterAddress, SettleRecord } from "../../core/src/component-types.js";
+import type { JsonObject } from "../../core/src/types.js";
+import type { NumberLineJump, NumberLinePoint } from "./number-line.js";
+import {
+  NUMBER_LINE_COMPONENTS_PLUGIN_VERSION, NUMBER_LINE_LABEL_LENGTH, NUMBER_LINE_UNITS,
+  absolute, cardValue, compare, exact, exactOf, planLineFrame, settleLineFrame, sub, unitLimits, unitOf, unitProblem, valueOf, writeNumber,
+  type Exact, type LineFrame, type Unit,
+} from "./number-line-common.js";
+
+export const NUMBER_LINE_POINTS_COMPONENT_ID = "math/number_line_points";
+export const NUMBER_LINE_POINTS_COMPONENT_FEATURE = "plugin:math/number-line-points@1";
+/** A value's largest size on this card. */
+export const POINTS_MAGNITUDE = 10_000_000;
+
+const SHOWS = ["none", "order", "gaps", "from_zero"] as const;
+
+const SIGNATURE: readonly ComponentParameter[] = [
+  {
+    name: "values", meaning: "the numbers, two to eight, each a point on the line", type: "rows", required: true, allowed: { min_rows: 2, max_rows: 8 }, access: "hidden",
+    rows: { fields: [
+      { name: "value", meaning: "the number, a whole number of its unit", type: "number", required: true, allowed: { min: -POINTS_MAGNITUDE, max: POINTS_MAGNITUDE }, access: "adjustable" },
+      { name: "unit", meaning: "the unit the number is written on: 1 (a whole number), 0.1, 0.01 or 0.001 (a decimal), or 1/2 to 1/24 (a fraction with that denominator)", type: "choice", required: false, default: "1", allowed: { choices: NUMBER_LINE_UNITS }, access: "hidden" },
+      { name: "label", meaning: "what the point stands for (Ana, impossible), written over it; the program writes the number when there is none", type: "text", required: false, allowed: { max_length: NUMBER_LINE_LABEL_LENGTH }, access: "hidden" },
+    ] },
+  },
+  { name: "show", meaning: "what the program works out and draws: none, order (the numbers from least to greatest under the line), gaps (the difference between each two neighbours) or from_zero (each number's distance from 0)", type: "choice", required: false, default: "none", allowed: { choices: SHOWS }, access: "hidden" },
+  { name: "zoom", meaning: "a second line under the first: the stretch between two ticks around the first number, magnified into ten parts", type: "boolean", required: false, default: false, access: "hidden" },
+  { name: "mixed", meaning: "fractions past 1 written as mixed numbers (1 1/2), else as improper fractions (3/2)", type: "boolean", required: false, default: false, access: "hidden" },
+  { name: "reveal", meaning: "the order, gaps or distances written; off, they are ? (the points are still drawn)", type: "boolean", required: false, default: true, access: "adjustable" },
+  { name: "title", meaning: "the line's title", type: "text", required: false, allowed: { max_length: 120 }, access: "hidden" },
+];
+
+type Row = { name: string; value?: unknown; unit?: unknown; label?: unknown };
+const rowsOf = (args: JsonObject): Row[] => (Array.isArray(args.values) ? args.values : []) as Row[];
+const labelOf = (raw: unknown): string | undefined => (typeof raw === "string" && raw.trim() ? raw.trim().slice(0, NUMBER_LINE_LABEL_LENGTH) : undefined);
+
+export interface LinePoint { value: Exact; unit: Unit; label?: string }
+export const pointsOf = (args: JsonObject): LinePoint[] => rowsOf(args).map((row) => {
+  const unit = unitOf(row.unit);
+  const label = labelOf(row.label);
+  return { value: exactOf(row.value, unit), unit, ...(label ? { label } : {}) };
+});
+
+const writeOf = (point: LinePoint, mixed: boolean) => writeNumber(point.value, point.unit, mixed);
+
+/** The points from least to greatest (equal ones in the lesson's order), each marked equal to the one before. */
+export function pointOrder(points: readonly LinePoint[]): Array<{ point: number; equal: boolean }> {
+  const sorted = points.map((_, index) => index).sort((a, b) => compare(points[a]!.value, points[b]!.value) || a - b);
+  return sorted.map((point, place) => ({ point, equal: place > 0 && compare(points[sorted[place - 1]!]!.value, points[point]!.value) === 0 }));
+}
+
+export function orderText(points: readonly LinePoint[], mixed: boolean): string {
+  return pointOrder(points).map(({ point, equal }, place) => `${place ? (equal ? " = " : " < ") : ""}${writeOf(points[point]!, mixed)}`).join("");
+}
+
+/** The coarser grid the main line counts in when it is magnified (§6): ten units, or whole numbers for fractions. */
+function coarseOf(unit: Unit): Exact {
+  return unit.kind === "fraction" ? exact(1) : exact(10, unit.denominator);
+}
+const floorTo = (value: Exact, grid: Exact) => exact(Math.floor(valueOf(value) / valueOf(grid) + 1e-9) * grid.n, grid.d);
+
+function planFor(points: readonly LinePoint[], args: JsonObject) {
+  const fraction = points.some((point) => point.unit.kind === "fraction");
+  return (values: readonly Exact[], from?: number, to?: number): LineFrame => planLineFrame(values, {
+    fraction, mixed: args.mixed === true,
+    ...(args.show === "from_zero" ? { from: Math.min(0, from ?? 0), to: Math.max(0, to ?? 0) } : { ...(from !== undefined ? { from } : {}), ...(to !== undefined ? { to } : {}) }),
+  });
+}
+
+/** The values the frame is planned from: with `zoom`, on the main line's coarser grid, so the first value lies between two of its ticks. */
+function frameValues(points: readonly LinePoint[], args: JsonObject): Exact[] {
+  if (args.zoom !== true) return points.map((point) => point.value);
+  return points.flatMap((point) => {
+    const grid = coarseOf(point.unit);
+    const low = floorTo(point.value, grid);
+    return [low, exact(low.n * grid.d + grid.n * low.d, low.d * grid.d)];
+  });
+}
+
+function settle(args: JsonObject, previous: JsonObject | undefined, lesson?: JsonObject): { frame: JsonObject; records: SettleRecord[] } {
+  const own = lesson ?? args;
+  const points = pointsOf(own);
+  const { frame, changed } = settleLineFrame(frameValues(points, own), previous, planFor(points, own));
+  if (!changed) return { frame: frame as unknown as JsonObject, records: [] };
+  return { frame: frame as unknown as JsonObject, records: [{ field: "range", from: structuredClone(previous!), to: frame as unknown as JsonObject, reason: "a number the lesson set lies off the line" }] };
+}
+
+function limits(args: JsonObject, frameJson: JsonObject, address: ParameterAddress) {
+  const frame = frameJson as unknown as LineFrame;
+  if (address.parameter.name === "reveal") return { type: "boolean" as const };
+  if (address.row?.field.name === "value") {
+    const row = rowsOf(args).find((candidate) => candidate.name === address.row!.name);
+    return unitLimits(frame, unitOf(row?.unit));
+  }
+  return undefined;
+}
+
+function valid(args: JsonObject): true | { reason: string } {
+  for (const [index, row] of rowsOf(args).entries()) {
+    const problem = unitProblem(row.value, unitOf(row.unit), `number ${index + 1}`);
+    if (problem) return { reason: problem };
+  }
+  const values = pointsOf(args).map((point) => valueOf(point.value));
+  if (Math.max(...values) - Math.min(...values) > 1_000_000) return { reason: "the numbers are more than 1,000,000 apart: one line cannot hold them" };
+  return true;
+}
+
+/** The magnified line (§6): the stretch of the main line's coarser grid around the first value, in ten parts (a fraction's own parts). */
+function magnifier(points: readonly LinePoint[], frame: LineFrame, mixed: boolean): { row: JsonObject; from: number; to: number } | undefined {
+  const first = points[0];
+  if (!first) return undefined;
+  const grid = coarseOf(first.unit);
+  const from = floorTo(first.value, grid);
+  const to = exact(from.n * grid.d + grid.n * from.d, from.d * grid.d);
+  const parts = first.unit.kind === "fraction" ? first.unit.denominator : 10;
+  const fraction = first.unit.kind === "fraction";
+  void frame;
+  const row: JsonObject = {
+    range: { min: valueOf(from), max: valueOf(to) },
+    ticks: { step: valueOf(grid), subdivisions: parts, labels: "all", format: fraction ? (mixed ? "mixed" : "fraction") : "decimal" },
+    points: [{ as: "zoomed", value: cardValue(first.value), label: first.label ?? writeOf(first, mixed) }],
+    steady: true, tick_rows: 1, strip: false,
+  };
+  return { row, from: valueOf(from), to: valueOf(to) };
+}
+
+export function derivePoints(args: JsonObject, frameJson: JsonObject): JsonObject {
+  const frame = frameJson as unknown as LineFrame;
+  const points = pointsOf(args);
+  const mixed = args.mixed === true;
+  const reveal = args.reveal !== false;
+  const show = (SHOWS as readonly string[]).includes(String(args.show)) ? String(args.show) : "none";
+  const drawn: NumberLinePoint[] = points.map((point, index) => ({ as: `p${index + 1}`, value: cardValue(point.value), label: point.label ?? writeOf(point, mixed) }));
+  const jumps: NumberLineJump[] = [];
+  const order = pointOrder(points);
+  if (show === "gaps") {
+    order.forEach(({ point }, place) => {
+      if (place === 0) return;
+      const before = points[order[place - 1]!.point]!, here = points[point]!;
+      const gap = sub(here.value, before.value);
+      if (gap.n === 0) return;
+      jumps.push({ as: `g${place}`, from: cardValue(before.value) as number, by: cardValue(gap), label: reveal ? writeNumber(gap, here.unit.kind === "fraction" ? here.unit : before.unit, mixed) : "?" });
+    });
+  }
+  if (show === "from_zero") {
+    points.forEach((point, index) => {
+      if (point.value.n === 0) return;
+      jumps.push({ as: `z${index + 1}`, from: 0, by: cardValue(point.value), label: reveal ? writeNumber(absolute(point.value), point.unit, mixed) : "?" });
+    });
+  }
+  const zoomed = args.zoom === true ? magnifier(points, frame, mixed) : undefined;
+  const line: JsonObject = {
+    ...(typeof args.title === "string" ? { title: args.title } : {}),
+    range: { ...frame.range }, ticks: { ...frame.ticks },
+    points: drawn as unknown as JsonObject[],
+    ...(jumps.length || show === "gaps" || show === "from_zero" ? { jumps: jumps as unknown as JsonObject[] } : {}),
+    // Every point keeps a name row, and gaps or distances a lane each, whatever the values (§8).
+    steady: true, tick_rows: 2,
+    lanes: show === "from_zero" ? points.length : show === "gaps" ? Math.max(1, points.length - 1) : 1,
+    ...(zoomed ? { rows: [zoomed.row], magnify: { from: zoomed.from, to: zoomed.to, row: 0 } } : {}),
+  };
+  return { line, caption: show === "order" ? (reveal ? orderText(points, mixed) : "?") : " " };
+}
+
+function facts(args: JsonObject): ComponentFact[] {
+  const points = pointsOf(args);
+  const mixed = args.mixed === true;
+  const order = pointOrder(points);
+  const least = points[order[0]!.point]!, greatest = points[order[order.length - 1]!.point]!;
+  const gaps = order.slice(1).map(({ point }, place) => {
+    const before = points[order[place]!.point]!, here = points[point]!;
+    return `${writeOf(here, mixed)} − ${writeOf(before, mixed)} = ${writeNumber(sub(here.value, before.value), here.unit.kind === "fraction" ? here.unit : before.unit, mixed)}`;
+  });
+  const distances = points.map((point) => `|${writeOf(point, mixed)}| = ${writeNumber(absolute(point.value), point.unit, mixed)}`).join("; ");
+  return [
+    ...points.map((point, index): ComponentFact => ({ name: `value_${index + 1}`, value: valueOf(point.value), text: writeOf(point, mixed), meaning: `number ${index + 1}${point.label ? ` (${point.label})` : ""}` })),
+    { name: "order", value: orderText(points, mixed), text: orderText(points, mixed), meaning: "the numbers from least to greatest, = where equal" },
+    { name: "least", value: valueOf(least.value), text: writeOf(least, mixed), meaning: "the least number" },
+    { name: "greatest", value: valueOf(greatest.value), text: writeOf(greatest, mixed), meaning: "the greatest number" },
+    { name: "gaps", value: gaps.join("; "), text: gaps.join("; "), meaning: "the difference between each two neighbours, least to greatest" },
+    { name: "from_zero", value: distances, text: distances, meaning: "each number's distance from 0 (its absolute value)" },
+  ];
+}
+
+export const NUMBER_LINE_POINTS_COMPONENT: ComponentDefinition = {
+  id: NUMBER_LINE_POINTS_COMPONENT_ID,
+  major: 1,
+  feature: NUMBER_LINE_POINTS_COMPONENT_FEATURE,
+  plugin: { id: "math", version: NUMBER_LINE_COMPONENTS_PLUGIN_VERSION },
+  meaning: "two to eight numbers as points on one line; the program works out the ticks, the order, the gaps and each distance from 0",
+  signature: SIGNATURE,
+  labels: { values: "这些数", "values.*": "第 {n} 个数", reveal: "写出答案" },
+  valid,
+  settle,
+  limits,
+  derive: derivePoints,
+  facts,
+};

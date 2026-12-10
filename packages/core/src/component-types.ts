@@ -40,8 +40,22 @@ export interface ComponentParameter {
    * Required only when the named choice parameter has this value (decision 0035 §2): the model must write it then,
    * and may not write it otherwise (a call that does is refused, as one that leaves it out is). `required` is false
    * on such a parameter. No component of decisions 0032 and 0034 uses it, so their signatures are unchanged.
+   * `in` (decision 0039 §3) names several values instead of one; no earlier component uses it.
    */
-  required_when?: { parameter: string; equals: string };
+  required_when?: { parameter: string; equals: string } | { parameter: string; in: readonly string[] };
+}
+
+/**
+ * The choice values a `required_when` parameter belongs to: its one `equals`, or each of its `in` (decision 0039 §3:
+ * a number line's size, count and end each belong to two of three `unknown` values).
+ */
+export function requiredWhenValues(when: NonNullable<ComponentParameter["required_when"]>): readonly string[] {
+  return "in" in when ? when.in : [when.equals];
+}
+
+/** The values as a refusal names them: `end`, or `end or count`. */
+export function requiredWhenText(when: NonNullable<ComponentParameter["required_when"]>): string {
+  return requiredWhenValues(when).join(" or ");
 }
 
 /**

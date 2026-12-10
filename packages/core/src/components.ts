@@ -4,6 +4,7 @@
  * these, so a lesson's change and a learner's control go through one entry.
  */
 import type { ComponentDefinition, ComponentFact, ComponentParameter, ParameterAddress, ParameterLimits, SettleRecord } from "./component-types.js";
+import { requiredWhenText, requiredWhenValues } from "./component-types.js";
 import type { JsonObject } from "./types.js";
 import { BAR_CHART_COMPONENT } from "../../plugin-shared/src/bar-chart-component.js";
 import { LINE_GRAPH_COMPONENT } from "../../plugin-shared/src/line-graph-component.js";
@@ -23,6 +24,7 @@ import { FRACTION_STRIPS_COMPONENT } from "../../plugin-math/src/fraction-strips
 import { HUNDRED_GRID_COMPONENT } from "../../plugin-math/src/hundred-grid-component.js";
 
 export type { ComponentDefinition, ComponentFact, ComponentParameter, ParameterAddress, ParameterLimits, SettleRecord } from "./component-types.js";
+export { requiredWhenText, requiredWhenValues } from "./component-types.js";
 
 export const COMPONENT_KIND = "component";
 export const SET_ACTION_OP = "lesson.parameter.set";
@@ -139,7 +141,7 @@ export function parameterApplies(definition: ComponentDefinition, args: JsonObje
   const when = parameter.required_when;
   if (!when) return true;
   const choice = definition.signature.find((candidate) => candidate.name === when.parameter);
-  return (args[when.parameter] ?? choice?.default) === when.equals;
+  return requiredWhenValues(when).includes(String(args[when.parameter] ?? choice?.default));
 }
 
 /**
@@ -162,8 +164,8 @@ export function checkComponentArgs(definition: ComponentDefinition, args: unknow
     const when = parameter.required_when;
     if (when) {
       const applies = parameterApplies(definition, record, parameter);
-      if (value === undefined && applies) fail(`${path}/${parameter.name}`, `'${parameter.name}' is required when ${when.parameter} is ${when.equals}: ${parameter.meaning}`);
-      if (value !== undefined && !applies) fail(`${path}/${parameter.name}`, `'${parameter.name}' is written only when ${when.parameter} is ${when.equals}`);
+      if (value === undefined && applies) fail(`${path}/${parameter.name}`, `'${parameter.name}' is required when ${when.parameter} is ${requiredWhenText(when)}: ${parameter.meaning}`);
+      if (value !== undefined && !applies) fail(`${path}/${parameter.name}`, `'${parameter.name}' is written only when ${when.parameter} is ${requiredWhenText(when)}`);
     }
     if (value === undefined) {
       if (parameter.required) fail(`${path}/${parameter.name}`, `'${parameter.name}' is required: ${parameter.meaning}`);
@@ -351,7 +353,7 @@ export interface ParameterChange {
  */
 export function planLessonSet(definition: ComponentDefinition, card: ComponentCardState, path: string, value: unknown, fail: Fail = throwing): ParameterChange {
   const address = parameterAddress(definition.signature, card.args, path, "target", fail);
-  if (!parameterApplies(definition, card.args, address.parameter)) fail("target", `'${address.parameter.name}' is written only when ${address.parameter.required_when!.parameter} is ${address.parameter.required_when!.equals}`);
+  if (!parameterApplies(definition, card.args, address.parameter)) fail("target", `'${address.parameter.name}' is written only when ${address.parameter.required_when!.parameter} is ${requiredWhenText(address.parameter.required_when!)}`);
   checkValue(address.row?.field ?? address.parameter, value, "value", fail);
   let start = card.args;
   let followed = dependentsOf(definition, withParameter(start, address, value), path, start);
@@ -511,7 +513,7 @@ export function checkComponentTarget(card: ComponentCardState, path: unknown, va
   let address: ParameterAddress;
   try { address = parameterAddress(definition.signature, card.args, String(path)); }
   catch (error) { return { code: "parameter", reason: (error as Error).message }; }
-  if (!parameterApplies(definition, card.args, address.parameter)) return { code: "parameter", reason: `'${address.parameter.name}' is written only when ${address.parameter.required_when!.parameter} is ${address.parameter.required_when!.equals}` };
+  if (!parameterApplies(definition, card.args, address.parameter)) return { code: "parameter", reason: `'${address.parameter.name}' is written only when ${address.parameter.required_when!.parameter} is ${requiredWhenText(address.parameter.required_when!)}` };
   try { checkValue(address.row?.field ?? address.parameter, value, "value", throwing); }
   catch (error) { return { code: "type", reason: (error as Error).message }; }
   const limits = definition.limits(card.args, card.frame, address);
