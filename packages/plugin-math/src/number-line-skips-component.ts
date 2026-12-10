@@ -9,7 +9,7 @@ import type { JsonObject } from "../../core/src/types.js";
 import type { NumberLineContent, NumberLineJump, NumberLinePoint } from "./number-line.js";
 import {
   NUMBER_LINE_COMPONENTS_PLUGIN_VERSION, NUMBER_LINE_MAGNITUDE, NUMBER_LINE_UNITS,
-  absolute, add, cardValue, compare, exact, exactOf, exactPlaces, over, lineRoom, planRoomyFrame, settleLineFrame, SETTLE_REASONS, sub, times, unitLimits, unitOf, unitProblem, valueOf, writeNumber,
+  absolute, add, addressText, cardValue, readLineNumbers, compare, exact, exactOf, exactPlaces, over, lineRoom, planRoomyFrame, settleLineFrame, SETTLE_REASONS, sub, times, unitLimits, unitOf, unitProblem, valueOf, writeNumber,
   type Exact, type LineFrame, type Unit,
 } from "./number-line-common.js";
 
@@ -23,12 +23,12 @@ type SkipUnknown = typeof SKIP_UNKNOWNS[number];
 
 const SIGNATURE: readonly ComponentParameter[] = [
   { name: "unknown", meaning: "the number the question asks for: end (the jump size and count are given), count (the start, end and jump size are given: how many jumps) or size (the start, end and count are given: how big each jump is)", type: "choice", required: true, allowed: { choices: SKIP_UNKNOWNS }, access: "hidden" },
-  { name: "start", meaning: "where the jumps start", type: "number", required: false, default: 0, allowed: { min: -NUMBER_LINE_MAGNITUDE, max: NUMBER_LINE_MAGNITUDE }, access: "adjustable" },
-  { name: "size", meaning: "how big each jump is, more than 0", type: "number", required: false, allowed: { min: 0, max: NUMBER_LINE_MAGNITUDE }, access: "adjustable", required_when: { parameter: "unknown", in: ["end", "count"] } },
+  { name: "start", meaning: "where the jumps start", type: "exact", required: false, default: 0, allowed: { min: -NUMBER_LINE_MAGNITUDE, max: NUMBER_LINE_MAGNITUDE }, access: "adjustable" },
+  { name: "size", meaning: "how big each jump is, more than 0", type: "exact", required: false, allowed: { min: 0, max: NUMBER_LINE_MAGNITUDE }, access: "adjustable", required_when: { parameter: "unknown", in: ["end", "count"] } },
   { name: "count", meaning: `how many jumps, 1 to ${SKIPS_MAX_COUNT}`, type: "integer", required: false, allowed: { min: 1, max: SKIPS_MAX_COUNT }, access: "adjustable", required_when: { parameter: "unknown", in: ["end", "size"] } },
-  { name: "end", meaning: "where the jumps end", type: "number", required: false, allowed: { min: -NUMBER_LINE_MAGNITUDE, max: NUMBER_LINE_MAGNITUDE }, access: "adjustable", required_when: { parameter: "unknown", in: ["count", "size"] } },
+  { name: "end", meaning: "where the jumps end", type: "exact", required: false, allowed: { min: -NUMBER_LINE_MAGNITUDE, max: NUMBER_LINE_MAGNITUDE }, access: "adjustable", required_when: { parameter: "unknown", in: ["count", "size"] } },
   { name: "direction", meaning: "which way the jumps go: forward (adding) or back (subtracting)", type: "choice", required: false, allowed: { choices: ["forward", "back"] }, access: "hidden", required_when: { parameter: "unknown", equals: "end" } },
-  { name: "unit", meaning: "the unit every number is written on: 1 (whole numbers), 0.1, 0.01 or 0.001 (decimals), or 1/2 to 1/24 (fractions with that denominator); each number is a whole number of it", type: "choice", required: false, default: "1", allowed: { choices: NUMBER_LINE_UNITS }, access: "hidden" },
+  { name: "unit", meaning: "the unit the line is cut in: the program's, from the numbers as written (6/8 on eighths, 2.50 on hundredths)", type: "choice", required: false, default: "1", allowed: { choices: NUMBER_LINE_UNITS }, access: "hidden", program: true },
   { name: "mixed", meaning: "fractions past 1 written as mixed numbers (1 1/2), else as improper fractions (3/2)", type: "boolean", required: false, default: false, access: "hidden" },
   { name: "reveal", meaning: "the unknown written; off, it is ? (the jumps are still drawn)", type: "boolean", required: false, default: true, access: "adjustable" },
   { name: "title", meaning: "the line's title", type: "text", required: false, allowed: { max_length: 120 }, access: "hidden" },
@@ -241,5 +241,9 @@ export const NUMBER_LINE_SKIPS_COMPONENT: ComponentDefinition = {
   settle,
   limits,
   derive: deriveSkips,
+  written: {
+    read: (args, fail, at) => readLineNumbers(args, ["start", "size", "end"], fail, at),
+    text: addressText,
+  },
   facts,
 };

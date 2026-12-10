@@ -9,7 +9,7 @@ import type { JsonObject } from "../../core/src/types.js";
 import type { NumberLineContent, NumberLineJump, NumberLinePoint } from "./number-line.js";
 import {
   NUMBER_LINE_COMPONENTS_PLUGIN_VERSION, NUMBER_LINE_LABEL_LENGTH, NUMBER_LINE_MAGNITUDE, NUMBER_LINE_UNITS,
-  add, cardValue, compare, exact, exactOf, lineRoom, planRoomyFrame, settleLineFrame, SETTLE_REASONS, sub, unitLimits, unitOf, unitProblem, valueOf, writeNumber,
+  add, addressText, cardValue, compare, exact, exactOf, lineRoom, readLineNumbers, planRoomyFrame, settleLineFrame, SETTLE_REASONS, sub, unitLimits, unitOf, unitProblem, valueOf, writeNumber,
   type Exact, type LineFrame, type Unit,
 } from "./number-line-common.js";
 
@@ -22,18 +22,18 @@ const VIAS = ["direct", "next_ten", "next_whole"] as const;
 
 const SIGNATURE: readonly ComponentParameter[] = [
   { name: "unknown", meaning: "the number the question asks for: end (the start and moves are given), start (the end and moves are given) or move (the start and end are given; the program works out the one move)", type: "choice", required: true, allowed: { choices: STEP_UNKNOWNS }, access: "hidden" },
-  { name: "start", meaning: "where the path starts", type: "number", required: false, allowed: { min: -NUMBER_LINE_MAGNITUDE, max: NUMBER_LINE_MAGNITUDE }, access: "adjustable", required_when: { parameter: "unknown", in: ["end", "move"] } },
-  { name: "end", meaning: "where the path ends", type: "number", required: false, allowed: { min: -NUMBER_LINE_MAGNITUDE, max: NUMBER_LINE_MAGNITUDE }, access: "adjustable", required_when: { parameter: "unknown", in: ["start", "move"] } },
+  { name: "start", meaning: "where the path starts", type: "exact", required: false, allowed: { min: -NUMBER_LINE_MAGNITUDE, max: NUMBER_LINE_MAGNITUDE }, access: "adjustable", required_when: { parameter: "unknown", in: ["end", "move"] } },
+  { name: "end", meaning: "where the path ends", type: "exact", required: false, allowed: { min: -NUMBER_LINE_MAGNITUDE, max: NUMBER_LINE_MAGNITUDE }, access: "adjustable", required_when: { parameter: "unknown", in: ["start", "move"] } },
   {
     name: "moves", meaning: "the moves in order, one to four, each its own amount: + adds, - subtracts", type: "rows", required: false, allowed: { min_rows: 1, max_rows: 4 }, access: "hidden",
     required_when: { parameter: "unknown", in: ["end", "start"] },
     rows: { fields: [
-      { name: "by", meaning: "the move: a positive amount adds, a negative one subtracts; never 0", type: "number", required: true, allowed: { min: -NUMBER_LINE_MAGNITUDE, max: NUMBER_LINE_MAGNITUDE }, access: "adjustable" },
+      { name: "by", meaning: "the move: a positive amount adds, a negative one subtracts; never 0", type: "exact", required: true, allowed: { min: -NUMBER_LINE_MAGNITUDE, max: NUMBER_LINE_MAGNITUDE }, access: "adjustable" },
       { name: "label", meaning: "a word for the move written over its jump (\"tens\"); the program writes its amount when there is none", type: "text", required: false, allowed: { max_length: NUMBER_LINE_LABEL_LENGTH }, access: "hidden" },
     ] },
   },
   { name: "via", meaning: "how a move is drawn: direct (one jump), next_ten (a move past a ten is drawn as two jumps, to that ten and the rest) or next_whole (the same at a whole number)", type: "choice", required: false, default: "direct", allowed: { choices: VIAS }, access: "hidden" },
-  { name: "unit", meaning: "the unit every number is written on: 1 (whole numbers), 0.1, 0.01 or 0.001 (decimals), or 1/2 to 1/24 (fractions with that denominator); each number is a whole number of it", type: "choice", required: false, default: "1", allowed: { choices: NUMBER_LINE_UNITS }, access: "hidden" },
+  { name: "unit", meaning: "the unit the line is cut in: the program's, from the numbers as written (6/8 on eighths, 2.50 on hundredths)", type: "choice", required: false, default: "1", allowed: { choices: NUMBER_LINE_UNITS }, access: "hidden", program: true },
   { name: "mixed", meaning: "fractions past 1 written as mixed numbers (1 1/2), else as improper fractions (3/2)", type: "boolean", required: false, default: false, access: "hidden" },
   { name: "reveal", meaning: "the unknown written; off, it is ? (the path is still drawn)", type: "boolean", required: false, default: true, access: "adjustable" },
   { name: "title", meaning: "the line's title", type: "text", required: false, allowed: { max_length: 120 }, access: "hidden" },
@@ -44,15 +44,24 @@ const rowsOf = (args: JsonObject): Row[] => (Array.isArray(args.moves) ? args.mo
 const unknownOf = (args: JsonObject): StepUnknown => (STEP_UNKNOWNS as readonly string[]).includes(String(args.unknown)) ? args.unknown as StepUnknown : "end";
 const labelOf = (raw: unknown): string | undefined => (typeof raw === "string" && raw.trim() ? raw.trim().slice(0, NUMBER_LINE_LABEL_LENGTH) : undefined);
 /**
- * A move's label shows only while the move is the value the lesson set (owner 2026-12-09, decision 0039 §4: "take 3"
- * is false over −4); once changed, the jump writes its amount and the control its place. Compared exactly.
+ * A move's label shows only while the move is the value it was labelled with (owner 2026-12-09, decision 0039 §4:
+ * "take 3" is false over −4), whoever changed it, the learner or a lesson's set; once changed, the jump writes its
+ * amount and the control its place. The value is the one written with the label at the call, kept in the frame
+ * (`labelled`: a label is fixed once the component is called, so no set writes a new one). Compared exactly.
  */
-function moveLabelHolds(args: JsonObject, lesson: JsonObject | undefined, index: number): boolean {
-  if (!lesson) return true;
-  const own = rowsOf(args)[index], set = rowsOf(lesson)[index];
-  if (!own || !set || own.name !== set.name) return false;
-  const unit = stepPath(args).unit;
-  return compare(exactOf(own.by, unit), exactOf(set.by, unit)) === 0;
+function moveLabelHolds(args: JsonObject, frame: JsonObject, index: number): boolean {
+  const own = rowsOf(args)[index];
+  const labelled = (frame.labelled as Record<string, [number, number]> | undefined)?.[String(own?.name)];
+  if (!own || !labelled) return false;
+  return compare(exactOf(own.by, stepPath(args).unit), exact(labelled[0], labelled[1])) === 0;
+}
+
+/** The value each labelled move was written with (`moveLabelHolds`), by row name: set at the call, then carried. */
+function labelledOf(args: JsonObject, previous: JsonObject | undefined): JsonObject | undefined {
+  if (previous) return previous.labelled as JsonObject | undefined;
+  const unit = unitOf(args.unit);
+  const entries = rowsOf(args).filter((row) => labelOf(row.label)).map((row) => { const by = exactOf(row.by, unit); return [String(row.name), [by.n, by.d]]; });
+  return entries.length ? Object.fromEntries(entries) : undefined;
 }
 
 /** One jump drawn: from, by, which move it belongs to, and whether it is the first piece of a split move. */
@@ -141,9 +150,13 @@ function settle(args: JsonObject, previous: JsonObject | undefined, lesson?: Jso
   const own = lesson ?? args;
   const path = stepPath(own);
   const plan = planFor(path.unit.kind === "fraction", own.mixed === true, path.unit);
-  const { frame, changed, why } = settleLineFrame(frameValues(path), previous, plan, { room: (values) => lineRoom(values, 1 / path.unit.denominator, undefined, 0) });
-  if (!changed) return { frame: frame as unknown as JsonObject, records: [] };
-  return { frame: frame as unknown as JsonObject, records: [{ field: "range", from: structuredClone(previous!), to: frame as unknown as JsonObject, reason: SETTLE_REASONS[why ?? "off"] }] };
+  // The labelled values ride with the frame, apart from the line's own range and ticks.
+  const labelled = labelledOf(own, previous);
+  const { labelled: _carried, ...line } = previous ?? {};
+  const { frame, changed, why } = settleLineFrame(frameValues(path), previous ? line : undefined, plan, { room: (values) => lineRoom(values, 1 / path.unit.denominator, undefined, 0) });
+  const kept = { ...(frame as unknown as JsonObject), ...(labelled ? { labelled } : {}) };
+  if (!changed) return { frame: kept, records: [] };
+  return { frame: kept, records: [{ field: "range", from: structuredClone(line), to: frame as unknown as JsonObject, reason: SETTLE_REASONS[why ?? "off"] }] };
 }
 
 /**
@@ -225,7 +238,7 @@ function valid(args: JsonObject): true | { reason: string } {
  * The picture: a number line card's content, the card's own drawing (`view`: room kept, the "?" tick) and its words
  * row. With `reveal` off the unknown is "?" on its point, its tick or its jump, and in the sum; the path is drawn.
  */
-export function deriveSteps(args: JsonObject, frameJson: JsonObject, lesson?: JsonObject): JsonObject {
+export function deriveSteps(args: JsonObject, frameJson: JsonObject): JsonObject {
   const frame = frameJson as unknown as LineFrame;
   const path = stepPath(args);
   const mixed = args.mixed === true;
@@ -239,7 +252,7 @@ export function deriveSteps(args: JsonObject, frameJson: JsonObject, lesson?: Js
   ];
   const rows = rowsOf(args);
   const jumps: NumberLineJump[] = path.jumps.map((jump, index) => {
-    const own = moveLabelHolds(args, lesson, jump.move) ? labelOf(rows[jump.move]?.label) : undefined;
+    const own = moveLabelHolds(args, frameJson, jump.move) ? labelOf(rows[jump.move]?.label) : undefined;
     const split = path.jumps.some((other) => other !== jump && other.move === jump.move);
     const text = hide === "move" ? "?" : own && !split ? own : signed(jump.by, path.unit, mixed);
     return { as: `j${index + 1}`, from: cardValue(jump.from), by: cardValue(jump.by), label: text };
@@ -284,6 +297,10 @@ export const NUMBER_LINE_STEPS_COMPONENT: ComponentDefinition = {
   settle,
   limits,
   derive: deriveSteps,
-  labelHolds: (args, lesson, parameter, index) => parameter !== "moves" || moveLabelHolds(args, lesson, index),
+  labelHolds: (args, frame, parameter, index) => parameter !== "moves" || moveLabelHolds(args, frame, index),
+  written: {
+    read: (args, fail, at) => readLineNumbers(args, ["start", "end", "moves.by"], fail, at),
+    text: addressText,
+  },
   facts,
 };

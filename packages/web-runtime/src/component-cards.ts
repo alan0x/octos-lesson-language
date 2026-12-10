@@ -237,7 +237,7 @@ function labelOf(definition: ComponentDefinition, card: ComponentCardState, addr
     const index = rows.findIndex((candidate) => candidate.name === address.row!.name);
     const label = rows[index]?.label;
     // A label the lesson wrote about the row's value names it only while it still holds (decision 0039 §4).
-    const holds = definition.labelHolds?.(card.args, card.lesson_args ?? card.args, address.parameter.name, index) ?? true;
+    const holds = definition.labelHolds?.(card.args, card.frame, address.parameter.name, index) ?? true;
     const named = holds && typeof label === "string" && label.trim() ? label : undefined;
     // The component may pick words of its own for a row's control (`rowLabel`: a ratio table's column names its
     // quantity; a fraction strip's two sliders name their field, with the row's label in them, decision 0037 §9).
@@ -268,7 +268,9 @@ export function componentControlModels(board: SemanticBoardState | null, options
     const locked = options.locked?.(node.id) ?? false;
     return adjustableAddresses(definition, card.args).map((address): ComponentControlModel => {
       const limits = definition.limits(card.args, card.frame, address);
-      const type = (address.row?.field ?? address.parameter).type as ComponentControlModel["type"];
+      // A number written as text (`exact`, decision 0039 §2) is held as a number: its control is a slider.
+      const declared = (address.row?.field ?? address.parameter).type;
+      const type = (declared === "exact" ? "number" : declared) as ComponentControlModel["type"];
       // As the card shows it: set, else its default, else the body's rule for an unset one (a chart's `shown`: all).
       const value = componentParameterValue(card, address.path, options.components);
       const fallback = type === "boolean" ? false : type === "choice" ? "" : 0;

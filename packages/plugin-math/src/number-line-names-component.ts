@@ -9,7 +9,7 @@ import type { JsonObject } from "../../core/src/types.js";
 import type { NumberLinePoint } from "./number-line.js";
 import {
   NUMBER_LINE_COMPONENTS_PLUGIN_VERSION, NUMBER_LINE_LABEL_LENGTH, NUMBER_LINE_UNITS,
-  cardValue, decimalName, exactOf, fractionText, percentName, unitLimits, unitOf, unitProblem, valueOf, writeNumber,
+  addressText, cardValue, decimalName, pointNameOf, readRowNumbers, exactOf, fractionText, percentName, unitLimits, unitOf, unitProblem, valueOf, writeNumber,
   type Exact, type LineFrame, type Unit,
 } from "./number-line-common.js";
 
@@ -23,9 +23,9 @@ const SIGNATURE: readonly ComponentParameter[] = [
   {
     name: "values", meaning: "the numbers, one to three, each a point named several ways", type: "rows", required: true, allowed: { min_rows: 1, max_rows: 3 }, access: "hidden",
     rows: { fields: [
-      { name: "value", meaning: `the number, 0 to ${NAMES_MAX_VALUE}, a whole number of its unit`, type: "number", required: true, allowed: { min: 0, max: NAMES_MAX_VALUE }, access: "adjustable" },
-      { name: "unit", meaning: "the unit the number is written on: 1 (a whole number), 0.1, 0.01 or 0.001 (a decimal), or 1/2 to 1/24 (a fraction with that denominator, as the lesson writes it: 6/8 is 0.75 on 1/8)", type: "choice", required: false, default: "1", allowed: { choices: NUMBER_LINE_UNITS }, access: "hidden" },
-      { name: "label", meaning: "what the point stands for, written over it", type: "text", required: false, allowed: { max_length: NUMBER_LINE_LABEL_LENGTH }, access: "hidden" },
+      { name: "value", meaning: `the number, 0 to ${NAMES_MAX_VALUE}`, type: "exact", required: true, allowed: { min: 0, max: NAMES_MAX_VALUE }, access: "adjustable" },
+      { name: "unit", meaning: "the unit the number is written on: the program's, from the number as written (6/8 on eighths, 0.75 on hundredths)", type: "choice", required: false, default: "1", allowed: { choices: NUMBER_LINE_UNITS }, access: "hidden", program: true },
+      { name: "label", meaning: "what the point stands for, written over it; the program writes the number's names, so a label that is only a number is not drawn", type: "text", required: false, allowed: { max_length: NUMBER_LINE_LABEL_LENGTH }, access: "hidden" },
     ] },
   },
   {
@@ -46,7 +46,8 @@ type ValueRow = { name: string; value?: unknown; unit?: unknown; label?: unknown
 type LineRow = { name: string; parts?: unknown };
 const valueRows = (args: JsonObject): ValueRow[] => (Array.isArray(args.values) ? args.values : []) as ValueRow[];
 const lineRows = (args: JsonObject): LineRow[] => (Array.isArray(args.lines) ? args.lines : []) as LineRow[];
-const labelOf = (raw: unknown): string | undefined => (typeof raw === "string" && raw.trim() ? raw.trim().slice(0, NUMBER_LINE_LABEL_LENGTH) : undefined);
+// A label that is only a number is not drawn (owner 2026-12-09, as fraction strips' amendment 1).
+const labelOf = pointNameOf;
 const partsOf = (row: LineRow) => Math.max(1, Math.min(MAX_PARTS, Math.round(Number(row.parts) || 1)));
 
 interface NamedValue { value: Exact; unit: Unit; label?: string }
@@ -206,6 +207,10 @@ export const NUMBER_LINE_NAMES_COMPONENT: ComponentDefinition = {
   settle,
   limits,
   derive: deriveNames,
+  written: {
+    read: (args, fail, at) => readRowNumbers(args, "values", "value", fail, at),
+    text: addressText,
+  },
   facts,
 };
 

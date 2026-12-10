@@ -2,6 +2,7 @@
  * What the number line components share (decision 0039): numbers written on a stated unit (§2), exact fractions,
  * the way a card writes a number, and the line's frame. Imports nothing at run time but the number line's program.
  */
+import type { JsonObject } from "../../core/src/types.js";
 import { NUMBER_LINE_LIMITS, type NumberLineContent } from "./number-line.js";
 
 /** The math plugin version that introduced the number line components. */
@@ -63,6 +64,131 @@ export function onUnit(value: unknown, unit: Unit): Exact | undefined {
 
 /** The value as an exact number, falling back to the nearest multiple (a call is checked by `valid` first). */
 export const exactOf = (value: unknown, unit: Unit): Exact => onUnit(value, unit) ?? exact(Math.round((Number(value) || 0) * unit.denominator), unit.denominator);
+
+/**
+ * A number written as text, exactly as the question writes it (owner 2026-12-09, decision 0039 §2 amended): a whole
+ * number ("12", "−3", "+5"), a decimal to three places ("0.75", ".5", "2.50"), a fraction with a denominator 2 to 24
+ * ("3/4", "6/8", "7/3", "−1/2") or a mixed number ("1 3/4"). Its unit is the one it is written on: 6/8 stays eighths,
+ * 2.50 hundredths. A minus may be "-", "−" or "–"; spaces around "/" and a full-width "／" are read. Anything else
+ * (words, "50%", "½", four decimal places, a twenty-fifth) is not read, and the words say how to write it.
+ */
+export function readWrittenNumber(raw: unknown): { value: Exact; unit: Unit } | { problem: string } {
+  const how = "write the number as the question writes it, such as 3, −2, 0.75, 3/4 or 1 3/4";
+  if (typeof raw !== "string") return { problem: how };
+  const text = raw.trim().replace(/[−–]/gu, "-").replace(/／/gu, "/").replace(/\s*\/\s*/gu, "/").replace(/\s+/gu, " ");
+  const sign = (mark: string | undefined) => (mark === "-" ? -1 : 1);
+  let match = /^([+-])?(\d+)$/u.exec(text);
+  if (match) return { value: exact(sign(match[1]) * Number(match[2])), unit: unitOf("1") };
+  match = /^([+-])?(\d*)\.(\d+)$/u.exec(text);
+  if (match) {
+    const places = match[3]!.length;
+    if (places > 3) return { problem: `"${raw}" has more than three decimal places: ${how} (a third is 1/3)` };
+    return { value: exact(sign(match[1]) * Number(`${match[2] || "0"}${match[3]}`), 10 ** places), unit: unitOf(`0.${"0".repeat(places - 1)}1`) };
+  }
+  match = /^([+-])?(?:(\d+) )?(\d+)\/(\d+)$/u.exec(text);
+  if (match) {
+    const whole = match[2] === undefined ? 0 : Number(match[2]), numerator = Number(match[3]), denominator = Number(match[4]);
+    if (denominator < 1 || denominator > 24) return { problem: `"${raw}" has a denominator of ${denominator}: a number line cuts a whole into 1 to 24 parts` };
+    if (match[2] !== undefined && numerator >= denominator) return { problem: `"${raw}" is not a mixed number (its fraction is not less than 1): ${how}` };
+    const value = exact(sign(match[1]) * (whole * denominator + numerator), denominator);
+    return { value, unit: unitOf(denominator === 1 ? "1" : `1/${denominator}`) };
+  }
+  return { problem: `"${raw}" is not a number as written: ${how}` };
+}
+
+/**
+ * The one unit a line cuts so every number lies on a tick (decision 0039 §2 amended): the finest of the units written,
+ * when they are alike (wholes and decimals: the most places; fractions: the least common denominator, at most 24); a
+ * decimal beside a fraction joins the fractions by its value (0.5 beside 1/3 is sixths). Undefined when no unit of the
+ * line holds them all.
+ */
+export function lineUnitOf(numbers: ReadonlyArray<{ value: Exact; unit: Unit }>): Unit | undefined {
+  if (!numbers.length) return unitOf("1");
+  if (numbers.every((each) => each.unit.kind !== "fraction")) return unitOf(numbers.reduce((best, each) => (each.unit.places > best.places ? each.unit : best), unitOf("1")).text);
+  const denominator = numbers.reduce((common, each) => lcm(common, each.unit.kind === "fraction" ? each.unit.denominator : each.value.d), 1);
+  return denominator <= 24 ? unitOf(denominator === 1 ? "1" : `1/${denominator}`) : undefined;
+}
+
+/**
+ * A point's name (owner 2026-12-09, as fraction strips' amendment 1): its label, unless the label is only a number
+ * ("0.37", "1/2", "−3", "1 3/4"). The card writes the number itself, and a learner's drag changes it while a label
+ * stays fixed, so a name that is a number would repeat it or go stale. A label with words ("Ana", "Home") is kept.
+ */
+const NUMBER_ONLY = /^\s*[+\-−–]?\s*(\d+(\.\d+)?|\.\d+|(\d+\s+)?\d+\s*[/／⁄]\s*\d+)\s*$/u;
+export function pointNameOf(raw: unknown): string | undefined {
+  if (typeof raw !== "string" || !raw.trim()) return undefined;
+  return NUMBER_ONLY.test(raw) ? undefined : raw.trim().slice(0, NUMBER_LINE_LABEL_LENGTH);
+}
+
+type Fail = (path: string, message: string) => never;
+type Read = { value: Exact; unit: Unit };
+/** A number field as written (text, read) or as held (a number on `unit`); undefined when absent. */
+function readField(raw: unknown, unit: Unit, fail: Fail, at: string): Read | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (typeof raw === "number") return { value: exactOf(raw, unit), unit };
+  const read = readWrittenNumber(raw);
+  if ("problem" in read) fail(at, read.problem);
+  return read as Read;
+}
+
+/**
+ * One line's numbers read (steps, skips: decision 0039 §2 amended): every field written as text is read, those held as
+ * numbers stay on the line's unit, and the line's `unit` becomes the one that holds them all (`lineUnitOf`). Fields are
+ * names (`start`) or a rows field (`moves.by`).
+ */
+export function readLineNumbers(args: JsonObject, fields: readonly string[], fail: Fail, at: string): JsonObject {
+  const unit = unitOf(args.unit);
+  const out: JsonObject = { ...args };
+  const places: Array<{ set: (value: number) => void; read: Read }> = [];
+  for (const field of fields) {
+    const [name, inner] = field.split(".");
+    if (inner) {
+      const rows = Array.isArray(args[name!]) ? (args[name!] as JsonObject[]).map((row) => ({ ...row })) : undefined;
+      if (!rows) continue;
+      out[name!] = rows;
+      rows.forEach((row, index) => {
+        const read = readField(row[inner], unit, fail, `${at}/${name}/${index}/${inner}`);
+        if (read) places.push({ set: (value) => { row[inner] = value; }, read });
+      });
+    } else {
+      const read = readField(args[name!], unit, fail, `${at}/${name}`);
+      if (read) places.push({ set: (value) => { out[name!] = value; }, read });
+    }
+  }
+  const line = lineUnitOf(places.map((place) => place.read));
+  if (!line) fail(at, `the numbers ${places.map((place) => writeNumber(place.read.value, place.read.unit)).join(", ")} need a line cut into more than 24 parts: one number line cannot show them all on its ticks`);
+  for (const place of places) place.set(valueOf(place.read.value));
+  out.unit = line!.text;
+  return out;
+}
+
+/** Each row's number read (points, names: decision 0039 §2 amended): a row's `unit` is the one its number is written on. */
+export function readRowNumbers(args: JsonObject, rowsName: string, field: string, fail: Fail, at: string): JsonObject {
+  if (!Array.isArray(args[rowsName])) return args;
+  return {
+    ...args,
+    [rowsName]: (args[rowsName] as JsonObject[]).map((row, index) => {
+      const read = readField(row[field], unitOf(row.unit), fail, `${at}/${rowsName}/${index}/${field}`);
+      return read ? { ...row, [field]: valueOf(read.value), unit: read.unit.text } : row;
+    }),
+  };
+}
+
+/** A held number as text on its unit (what Coach tells a later section); undefined when the address holds none. */
+export function writtenText(raw: unknown, unit: Unit, mixed = false): string | undefined {
+  return typeof raw === "number" && Number.isFinite(raw) ? writeNumber(exactOf(raw, unit), unit, mixed).replace(/−/gu, "-") : undefined;
+}
+
+/** The text of the number an address holds (`start`, `moves.r1.by`), on the line's unit or its row's (`values.r1.value`). */
+export function addressText(args: JsonObject, path: string): string | undefined {
+  const [name, rowName, field, ...rest] = path.split(".");
+  const mixed = args.mixed === true;
+  if (rowName === undefined) return writtenText(args[name!], unitOf(args.unit), mixed);
+  if (!field || rest.length || !Array.isArray(args[name!])) return undefined;
+  const row = (args[name!] as JsonObject[]).find((each) => each.name === rowName);
+  if (!row) return undefined;
+  return writtenText(row[field], unitOf(row.unit ?? args.unit), mixed);
+}
 
 /** Whether a value written on this unit is close enough to a multiple of it; the refusal's words when not. */
 export function unitProblem(value: unknown, unit: Unit, what: string): string | undefined {
@@ -269,9 +395,14 @@ export const SETTLE_REASONS = {
 type JsonFrame = Record<string, unknown>;
 
 /** A learner's slider for a value on a unit, inside the frame: number limits stepping in the unit. */
-export function unitLimits(frame: LineFrame, unit: Unit, low = frame.range.min, high = frame.range.max): { type: "number"; min: number; max: number; step: number } | undefined {
+export function unitLimits(frame: LineFrame, unit: Unit, low = frame.range.min, high = frame.range.max): { type: "number"; min: number; max: number; step: number; written: { min: string; max: string; step: string } } | undefined {
   const step = 1 / unit.denominator;
   const min = Math.ceil(low / step - 1e-9) * step, max = Math.floor(high / step + 1e-9) * step;
   if (!(max >= min)) return undefined;
-  return { type: "number", min: Number(min.toPrecision(12)), max: Number(max.toPrecision(12)), step: Number(step.toPrecision(12)) };
+  const text = (k: number) => writeNumber(exact(k, unit.denominator), unit).replace(/−/gu, "-");
+  return {
+    type: "number", min: Number(min.toPrecision(12)), max: Number(max.toPrecision(12)), step: Number(step.toPrecision(12)),
+    // As text on the unit, for what Coach tells a later section (0.333… is 1/3).
+    written: { min: text(Math.round(min / step)), max: text(Math.round(max / step)), step: text(1) },
+  };
 }

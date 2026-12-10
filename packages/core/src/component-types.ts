@@ -4,7 +4,12 @@
  */
 import type { JsonObject } from "./types.js";
 
-export type ComponentParameterType = "number" | "integer" | "boolean" | "choice" | "text" | "rows";
+/**
+ * `exact` (decision 0039 §2, owner 2026-12-09): a number the model writes as text, exactly as the question writes it
+ * ("3", "−2", "0.75", "6/8", "1 3/4"). The component reads it (`written`); the card holds the number, and the unit it
+ * was written on in a `program` field. No earlier component uses it.
+ */
+export type ComponentParameterType = "number" | "integer" | "exact" | "boolean" | "choice" | "text" | "rows";
 
 export interface ComponentParameterAllowed {
   min?: number;
@@ -43,6 +48,11 @@ export interface ComponentParameter {
    * `in` (decision 0039 §3) names several values instead of one; no earlier component uses it.
    */
   required_when?: { parameter: string; equals: string } | { parameter: string; in: readonly string[] };
+  /**
+   * Written by the program from what the model writes, never by the model (decision 0039 §2: the unit a number was
+   * written on). Coach leaves it out of the request; a lesson cannot set it. No earlier component uses it.
+   */
+  program?: boolean;
 }
 
 /**
@@ -72,7 +82,7 @@ export interface ParameterAddress {
 
 /** What a control may set a parameter to now (decision 0032 §5), from the card's current arguments and frame. */
 export type ParameterLimits =
-  | { type: "number"; min: number; max: number; step: number }
+  | { type: "number"; min: number; max: number; step: number; written?: { min: string; max: string; step: string } }
   | { type: "integer"; min: number; max: number }
   | { type: "boolean" }
   | { type: "choice"; choices: readonly string[] };
@@ -153,17 +163,22 @@ export interface ComponentDefinition {
    * practice target compares against it (decision 0032 amendment 3). Undefined: nothing.
    */
   unset?(args: JsonObject, address: ParameterAddress, frame: JsonObject): unknown;
+  /** The picture's content, from the arguments and frame: pure, language-free (the view writes the words). */
+  derive(args: JsonObject, frame: JsonObject): JsonObject;
   /**
-   * The picture's content, from the arguments and frame: pure, language-free (the view writes the words). `lesson` is
-   * the arguments as the lesson last set them (the card's `lesson_args`; the arguments themselves at a call and while
-   * a lesson's set plays), for words the lesson wrote about a value it set (`labelHolds`). Most bodies ignore it.
+   * Whether a row's own `label` still describes the row at these arguments and frame (owner 2026-12-09, decision 0039
+   * §4: a move's label shows only while the move is the value it was labelled with). Undefined: always.
    */
-  derive(args: JsonObject, frame: JsonObject, lesson?: JsonObject): JsonObject;
+  labelHolds?(args: JsonObject, frame: JsonObject, parameter: string, index: number): boolean;
   /**
-   * Whether a row's own `label`, written by the lesson, still describes the row at these arguments (owner 2026-12-09,
-   * decision 0039 §4: a move's label shows only while the move is the lesson's value). Undefined: always.
+   * Numbers written as text (`exact`, decision 0039 §2): `read` turns each text in the arguments into the number the card
+   * holds and sets the `program` fields (the unit), leaving numbers already read as they are; a text it cannot read
+   * fails at `at`. `text` writes a held number back as text on its unit, for what Coach tells later sections.
    */
-  labelHolds?(args: JsonObject, lesson: JsonObject, parameter: string, index: number): boolean;
+  written?: {
+    read(args: JsonObject, fail: (path: string, message: string) => never, at: string): JsonObject;
+    text(args: JsonObject, path: string): string | undefined;
+  };
   /**
    * The values the body computes from these arguments, whether or not the card shows them now (a mean with
    * `show_mean` off). Undefined: the component computes nothing a lesson would state.

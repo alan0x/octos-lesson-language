@@ -87,6 +87,15 @@ function checkValue(parameter: ComponentParameter, value: unknown, path: string,
       if (allowed.max !== undefined && value > allowed.max) fail(path, `'${parameter.name}' is at most ${allowed.max}`);
       return;
     }
+    case "exact":
+      // As the model writes it (text, read by the component), or as the card holds it once read (a number).
+      if (typeof value === "string" ? !value.trim() || value.length > 32 : typeof value !== "number" || !Number.isFinite(value)) {
+        fail(path, `'${parameter.name}' is a number written as text, as the question writes it (3, −2, 0.75, 3/4, 1 3/4)`);
+      }
+      // Its span is checked on the number it reads as (the arguments are checked again once read).
+      if (typeof value === "number" && allowed.min !== undefined && value < allowed.min) fail(path, `'${parameter.name}' is at least ${allowed.min}`);
+      if (typeof value === "number" && allowed.max !== undefined && value > allowed.max) fail(path, `'${parameter.name}' is at most ${allowed.max}`);
+      return;
     case "boolean":
       if (typeof value !== "boolean") fail(path, `'${parameter.name}' is true or false`);
       return;
@@ -318,14 +327,16 @@ export interface ComponentCardState {
 export function callComponent(content: JsonObject, path = "content", fail: Fail = throwing, components?: readonly ComponentDefinition[]): ComponentCardState {
   const definition = componentDefinition(content.component, `${path}/component`, fail, components);
   const checked = checkComponentArgs(definition, content.args, `${path}/args`, fail);
-  const followed = dependentsOf(definition, checked, undefined);
+  // Numbers written as text are read by the component (decision 0039 §2).
+  const read = definition.written ? checkComponentArgs(definition, definition.written.read(checked, fail, `${path}/args`), `${path}/args`, fail) : checked;
+  const followed = dependentsOf(definition, read, undefined);
   const args = followed.args;
   const settled = definition.settle(args, undefined, args);
   const frame = settled.frame, records = [...followed.records, ...settled.records];
   // A bound settled for a value the call writes (decision 0035 §6: more crossed out than there are counters) is
   // recorded as a set's is. The components of decisions 0032 and 0034 record nothing at a call: their cards are as before.
   return {
-    component: `${definition.id}@${definition.major}`, args, frame, derived: definition.derive(args, frame, args), lesson_args: structuredClone(args), moved: [],
+    component: `${definition.id}@${definition.major}`, args, frame, derived: definition.derive(args, frame), lesson_args: structuredClone(args), moved: [],
     ...(records.length ? { settled: records } : {}),
   };
 }
@@ -339,6 +350,22 @@ export function callComponent(content: JsonObject, path = "content", fail: Fail 
 export function componentCardFacts(card: ComponentCardState, components: readonly ComponentDefinition[] = FIRST_PARTY_COMPONENTS): ComponentFact[] {
   const definition = componentDefinition(card.component, "component", throwing, components);
   return definition.facts?.(card.lesson_args, card.frame) ?? [];
+}
+
+/**
+ * The arguments with a value in place at an address: a number written as text (`exact`) read by its component, which
+ * also sets the unit it was written on (decision 0039 §2); any other value as given.
+ */
+function withWritten(definition: ComponentDefinition, args: JsonObject, address: ParameterAddress, value: unknown, fail: Fail = throwing, at = "value"): JsonObject {
+  const placed = withParameter(args, address, value);
+  const exact = (address.row?.field ?? address.parameter).type === "exact";
+  if (!exact || typeof value !== "string" || !definition.written) return placed;
+  return checkComponentArgs(definition, definition.written.read(placed, fail, at), at, fail);
+}
+
+/** A written value as the card would hold it at this address (a text read to its number); undefined when unreadable. */
+function heldValue(definition: ComponentDefinition, args: JsonObject, address: ParameterAddress, value: unknown): unknown {
+  try { return parameterValue(withWritten(definition, args, address, value), address); } catch { return undefined; }
 }
 
 /** What a `set` does to a card (decision 0032 §4): where it starts, where it ends, and which learner values it resets. */
@@ -362,24 +389,24 @@ export function planLessonSet(definition: ComponentDefinition, card: ComponentCa
   if (!parameterApplies(definition, card.args, address.parameter)) fail("target", `'${address.parameter.name}' is written only when ${address.parameter.required_when!.parameter} is ${requiredWhenText(address.parameter.required_when!)}`);
   checkValue(address.row?.field ?? address.parameter, value, "value", fail);
   let start = card.args;
-  let followed = dependentsOf(definition, withParameter(start, address, value), path, start);
+  let followed = dependentsOf(definition, withWritten(definition, start, address, value, fail), path, start);
   let reset: string[] = [];
   if (card.moved.length && definition.valid(followed.args) !== true) {
     reset = [...card.moved];
     start = card.lesson_args;
-    followed = dependentsOf(definition, withParameter(start, address, value), path, start);
+    followed = dependentsOf(definition, withWritten(definition, start, address, value, fail), path, start);
   }
   const end = followed.args;
   const verdict = definition.valid(end);
   if (verdict !== true) fail("value", verdict.reason);
   // The lesson's own values follow the same bound, so a later reset (P7) never brings back a value the set settled.
-  const lessonArgs = dependentsOf(definition, withParameter(card.lesson_args, address, value), path, card.lesson_args).args;
+  const lessonArgs = dependentsOf(definition, withWritten(definition, card.lesson_args, address, value, fail), path, card.lesson_args).args;
   const settled = definition.settle(end, card.frame, lessonArgs);
   const frame = settled.frame, records = [...followed.records, ...settled.records];
   return {
     start, end, reset,
     card: {
-      ...card, args: end, frame, derived: definition.derive(end, frame, lessonArgs), lesson_args: lessonArgs,
+      ...card, args: end, frame, derived: definition.derive(end, frame), lesson_args: lessonArgs,
       moved: reset.length ? [] : card.moved.filter((moved) => moved !== path),
       ...(records.length || card.settled ? { settled: [...(card.settled ?? []), ...records] } : {}),
     },
@@ -431,7 +458,7 @@ export function applyLearnerSet(definition: ComponentDefinition, card: Component
   const moved = [...card.moved];
   for (const each of [path, ...records.map((record) => record.field)]) if (!moved.includes(each)) moved.push(each);
   return {
-    ...card, args: end, derived: definition.derive(end, card.frame, card.lesson_args), moved,
+    ...card, args: end, derived: definition.derive(end, card.frame), moved,
     ...(records.length ? { settled: [...(card.settled ?? []), ...records] } : {}),
   };
 }
@@ -442,8 +469,7 @@ export function applyLearnerSet(definition: ComponentDefinition, card: Component
  */
 export function componentCardAt(card: ComponentCardState, args: JsonObject, components: readonly ComponentDefinition[] = FIRST_PARTY_COMPONENTS): ComponentCardState {
   const definition = componentDefinition(card.component, "component", throwing, components);
-  // The lesson is setting these values: what it wrote about them holds on the way.
-  return { ...card, args: structuredClone(args), derived: definition.derive(args, card.frame, args) };
+  return { ...card, args: structuredClone(args), derived: definition.derive(args, card.frame) };
 }
 
 /** Why a practice target cannot be a task (decision 0032 amendment 3): the one check the validator and Coach share. */
@@ -490,6 +516,7 @@ export function componentTargetMet(card: ComponentCardState, path: string, value
   const definition = componentDefinition(card.component, "component", throwing, components);
   let address: ParameterAddress;
   try { address = parameterAddress(definition.signature, card.args, path); } catch { return false; }
+  if (typeof value === "string" && (address.row?.field ?? address.parameter).type === "exact") value = heldValue(definition, card.args, address, value);
   const current = effectiveValue(definition, card.args, address, card.frame);
   if (typeof current === "number" && typeof value === "number") {
     const limits = definition.limits(card.args, card.frame, address);
@@ -506,8 +533,8 @@ export function componentTargetMet(card: ComponentCardState, path: string, value
 export function componentTaskStart(card: ComponentCardState, earlierTargets: ReadonlyArray<{ parameter: string; value: unknown }>, components: readonly ComponentDefinition[] = FIRST_PARTY_COMPONENTS): ComponentCardState {
   const definition = componentDefinition(card.component, "component", throwing, components);
   let args = structuredClone(card.lesson_args);
-  for (const target of earlierTargets) args = withParameter(args, parameterAddress(definition.signature, args, target.parameter), target.value);
-  return { ...card, args, derived: definition.derive(args, card.frame, card.lesson_args), moved: [] };
+  for (const target of earlierTargets) args = withWritten(definition, args, parameterAddress(definition.signature, args, target.parameter), target.value);
+  return { ...card, args, derived: definition.derive(args, card.frame), moved: [] };
 }
 
 /**
@@ -523,6 +550,12 @@ export function checkComponentTarget(card: ComponentCardState, path: unknown, va
   if (!parameterApplies(definition, card.args, address.parameter)) return { code: "parameter", reason: `'${address.parameter.name}' is written only when ${address.parameter.required_when!.parameter} is ${requiredWhenText(address.parameter.required_when!)}` };
   try { checkValue(address.row?.field ?? address.parameter, value, "value", throwing); }
   catch (error) { return { code: "type", reason: (error as Error).message }; }
+  // A number written as text is judged as the number it reads as (decision 0039 §2); the task keeps its text.
+  const written = value;
+  if (typeof value === "string" && (address.row?.field ?? address.parameter).type === "exact") {
+    try { value = parameterValue(withWritten(definition, card.args, address, value, throwing), address); }
+    catch (error) { return { code: "type", reason: (error as Error).message }; }
+  }
   const limits = definition.limits(card.args, card.frame, address);
   if (!limits) return { code: "range", reason: `The learner cannot change '${address.path}' on this card` };
   if (!withinLimits(limits, value, address.row?.field ?? address.parameter)) {
@@ -534,6 +567,6 @@ export function checkComponentTarget(card: ComponentCardState, path: unknown, va
   }
   const verdict = definition.valid(withParameter(card.args, address, value));
   if (verdict !== true) return { code: "invalid", reason: verdict.reason };
-  if (componentTargetMet(card, address.path, value, components)) return { code: "already", reason: `The card already shows ${JSON.stringify(value)} for '${address.path}' where the task opens` };
+  if (componentTargetMet(card, address.path, value, components)) return { code: "already", reason: `The card already shows ${JSON.stringify(written)} for '${address.path}' where the task opens` };
   return true;
 }

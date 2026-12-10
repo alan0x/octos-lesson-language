@@ -4,13 +4,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  adjustableAddresses, applyLearnerSet, callComponent, checkComponentArgs, componentCardAt, componentCardFacts, deriveExecutionRequirements, learnerCanSet,
-  normalizeAuthoringLesson, parameterApplies, parameterLimits, planLessonSet, type AuthoringLesson, type ComponentCardState, type ComponentDefinition, type JsonObject,
+  adjustableAddresses, applyLearnerSet, callComponent, checkComponentArgs, checkComponentTarget, componentCardAt, componentCardFacts, componentTargetMet, componentTaskStart, deriveExecutionRequirements, learnerCanSet,
+  assertAuthoringSchema, normalizeAuthoringLesson, parameterApplies, reduceCanonicalEvents, validateAuthoringLesson, parameterLimits, planLessonSet, type AuthoringLesson, type ComponentCardState, type ComponentDefinition, type JsonObject,
 } from "../../core/src/index.js";
 import {
   NUMBER_LINE_NAMES_COMPONENT, NUMBER_LINE_POINTS_COMPONENT, NUMBER_LINE_SKIPS_COMPONENT, NUMBER_LINE_STEPS_COMPONENT,
 } from "../src/index.js";
-import { decimalName, exact, onUnit, percentName, unitOf, writeNumber } from "../src/number-line-common.js";
+import { decimalName, exact, lineUnitOf, onUnit, percentName, pointNameOf, readWrittenNumber, unitOf, writeNumber } from "../src/number-line-common.js";
 import { jumpEnds, numberLineValue, type NumberLineContent } from "../src/number-line.js";
 import { renderNumberLine, type NumberLineComponentView } from "../src/number-line-view.js";
 
@@ -399,7 +399,7 @@ test("names under the learner (§8, §9): numbers 0 to the line's end, parts 1 t
   }
   const card = call("math/number_line_names@1", { values: [{ value: 0.5, unit: "1/2" }], lines: [{ parts: 2 }, { parts: 4 }] });
   assert.deepEqual(parameterLimits(NUMBER_LINE_NAMES_COMPONENT, card, "lines.r2.parts"), { type: "integer", min: 1, max: 24 });
-  assert.deepEqual(parameterLimits(NUMBER_LINE_NAMES_COMPONENT, card, "values.r1.value"), { type: "number", min: 0, max: 1, step: 0.5 });
+  assert.deepEqual(parameterLimits(NUMBER_LINE_NAMES_COMPONENT, card, "values.r1.value"), { type: "number", min: 0, max: 1, step: 0.5, written: { min: "0", max: "1", step: "1/2" } });
 });
 
 // --- A lesson's set widens the frame once (§8) ---
@@ -557,9 +557,9 @@ test("the number line family are features of math 0.22.0: a lesson that writes o
 
 function rows(count: number, row: (index: number) => JsonObject): JsonObject[] { return Array.from({ length: count }, (_, index) => row(index)); }
 
-test("a move's label shows only while the move is the lesson's value; then the jump writes its amount (owner 2026-12-09, decision 0039 §4)", () => {
+test("a move's label shows only while the move is the value it was labelled with; then the jump writes its amount (owner 2026-12-09, decision 0039 §4)", () => {
   const labels = (card: ComponentCardState) => ((card.derived as { line: NumberLineContent }).line.jumps ?? []).map((jump) => jump.label);
-  const card = call("math/number_line_steps@1", { unknown: "end", start: 38, moves: [{ by: 5 }, { by: -3, label: "take 3" }] });
+  const card = call("math/number_line_steps@1", { unknown: "end", start: "38", moves: [{ by: "5" }, { by: "-3", label: "take 3" }] });
   assert.deepEqual(labels(card), ["+5", "take 3"]);
   const moved = applyLearnerSet(NUMBER_LINE_STEPS_COMPONENT, card, "moves.r2.by", -4, failing);
   assert.deepEqual(labels(moved), ["+5", "−4"]);
@@ -568,13 +568,151 @@ test("a move's label shows only while the move is the lesson's value; then the j
   // Another move's change leaves it.
   assert.deepEqual(labels(applyLearnerSet(NUMBER_LINE_STEPS_COMPONENT, card, "moves.r1.by", 4, failing)), ["+4", "take 3"]);
   // Exact, in the move's unit: a third.
-  const thirds = call("math/number_line_steps@1", { unknown: "end", start: 0, unit: "1/3", moves: [{ by: 1 / 3, label: "a third" }] });
+  const thirds = call("math/number_line_steps@1", { unknown: "end", start: "0", moves: [{ by: "1/3", label: "a third" }] });
   assert.deepEqual(labels(thirds), ["a third"]);
   const two = applyLearnerSet(NUMBER_LINE_STEPS_COMPONENT, thirds, "moves.r1.by", 2 / 3, failing);
   assert.notDeepEqual(labels(two), ["a third"]);
   assert.deepEqual(labels(applyLearnerSet(NUMBER_LINE_STEPS_COMPONENT, two, "moves.r1.by", 1 / 3, failing)), ["a third"]);
-  // The lesson's own set of the labelled move is the lesson's value (the owner's wording): the label stays.
-  assert.deepEqual(labels(planLessonSet(NUMBER_LINE_STEPS_COMPONENT, card, "moves.r2.by", -4, failing).card), ["+5", "take 3"]);
-  // While a lesson's set plays, the label holds on the way.
-  assert.deepEqual(labels(componentCardAt(card, { ...card.args, moves: [{ name: "r1", by: 5 }, { name: "r2", by: -3.5, label: "take 3" }] })), ["+5", "take 3"]);
+  // A lesson's own set that changes the amount writes the amount too (owner 2026-12-09: "take 3" never sits over −4),
+  // and the card keeps the labelled value through it: set back, the label is back.
+  const set = planLessonSet(NUMBER_LINE_STEPS_COMPONENT, card, "moves.r2.by", "-4", failing).card;
+  assert.deepEqual(labels(set), ["+5", "−4"]);
+  assert.deepEqual(labels(planLessonSet(NUMBER_LINE_STEPS_COMPONENT, set, "moves.r2.by", "-3", failing).card), ["+5", "take 3"]);
+  // A set that widens the line (§8) keeps it: the labelled value rides with the frame.
+  const far = planLessonSet(NUMBER_LINE_STEPS_COMPONENT, card, "start", "380", failing).card;
+  assert.notDeepEqual(far.frame.range, card.frame.range);
+  assert.deepEqual(labels(far), ["+5", "take 3"]);
+  // While a lesson's set of the move plays, the label goes once the amount drawn leaves its value (the card draws a
+  // value between two on its unit at the nearer one).
+  const playing = (by: number) => labels(componentCardAt(card, { ...card.args, moves: [{ name: "r1", by: 5 }, { name: "r2", by, label: "take 3" }] }));
+  assert.deepEqual(playing(-3.2), ["+5", "take 3"]);
+  assert.deepEqual(playing(-3.7), ["+5", "−4"]);
+  // The task start (earlier targets) and the learner's moves leave it as the move says.
+  assert.deepEqual(labels(componentTaskStart(card, [{ parameter: "moves.r2.by", value: "-4" }])), ["+5", "−4"]);
+  assert.deepEqual(labels(componentTaskStart(card, [{ parameter: "moves.r1.by", value: "6" }])), ["+6", "take 3"]);
+});
+
+test("numbers are written as text, as the question writes them, and the card keeps the unit each was written on (owner 2026-12-09, decision 0039 §2)", () => {
+  // Every form the reader takes, and what it reads: value and unit.
+  const reads: Array<[string, string, string]> = [
+    ["12", "12", "1"], ["-3", "-3", "1"], ["−3", "-3", "1"], ["–3", "-3", "1"], ["+5", "5", "1"], [" 7 ", "7", "1"],
+    ["0.75", "3/4", "0.01"], [".5", "1/2", "0.1"], ["2.50", "5/2", "0.01"], ["-0.375", "-3/8", "0.001"],
+    ["3/4", "3/4", "1/4"], ["6/8", "3/4", "1/8"], ["3 / 4", "3/4", "1/4"], ["3／4", "3/4", "1/4"], ["7/3", "7/3", "1/3"],
+    ["-1/2", "-1/2", "1/2"], ["−1/2", "-1/2", "1/2"], ["1 3/4", "7/4", "1/4"], ["-1 3/4", "-7/4", "1/4"], ["4/1", "4", "1"], ["5/24", "5/24", "1/24"],
+  ];
+  for (const [text, value, unit] of reads) {
+    const read = readWrittenNumber(text);
+    assert.ok(!("problem" in read), `${text} reads`);
+    const { value: got, unit: on } = read as { value: { n: number; d: number }; unit: { text: string } };
+    assert.equal(got.d === 1 ? String(got.n) : `${got.n}/${got.d}`, value, text);
+    assert.equal(on.text, unit, text);
+  }
+  // Forms not read, each with words that say how to write it.
+  for (const text of ["", "one half", "50%", "½", "0.3333", "3/25", "1 5/4", "3/0", "1,000", "x", "1/2/3", "--3"]) {
+    const read = readWrittenNumber(text);
+    assert.ok("problem" in read && read.problem.length > 10, `${JSON.stringify(text)} is not read`);
+  }
+  // A line's unit holds every number: the finest decimal, the least common denominator, a decimal joining fractions.
+  const unitFor = (...texts: string[]) => lineUnitOf(texts.map((text) => readWrittenNumber(text) as never))?.text;
+  assert.equal(unitFor("38", "5"), "1");
+  assert.equal(unitFor("2.5", "0.25"), "0.01");
+  assert.equal(unitFor("1/2", "1/4"), "1/4");
+  assert.equal(unitFor("1/2", "1/3"), "1/6");
+  assert.equal(unitFor("0.5", "1/3"), "1/6");
+  assert.equal(unitFor("6/8", "1"), "1/8");
+  assert.equal(unitFor("1/5", "1/7"), undefined);
+
+  // The four cards, from text: each number drawn and written as written (6/8 stays eighths).
+  const steps = call("math/number_line_steps@1", { unknown: "end", start: "1/2", moves: [{ by: "3/4" }] });
+  assert.equal(steps.args.unit, "1/4");
+  assert.equal(steps.args.start, 0.5);
+  assert.equal((steps.derived as { caption: string }).caption, "2/4 + 3/4 = 5/4");
+  const mixed = call("math/number_line_steps@1", { unknown: "end", start: "1 3/4", moves: [{ by: "-1/2" }], mixed: true });
+  assert.equal((mixed.derived as { caption: string }).caption, "1 3/4 − 2/4 = 1 1/4");
+  const skips = call("math/number_line_skips@1", { unknown: "end", start: "0", size: "2/3", count: 4, direction: "forward" });
+  assert.equal(skips.args.unit, "1/3");
+  assert.equal(componentCardFacts(skips).find((fact) => fact.name === "end")?.text, "8/3");
+  const points = call("math/number_line_points@1", { values: [{ value: "6/8" }, { value: "0.37" }, { value: "-3" }] });
+  assert.deepEqual((points.args.values as JsonObject[]).map((row) => row.unit), ["1/8", "0.01", "1"]);
+  assert.deepEqual(componentCardFacts(points).filter((fact) => fact.name.startsWith("value_")).map((fact) => fact.text), ["6/8", "0.37", "−3"]);
+  const names = call("math/number_line_names@1", { values: [{ value: "6/8" }] });
+  assert.equal((names.args.values as JsonObject[])[0]!.unit, "1/8");
+  // A text the reader does not take, or numbers no line holds, are refused with the reader's words.
+  assert.throws(() => call("math/number_line_steps@1", { unknown: "end", start: "one half", moves: [{ by: "1" }] }), /as the question writes it/);
+  assert.throws(() => call("math/number_line_steps@1", { unknown: "end", start: "1/5", moves: [{ by: "1/7" }] }), /more than 24 parts/);
+  // The span is checked on the number read.
+  assert.throws(() => call("math/number_line_names@1", { values: [{ value: "-1/2" }] }), /at least 0/);
+
+  // A lesson's set written as text: read on its own unit, the line's unit the one that holds them all.
+  const halves = planLessonSet(NUMBER_LINE_STEPS_COMPONENT, steps, "moves.r1.by", "1/3", failing).card;
+  assert.equal(halves.args.unit, "1/12");
+  assert.equal((halves.derived as { caption: string }).caption, "6/12 + 4/12 = 10/12");
+  const point = planLessonSet(NUMBER_LINE_POINTS_COMPONENT, points, "values.r2.value", "2/5", failing).card;
+  assert.equal((point.args.values as JsonObject[])[1]!.unit, "1/5");
+  assert.throws(() => planLessonSet(NUMBER_LINE_STEPS_COMPONENT, steps, "moves.r1.by", "a lot", failing), /as the question writes it/);
+
+  // A practice target written as text: judged as the number it reads as, on the card where the task opens.
+  const whole = call("math/number_line_steps@1", { unknown: "end", start: "38", moves: [{ by: "5" }] });
+  assert.equal(checkComponentTarget(whole, "moves.r1.by", "6"), true);
+  assert.equal(checkComponentTarget(steps, "moves.r1.by", "1/4"), true);
+  assert.equal(checkComponentTarget(steps, "moves.r1.by", "2/8"), true);
+  assert.equal((checkComponentTarget(steps, "moves.r1.by", "3/4") as { code: string }).code, "already");
+  assert.equal((checkComponentTarget(steps, "moves.r1.by", "1/3") as { code: string }).code, "step");
+  assert.equal((checkComponentTarget(steps, "moves.r1.by", "lots") as { code: string }).code, "type");
+  const quarter = applyLearnerSet(NUMBER_LINE_STEPS_COMPONENT, steps, "moves.r1.by", 0.25, failing);
+  assert.equal(componentTargetMet(quarter, "moves.r1.by", "1/4"), true);
+  assert.equal(componentTargetMet(quarter, "moves.r1.by", "2/8"), true);
+  assert.equal(componentTargetMet(quarter, "moves.r1.by", "3/4"), false);
+  // What a later section is told: the card's numbers and the learner's range as text on the unit.
+  assert.equal(NUMBER_LINE_STEPS_COMPONENT.written!.text(steps.args, "start"), "2/4");
+  assert.equal(NUMBER_LINE_POINTS_COMPONENT.written!.text(points.args, "values.r2.value"), "0.37");
+  assert.equal(NUMBER_LINE_SKIPS_COMPONENT.written!.text(skips.args, "size"), "2/3");
+  const range = parameterLimits(NUMBER_LINE_SKIPS_COMPONENT, skips, "size") as { written: { step: string } };
+  assert.equal(range.written.step, "1/3");
+});
+
+test("a point's label that is only a number is not drawn; words are kept (owner 2026-12-09, as fraction strips' amendment 1)", () => {
+  for (const text of ["0.37", "1/2", " 3 / 4 ", "−3", "-3", "+5", "1 3/4", "12", "3/40", "0.3333", ".5"]) assert.equal(pointNameOf(text), undefined, text);
+  for (const text of ["Ana", "Home", "3/4 cup", "−3 °C", "四分之三", "A"]) assert.equal(pointNameOf(text), text, text);
+  const points = call("math/number_line_points@1", { values: [{ value: "0.37", label: "0.37" }, { value: "1/2", label: "Ana" }] });
+  const drawn = (card: ComponentCardState) => ((card.derived as { line: NumberLineContent }).line.points ?? []).map((point) => point.label);
+  assert.deepEqual(drawn(points), ["0.37", "Ana"]);
+  // Dragged, the point writes its new number; the stale "0.37" never shows.
+  assert.deepEqual(drawn(applyLearnerSet(NUMBER_LINE_POINTS_COMPONENT, points, "values.r1.value", 0.4, failing)), ["0.4", "Ana"]);
+  const names = call("math/number_line_names@1", { values: [{ value: "3/4", label: "3/4" }, { value: "1/2", label: "Home" }] });
+  assert.ok(!drawn(names).includes("3/4") || drawn(names).filter((label) => label === "3/4").length === 1);
+  assert.ok(drawn(names).includes("Home"));
+});
+
+test("a lesson writes the numbers as text in its call, its sets and its practice targets; it validates and plays (owner 2026-12-09)", () => {
+  const document = {
+    dsl: "octos.lesson", version: "0.1", profile: "authoring",
+    lesson: {
+      mode: "explain", language: "en-US", title: "Halves and quarters", goals: ["Add fractions on a line"],
+      tasks: [{
+        as: "t", prompt: "Make the move a quarter.", availability: { kind: "after_lesson" }, hints: ["Drag the move."],
+        allowed_operations: [{ kind: "parameter_change", node: "line", parameter: "moves.r1.by" }],
+        completion: { kind: "component_target", node: "line", parameter: "moves.r1.by", value: "2/8" },
+      }],
+    },
+    steps: [{ key: "s", purpose: "Look", beats: [
+      { key: "b", say: "Here.", actions: [{ do: "write", as: "line", kind: "component", role: "main_visual", content: { component: "math/number_line_steps@1", args: { unknown: "end", start: "1/2", moves: [{ by: "3/4", label: "three quarters" }] } }, place: { relation: "new_region" } }] },
+      { key: "c", say: "Now a half.", actions: [{ do: "set", target: "line.moves.r1.by", value: "1/2" }] },
+    ] }],
+    close: { summary: "Done.", focus: ["line"] },
+  } as unknown as AuthoringLesson;
+  assertAuthoringSchema(document);
+  validateAuthoringLesson(structuredClone(document));
+  const host = { lessonId: "l", boardId: "b", baseRevision: 0, regionIntent: "new_topic" as const };
+  const card = reduceCanonicalEvents(normalizeAuthoringLesson(document, host)).nodes["l:node:line"]!.content as unknown as ComponentCardState;
+  assert.equal(card.args.unit, "1/4");
+  assert.equal((card.derived as { caption: string }).caption, "2/4 + 2/4 = 1");
+  // The lesson's set changed the labelled move: the jump writes its amount.
+  assert.deepEqual(((card.derived as { line: NumberLineContent }).line.jumps ?? []).map((jump) => jump.label), ["+2/4"]);
+  // A target the reader does not take, or one the card already shows, is refused when the lesson is checked.
+  for (const [value, pattern] of [["a quarter", /as the question writes it/], ["4/8", /already shows/]] as const) {
+    const bad = structuredClone(document) as unknown as { lesson: { tasks: Array<{ completion: { value: unknown } }> } };
+    bad.lesson.tasks[0]!.completion.value = value;
+    assert.throws(() => validateAuthoringLesson(bad as unknown as AuthoringLesson), pattern, value);
+  }
 });

@@ -8,7 +8,7 @@ import type { JsonObject } from "../../core/src/types.js";
 import type { NumberLineJump, NumberLinePoint } from "./number-line.js";
 import {
   NUMBER_LINE_COMPONENTS_PLUGIN_VERSION, NUMBER_LINE_LABEL_LENGTH, NUMBER_LINE_UNITS,
-  absolute, add, cardValue, compare, exact, exactOf, planLineFrame, settleLineFrame, sub, times, unitLimits, unitOf, unitProblem, valueOf, writeNumber,
+  absolute, add, addressText, cardValue, pointNameOf, readRowNumbers, compare, exact, exactOf, planLineFrame, settleLineFrame, sub, times, unitLimits, unitOf, unitProblem, valueOf, writeNumber,
   type Exact, type LineFrame, type Unit,
 } from "./number-line-common.js";
 
@@ -23,9 +23,9 @@ const SIGNATURE: readonly ComponentParameter[] = [
   {
     name: "values", meaning: "the numbers, two to eight, each a point on the line", type: "rows", required: true, allowed: { min_rows: 2, max_rows: 8 }, access: "hidden",
     rows: { fields: [
-      { name: "value", meaning: "the number, a whole number of its unit", type: "number", required: true, allowed: { min: -POINTS_MAGNITUDE, max: POINTS_MAGNITUDE }, access: "adjustable" },
-      { name: "unit", meaning: "the unit the number is written on: 1 (a whole number), 0.1, 0.01 or 0.001 (a decimal), or 1/2 to 1/24 (a fraction with that denominator)", type: "choice", required: false, default: "1", allowed: { choices: NUMBER_LINE_UNITS }, access: "hidden" },
-      { name: "label", meaning: "what the point stands for (Ana, impossible), written over it; the program writes the number when there is none", type: "text", required: false, allowed: { max_length: NUMBER_LINE_LABEL_LENGTH }, access: "hidden" },
+      { name: "value", meaning: "the number", type: "exact", required: true, allowed: { min: -POINTS_MAGNITUDE, max: POINTS_MAGNITUDE }, access: "adjustable" },
+      { name: "unit", meaning: "the unit the number is written on: the program's, from the number as written (6/8 on eighths, 2.50 on hundredths)", type: "choice", required: false, default: "1", allowed: { choices: NUMBER_LINE_UNITS }, access: "hidden", program: true },
+      { name: "label", meaning: "what the point stands for (Ana, impossible), written over it; the program writes the number, so a label that is only a number is not drawn", type: "text", required: false, allowed: { max_length: NUMBER_LINE_LABEL_LENGTH }, access: "hidden" },
     ] },
   },
   { name: "show", meaning: "what the program works out and draws: none, order (the numbers from least to greatest under the line), gaps (the difference between each two neighbours) or from_zero (each number's distance from 0)", type: "choice", required: false, default: "none", allowed: { choices: SHOWS }, access: "hidden" },
@@ -37,7 +37,8 @@ const SIGNATURE: readonly ComponentParameter[] = [
 
 type Row = { name: string; value?: unknown; unit?: unknown; label?: unknown };
 const rowsOf = (args: JsonObject): Row[] => (Array.isArray(args.values) ? args.values : []) as Row[];
-const labelOf = (raw: unknown): string | undefined => (typeof raw === "string" && raw.trim() ? raw.trim().slice(0, NUMBER_LINE_LABEL_LENGTH) : undefined);
+// A label that is only a number is not drawn (owner 2026-12-09, as fraction strips' amendment 1).
+const labelOf = pointNameOf;
 
 export interface LinePoint { value: Exact; unit: Unit; label?: string }
 export const pointsOf = (args: JsonObject): LinePoint[] => rowsOf(args).map((row) => {
@@ -208,5 +209,9 @@ export const NUMBER_LINE_POINTS_COMPONENT: ComponentDefinition = {
   settle,
   limits,
   derive: derivePoints,
+  written: {
+    read: (args, fail, at) => readRowNumbers(args, "values", "value", fail, at),
+    text: addressText,
+  },
   facts,
 };
