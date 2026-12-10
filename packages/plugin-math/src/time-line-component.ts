@@ -157,7 +157,10 @@ function settle(args: JsonObject, previous: JsonObject | undefined, lesson?: Jso
   return { frame: { ...frame, ...(note ? { note } : {}), ...(swapped ? { swapped: true } : {}) } as unknown as JsonObject, records };
 }
 
-/** The learner's sliders (§7): inside the line, a minute at a time; the worked-out time stays on the line. */
+/**
+ * The learner's sliders (§7): inside the line, a minute at a time; the worked-out time stays on the line, and the time
+ * taken is at least a minute (the end after the start), so there is always a jump to draw and the card keeps its size.
+ */
 function limits(args: JsonObject, frameJson: JsonObject, address: ParameterAddress) {
   const frame = frameJson as unknown as TimeFrame;
   const { min, max } = frame.range;
@@ -167,13 +170,15 @@ function limits(args: JsonObject, frameJson: JsonObject, address: ParameterAddre
   const slider = (low: number, high: number) => (high >= low ? { type: "number" as const, min: low, max: high, step: 1 } : undefined);
   if (line.unknown === "end") {
     if (name === "start") return slider(min, max - line.duration);
-    if (name === "duration") return slider(0, Math.min(TIME_LINE_MAX_DURATION, max - line.start));
+    if (name === "duration") return slider(1, Math.min(TIME_LINE_MAX_DURATION, max - line.start));
   }
   if (line.unknown === "start") {
     if (name === "end") return slider(min + line.duration, max);
-    if (name === "duration") return slider(0, Math.min(TIME_LINE_MAX_DURATION, line.end - min));
+    if (name === "duration") return slider(1, Math.min(TIME_LINE_MAX_DURATION, line.end - min));
   }
-  if (line.unknown === "duration" && (name === "start" || name === "end")) return slider(min, max);
+  // The end after the start; a lesson that wrote them the other way round (§8) keeps the whole line to move on.
+  if (line.unknown === "duration" && name === "start") return line.end > line.start ? slider(min, line.end - 1) : slider(min, max);
+  if (line.unknown === "duration" && name === "end") return line.end > line.start ? slider(line.start + 1, max) : slider(min, max);
   return undefined;
 }
 

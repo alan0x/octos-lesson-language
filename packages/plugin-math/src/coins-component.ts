@@ -77,6 +77,26 @@ export function coinRowLabel(value: number, currency: Currency): { key: string; 
 }
 
 /**
+ * Words the card writes, language-free (§14): a source text the runtime localizes and its values. Dollars, cents,
+ * pounds and pence are written the same in every language (25¢, $1.25, 50p, £2); Chinese money is written 1元6角5分,
+ * in English 1 yuan 6 jiao 5 fen, by the parts it has.
+ */
+export interface MoneyWords { source: string; values?: Record<string, number | string> }
+
+export function moneyWords(amount: number, currency: Currency): MoneyWords {
+  if (currency !== "CNY") return { source: moneyText(amount, currency) };
+  const y = Math.floor(amount / 100), j = Math.floor((amount % 100) / 10), f = amount % 10;
+  const source = `${y ? "{y}元" : ""}${j ? "{j}角" : ""}${f ? "{f}分" : ""}` || "{y}元";
+  return { source, values: { y, j, f } };
+}
+
+/** A coin's or note's name on its face and its row (§14): 25¢, £2; 5角 (5 jiao) in the host's words. */
+export function coinWords(value: number, currency: Currency): MoneyWords {
+  const row = coinRowLabel(value, currency);
+  return row.key === "coins.*@coin" ? { source: row.values.label } : { source: `{label}${row.key.endsWith("yuan") ? "元" : row.key.endsWith("jiao") ? "角" : "分"}`, values: row.values };
+}
+
+/**
  * An amount written (§5): `short` is how the card writes a total (65¢, $1.25; 1元2角5分; 65p, £1.25); `long` both ways,
  * for the facts (125¢ = $1.25; 1元2角5分 = 1.25元; 125p = £1.25).
  */
@@ -174,8 +194,8 @@ function limits(_args: JsonObject, _frame: JsonObject, address: ParameterAddress
   return undefined;
 }
 
-/** One kind of coin as the card draws it: its column (the row's place), value, look and count. */
-export interface CoinsColumn { row: number; value: number; kind: "coin" | "note"; text: string; count: number; amount: string }
+/** One kind of coin as the card draws it: its row (the place a tap names), value, look, name and count. */
+export interface CoinsColumn { row: number; value: number; kind: "coin" | "note"; words: MoneyWords; count: number; amount?: MoneyWords }
 
 /** The picture (language-free): the columns largest first, the totals the card writes, the trade. */
 export interface CoinsPicture {
@@ -186,13 +206,14 @@ export interface CoinsPicture {
   room: number;
   columns: CoinsColumn[];
   /** The line under the columns: `total` (? while hidden), or `make`'s amount put out and the amount to make. */
-  total?: { text: string; hidden: boolean };
-  make?: { built: string; target: string; done: boolean };
-  /** `exchange`: the coin, and the pieces it is traded into (drawn only while `reveal` is on). */
-  exchange?: { coin: { value: number; kind: "coin" | "note"; text: string }; pieces: Array<{ value: number; kind: "coin" | "note"; text: string }>; traded: boolean };
+  total?: { words?: MoneyWords; hidden: boolean };
+  make?: { built: MoneyWords; target: MoneyWords; done: boolean };
+  /** `exchange`: the coin, and the pieces it is traded into by kind (drawn only while `reveal` is on). */
+  exchange?: { coin: Piece; pieces: Array<Piece & { count: number }>; traded: boolean };
   title?: string;
 }
 
+type Piece = { value: number; kind: "coin" | "note"; words: MoneyWords };
 const lookOf = (value: number, currency: Currency) => DENOMINATIONS[currency].find((each) => each.value === value)?.kind ?? "coin";
 
 export function deriveCoins(args: JsonObject, frame: JsonObject): CoinsPicture {
@@ -200,22 +221,24 @@ export function deriveCoins(args: JsonObject, frame: JsonObject): CoinsPicture {
   const question = questionOf(args);
   const reveal = args.reveal !== false;
   const room = typeof frame.columns === "number" ? frame.columns : 1;
-  const piece = (value: number) => ({ value, kind: lookOf(value, currency), text: denominationText(value, currency) });
+  const piece = (value: number): Piece => ({ value, kind: lookOf(value, currency), words: coinWords(value, currency) });
   const base = { picture: "coins" as const, question, currency, room, ...(typeof args.title === "string" ? { title: args.title } : {}) };
   if (question === "exchange") {
     const coin = whole(args.coin);
     const result = trade(coin, whole(args.into), currency);
-    return { ...base, columns: [], exchange: { coin: piece(coin), pieces: result.pieces.map(piece), traded: reveal } };
+    const kinds = [...new Set(result.pieces)].map((value) => ({ ...piece(value), count: result.pieces.filter((each) => each === value).length }));
+    return { ...base, columns: [], exchange: { coin: piece(coin), pieces: kinds, traded: reveal } };
   }
   const rows = rowsOf(args);
-  const columns = rows.map((row, index): CoinsColumn => ({ row: index, ...piece(row.value), count: row.count, amount: moneyText(row.value * row.count, currency) }))
+  // A total kept back keeps each column's amount back too: adding them up is the question.
+  const columns = rows.map((row, index): CoinsColumn => ({ row: index, ...piece(row.value), count: row.count, ...(question === "total" && !reveal ? {} : { amount: moneyWords(row.value * row.count, currency) }) }))
     .sort((a, b) => b.value - a.value);
   const sum = rows.reduce((total, row) => total + row.value * row.count, 0);
   if (question === "make") {
     const target = whole(args.amount);
-    return { ...base, columns, make: { built: moneyText(sum, currency), target: moneyText(target, currency), done: sum === target } };
+    return { ...base, columns, make: { built: moneyWords(sum, currency), target: moneyWords(target, currency), done: sum === target } };
   }
-  return { ...base, columns, total: { text: reveal ? moneyText(sum, currency) : "?", hidden: !reveal } };
+  return { ...base, columns, total: { ...(reveal ? { words: moneyWords(sum, currency) } : {}), hidden: !reveal } };
 }
 
 function facts(args: JsonObject): ComponentFact[] {
@@ -247,17 +270,16 @@ function facts(args: JsonObject): ComponentFact[] {
 }
 
 /**
- * A tap changes one count (§12): `add` on a column's + (or the column) adds a coin, `coin` on a coin takes it away; on
- * `exchange` a tap on the coin is the trade (`reveal`). A count past 0 or 50 is left alone by the runtime's limits.
+ * A tap changes one count (§12): a column's + adds a coin, its − takes one away (the place is the row's, whatever order
+ * the columns are drawn in); on `exchange` a tap on the coin is the trade (`reveal`). Past 0 or 50 a tap changes nothing.
  */
 function tap(args: JsonObject, _frame: JsonObject, piece: { kind: string; place: number }) {
   if (questionOf(args) === "exchange") return piece.kind === "trade" ? { path: "reveal", value: args.reveal === false } : undefined;
   const row = rowsOf(args)[piece.place];
   if (!row) return undefined;
   const path = `coins.r${piece.place + 1}.count`;
-  if (piece.kind === "add") return { path, value: row.count + 1 };
-  // A column with none left has nothing to take away: the tap changes nothing.
-  if (piece.kind === "coin") return row.count > 0 ? { path, value: row.count - 1 } : undefined;
+  if (piece.kind === "add") return row.count < COINS_LIMITS.count ? { path, value: row.count + 1 } : undefined;
+  if (piece.kind === "remove") return row.count > 0 ? { path, value: row.count - 1 } : undefined;
   return undefined;
 }
 

@@ -635,3 +635,32 @@
 .fraction-bar { stroke: #1d2433; stroke-width: 2; }
 .fraction-text, .fraction-sign, .fraction-caption { fill: #1d2433; font-variant-numeric: tabular-nums; font-weight: 600; }
 .fraction-sign { font-weight: 500; }
+/* Clocks and coins (decision 0040): the face, its marks and numerals, the hands (the right ones dashed), the coins and notes. */
+.clock-face { fill: #fffdf7; stroke: #1d2433; stroke-width: 4; }
+.clock-half-past { fill: #e6f0fb; }
+.clock-half-to { fill: #fbeee0; }
+.clock-half-word { fill: #4f5b57; font-weight: 600; }
+.clock-mark { stroke: #1d2433; stroke-width: 1.2; }
+.clock-mark-hour { stroke-width: 3; }
+.clock-numeral { fill: #1d2433; font-weight: 700; }
+.clock-minute-number { fill: #2f5fa8; font-weight: 600; font-variant-numeric: tabular-nums; }
+.clock-hand { stroke: #1d2433; stroke-linecap: round; }
+.clock-hour { stroke-width: 8; }
+.clock-minute { stroke-width: 5; stroke: #2f5fa8; }
+.clock-answer { stroke: #c0463c; stroke-dasharray: 8 7; opacity: 0.8; }
+.clock-pin { fill: #1d2433; }
+.clock-readout, .clock-title, .coin-title { fill: #1d2433; font-weight: 700; font-variant-numeric: tabular-nums; }
+.coin-coin .coin-body { fill: #ecd9a0; stroke: #8a6d1f; stroke-width: 2; }
+.coin-note .coin-body { fill: #d6ead3; stroke: #4b7a4a; stroke-width: 2; }
+.coin-label { fill: #3a2e10; font-weight: 700; font-variant-numeric: tabular-nums; pointer-events: none; }
+.coin-note .coin-label { fill: #1f3d1f; }
+.coin-stack, .coin-amount { fill: #1d2433; font-weight: 700; font-variant-numeric: tabular-nums; }
+.coin-total { fill: #1d2433; font-weight: 700; font-variant-numeric: tabular-nums; }
+.coin-done { fill: #2c7a3f; }
+.coin-button-ring { fill: #fff; stroke: #2f5fa8; stroke-width: 2.5; }
+.coin-button-sign { fill: #2f5fa8; font-weight: 700; pointer-events: none; }
+.coin-button-off { opacity: 0.45; }
+.counters-live .coin-button, .counters-live .coin-trade { cursor: pointer; }
+.coin-arrow { fill: none; stroke: #1d2433; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.coin-area { fill: none; stroke: #c9c1b1; stroke-width: 1.5; }
+.coin-area-waiting { fill: #f6f3ec; stroke-dasharray: 6 5; }

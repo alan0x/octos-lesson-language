@@ -81,6 +81,16 @@ const EN: Readonly<Record<string, string>> = {
   "时间": "Time", "指针": "Hands", "开始": "Start", "结束": "End", "经过时间": "Time taken", "钱": "Coins", "换开": "Trade",
   "{label}元": "{label} yuan", "{label}角": "{label} jiao", "{label}分": "{label} fen",
   "（第二天）": " (next day)", "（前一天）": " (day before)", "中午": "noon", "午夜": "midnight",
+  // The clock's and the coins' pictures (decision 0040 §12): their names, the halves, a.m. and p.m., a time in words
+  // (the English takes the words of the hours and minutes the picture gives), the lines under them, the buttons, and
+  // Chinese money by the parts it has.
+  "钟面": "Clock", "钱币": "Coins and notes", "过": "past", "差": "to", "上午{time}": "{time} am", "下午{time}": "{time} pm",
+  "{h}点整": "{hw} o'clock", "{h}点一刻": "quarter past {hw}", "{h}点半": "half past {hw}", "差一刻{n}点": "quarter to {nw}",
+  "{h}点{m}分": "{mw} past {hw}", "差{r}分{n}点": "{rw} to {nw}",
+  "一共 {amount}": "Total {amount}", "凑出 {built}，要凑 {target}": "Made {built} of {target}",
+  "加一个 {coin}": "Add one {coin}", "拿走一个 {coin}": "Take away one {coin}", "换开 {coin}": "Trade {coin}", "× {n}": "× {n}",
+  "{y}元": "{y} yuan", "{j}角": "{j} jiao", "{f}分": "{f} fen", "{y}元{j}角": "{y} yuan {j} jiao", "{y}元{f}分": "{y} yuan {f} fen",
+  "{j}角{f}分": "{j} jiao {f} fen", "{y}元{j}角{f}分": "{y} yuan {j} jiao {f} fen",
 };
 
 /** 1st, 2nd, 3rd, 4th … 11th, 12th, 13th, 21st. */

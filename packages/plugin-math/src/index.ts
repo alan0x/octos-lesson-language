@@ -435,6 +435,8 @@ export * from "./time-common.js";
 export * from "./clock-component.js";
 export * from "./time-line-component.js";
 export * from "./coins-component.js";
+export * from "./time-coins-plan.js";
+export { TIME_COINS_WORDS, timeWordsSource } from "./time-coins-view.js";
 export * from "./number-line-points-component.js";
 export * from "./number-line-names-component.js";
 export * from "./fraction-plan.js";
