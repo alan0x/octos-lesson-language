@@ -9,7 +9,7 @@ import type { JsonObject } from "../../core/src/types.js";
 import type { NumberLineContent, NumberLineJump, NumberLinePoint } from "./number-line.js";
 import {
   NUMBER_LINE_COMPONENTS_PLUGIN_VERSION, NUMBER_LINE_MAGNITUDE, NUMBER_LINE_UNITS,
-  absolute, add, cardValue, compare, exact, exactOf, exactPlaces, over, planLineFrame, settleLineFrame, sub, times, unitLimits, unitOf, unitProblem, valueOf, writeNumber,
+  absolute, add, cardValue, compare, exact, exactOf, exactPlaces, over, planRoomyFrame, settleLineFrame, sub, times, unitLimits, unitOf, unitProblem, valueOf, writeNumber,
   type Exact, type LineFrame, type Unit,
 } from "./number-line-common.js";
 
@@ -22,7 +22,7 @@ const SKIP_UNKNOWNS = ["end", "count", "size"] as const;
 type SkipUnknown = typeof SKIP_UNKNOWNS[number];
 
 const SIGNATURE: readonly ComponentParameter[] = [
-  { name: "unknown", meaning: "the number the question asks for: end (the jump size and count are given), count (the start, end and jump size are given: how many jumps) or size (the start, end and count are given: how big each jump is)", type: "choice", required: false, default: "end", allowed: { choices: SKIP_UNKNOWNS }, access: "hidden" },
+  { name: "unknown", meaning: "the number the question asks for: end (the jump size and count are given), count (the start, end and jump size are given: how many jumps) or size (the start, end and count are given: how big each jump is)", type: "choice", required: true, allowed: { choices: SKIP_UNKNOWNS }, access: "hidden" },
   { name: "start", meaning: "where the jumps start", type: "number", required: false, default: 0, allowed: { min: -NUMBER_LINE_MAGNITUDE, max: NUMBER_LINE_MAGNITUDE }, access: "adjustable" },
   { name: "size", meaning: "how big each jump is, more than 0", type: "number", required: false, allowed: { min: 0, max: NUMBER_LINE_MAGNITUDE }, access: "adjustable", required_when: { parameter: "unknown", in: ["end", "count"] } },
   { name: "count", meaning: `how many jumps, 1 to ${SKIPS_MAX_COUNT}`, type: "integer", required: false, allowed: { min: 1, max: SKIPS_MAX_COUNT }, access: "adjustable", required_when: { parameter: "unknown", in: ["end", "size"] } },
@@ -100,8 +100,10 @@ export function skipSentence(skips: Skips, mixed: boolean, remainder = "r", hide
   return `${write(distance)} ÷ ${skips.count} = ${hide ? "?" : write(skips.size)}`;
 }
 
-const planFor = (fraction: boolean, mixed: boolean) => (values: readonly Exact[], from?: number, to?: number): LineFrame =>
-  planLineFrame(values, { fraction, mixed, ...(from !== undefined ? { from } : {}), ...(to !== undefined ? { to } : {}) });
+// With room for the learner's sliders (§8): the start moves, and a jump grows as well as shrinks.
+// Room for one more unit on every jump, too, so the size can grow (§8).
+const planFor = (fraction: boolean, mixed: boolean, unit: Unit, count: number) => (values: readonly Exact[], from?: number, to?: number): LineFrame =>
+  planRoomyFrame(values, 1 / unit.denominator, { fraction, mixed, ...(from !== undefined ? { from } : {}), ...(to !== undefined ? { to } : {}) }, count / unit.denominator);
 const landings = (skips: Skips): Exact[] => Array.from({ length: skips.count + 1 }, (_, index) => add(skips.start, times(skips.step, index)));
 
 function settle(args: JsonObject, previous: JsonObject | undefined, lesson?: JsonObject): { frame: JsonObject; records: SettleRecord[] } {
@@ -110,7 +112,7 @@ function settle(args: JsonObject, previous: JsonObject | undefined, lesson?: Jso
   const values = [...landings(skips), skips.end];
   // A jump worked out with no short decimal (7 in 3 jumps: 7/3) is drawn on fraction ticks.
   const fraction = skips.unit.kind === "fraction" || exactPlaces(skips.step) === undefined;
-  const { frame, changed } = settleLineFrame(values, previous, planFor(fraction, own.mixed === true));
+  const { frame, changed } = settleLineFrame(values, previous, planFor(fraction, own.mixed === true, skips.unit, skips.count));
   if (!changed) return { frame: frame as unknown as JsonObject, records: [] };
   return { frame: frame as unknown as JsonObject, records: [{ field: "range", from: structuredClone(previous!), to: frame as unknown as JsonObject, reason: "a number the lesson set lies off the line or between its ticks" }] };
 }

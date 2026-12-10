@@ -194,6 +194,30 @@ export function planLineFrame(values: readonly Exact[], options: { fraction: boo
   return { range: { min, max }, ticks: { step, subdivisions, labels: "all", format } };
 }
 
+/**
+ * Room around a line's values for the learner's sliders (decision 0039 §8, amended): a quarter of the values' span on each side,
+ * at least two steps of the unit (or `least`, as a skips line asks: one more unit on every jump), so a start can move and
+ * a jump, a count or a size can grow as well as shrink. A line
+ * whose values are all at or above 0 stays there (and all at or below 0 likewise): the room never brings in negative
+ * numbers a lesson did not draw. The room depends on the lesson's values only, never on a learner's.
+ */
+export function lineRoom(values: readonly Exact[], unitStep: number, least = 2 * unitStep): { from: number; to: number } {
+  const numbers = values.map(valueOf);
+  const lo = Math.min(...numbers), hi = Math.max(...numbers);
+  const pad = Math.max((hi - lo) / 4, 2 * unitStep, least);
+  return { from: lo >= 0 ? Math.max(0, lo - pad) : lo - pad, to: hi <= 0 ? Math.min(0, hi + pad) : hi + pad };
+}
+
+/**
+ * A frame with room (lineRoom) when it still puts every value on a tick; else the frame fitted to the values, as
+ * planLineFrame plans it. Ends a lesson's frame already has (`from`, `to`, when a lesson set widens it) are kept.
+ */
+export function planRoomyFrame(values: readonly Exact[], unitStep: number, options: { fraction: boolean; mixed?: boolean; from?: number; to?: number }, least?: number): LineFrame {
+  const room = lineRoom(values, unitStep, least);
+  const roomy = planLineFrame(values, { ...options, from: Math.min(room.from, options.from ?? Infinity), to: Math.max(room.to, options.to ?? -Infinity) });
+  return frameHolds(roomy, values) ? roomy : planLineFrame(values, options);
+}
+
 /** The line's smallest tick, in value units. */
 export const frameUnit = (frame: LineFrame): number => (frame.ticks.step ?? 1) / (frame.ticks.subdivisions ?? 1);
 

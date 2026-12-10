@@ -9,7 +9,7 @@ import type { JsonObject } from "../../core/src/types.js";
 import type { NumberLineContent, NumberLineJump, NumberLinePoint } from "./number-line.js";
 import {
   NUMBER_LINE_COMPONENTS_PLUGIN_VERSION, NUMBER_LINE_LABEL_LENGTH, NUMBER_LINE_MAGNITUDE, NUMBER_LINE_UNITS,
-  add, cardValue, compare, exact, exactOf, planLineFrame, settleLineFrame, sub, unitLimits, unitOf, unitProblem, valueOf, writeNumber,
+  add, cardValue, compare, exact, exactOf, planRoomyFrame, settleLineFrame, sub, unitLimits, unitOf, unitProblem, valueOf, writeNumber,
   type Exact, type LineFrame, type Unit,
 } from "./number-line-common.js";
 
@@ -21,7 +21,7 @@ type StepUnknown = typeof STEP_UNKNOWNS[number];
 const VIAS = ["direct", "next_ten", "next_whole"] as const;
 
 const SIGNATURE: readonly ComponentParameter[] = [
-  { name: "unknown", meaning: "the number the question asks for: end (the start and moves are given), start (the end and moves are given) or move (the start and end are given; the program works out the one move)", type: "choice", required: false, default: "end", allowed: { choices: STEP_UNKNOWNS }, access: "hidden" },
+  { name: "unknown", meaning: "the number the question asks for: end (the start and moves are given), start (the end and moves are given) or move (the start and end are given; the program works out the one move)", type: "choice", required: true, allowed: { choices: STEP_UNKNOWNS }, access: "hidden" },
   { name: "start", meaning: "where the path starts", type: "number", required: false, allowed: { min: -NUMBER_LINE_MAGNITUDE, max: NUMBER_LINE_MAGNITUDE }, access: "adjustable", required_when: { parameter: "unknown", in: ["end", "move"] } },
   { name: "end", meaning: "where the path ends", type: "number", required: false, allowed: { min: -NUMBER_LINE_MAGNITUDE, max: NUMBER_LINE_MAGNITUDE }, access: "adjustable", required_when: { parameter: "unknown", in: ["start", "move"] } },
   {
@@ -122,13 +122,14 @@ export function stepSentence(path: StepPath, mixed: boolean, hide?: StepUnknown)
 function frameValues(path: StepPath): Exact[] {
   return [path.start, ...path.landings];
 }
-const planFor = (fraction: boolean, mixed: boolean) => (values: readonly Exact[], from?: number, to?: number): LineFrame =>
-  planLineFrame(values, { fraction, mixed, ...(from !== undefined ? { from } : {}), ...(to !== undefined ? { to } : {}) });
+// With room for the learner's sliders (§8): the start moves, and a jump grows as well as shrinks.
+const planFor = (fraction: boolean, mixed: boolean, unit: Unit) => (values: readonly Exact[], from?: number, to?: number): LineFrame =>
+  planRoomyFrame(values, 1 / unit.denominator, { fraction, mixed, ...(from !== undefined ? { from } : {}), ...(to !== undefined ? { to } : {}) });
 
 function settle(args: JsonObject, previous: JsonObject | undefined, lesson?: JsonObject): { frame: JsonObject; records: SettleRecord[] } {
   const own = lesson ?? args;
   const path = stepPath(own);
-  const plan = planFor(path.unit.kind === "fraction", own.mixed === true);
+  const plan = planFor(path.unit.kind === "fraction", own.mixed === true, path.unit);
   const { frame, changed } = settleLineFrame(frameValues(path), previous, plan);
   if (!changed) return { frame: frame as unknown as JsonObject, records: [] };
   return { frame: frame as unknown as JsonObject, records: [{ field: "range", from: structuredClone(previous!), to: frame as unknown as JsonObject, reason: "a number the lesson set lies off the line or between its ticks" }] };

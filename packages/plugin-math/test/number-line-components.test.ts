@@ -158,13 +158,13 @@ test("core §3: a parameter can belong to several values of a choice (required_w
 // --- §4: steps ---
 
 test("steps: unknown end, start or move; via splits a move at the next ten or whole; the sum names each jump", () => {
-  const sum = call("math/number_line_steps@1", { start: 38, moves: [{ by: 5 }], via: "next_ten" });
+  const sum = call("math/number_line_steps@1", { unknown: "end", start: 38, moves: [{ by: 5 }], via: "next_ten" });
   assert.deepEqual(labels(sum, "jumps"), ["+2", "+3"]);
   assert.equal(sum.derived.caption, "38 + 2 + 3 = 43");
   assert.equal(facts(sum).end, "43");
   assert.equal(facts(sum).landing_1, "40");
   assert.equal(facts(sum).landing_2, "43");
-  const back = call("math/number_line_steps@1", { start: 52, moves: [{ by: -7 }], via: "next_ten" });
+  const back = call("math/number_line_steps@1", { unknown: "end", start: 52, moves: [{ by: -7 }], via: "next_ten" });
   assert.equal(back.derived.caption, "52 − 2 − 5 = 45");
   const start = call("math/number_line_steps@1", { unknown: "start", end: 8, moves: [{ by: 3 }] });
   assert.equal(facts(start).start, "5");
@@ -172,15 +172,15 @@ test("steps: unknown end, start or move; via splits a move at the next ten or wh
   const move = call("math/number_line_steps@1", { unknown: "move", start: 5, end: 12 });
   assert.equal(facts(move).move_1, "+7");
   assert.equal(move.derived.caption, "5 + 7 = 12");
-  const whole = call("math/number_line_steps@1", { start: 2.7, moves: [{ by: 0.75 }], via: "next_whole", unit: "0.01" });
+  const whole = call("math/number_line_steps@1", { unknown: "end", start: 2.7, moves: [{ by: 0.75 }], via: "next_whole", unit: "0.01" });
   assert.equal(whole.derived.caption, "2.7 + 0.3 + 0.45 = 3.45");
-  const path = call("math/number_line_steps@1", { start: 20, moves: [{ by: 30, label: "tens" }, { by: 4 }, { by: -6 }] });
+  const path = call("math/number_line_steps@1", { unknown: "end", start: 20, moves: [{ by: 30, label: "tens" }, { by: 4 }, { by: -6 }] });
   assert.deepEqual(labels(path, "jumps"), ["tens", "+4", "−6"]);
   assert.equal(facts(path).end, "48");
 });
 
 test("steps with reveal off: the unknown is ? on its point, its tick and in the sum, and only the unknown", () => {
-  const end = call("math/number_line_steps@1", { start: 38, moves: [{ by: 5 }], reveal: false });
+  const end = call("math/number_line_steps@1", { unknown: "end", start: 38, moves: [{ by: 5 }], reveal: false });
   assert.equal(end.derived.caption, "38 + 5 = ?");
   assert.deepEqual(labels(end, "points"), ["", "?"]);
   assert.deepEqual(viewOf(end).hidden, [43]);
@@ -198,11 +198,11 @@ test("steps with reveal off: the unknown is ? on its point, its tick and in the 
   assert.equal(facts(end).end, "43");
   assert.equal(facts(move).move_1, "+7");
   // The card is as tall either way.
-  assert.equal(heightOf(end), heightOf(call("math/number_line_steps@1", { start: 38, moves: [{ by: 5 }] })));
+  assert.equal(heightOf(end), heightOf(call("math/number_line_steps@1", { unknown: "end", start: 38, moves: [{ by: 5 }] })));
 });
 
 test("steps on thirds: exact fractions as card values, jumps from a fraction, landings and the sum exact", () => {
-  const card = call("math/number_line_steps@1", { start: 0.3333, moves: [{ by: 0.6667 }, { by: 1.3333 }], unit: "1/3" });
+  const card = call("math/number_line_steps@1", { unknown: "end", start: 0.3333, moves: [{ by: 0.6667 }, { by: 1.3333 }], unit: "1/3" });
   assert.equal(card.derived.caption, "1/3 + 2/3 + 4/3 = 7/3");
   assert.equal(facts(card).landing_1, "1");
   const line = lineOf(card);
@@ -212,24 +212,24 @@ test("steps on thirds: exact fractions as card values, jumps from a fraction, la
   }
   assert.equal(line.jumps![0]!.from, "1/3", "a start with no short decimal is an exact fraction string");
   assert.equal(line.ticks?.subdivisions, 3);
-  const mixed = call("math/number_line_steps@1", { start: 0.3333, moves: [{ by: 2 }], unit: "1/3", mixed: true });
+  const mixed = call("math/number_line_steps@1", { unknown: "end", start: 0.3333, moves: [{ by: 2 }], unit: "1/3", mixed: true });
   assert.equal(mixed.derived.caption, "1/3 + 2 = 2 1/3");
 });
 
 test("steps refusals (§10): a move of 0, a number off its unit, a start equal to the end", () => {
-  refused(NUMBER_LINE_STEPS_COMPONENT, { start: 3, moves: [{ by: 0 }] }, /move 1 is 0/);
-  refused(NUMBER_LINE_STEPS_COMPONENT, { start: 3.5, moves: [{ by: 1 }] }, /not a whole number of 1/);
-  refused(NUMBER_LINE_STEPS_COMPONENT, { start: 0.3, moves: [{ by: 1 }], unit: "1/3" }, /not a whole number of 1\/3/);
+  refused(NUMBER_LINE_STEPS_COMPONENT, { unknown: "end", start: 3, moves: [{ by: 0 }] }, /move 1 is 0/);
+  refused(NUMBER_LINE_STEPS_COMPONENT, { unknown: "end", start: 3.5, moves: [{ by: 1 }] }, /not a whole number of 1/);
+  refused(NUMBER_LINE_STEPS_COMPONENT, { unknown: "end", start: 0.3, moves: [{ by: 1 }], unit: "1/3" }, /not a whole number of 1\/3/);
   refused(NUMBER_LINE_STEPS_COMPONENT, { unknown: "move", start: 4, end: 4 }, /same number/);
-  refused(NUMBER_LINE_STEPS_COMPONENT, { start: 1, moves: rows(5, () => ({ by: 1 })) }, /1 to 4 rows/);
+  refused(NUMBER_LINE_STEPS_COMPONENT, { unknown: "end", start: 1, moves: rows(5, () => ({ by: 1 })) }, /1 to 4 rows/);
 });
 
 test("steps under the learner (§8, §9): every landing stays on the line, a move keeps its sign and never stops at 0, the card keeps its height", () => {
   for (const args of [
-    { start: 38, moves: [{ by: 5 }, { by: -3 }], via: "next_ten" },
+    { unknown: "end", start: 38, moves: [{ by: 5 }, { by: -3 }], via: "next_ten" },
     { unknown: "start", end: 8, moves: [{ by: 3 }, { by: 2 }] },
     { unknown: "move", start: 5, end: 12 },
-    { start: 0.3333, moves: [{ by: 0.6667 }], unit: "1/3", reveal: false },
+    { unknown: "end", start: 0.3333, moves: [{ by: 0.6667 }], unit: "1/3", reveal: false },
   ] as JsonObject[]) {
     const card = call("math/number_line_steps@1", args);
     const states = learnerReach(NUMBER_LINE_STEPS_COMPONENT, card, (moved, at) => {
@@ -245,11 +245,11 @@ test("steps under the learner (§8, §9): every landing stays on the line, a mov
 // --- §5: skips ---
 
 test("skips: unknown end, count or size; a remainder past the last whole jump; back jumps; a size worked out exactly", () => {
-  const times = call("math/number_line_skips@1", { size: 3, count: 4, direction: "forward" });
+  const times = call("math/number_line_skips@1", { unknown: "end", size: 3, count: 4, direction: "forward" });
   assert.equal(times.derived.caption, "4 × 3 = 12");
   assert.equal(lineOf(times).jumps!.length, 4);
   assert.deepEqual(labels(times, "jumps"), ["+3", "+3", "+3", "+3"]);
-  const back = call("math/number_line_skips@1", { start: 20, size: 4, count: 3, direction: "back" });
+  const back = call("math/number_line_skips@1", { unknown: "end", start: 20, size: 4, count: 3, direction: "back" });
   assert.equal(back.derived.caption, "20 − 3 × 4 = 8");
   assert.equal(facts(back).end, "8");
   const fits = call("math/number_line_skips@1", { unknown: "count", end: 12, size: 3 });
@@ -267,14 +267,14 @@ test("skips: unknown end, count or size; a remainder past the last whole jump; b
   const thirds = call("math/number_line_skips@1", { unknown: "size", end: 7, count: 3 });
   assert.equal(facts(thirds).size, "7/3");
   assert.equal(lineOf(thirds).ticks?.subdivisions, 3, "the ticks follow the size");
-  const tenths = call("math/number_line_skips@1", { size: 0.2, count: 6, direction: "forward", unit: "0.1" });
+  const tenths = call("math/number_line_skips@1", { unknown: "end", size: 0.2, count: 6, direction: "forward", unit: "0.1" });
   assert.equal(tenths.derived.caption, "6 × 0.2 = 1.2");
-  const quarters = call("math/number_line_skips@1", { size: 0.75, count: 3, direction: "forward", unit: "1/4", mixed: true });
+  const quarters = call("math/number_line_skips@1", { unknown: "end", size: 0.75, count: 3, direction: "forward", unit: "1/4", mixed: true });
   assert.equal(quarters.derived.caption, "3 × 3/4 = 2 1/4");
 });
 
 test("skips with reveal off: the end on its point and tick, the count only in the sum (the hops are drawn to count), the size on every hop", () => {
-  const end = call("math/number_line_skips@1", { size: 3, count: 4, direction: "forward", reveal: false });
+  const end = call("math/number_line_skips@1", { unknown: "end", size: 3, count: 4, direction: "forward", reveal: false });
   assert.equal(end.derived.caption, "4 × 3 = ?");
   assert.deepEqual(labels(end, "points"), ["", "?"]);
   assert.deepEqual(viewOf(end).hidden, [12]);
@@ -284,25 +284,25 @@ test("skips with reveal off: the end on its point and tick, the count only in th
   const size = call("math/number_line_skips@1", { unknown: "size", end: 12, count: 4, reveal: false });
   assert.equal(size.derived.caption, "12 ÷ 4 = ?");
   assert.deepEqual(labels(size, "jumps"), ["?", "?", "?", "?"]);
-  assert.equal(heightOf(end), heightOf(call("math/number_line_skips@1", { size: 3, count: 4, direction: "forward" })));
+  assert.equal(heightOf(end), heightOf(call("math/number_line_skips@1", { unknown: "end", size: 3, count: 4, direction: "forward" })));
 });
 
 test("skips refusals (§10): more than 24 jumps, a size of 0, a jump longer than the way, start equal to end", () => {
-  refused(NUMBER_LINE_SKIPS_COMPONENT, { size: 1, count: 25, direction: "forward" }, /at most 24/);
-  refused(NUMBER_LINE_SKIPS_COMPONENT, { size: 0, count: 2, direction: "forward" }, /more than 0/);
+  refused(NUMBER_LINE_SKIPS_COMPONENT, { unknown: "end", size: 1, count: 25, direction: "forward" }, /at most 24/);
+  refused(NUMBER_LINE_SKIPS_COMPONENT, { unknown: "end", size: 0, count: 2, direction: "forward" }, /more than 0/);
   refused(NUMBER_LINE_SKIPS_COMPONENT, { unknown: "count", end: 2, size: 3 }, /longer than the way/);
   refused(NUMBER_LINE_SKIPS_COMPONENT, { unknown: "count", end: 100, size: 2 }, /more than 24 jumps/);
   refused(NUMBER_LINE_SKIPS_COMPONENT, { unknown: "size", start: 5, end: 5, count: 2 }, /same number/);
-  refused(NUMBER_LINE_SKIPS_COMPONENT, { size: 0.25, count: 2, direction: "forward" }, /not a whole number of 1/);
+  refused(NUMBER_LINE_SKIPS_COMPONENT, { unknown: "end", size: 0.25, count: 2, direction: "forward" }, /not a whole number of 1/);
 });
 
 test("skips under the learner (§8, §9): every landing stays on the line, the count stops at what the line holds, the card keeps its height", () => {
   for (const args of [
-    { size: 3, count: 4, direction: "forward" },
-    { start: 20, size: 4, count: 3, direction: "back" },
+    { unknown: "end", size: 3, count: 4, direction: "forward" },
+    { unknown: "end", start: 20, size: 4, count: 3, direction: "back" },
     { unknown: "count", end: 14, size: 3 },
     { unknown: "size", start: 2, end: 14, count: 4 },
-    { size: 0.75, count: 3, direction: "forward", unit: "1/4", reveal: false },
+    { unknown: "end", size: 0.75, count: 3, direction: "forward", unit: "1/4", reveal: false },
   ] as JsonObject[]) {
     const card = call("math/number_line_skips@1", args);
     assert.ok(learnerReach(NUMBER_LINE_SKIPS_COMPONENT, card) > 0, JSON.stringify(args));
@@ -404,8 +404,87 @@ test("names under the learner (§8, §9): numbers 0 to the line's end, parts 1 t
 
 // --- A lesson's set widens the frame once (§8) ---
 
+// §8 (amended 2026-12-09, a proposal for the owner): the steps and skips lines are planned with room around the lesson's
+// values, so no control is a single value and the lesson's numbers can grow as well as shrink.
+const ROOM_ROWS: Array<[ComponentDefinition, string, JsonObject]> = [
+  [NUMBER_LINE_STEPS_COMPONENT, "make ten", { unknown: "end", start: 8, moves: [{ by: 2 }, { by: 3 }] }],
+  [NUMBER_LINE_STEPS_COMPONENT, "next ten", { unknown: "end", start: 38, moves: [{ by: 5 }], via: "next_ten" }],
+  [NUMBER_LINE_STEPS_COMPONENT, "three moves", { unknown: "end", start: 27, moves: [{ by: 10 }, { by: 10 }, { by: 5 }] }],
+  [NUMBER_LINE_STEPS_COMPONENT, "take away", { unknown: "end", start: 13, moves: [{ by: -5 }], via: "next_ten" }],
+  [NUMBER_LINE_STEPS_COMPONENT, "below zero", { unknown: "end", start: 3, moves: [{ by: -5 }] }],
+  [NUMBER_LINE_STEPS_COMPONENT, "unknown start", { unknown: "start", end: 8, moves: [{ by: 3 }] }],
+  [NUMBER_LINE_STEPS_COMPONENT, "unknown move", { unknown: "move", start: 5, end: 12 }],
+  [NUMBER_LINE_STEPS_COMPONENT, "decimals", { unknown: "end", start: 0.8, moves: [{ by: 0.5 }], unit: "0.1", via: "next_whole" }],
+  [NUMBER_LINE_STEPS_COMPONENT, "quarters", { unknown: "end", start: 0.75, moves: [{ by: 0.5 }], unit: "1/4" }],
+  [NUMBER_LINE_STEPS_COMPONENT, "thirds", { unknown: "end", start: 0.3333, moves: [{ by: 0.6667 }], unit: "1/3" }],
+  [NUMBER_LINE_SKIPS_COMPONENT, "four threes", { unknown: "end", size: 3, count: 4, direction: "forward" }],
+  [NUMBER_LINE_SKIPS_COMPONENT, "back from 12", { unknown: "end", start: 12, size: 3, count: 4, direction: "back" }],
+  [NUMBER_LINE_SKIPS_COMPONENT, "count of", { unknown: "count", start: 0, size: 3, end: 12 }],
+  [NUMBER_LINE_SKIPS_COMPONENT, "remainder", { unknown: "count", start: 0, size: 3, end: 14 }],
+  [NUMBER_LINE_SKIPS_COMPONENT, "size of", { unknown: "size", start: 0, count: 4, end: 12 }],
+  [NUMBER_LINE_SKIPS_COMPONENT, "size not whole", { unknown: "size", start: 0, count: 3, end: 7 }],
+  [NUMBER_LINE_SKIPS_COMPONENT, "quarters", { unknown: "end", size: 0.25, count: 6, unit: "1/4", direction: "forward" }],
+  [NUMBER_LINE_SKIPS_COMPONENT, "twenty ones", { unknown: "end", size: 1, count: 20, direction: "forward" }],
+  [NUMBER_LINE_POINTS_COMPONENT, "integers", { values: [{ value: -3 }, { value: 2 }, { value: 5 }], show: "order" }],
+  [NUMBER_LINE_POINTS_COMPONENT, "far apart", { values: [{ value: 250 }, { value: 1750 }], show: "gaps" }],
+  [NUMBER_LINE_POINTS_COMPONENT, "zoom", { values: [{ value: 0.37, unit: "0.01" }, { value: 0.4, unit: "0.1" }], zoom: true }],
+  [NUMBER_LINE_NAMES_COMPONENT, "three quarters", { values: [{ value: 0.75, unit: "1/4" }], lines: [{ parts: 4 }, { parts: 8 }] }],
+  [NUMBER_LINE_NAMES_COMPONENT, "mixed", { values: [{ value: 1.75, unit: "1/4" }], mixed: true }],
+];
+/** A number the lesson wrote at an address (a row's field by its place). */
+const writtenAt = (card: ComponentCardState, path: string): number | undefined => {
+  const [name, row, field] = path.split(".");
+  const value = row ? ((card.args[name!] as JsonObject[])[Number(row.slice(1)) - 1] as JsonObject)[field!] : card.args[name!];
+  return typeof value === "number" ? value : undefined;
+};
+
+test("§8 room: no control is a single value; each number the lesson wrote can grow by a step; a lesson set inside the line records nothing", () => {
+  const table: string[] = [];
+  for (const [definition, name, args] of ROOM_ROWS) {
+    const card = callComponent({ component: `${definition.id}@${definition.major}`, args }, "content", failing);
+    const ranges: string[] = [];
+    for (const address of adjustableAddresses(definition, card.args)) {
+      const limits = parameterLimits(definition, card, address.path);
+      if (!limits || (limits.type !== "number" && limits.type !== "integer")) continue;
+      const at = `${definition.id} ${name} ${address.path}`;
+      assert.ok(limits.max > limits.min, `${at}: ${limits.min}..${limits.max} is a single value`);
+      const value = writtenAt(card, address.path);
+      const step = limits.type === "number" ? limits.step : 1;
+      // A move or a jump grows away from 0 (a move back grows more negative); a count, a size or a start grows up or down.
+      if (value !== undefined) {
+        // A move grows away from 0 (a move back more negative), a size or a count up; a start, an end or a point either way.
+        // Back jumps to 0 are the one exception: the line does not go below 0, so the size and the count grow once the
+        // start moves up (checked below).
+        const magnitude = address.path.startsWith("moves.") || address.path === "size" || address.path === "count";
+        const backToZero = card.args.direction === "back" && (address.path === "size" || address.path === "count");
+        const grows = !magnitude ? value + step <= limits.max + 1e-9 || value - step >= limits.min - 1e-9
+          : value < 0 ? value - step >= limits.min - 1e-9 : value + step <= limits.max + 1e-9;
+        assert.ok(grows || backToZero, `${at}: ${value} in ${limits.min}..${limits.max} cannot grow`);
+      }
+      ranges.push(`${address.path} ${limits.min}..${limits.max}`);
+    }
+    const range = (card.frame as unknown as { range: { min: number; max: number } }).range;
+    table.push(`${definition.id.split("/")[1]} ${name}: line ${range.min}..${range.max}; ${ranges.join(", ")}`);
+  }
+  // The steps and skips lines' own rows: the start moves, and a move, a count and a size grow (recorded for the report).
+  const line = (text: string) => table.find((row) => row.startsWith(text))!;
+  assert.match(line("number_line_steps make ten"), /start \d+\.\.\d+/u);
+  assert.match(line("number_line_skips four threes"), /count 1\.\.([5-9]|1\d|2[0-4])\b/u);
+  // Back from 12 to 0: the start moves up as far as it goes, and then the count passes 4.
+  const back = call("math/number_line_skips@1", { unknown: "end", start: 12, size: 3, count: 4, direction: "back" });
+  const numberMax = (card: ComponentCardState, path: string) => (parameterLimits(NUMBER_LINE_SKIPS_COMPONENT, card, path) as { max: number }).max;
+  const raised = applyLearnerSet(NUMBER_LINE_SKIPS_COMPONENT, back, "start", numberMax(back, "start"), failing);
+  assert.ok(numberMax(raised, "count") > 4);
+  // A lesson set inside the line keeps it, with no record.
+  const card = call("math/number_line_steps@1", { unknown: "end", start: 8, moves: [{ by: 2 }, { by: 3 }] });
+  const set = planLessonSet(NUMBER_LINE_STEPS_COMPONENT, card, "moves.r2.by", 5, failing).card;
+  assert.deepEqual(set.frame, card.frame);
+  assert.equal(set.settled?.length ?? 0, 0);
+  if (process.env.ROOM_TABLE) console.log(table.join("\n"));
+});
+
 test("a lesson's set past the line widens the frame once with a record and never narrows it", () => {
-  const card = call("math/number_line_steps@1", { start: 3, moves: [{ by: 4 }] });
+  const card = call("math/number_line_steps@1", { unknown: "end", start: 3, moves: [{ by: 4 }] });
   const wider = planLessonSet(NUMBER_LINE_STEPS_COMPONENT, card, "start", 60, failing).card;
   assert.ok((wider.frame as unknown as { range: { max: number } }).range.max >= 64);
   assert.equal(wider.settled?.length, 1);
@@ -418,8 +497,8 @@ test("a lesson's set past the line widens the frame once with a record and never
 
 test("the number line family are features of math 0.22.0: a lesson that writes one requires it", () => {
   for (const [component, args, feature] of [
-    ["math/number_line_steps@1", { start: 3, moves: [{ by: 4 }] }, "plugin:math/number-line-steps@1"],
-    ["math/number_line_skips@1", { size: 3, count: 4, direction: "forward" }, "plugin:math/number-line-skips@1"],
+    ["math/number_line_steps@1", { unknown: "end", start: 3, moves: [{ by: 4 }] }, "plugin:math/number-line-steps@1"],
+    ["math/number_line_skips@1", { unknown: "end", size: 3, count: 4, direction: "forward" }, "plugin:math/number-line-skips@1"],
     ["math/number_line_points@1", { values: [{ value: 1 }, { value: 2 }] }, "plugin:math/number-line-points@1"],
     ["math/number_line_names@1", { values: [{ value: 0.5, unit: "1/2" }] }, "plugin:math/number-line-names@1"],
   ] as const) {

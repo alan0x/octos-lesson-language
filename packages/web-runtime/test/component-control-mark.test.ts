@@ -224,7 +224,7 @@ const STATES: Record<string, Array<{ condition: string; args: JsonObject }>> = {
     { condition: "unknown move", args: { unknown: "move", start: 5, end: 12, reveal: false } },
   ],
   "math/number_line_skips": [
-    { condition: "unknown end", args: { size: 3, count: 4, direction: "back", start: 20 } },
+    { condition: "unknown end", args: { unknown: "end", size: 3, count: 4, direction: "back", start: 20 } },
     { condition: "unknown count", args: { unknown: "count", end: 14, size: 3 } },
     { condition: "unknown size", args: { unknown: "size", end: 12, count: 4 } },
   ],

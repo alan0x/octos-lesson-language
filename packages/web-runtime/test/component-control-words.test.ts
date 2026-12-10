@@ -80,7 +80,7 @@ const CALLS: Record<string, JsonObject[]> = {
     { unknown: "move", start: 5, end: 12 },
   ],
   "math/number_line_skips": [
-    { size: 3, count: 4, direction: "forward" },
+    { unknown: "end", size: 3, count: 4, direction: "forward" },
     { unknown: "count", end: 14, size: 3 },
     { unknown: "size", start: 2, end: 14, count: 4 },
   ],
