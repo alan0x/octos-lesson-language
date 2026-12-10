@@ -76,6 +76,11 @@ const EN: Readonly<Record<string, string>> = {
   // The number line family (decision 0039 §14): the controls, and the word before what is left in a division.
   "起点": "Start", "终点": "End", "每一步": "Steps", "第 {n} 步": "Step {n}", "每次跳多少": "Jump size", "跳几次": "Jumps",
   "这些数": "Numbers", "这几条线": "Lines", "第 {n} 条线：分几份": "Line {n}: parts", "余": "r",
+  // Clocks, time lines and coins (decision 0040 §14): the controls, a coin row named by its coin, a time line's day marks
+  // (after the time: Chinese brackets, an English space) and the names of its noon and midnight ticks.
+  "时间": "Time", "指针": "Hands", "开始": "Start", "结束": "End", "经过时间": "Time taken", "钱": "Coins", "换开": "Trade",
+  "{label}元": "{label} yuan", "{label}角": "{label} jiao", "{label}分": "{label} fen",
+  "（第二天）": " (next day)", "（前一天）": " (day before)", "中午": "noon", "午夜": "midnight",
 };
 
 /** 1st, 2nd, 3rd, 4th … 11th, 12th, 13th, 21st. */

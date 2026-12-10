@@ -177,17 +177,23 @@ function limits(args: JsonObject, frameJson: JsonObject, address: ParameterAddre
   return undefined;
 }
 
-/** A held time as the card writes it: the clock time, and the other day marked ({next_day}, {day_before}: the runtime's words). */
-function timeText(minutes: number, args: JsonObject, first = 0): string {
-  const day = dayOf(minutes) - dayOf(first);
+/**
+ * A held time as the card writes it: the clock time, and a day other than the written times' marked ({next_day},
+ * {day_before}: the runtime's words). Held times count from 0:00 of that day (§4), so its day is 0.
+ */
+function timeText(minutes: number, args: JsonObject): string {
+  const day = dayOf(minutes);
   const mark = day > 0 ? " {next_day}" : day < 0 ? " {day_before}" : "";
   return `${writeTime(minutes, formatOf(args), args.periods === true)}${mark}`;
 }
 
+/** A point's name: the time alone (its day is the line's to show). */
+const withoutDayMark = (text: string) => text.replace(/ \{(next_day|day_before)\}/gu, "");
+
 /** The sentence (§9): 2:45 + 35 min = 3:20; 3:20 − 35 min = 2:45; 3:20 − 2:45 = 35 min. `hide` writes the unknown as ?. */
 export function timeSentence(args: JsonObject, hide = false): string {
   const line = timeLineOf(args);
-  const time = (value: number) => timeText(value, args, Math.min(line.start, line.end));
+  const time = (value: number) => timeText(value, args);
   const unknown = (text: string, which: Unknown) => (hide && line.unknown === which ? "?" : text);
   if (line.unknown === "start") return `${time(line.end)} − ${writeDuration(line.duration)} = ${unknown(time(line.start), "start")}`;
   if (line.unknown === "duration") return `${time(line.end)} − ${time(line.start)} = ${unknown(writeDuration(line.duration), "duration")}`;
@@ -204,8 +210,12 @@ export function deriveTimeLine(args: JsonObject, frameJson: JsonObject): JsonObj
     as: `j${index + 1}`, from: jump.from, by: jump.by, label: hideDuration ? "?" : `${jump.by < 0 ? "" : "+"}${writeDuration(jump.by)}`,
   }));
   const hidden = !reveal && line.unknown !== "duration" ? [line.unknown === "end" ? line.end : line.start] : [];
-  // The start and the end are marked; their times are the ticks' (a hidden one's tick reads ?).
-  const points: NumberLinePoint[] = [{ as: "start", value: line.start }, { as: "end", value: line.end }];
+  // The start and the end are marked; their times are the ticks' (a hidden one's tick reads ?). A time between two ticks
+  // (8:05 on a whole day's quarter hours) is named by its point, ? while it is the hidden answer.
+  const unit = frame.ticks.step / frame.ticks.subdivisions;
+  const wide = frame.range.max - frame.range.min > 6 * 60;
+  const named = (value: number, which: Unknown) => (((value % unit) + unit) % unit === 0 ? {} : { label: hidden.includes(value) && line.unknown === which ? "?" : withoutDayMark(timeText(value, args)) });
+  const points: NumberLinePoint[] = [{ as: "start", value: line.start, ...named(line.start, "start") }, { as: "end", value: line.end, ...named(line.end, "end") }];
   return {
     line: {
       ...(typeof args.title === "string" ? { title: args.title } : {}),
@@ -213,8 +223,11 @@ export function deriveTimeLine(args: JsonObject, frameJson: JsonObject): JsonObj
       points: points as unknown as JsonObject[], jumps: numberJumps as unknown as JsonObject[],
     },
     view: {
-      reserve: { lanes: 1, tick_rows: 2, name_rows: 1 },
-      time: { format: formatOf(args), periods: args.periods === true, first: Math.min(line.start, line.end), ...(spanOf(args) === "day" ? { day: true } : {}) },
+      // Room for every time the learner's sliders can make (§6): a line past six hours crowds its labels onto up to four
+      // rows; a line whose ticks are coarser than a minute can name two times between them (the sliders move a minute at
+      // a time). Read from the frame, which the learner never changes.
+      reserve: { lanes: 1, tick_rows: wide ? 4 : 2, name_rows: unit > 1 ? 2 : 1 },
+      time: { format: formatOf(args), periods: args.periods === true, first: 0, ...(spanOf(args) === "day" ? { day: true } : {}) },
       ...(hidden.length ? { hidden } : {}),
     },
     caption: timeSentence(args, !reveal),
@@ -223,15 +236,14 @@ export function deriveTimeLine(args: JsonObject, frameJson: JsonObject): JsonObj
 
 function facts(args: JsonObject): ComponentFact[] {
   const line = timeLineOf(args);
-  const first = Math.min(line.start, line.end);
   const plain = (text: string) => text.replace(" {next_day}", " (next day)").replace(" {day_before}", " (the day before)");
   const jumps = timeJumps(line.start, line.end, String(args.route ?? "next_hour"));
   const sentence = plain(timeSentence(args));
   return [
-    { name: "start", value: line.start, text: plain(timeText(line.start, args, first)), meaning: "the start time" },
-    { name: "end", value: line.end, text: plain(timeText(line.end, args, first)), meaning: "the end time" },
+    { name: "start", value: line.start, text: plain(timeText(line.start, args)), meaning: "the start time" },
+    { name: "end", value: line.end, text: plain(timeText(line.end, args)), meaning: "the end time" },
     { name: "duration", value: line.duration, text: writeDuration(line.duration), meaning: "the time taken from the start to the end" },
-    ...jumps.map((jump, index): ComponentFact => ({ name: `landing_${index + 1}`, value: jump.from + jump.by, text: plain(timeText(jump.from + jump.by, args, first)), meaning: `where jump ${index + 1} (${writeDuration(jump.by)}) lands` })),
+    ...jumps.map((jump, index): ComponentFact => ({ name: `landing_${index + 1}`, value: jump.from + jump.by, text: plain(timeText(jump.from + jump.by, args)), meaning: `where jump ${index + 1} (${writeDuration(jump.by)}) lands` })),
     { name: "sentence", value: sentence, text: sentence, meaning: "the times as an addition or subtraction" },
   ];
 }
@@ -241,8 +253,7 @@ function valueText(args: JsonObject, _frame: JsonObject, address: ParameterAddre
   const name = address.parameter.name;
   if (name === "duration") return writeDuration(num(value));
   if (name !== "start" && name !== "end") return undefined;
-  const line = timeLineOf(args);
-  return timeText(num(value), args, Math.min(line.start, line.end));
+  return timeText(num(value), args);
 }
 
 export const TIME_LINE_COMPONENT: ComponentDefinition = {

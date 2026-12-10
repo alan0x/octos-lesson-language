@@ -69,6 +69,13 @@ export function denominationText(value: number, currency: Currency): string {
   return value >= 10 ? `${value / 10}角` : `${value}分`;
 }
 
+/** A coin row's words (§14): the key of its `labels` entry and the number or symbol it is written with. */
+export function coinRowLabel(value: number, currency: Currency): { key: string; values: { label: string } } {
+  if (currency !== "CNY") return { key: "coins.*@coin", values: { label: denominationText(value, currency) } };
+  if (value >= 100) return { key: "coins.*@yuan", values: { label: String(value / 100) } };
+  return value >= 10 ? { key: "coins.*@jiao", values: { label: String(value / 10) } } : { key: "coins.*@fen", values: { label: String(value) } };
+}
+
 /**
  * An amount written (§5): `short` is how the card writes a total (65¢, $1.25; 1元2角5分; 65p, £1.25); `long` both ways,
  * for the facts (125¢ = $1.25; 1元2角5分 = 1.25元; 125p = £1.25).
@@ -140,7 +147,8 @@ function dependents(args: JsonObject, changed: string | undefined): { args: Json
   if (fewest(amount, have) || rows.length >= COINS_LIMITS.rows) return { args, records: [] };
   const added = valuesOf(currency).filter((value) => value <= amount && !have.includes(value)).sort((a, b) => b - a).find((value) => fewest(amount, [...have, value]));
   if (added === undefined) return { args, records: [] };
-  const coins = [...(args.coins as JsonObject[]), { value: added, count: 0 }];
+  // Named as the core names a written row (r1, r2 …), so its count has an address.
+  const coins = [...(args.coins as JsonObject[]), { name: `r${rows.length + 1}`, value: added, count: 0 }];
   return { args: { ...args, coins }, records: [{ field: "coins", from: { values: have }, to: { values: [...have, added] }, reason: `the coins given could not make ${moneyText(amount, currency)}: ${denominationText(added, currency)} added` }] };
 }
 
@@ -216,7 +224,7 @@ function facts(args: JsonObject): ComponentFact[] {
   if (question === "exchange") {
     const coin = whole(args.coin), into = whole(args.into);
     const result = trade(coin, into, currency);
-    const rest = result.pieces.filter((value, index) => index >= result.intoCount);
+    const rest = result.settled ? [] : result.pieces.slice(result.intoCount);
     return [
       { name: "into_count", value: result.intoCount, text: String(result.intoCount), meaning: `how many ${denominationText(into, currency)} one ${denominationText(coin, currency)} is traded into` },
       { name: "pieces", value: result.pieces.map((value) => denominationText(value, currency)).join(" + "), text: result.pieces.map((value) => denominationText(value, currency)).join(" + "), meaning: result.settled === "smallest" ? "there is no smaller coin or note" : "the coins and notes after the trade" },
@@ -248,7 +256,8 @@ function tap(args: JsonObject, _frame: JsonObject, piece: { kind: string; place:
   if (!row) return undefined;
   const path = `coins.r${piece.place + 1}.count`;
   if (piece.kind === "add") return { path, value: row.count + 1 };
-  if (piece.kind === "coin") return { path, value: row.count - 1 };
+  // A column with none left has nothing to take away: the tap changes nothing.
+  if (piece.kind === "coin") return row.count > 0 ? { path, value: row.count - 1 } : undefined;
   return undefined;
 }
 
@@ -259,9 +268,10 @@ export const COINS_COMPONENT: ComponentDefinition = {
   plugin: { id: "math", version: CLOCKS_COINS_PLUGIN_VERSION },
   meaning: "coins and notes of one currency in columns: counting a set, making an amount, or trading a coin for smaller ones, with the totals written",
   signature: SIGNATURE,
-  labels: { reveal: "写出答案", "reveal?question=exchange": "换开", coins: "钱", "coins.*@value": "{value}" },
-  // A row is named by its coin (25¢, 5角, £1), never with a measure word (§14).
-  rowLabel: (args, parameter, index) => (parameter === "coins" ? { key: "coins.*@value", values: { value: denominationText(rowsOf(args)[index]?.value ?? 0, currencyOf(args)) } } : undefined),
+  labels: { reveal: "写出答案", "reveal?question=exchange": "换开", coins: "钱", "coins.*@coin": "{label}", "coins.*@yuan": "{label}元", "coins.*@jiao": "{label}角", "coins.*@fen": "{label}分" },
+  // A row is named by its coin, never with a measure word (§14): 25¢, $1, 50p and £2 as written in every language;
+  // 1元, 5角 and 2分 in the host's words (1 yuan, 5 jiao, 2 fen).
+  rowLabel: (args, parameter, index) => (parameter === "coins" ? coinRowLabel(rowsOf(args)[index]?.value ?? 0, currencyOf(args)) : undefined),
   valid,
   dependents,
   settle,
