@@ -62,7 +62,6 @@ function hand(svg: SVGSVGElement, plan: ClockPlan, angle: number, length: number
 }
 
 export function drawClock(svg: SVGSVGElement, picture: ClockPicture, plan: ClockPlan, context: CountersViewContext): void {
-  if (plan.title && picture.title) textAt(svg, plan.width / 2, plan.title.y + plan.title.height / 2, 17, "clock-title").textContent = picture.title;
   const { center, radius } = plan;
   // The halves: past on the right, to on the left, lightly shaded, named outside the rim.
   if (picture.halves) {
@@ -116,10 +115,10 @@ export function drawClock(svg: SVGSVGElement, picture: ClockPicture, plan: Clock
 
 const say = (text: Text, money: MoneyWords) => text(money.source, money.values);
 
-function piece(parent: Element, kind: "coin" | "note", box: { x: number; y: number }, width: number, money: MoneyWords, context: CountersViewContext, value: number): void {
+function piece(parent: Element, kind: "coin" | "note", box: { x: number; y: number }, width: number, money: MoneyWords, context: CountersViewContext, value: number, ghost = false): void {
   const size = pieceSize(kind, width);
   const cx = box.x + width / 2;
-  const group = element("g", { "data-value": value }, `coin-piece coin-${kind}`);
+  const group = element("g", { "data-value": value }, `coin-piece coin-${kind}${ghost ? " coin-ghost" : ""}`);
   if (kind === "coin") group.append(element("circle", { cx, cy: box.y + size.height / 2, r: size.height / 2 }, "coin-body"));
   else group.append(element("rect", { x: cx - size.width / 2, y: box.y, width: size.width, height: size.height, rx: 4 }, "coin-body"));
   const label = textAt(group, cx, box.y + size.height / 2, size.height > 44 ? 14 : 12, "coin-label");
@@ -127,8 +126,12 @@ function piece(parent: Element, kind: "coin" | "note", box: { x: number; y: numb
   parent.append(group);
 }
 
-/** A column of pieces: one by one up to ten; from the eleventh, the ten as a stack and "× n" under it (§6). */
+/**
+ * A column of pieces: one by one up to ten; from the eleventh, the ten as a stack and "× n" under it (§6). An empty column
+ * shows its coin faintly, dashed, so the learner sees which coin its + puts out (the browser check, 2026-12-10).
+ */
 function pile(svg: SVGSVGElement, plan: CoinsColumnPlan, kind: "coin" | "note", value: number, money: MoneyWords, count: number, context: CountersViewContext): void {
+  if (count === 0) piece(svg, kind, plan.pieces[0]!, plan.box.width, money, context, value, true);
   const drawn = Math.min(count, COINS_DRAWN);
   for (let at = 0; at < drawn; at += 1) piece(svg, kind, plan.pieces[at]!, plan.box.width, money, context, value);
   if (count > COINS_DRAWN) {
@@ -151,7 +154,6 @@ function button(svg: SVGSVGElement, circle: { x: number; y: number; r: number },
 }
 
 export function drawCoins(svg: SVGSVGElement, picture: CoinsPicture, plan: CoinsPlan, context: CountersViewContext): void {
-  if (plan.title && picture.title) textAt(svg, plan.width / 2, plan.title.y + plan.title.height / 2, 17, "coin-title").textContent = picture.title;
   const totalY = plan.total.y + plan.total.height / 2;
   if (picture.exchange && plan.exchange) {
     const { coin, pieces, traded } = picture.exchange;

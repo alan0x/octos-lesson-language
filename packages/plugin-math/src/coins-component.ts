@@ -210,7 +210,8 @@ export interface CoinsPicture {
   make?: { built: MoneyWords; target: MoneyWords; done: boolean };
   /** `exchange`: the coin, and the pieces it is traded into by kind (drawn only while `reveal` is on). */
   exchange?: { coin: Piece; pieces: Array<Piece & { count: number }>; traded: boolean };
-  title?: string;
+  /** The card's heading (the board writes it above the picture, as a counters card's label). */
+  label?: string;
 }
 
 type Piece = { value: number; kind: "coin" | "note"; words: MoneyWords };
@@ -222,7 +223,7 @@ export function deriveCoins(args: JsonObject, frame: JsonObject): CoinsPicture {
   const reveal = args.reveal !== false;
   const room = typeof frame.columns === "number" ? frame.columns : 1;
   const piece = (value: number): Piece => ({ value, kind: lookOf(value, currency), words: coinWords(value, currency) });
-  const base = { picture: "coins" as const, question, currency, room, ...(typeof args.title === "string" ? { title: args.title } : {}) };
+  const base = { picture: "coins" as const, question, currency, room, ...(typeof args.title === "string" ? { label: args.title } : {}) };
   if (question === "exchange") {
     const coin = whole(args.coin);
     const result = trade(coin, whole(args.into), currency);

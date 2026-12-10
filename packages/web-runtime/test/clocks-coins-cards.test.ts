@@ -150,3 +150,24 @@ test("words: a time in words, Chinese money and the coins' lines in both languag
   }
   for (const source of Object.values(TIME_COINS_WORDS) as string[]) assert.doesNotMatch(uiText("en-US", source, { h: 3, n: 4, m: 10, r: 50, hw: "three", nw: "four", mw: "ten", rw: "fifty", y: 1, j: 2, f: 3, time: "3:45", amount: "$1", built: "$1", target: "$2", coin: "25¢" }), /[一-鿿]/u, source);
 });
+
+test("coins layout (the browser check, 2026-12-10): with 1 to 8 columns no two buttons overlap and every column is wide enough for its − and +; the title is the card's heading only", async () => {
+  const { planCoins, planClock } = await import("../../plugin-math/src/time-coins-plan.js");
+  for (let room = 1; room <= 8; room += 1) {
+    const plan = planCoins({ question: "total", room });
+    const buttons = plan.columns.flatMap((column) => [column.remove!, column.add!]);
+    for (let i = 0; i < buttons.length; i += 1) for (let j = i + 1; j < buttons.length; j += 1) {
+      const a = buttons[i]!, b = buttons[j]!;
+      assert.ok(Math.hypot(a.x - b.x, a.y - b.y) >= a.r + b.r + 4, `${room} columns: buttons ${i} and ${j} overlap`);
+    }
+    for (const column of plan.columns) {
+      assert.ok(column.remove!.x - column.remove!.r >= column.box.x && column.add!.x + column.add!.r <= column.box.x + column.box.width, `${room} columns: a button leaves its column`);
+      assert.ok(column.box.x >= 0 && column.box.x + column.box.width <= plan.width, `${room} columns: a column leaves the card`);
+    }
+  }
+  assert.equal("title" in planClock({ five_minutes: false }), false);
+  const titled = played("titled", { component: "math/clock@1", args: { question: "read", time: "3:45", title: "When does the film start?" } });
+  const node = presentComponentNode(titled.projection.board!.nodes[idOf(titled)]!, { noSolution: "" });
+  assert.equal((node.content as { label?: string }).label, "When does the film start?");
+  assert.equal("title" in (node.content as object), false);
+});

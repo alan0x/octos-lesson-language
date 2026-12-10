@@ -127,7 +127,8 @@ export interface ClockPicture {
   answer?: { hour: number; minute: number };
   /** The line under the face: what it writes (`?` while it is the hidden answer), in the frame's room. */
   readout: { kind: Display; minutes: number; format: "12" | "24"; period: boolean; hidden: boolean };
-  title?: string;
+  /** The card's heading (the board writes it above the picture, as a counters card's label). */
+  label?: string;
 }
 
 export function deriveClock(args: JsonObject, frame: JsonObject): ClockPicture {
@@ -144,7 +145,7 @@ export function deriveClock(args: JsonObject, frame: JsonObject): ClockPicture {
     hands: handAngles(state.face),
     ...(state.question === "set" && reveal ? { answer: handAngles(state.time) } : {}),
     readout: { kind, minutes: state.time, format: formatOf(args), period: writesPeriod(args), hidden: state.question === "read" && !reveal },
-    ...(typeof args.title === "string" ? { title: args.title } : {}),
+    ...(typeof args.title === "string" ? { label: args.title } : {}),
   };
 }
 

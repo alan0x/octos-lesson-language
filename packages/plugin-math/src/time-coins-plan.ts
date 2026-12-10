@@ -1,15 +1,15 @@
 /**
  * Where the clock and the coins (decision 0040 §6, §11) put everything, in the picture's own units: pure, so the board
- * sizes a card and the tests check a picture without a browser. A card's size comes only from what the lesson fixes (a
- * title, the clock's minute numbers, the coins' columns), never from what the learner moves: a column past ten pieces is
- * drawn as a stack of ten with "× n" in the room kept for it, so tapping a coin on never grows the card.
+ * sizes a card and the tests check a picture without a browser. A card's size comes only from what the lesson fixes (the
+ * clock's minute numbers, the coins' columns), never from what the learner moves: a column past ten pieces is drawn as a
+ * stack of ten with "× n" in the room kept for it, so tapping a coin on never grows the card. A title is the card's
+ * heading, written by the board above the picture (as every counters card's label), never in the picture too.
  */
 import type { ClockPicture } from "./clock-component.js";
 import type { CoinsPicture } from "./coins-component.js";
 import type { Box, Circle } from "./counters-plan.js";
 
 const WIDTH = 560;
-const TITLE_ROW = 30;
 const TEXT_ROW = 38;
 
 // --- Clock ---
@@ -21,7 +21,6 @@ export interface ClockPlan {
   picture: "clock";
   width: number;
   height: number;
-  title?: Box;
   center: { x: number; y: number };
   /** The face's rim; numerals inside it, the minute numbers (five_minutes) outside. */
   radius: number;
@@ -29,14 +28,13 @@ export interface ClockPlan {
   readout: Box;
 }
 
-export function planClock(picture: Pick<ClockPicture, "five_minutes" | "title">): ClockPlan {
-  const top = picture.title ? TITLE_ROW + 6 : 8;
+export function planClock(picture: Pick<ClockPicture, "five_minutes">): ClockPlan {
+  const top = 8;
   const center = { x: WIDTH / 2, y: top + CLOCK_FACE / 2 };
   const radius = picture.five_minutes ? CLOCK_FACE / 2 - 26 : CLOCK_FACE / 2 - 6;
   const readout = { x: 0, y: top + CLOCK_FACE + 8, width: WIDTH, height: TEXT_ROW + 4 };
   return {
     picture: "clock", width: WIDTH, height: readout.y + readout.height + 6,
-    ...(picture.title ? { title: { x: 0, y: 4, width: WIDTH, height: TITLE_ROW } } : {}),
     center, radius, readout,
   };
 }
@@ -55,6 +53,8 @@ export const COINS_DRAWN = 10;
 const PIECE_STEP = 12;
 const COLUMN_MAX = 120;
 const BUTTON_R = 16;
+/** The narrowest column: its − and + side by side with room between them and the next column's (the browser check). */
+const COLUMN_MIN = 4 * BUTTON_R + 18;
 
 export interface CoinsColumnPlan {
   /** The column's whole box, from its first piece to its amount. */
@@ -74,7 +74,6 @@ export interface CoinsPlan {
   picture: "coins";
   width: number;
   height: number;
-  title?: Box;
   /** One per column kept (the room), largest coin first; a picture with fewer columns leaves the rest empty. */
   columns: CoinsColumnPlan[];
   /** `exchange`: the coin traded, the arrow, and the pieces' columns (drawn once traded, their room kept before). */
@@ -105,9 +104,8 @@ function column(x: number, top: number, width: number, buttons: boolean): CoinsC
   };
 }
 
-export function planCoins(picture: Pick<CoinsPicture, "question" | "room" | "title" | "exchange">): CoinsPlan {
-  const top = picture.title ? TITLE_ROW + 8 : 10;
-  const title = picture.title ? { title: { x: 0, y: 4, width: WIDTH, height: TITLE_ROW } } : {};
+export function planCoins(picture: Pick<CoinsPicture, "question" | "room" | "exchange">): CoinsPlan {
+  const top = 10;
   if (picture.question === "exchange") {
     // The coin on the left, the arrow, and up to four columns of what it is traded into on the right.
     const coin = { x: 16, y: top, width: 110, height: pieceSize("coin", 110).height };
@@ -117,12 +115,14 @@ export function planCoins(picture: Pick<CoinsPicture, "question" | "room" | "tit
     const columns = Array.from({ length: kinds }, (_, at) => column(area.x + at * width, top, width, false));
     area.height = columns[0]!.box.height;
     const total = { x: 0, y: top + area.height + 10, width: WIDTH, height: TEXT_ROW };
-    return { picture: "coins", width: WIDTH, height: total.y + total.height + 6, ...title, columns, exchange: { coin, arrow: { from: 136, to: 180, y: top + coin.height / 2 }, area }, total };
+    return { picture: "coins", width: WIDTH, height: total.y + total.height + 6, columns, exchange: { coin, arrow: { from: 136, to: 180, y: top + coin.height / 2 }, area }, total };
   }
+  // Many columns widen the card (the room is the lesson's, so the size still never moves with a tap).
   const room = Math.max(1, picture.room);
-  const width = Math.min(COLUMN_MAX, (WIDTH - 16) / room);
-  const left = (WIDTH - width * room) / 2;
+  const cardWidth = Math.max(WIDTH, room * COLUMN_MIN + 16);
+  const width = Math.max(COLUMN_MIN, Math.min(COLUMN_MAX, (cardWidth - 16) / room));
+  const left = (cardWidth - width * room) / 2;
   const columns = Array.from({ length: room }, (_, at) => column(left + at * width, top, width, true));
-  const total = { x: 0, y: columns[0]!.box.y + columns[0]!.box.height + 8, width: WIDTH, height: TEXT_ROW };
-  return { picture: "coins", width: WIDTH, height: total.y + total.height + 6, ...title, columns, total };
+  const total = { x: 0, y: columns[0]!.box.y + columns[0]!.box.height + 8, width: cardWidth, height: TEXT_ROW };
+  return { picture: "coins", width: cardWidth, height: total.y + total.height + 6, columns, total };
 }

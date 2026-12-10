@@ -649,11 +649,13 @@
 .clock-minute { stroke-width: 5; stroke: #2f5fa8; }
 .clock-answer { stroke: #c0463c; stroke-dasharray: 8 7; opacity: 0.8; }
 .clock-pin { fill: #1d2433; }
-.clock-readout, .clock-title, .coin-title { fill: #1d2433; font-weight: 700; font-variant-numeric: tabular-nums; }
+.clock-readout { fill: #1d2433; font-weight: 700; font-variant-numeric: tabular-nums; }
 .coin-coin .coin-body { fill: #ecd9a0; stroke: #8a6d1f; stroke-width: 2; }
 .coin-note .coin-body { fill: #d6ead3; stroke: #4b7a4a; stroke-width: 2; }
 .coin-label { fill: #3a2e10; font-weight: 700; font-variant-numeric: tabular-nums; pointer-events: none; }
 .coin-note .coin-label { fill: #1f3d1f; }
+.coin-ghost .coin-body { fill: none; stroke-dasharray: 5 4; opacity: 0.55; }
+.coin-ghost .coin-label { opacity: 0.55; }
 .coin-stack, .coin-amount { fill: #1d2433; font-weight: 700; font-variant-numeric: tabular-nums; }
 .coin-total { fill: #1d2433; font-weight: 700; font-variant-numeric: tabular-nums; }
 .coin-done { fill: #2c7a3f; }
