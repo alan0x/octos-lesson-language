@@ -217,6 +217,24 @@ const STATES: Record<string, Array<{ condition: string; args: JsonObject }>> = {
     { condition: "strips by name", args: { strips: rows(2, (index) => ({ numerator: index + 1, denominator: 4, label: `s${index}` })) } },
   ],
   "math/hundred_grid": choices("math/hundred_grid", "unit").map((unit) => ({ condition: `unit ${unit}`, args: { shaded: unit === "tenths" ? 13 : 135, unit } })),
+  // The number line family (decision 0039): once per unknown, `show` and with or without lines.
+  "math/number_line_steps": [
+    { condition: "unknown end", args: { unknown: "end", start: 38, moves: [{ by: 5 }, { by: -3 }], via: "next_ten" } },
+    { condition: "unknown start", args: { unknown: "start", end: 8, moves: [{ by: 3 }, { by: 2 }] } },
+    { condition: "unknown move", args: { unknown: "move", start: 5, end: 12, reveal: false } },
+  ],
+  "math/number_line_skips": [
+    { condition: "unknown end", args: { size: 3, count: 4, direction: "back", start: 20 } },
+    { condition: "unknown count", args: { unknown: "count", end: 14, size: 3 } },
+    { condition: "unknown size", args: { unknown: "size", end: 12, count: 4 } },
+  ],
+  "math/number_line_points": choices("math/number_line_points", "show").map((show) => ({
+    condition: `show ${show}`, args: { values: [{ value: -2 }, { value: 0.5, unit: "1/2" }, { value: 2.5, unit: "0.1" }], show },
+  })),
+  "math/number_line_names": [
+    { condition: "one line", args: { values: [{ value: 0.75, unit: "1/4" }] } },
+    { condition: "three lines", args: { values: [{ value: 0.5, unit: "1/2" }], lines: [{ parts: 2 }, { parts: 4 }, { parts: 8 }] } },
+  ],
 };
 
 /** Values to try for a target: the control's own ends, steps near them and its middle, or the type's values. */
@@ -317,7 +335,7 @@ test("coverage: every address a card task can target has a control in sight that
     console.log(["| Component | Address | Admitted when (lesson states; second-task openings) | Openings checked | Control found |", "| --- | --- | --- | --- | --- |",
       ...sorted.map((cell) => `| ${cell.component} | \`${cell.address}\` | ${conditions(cell)} | ${cell.checked} | ${cell.checked === 0 ? "n/a" : cell.found ? "yes" : `NO: ${cell.misses.slice(0, 3).join("; ")}`} |`)].join("\n"));
   }
-  assert.equal(new Set(table.map((cell) => cell.component)).size, 16);
+  assert.equal(new Set(table.map((cell) => cell.component)).size, 20);
   assert.deepEqual(table.filter((cell) => !cell.found).map((cell) => `${cell.component} ${cell.address}: ${cell.misses.slice(0, 3).join("; ")}`), []);
   // Every adjustable parameter is a target somewhere: the sweep reaches them all. A hundred grid's `unit` is the lesson's
   // to switch and has no control (decision 0037 amendment 1), so no card task can target it.

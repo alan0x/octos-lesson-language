@@ -73,6 +73,9 @@ const EN: Readonly<Record<string, string>> = {
   "分子": "Numerator", "分母": "Denominator", "每份再分": "Split each part", "写成带分数": "Mixed number", "通分": "Common unit",
   "第 {n} 条的分子": "Strip {n} numerator", "第 {n} 条的分母": "Strip {n} denominator", "{label}：分子": "{label}: numerator", "{label}：分母": "{label}: denominator",
   "涂色格数": "Squares shaded", "涂色列数": "Columns shaded", "格子": "Grid", "写出分数": "Show fraction", "写出小数": "Show decimal", "写出百分数": "Show percent",
+  // The number line family (decision 0039 §14): the controls, and the word before what is left in a division.
+  "起点": "Start", "终点": "End", "每一步": "Steps", "第 {n} 步": "Step {n}", "每次跳多少": "Jump size", "跳几次": "Jumps",
+  "这些数": "Numbers", "这几条线": "Lines", "第 {n} 条线：分几份": "Line {n}: parts", "余": "r",
 };
 
 /** 1st, 2nd, 3rd, 4th … 11th, 12th, 13th, 21st. */

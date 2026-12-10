@@ -8,7 +8,7 @@ import type { JsonObject } from "../../core/src/types.js";
 import type { NumberLineJump, NumberLinePoint } from "./number-line.js";
 import {
   NUMBER_LINE_COMPONENTS_PLUGIN_VERSION, NUMBER_LINE_LABEL_LENGTH, NUMBER_LINE_UNITS,
-  absolute, cardValue, compare, exact, exactOf, planLineFrame, settleLineFrame, sub, unitLimits, unitOf, unitProblem, valueOf, writeNumber,
+  absolute, add, cardValue, compare, exact, exactOf, planLineFrame, settleLineFrame, sub, times, unitLimits, unitOf, unitProblem, valueOf, writeNumber,
   type Exact, type LineFrame, type Unit,
 } from "./number-line-common.js";
 
@@ -72,14 +72,19 @@ function planFor(points: readonly LinePoint[], args: JsonObject) {
   });
 }
 
-/** The values the frame is planned from: with `zoom`, on the main line's coarser grid, so the first value lies between two of its ticks. */
+/**
+ * The values the frame is planned from. With `zoom`, the first value's stretch on its coarser grid and the ten of them
+ * around it, so the main line counts in that grid (0 to 1 by tenths for 0.37) and the first value lies inside one of
+ * its stretches, which the second line magnifies; the other values as they are.
+ */
 function frameValues(points: readonly LinePoint[], args: JsonObject): Exact[] {
-  if (args.zoom !== true) return points.map((point) => point.value);
-  return points.flatMap((point) => {
-    const grid = coarseOf(point.unit);
-    const low = floorTo(point.value, grid);
-    return [low, exact(low.n * grid.d + grid.n * low.d, low.d * grid.d)];
-  });
+  const values = points.map((point) => point.value);
+  const first = points[0];
+  if (args.zoom !== true || !first) return values;
+  const grid = coarseOf(first.unit);
+  const decade = times(grid, 10);
+  const low = floorTo(first.value, decade);
+  return [low, add(low, decade), floorTo(first.value, grid), ...values.slice(1)];
 }
 
 function settle(args: JsonObject, previous: JsonObject | undefined, lesson?: JsonObject): { frame: JsonObject; records: SettleRecord[] } {
@@ -110,25 +115,27 @@ function valid(args: JsonObject): true | { reason: string } {
   return true;
 }
 
-/** The magnified line (§6): the stretch of the main line's coarser grid around the first value, in ten parts (a fraction's own parts). */
-function magnifier(points: readonly LinePoint[], frame: LineFrame, mixed: boolean): { row: JsonObject; from: number; to: number } | undefined {
+/** The magnified line (§6): the main line's stretch around the first value, in ten parts (a fraction's own parts). */
+function magnifier(points: readonly LinePoint[], mixed: boolean): { row: JsonObject; from: number; to: number } | undefined {
   const first = points[0];
   if (!first) return undefined;
   const grid = coarseOf(first.unit);
   const from = floorTo(first.value, grid);
-  const to = exact(from.n * grid.d + grid.n * from.d, from.d * grid.d);
-  const parts = first.unit.kind === "fraction" ? first.unit.denominator : 10;
+  const to = add(from, grid);
   const fraction = first.unit.kind === "fraction";
-  void frame;
   const row: JsonObject = {
     range: { min: valueOf(from), max: valueOf(to) },
-    ticks: { step: valueOf(grid), subdivisions: parts, labels: "all", format: fraction ? (mixed ? "mixed" : "fraction") : "decimal" },
+    ticks: { step: valueOf(grid), subdivisions: fraction ? first.unit.denominator : 10, labels: "all", format: fraction ? (mixed ? "mixed" : "fraction") : "decimal" },
     points: [{ as: "zoomed", value: cardValue(first.value), label: first.label ?? writeOf(first, mixed) }],
-    steady: true, tick_rows: 1, strip: false,
   };
   return { row, from: valueOf(from), to: valueOf(to) };
 }
 
+/**
+ * The picture: a point for each number, the gaps or distances as jumps (`show`), the card's own drawing (`view`: the
+ * room kept, the magnified line) and the order in its words row. With `reveal` off the order, gaps and distances are
+ * "?"; the points are drawn.
+ */
 export function derivePoints(args: JsonObject, frameJson: JsonObject): JsonObject {
   const frame = frameJson as unknown as LineFrame;
   const points = pointsOf(args);
@@ -144,7 +151,7 @@ export function derivePoints(args: JsonObject, frameJson: JsonObject): JsonObjec
       const before = points[order[place - 1]!.point]!, here = points[point]!;
       const gap = sub(here.value, before.value);
       if (gap.n === 0) return;
-      jumps.push({ as: `g${place}`, from: cardValue(before.value) as number, by: cardValue(gap), label: reveal ? writeNumber(gap, here.unit.kind === "fraction" ? here.unit : before.unit, mixed) : "?" });
+      jumps.push({ as: `g${place}`, from: cardValue(before.value), by: cardValue(gap), label: reveal ? writeNumber(gap, here.unit.kind === "fraction" ? here.unit : before.unit, mixed) : "?" });
     });
   }
   if (show === "from_zero") {
@@ -153,18 +160,20 @@ export function derivePoints(args: JsonObject, frameJson: JsonObject): JsonObjec
       jumps.push({ as: `z${index + 1}`, from: 0, by: cardValue(point.value), label: reveal ? writeNumber(absolute(point.value), point.unit, mixed) : "?" });
     });
   }
-  const zoomed = args.zoom === true ? magnifier(points, frame, mixed) : undefined;
+  const zoomed = args.zoom === true ? magnifier(points, mixed) : undefined;
   const line: JsonObject = {
     ...(typeof args.title === "string" ? { title: args.title } : {}),
     range: { ...frame.range }, ticks: { ...frame.ticks },
     points: drawn as unknown as JsonObject[],
-    ...(jumps.length || show === "gaps" || show === "from_zero" ? { jumps: jumps as unknown as JsonObject[] } : {}),
-    // Every point keeps a name row, and gaps or distances a lane each, whatever the values (§8).
-    steady: true, tick_rows: 2,
-    lanes: show === "from_zero" ? points.length : show === "gaps" ? Math.max(1, points.length - 1) : 1,
-    ...(zoomed ? { rows: [zoomed.row], magnify: { from: zoomed.from, to: zoomed.to, row: 0 } } : {}),
+    ...(jumps.length ? { jumps: jumps as unknown as JsonObject[] } : {}),
   };
-  return { line, caption: show === "order" ? (reveal ? orderText(points, mixed) : "?") : " " };
+  // Every point keeps a name row, and gaps or distances their lanes, whatever the values (§8); the magnified line is always there.
+  const lanes = show === "from_zero" ? points.length : show === "gaps" ? 1 : 0;
+  const view: JsonObject = {
+    reserve: { ...(lanes ? { lanes } : {}), tick_rows: 2, name_rows: points.length },
+    ...(zoomed ? { rows: [zoomed.row], magnify: { from: zoomed.from, to: zoomed.to } } : {}),
+  };
+  return { line, view, caption: show === "order" ? (reveal ? orderText(points, mixed) : "?") : "\u00a0" };
 }
 
 function facts(args: JsonObject): ComponentFact[] {

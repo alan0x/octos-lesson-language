@@ -91,25 +91,30 @@ function decimalText(value: Exact, most = 6): string {
   return text === "-0" ? "0" : minus(text);
 }
 
-/** A fraction as text: "3/4", "−5/2", or mixed "1 1/2"; a whole number as itself. */
-export function fractionText(value: Exact, mixed = false): string {
+/**
+ * A fraction as text: "3/4", "−5/2", or mixed "1 1/2"; a whole number as itself. Over `denominator` when given and
+ * the value is a whole number of its parts (6/8 stays 6/8 on eighths, as the line's ticks count them); else in
+ * lowest terms.
+ */
+export function fractionText(value: Exact, mixed = false, denominator?: number): string {
   if (value.d === 1) return minus(String(value.n));
+  const d = denominator !== undefined && denominator % value.d === 0 ? denominator : value.d;
   const sign = value.n < 0 ? "−" : "";
-  const size = Math.abs(value.n);
-  if (mixed && size > value.d) {
-    const whole = Math.floor(size / value.d), rest = size % value.d;
-    return `${sign}${whole} ${rest}/${value.d}`;
+  const size = Math.abs(value.n) * (d / value.d);
+  if (mixed && size > d) {
+    const whole = Math.floor(size / d), rest = size % d;
+    return `${sign}${whole} ${rest}/${d}`;
   }
-  return `${sign}${size}/${value.d}`;
+  return `${sign}${size}/${d}`;
 }
 
 /**
- * A number as the card writes it on a unit (§2): a whole number plainly; on a decimal unit with that unit's places at
- * most (more when the value needs them, such as a jump of 2.4 counted from wholes); on a fraction unit as a fraction,
- * mixed when asked. A value with no short decimal on a decimal unit is written as a fraction.
+ * A number as the card writes it on a unit (§2): a whole number plainly; on a decimal unit with the places it needs;
+ * on a fraction unit as a fraction over the unit's denominator when it is a whole number of those parts (6/8), else
+ * in lowest terms (a jump of 7/3 worked out on halves), mixed when asked. A value with no short decimal on a decimal unit is written as a fraction.
  */
 export function writeNumber(value: Exact, unit: Unit, mixed = false): string {
-  if (unit.kind === "fraction") return fractionText(value, mixed);
+  if (unit.kind === "fraction") return fractionText(value, mixed, unit.denominator);
   if (value.d === 1) return minus(String(value.n));
   if (exactPlaces(value) !== undefined) return decimalText(value);
   return fractionText(value, mixed);
@@ -213,14 +218,15 @@ export function cardValue(value: Exact): number | string {
 }
 
 /**
- * The frame for the lesson's values: `previous` kept while it still holds them, else planned again around them and
- * the old ends (0016's rule), recorded once. A learner's values never re-plan it (decision 0032 §1).
+ * The frame for the lesson's values: `previous` kept while it reaches them, else planned again around them and the
+ * old ends (0016's rule: only wider), recorded once. A learner's values never re-plan it (decision 0032 §1).
  */
 export function settleLineFrame(values: readonly Exact[], previous: JsonFrame | undefined, plan: (values: readonly Exact[], from?: number, to?: number) => LineFrame): { frame: LineFrame; changed: boolean } {
   const planned = plan(values);
   if (!previous) return { frame: planned, changed: false };
   const frame = previous as unknown as LineFrame;
-  if (frameReaches(frame, values) && (frameHolds(frame, values) || JSON.stringify(plan(values, frame.range.min, frame.range.max).ticks) === JSON.stringify(frame.ticks))) return { frame, changed: false };
+  // A frame that reaches the values is kept as it is, ticks and all: a value between two ticks is named by its point.
+  if (frameReaches(frame, values)) return { frame, changed: false };
   const widened = plan(values, frame.range.min, frame.range.max);
   if (JSON.stringify(widened) === JSON.stringify(frame)) return { frame, changed: false };
   return { frame: widened, changed: true };

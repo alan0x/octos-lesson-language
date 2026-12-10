@@ -108,11 +108,15 @@ export function stepPath(args: JsonObject): StepPath {
 
 const signed = (value: Exact, unit: Unit, mixed: boolean) => (value.n < 0 ? writeNumber(value, unit, mixed) : `+${writeNumber(value, unit, mixed)}`);
 
-/** The path's sum as the facts and the card write it: "38 + 5 = 43", split moves as their pieces "38 + 2 + 3 = 43". */
-export function stepSentence(path: StepPath, mixed: boolean): string {
+/**
+ * The path's sum as the facts and the card write it: "38 + 5 = 43", split moves as their pieces "38 + 2 + 3 = 43".
+ * `hide` writes the unknown as "?" (`reveal` off): the start, the end, or the one move (as one term, split or not).
+ */
+export function stepSentence(path: StepPath, mixed: boolean, hide?: StepUnknown): string {
   const write = (value: Exact) => writeNumber(value, path.unit, mixed);
-  const parts = path.jumps.map((jump) => (jump.by.n < 0 ? ` − ${write({ n: -jump.by.n, d: jump.by.d })}` : ` + ${write(jump.by)}`));
-  return `${write(path.start)}${parts.join("")} = ${write(path.end)}`;
+  const term = (by: Exact) => (by.n < 0 ? ` − ${write({ n: -by.n, d: by.d })}` : ` + ${write(by)}`);
+  const parts = hide === "move" ? [path.moves[0]!.n < 0 ? " − ?" : " + ?"] : path.jumps.map((jump) => term(jump.by));
+  return `${hide === "start" ? "?" : write(path.start)}${parts.join("")} = ${hide === "end" ? "?" : write(path.end)}`;
 }
 
 function frameValues(path: StepPath): Exact[] {
@@ -141,6 +145,8 @@ function limits(args: JsonObject, frameJson: JsonObject, address: ParameterAddre
   const values = frameValues(path).map(valueOf);
   const name = address.row ? address.row.field.name : address.parameter.name;
   if (name === "reveal") return { type: "boolean" as const };
+  // The unknown is worked out, never set.
+  if (name === path.unknown) return undefined;
   if (name === "start" || name === "end") {
     // The whole path shifts with it (the start when the end is unknown, the end when the start is).
     if (path.unknown === "move") {
@@ -203,37 +209,40 @@ function valid(args: JsonObject): true | { reason: string } {
   return true;
 }
 
-/** The picture: a number line card's content, its words row, and what is hidden until `reveal`. */
+/**
+ * The picture: a number line card's content, the card's own drawing (`view`: room kept, the "?" tick) and its words
+ * row. With `reveal` off the unknown is "?" on its point, its tick or its jump, and in the sum; the path is drawn.
+ */
 export function deriveSteps(args: JsonObject, frameJson: JsonObject): JsonObject {
   const frame = frameJson as unknown as LineFrame;
   const path = stepPath(args);
   const mixed = args.mixed === true;
   const reveal = args.reveal !== false;
+  const hide = reveal ? undefined : path.unknown;
   const write = (value: Exact) => writeNumber(value, path.unit, mixed);
-  const hiddenValue = !reveal && path.unknown !== "move" ? (path.unknown === "end" ? path.end : path.start) : undefined;
   const points: NumberLinePoint[] = [
-    { as: "start", value: cardValue(path.start), label: !reveal && path.unknown === "start" ? "?" : write(path.start) },
-    { as: "end", value: cardValue(path.end), label: !reveal && path.unknown === "end" ? "?" : write(path.end) },
+    { as: "start", value: cardValue(path.start), label: hide === "start" ? "?" : write(path.start) },
+    { as: "end", value: cardValue(path.end), label: hide === "end" ? "?" : write(path.end) },
   ];
   const rows = rowsOf(args);
   const jumps: NumberLineJump[] = path.jumps.map((jump, index) => {
     const own = labelOf(rows[jump.move]?.label);
-    const unknownMove = !reveal && path.unknown === "move";
-    const text = unknownMove ? "?" : own && !path.jumps.some((other) => other !== jump && other.move === jump.move) ? own : signed(jump.by, path.unit, mixed);
-    return { as: `j${index + 1}`, from: cardValue(jump.from) as number, by: cardValue(jump.by), label: text };
+    const split = path.jumps.some((other) => other !== jump && other.move === jump.move);
+    const text = hide === "move" ? "?" : own && !split ? own : signed(jump.by, path.unit, mixed);
+    return { as: `j${index + 1}`, from: cardValue(jump.from), by: cardValue(jump.by), label: text };
   });
-  // Lanes: a path that only goes one way never overlaps itself; one that turns may need a lane per jump, and a move
-  // split by `via` is two (§8). Signs never change under a slider, so neither does the count.
+  // Lanes: a path one way never overlaps itself; one that turns may need a lane per jump, and a move split by `via`
+  // is two (§8). A slider keeps every move's sign, so the count never changes.
   const turns = path.moves.some((move) => move.n > 0) && path.moves.some((move) => move.n < 0);
   const most = path.moves.length * (String(args.via ?? "direct") === "direct" ? 1 : 2);
-  const line: NumberLineContent & JsonObject = {
+  const hidden = hide === "start" ? [valueOf(path.start)] : hide === "end" ? [valueOf(path.end)] : [];
+  const line: JsonObject = {
     ...(typeof args.title === "string" ? { title: args.title } : {}),
     range: { ...frame.range }, ticks: { ...frame.ticks },
-    points, jumps,
-    ...({ steady: true, lanes: turns ? most : 1, tick_rows: 2 } as JsonObject),
-    ...(hiddenValue ? { hidden: [valueOf(hiddenValue)] } : {}),
-  } as NumberLineContent & JsonObject;
-  return { line: line as unknown as JsonObject, caption: reveal ? stepSentence(path, mixed) : stepSentence(path, mixed).replace(/= .*$/u, "= ?") };
+    points: points as unknown as JsonObject[], jumps: jumps as unknown as JsonObject[],
+  };
+  const view: JsonObject = { reserve: { lanes: turns ? most : 1, tick_rows: 2, name_rows: 2 }, ...(hidden.length ? { hidden } : {}) };
+  return { line, view, caption: stepSentence(path, mixed, hide) };
 }
 
 function facts(args: JsonObject): ComponentFact[] {

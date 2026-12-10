@@ -48,6 +48,35 @@ export interface NumberLineViewContext {
    * from the Chinese source text to the text to show, now and again when the language changes.
    */
   localize?(element: Element, apply: (text: (source: string) => string) => void): void;
+  /** What a component card's line also draws (decision 0039 §8, §13): given only for a component card, never read from content. */
+  component?: NumberLineComponentView;
+}
+
+/**
+ * What only a component card's number line draws (decision 0039 §8, §13). The board passes it from the presented
+ * node of a component card, so a lesson's own number line card, which has none, is drawn as before.
+ */
+export interface NumberLineComponentView {
+  /**
+   * Room the card keeps whatever the learner sets (§8): jump lanes, tick-label rows, point-name rows, and rows as tall as
+   * stacked fractions even while the labels are whole numbers (a line cut into one part).
+   */
+  reserve?: { lanes?: number; tick_rows?: number; name_rows?: number; fraction_rows?: boolean };
+  /** The line never zooms (no buttons, no strip), when its ticks change under the learner and so would whether it can. */
+  no_zoom?: boolean;
+  /** Values whose tick label is written "?" (the answer while `reveal` is off). */
+  hidden?: number[];
+  /** Further lines under the main one, each a number line's content without a strip. */
+  rows?: Array<Record<string, unknown>>;
+  /** Whether the further lines show the main line's window (lines cut into different parts) or their own range (a magnified stretch). */
+  rows_follow?: boolean;
+  /** A stretch of the main line drawn magnified as the first further line: dashed lines join its ends to that line's. */
+  magnify?: { from: number; to: number };
+  /** Values a dashed line runs through, across every line. */
+  guides?: number[];
+  /** Room every further line keeps, and its values whose tick label is "?" (as `reserve` and `hidden` are for the main line). */
+  row_reserve?: NumberLineComponentView["reserve"];
+  row_hidden?: number[];
 }
 
 type Part = { id?: string; as?: string };
@@ -188,14 +217,17 @@ export interface NumberLineCardPlan {
  * are the same in every window: label rows are reserved for the whole line as well as the window, so a
  * card never resizes as the learner zooms (decision 0024 §6).
  */
-export function planNumberLineCard(raw: Record<string, unknown>, variables?: NumberLineViewContext["variables"], requested?: NumberLineWindow): NumberLineCardPlan {
+export function planNumberLineCard(raw: Record<string, unknown>, variables?: NumberLineViewContext["variables"], requested?: NumberLineWindow, component?: NumberLineComponentView): NumberLineCardPlan {
   const content = raw as unknown as NumberLineContent;
   const x0 = SIDE, x1 = NUMBER_LINE_VIEW_WIDTH - SIDE;
   const whole: NumberLineWindow = { min: content.range.min, max: content.range.max };
-  const zoomable = numberLineZoomable(content);
-  const window = clampNumberLineWindow(content, requested, x1 - x0);
+  const zoomable = numberLineZoomable(content) && !component?.no_zoom;
+  const window = component?.no_zoom ? whole : clampNumberLineWindow(content, requested, x1 - x0);
   const zoomed = isZoomedWindow(content, window);
-  const allTicks = planNumberLineTicks(content);
+  const hidden = component?.hidden ?? [];
+  const allTicks = hidden.length
+    ? planNumberLineTicks(content).map((tick) => tick.label && hidden.some((value) => Math.abs(value - tick.value) <= 1e-9 * Math.max(1, Math.abs(value))) ? { ...tick, label: { kind: "text" as const, text: "?" } } : tick)
+    : planNumberLineTicks(content);
   const fractions = allTicks.some((tick) => tick.label?.kind === "fraction");
   const jumps = content.jumps ?? [];
   const intervals = content.intervals ?? [];
@@ -210,13 +242,14 @@ export function planNumberLineCard(raw: Record<string, unknown>, variables?: Num
   const laneCount = Math.max(1, ...jumpLanes.map((lane) => lane + 1));
   // A static card is as tall as its lanes. A moving card reserves the most lanes any state can need: a
   // reversing jump appears only once its change grows from 0, and the card must not grow then.
-  const reservedLanes = moving && jumps.length > 1 ? Math.max(laneCount, reachableLaneCount(content, variables)) : laneCount;
+  const reservedLanes = Math.max(moving && jumps.length > 1 ? Math.max(laneCount, reachableLaneCount(content, variables)) : laneCount, component?.reserve?.lanes ?? 0);
   const JUMP_LANE = 36, LANE_ARC = 22;
-  const jumpZone = !jumps.length ? 0 : reservedLanes === 1 ? 58 : 44 + (reservedLanes - 1) * JUMP_LANE;
+  const jumpZone = !jumps.length && !component?.reserve?.lanes ? 0 : reservedLanes === 1 ? 58 : 44 + (reservedLanes - 1) * JUMP_LANE;
   const intervalZone = intervals.some((interval) => interval.label) ? 20 : 0;
   // Point labels sit above the line unless jump arcs are there; below, they clear the tick labels.
-  const labelsAbove = jumps.length === 0;
-  const labelledPoints = points.some((point) => point.label);
+  const labelsAbove = jumps.length === 0 && !component?.reserve?.lanes;
+  // A component's reserved name rows stay even while no point is named (a number off a line's ticks).
+  const labelledPoints = points.some((point) => point.label) || (component?.reserve?.name_rows ?? 0) > 0;
   const mapperFor = (view: NumberLineWindow) => (value: number) => x0 + (value - view.min) / (view.max - view.min) * (x1 - x0);
   const inViewFor = (view: NumberLineWindow) => {
     const tolerance = 1e-9 * Math.max(1, Math.abs(view.min), Math.abs(view.max));
@@ -254,13 +287,13 @@ export function planNumberLineCard(raw: Record<string, unknown>, variables?: Num
     // (decision 0016). A rarer state that needs a third row grows the card when it happens. A line is
     // crowded when not every tick's label fits: its labels thin, or its ticks do (0024).
     const crowded = labelPlan.thinned || thinned.stride > 1;
-    const tickRows = moving && crowded ? Math.max(labelPlan.rowCount, Math.min(2, visiblePoints + jumpMarks + intervalMarks)) : labelPlan.rowCount;
+    const tickRows = Math.max(moving && crowded ? Math.max(labelPlan.rowCount, Math.min(2, visiblePoints + jumpMarks + intervalMarks)) : labelPlan.rowCount, component?.reserve?.tick_rows ?? 0);
     // Point names that would overlap (Start and End a quarter apart) go on further rows, away from the line.
     // A card whose points move (bound or dragged) keeps one geometry in every state: it reserves the
     // rows its labels could need, so the axis never jumps under the pointer and the card never resizes.
     const named = allNamed.flatMap((point) => { const value = numberLineValue(point.value)!; return inView(value) ? [{ point, x: mapX(value), width: textWidth(point.label!) }] : []; });
     const nameRows = new Map(stackLabels(named).map((row, index) => [named[index]!.point, row]));
-    const nameRowCount = Math.max(1, ...[...nameRows.values()].map((row) => row + 1), moving ? allNamed.length : 1);
+    const nameRowCount = Math.max(1, ...[...nameRows.values()].map((row) => row + 1), moving ? allNamed.length : 1, component?.reserve?.name_rows ?? 0);
     return { mapX, inView, ticks: thinned.ticks, stride: thinned.stride, labelRow, tickRows, nameRows, nameRowCount };
   };
   const current = layout(window);
@@ -270,7 +303,7 @@ export function planNumberLineCard(raw: Record<string, unknown>, variables?: Num
   const nameRowCount = Math.max(current.nameRowCount, rest.nameRowCount);
   const nameRowHeight = 16;
   const lineY = 18 + jumpZone + intervalZone + (labelsAbove && labelledPoints ? 24 + (nameRowCount - 1) * nameRowHeight : 0);
-  const rowHeight = fractions ? 32 : 18;
+  const rowHeight = fractions || component?.reserve?.fraction_rows ? 32 : 18;
   const tickLabelHeight = rowHeight * tickRows;
   const pointLabelY = labelsAbove ? lineY - 16 : lineY + 14 + tickLabelHeight + 14;
   const bottom = labelsAbove || !labelledPoints ? lineY + 14 + tickLabelHeight : pointLabelY + (nameRowCount - 1) * nameRowHeight;
@@ -442,6 +475,49 @@ function drawNumberLine(content: NumberLineContent, plan: NumberLineCardPlan, co
 }
 
 /**
+ * A component card's lines (decision 0039 §13): the main line, then each further line under it, in one drawing, with
+ * the dashed lines joining a magnified stretch to its line and running through the guide values. Each line is
+ * planned and drawn as a number line; the further lines keep no overview strip.
+ */
+function drawComponentLines(content: NumberLineContent, plan: NumberLineCardPlan, context: NumberLineViewContext, view: NumberLineComponentView): SVGSVGElement {
+  const main = drawNumberLine(content, plan, context);
+  const svg = element("svg", { role: "img" }, "number-line-preview", plan.zoomed ? "number-line-zoomed" : "");
+  const move = (from: Element, to: Element) => { for (const child of Array.from(from.children)) to.append(child); };
+  move(main, svg);
+  let top = plan.height;
+  const lines: Array<{ plan: NumberLineCardPlan; top: number }> = [{ plan, top: 0 }];
+  for (const row of view.rows ?? []) {
+    const rowContent = row as unknown as NumberLineContent;
+    const planned = planNumberLineCard(row, undefined, view.rows_follow ? plan.window : undefined, {
+      ...(view.row_reserve ? { reserve: view.row_reserve } : {}), ...(view.row_hidden ? { hidden: view.row_hidden } : {}),
+    });
+    const rowPlan: NumberLineCardPlan = planned.stripY === undefined ? planned : { ...planned, stripY: undefined, height: planned.stripY - STRIP_GAP + 8 };
+    // A magnified stretch leaves room for the dashed lines that join it to the main line.
+    if (view.magnify && lines.length === 1) top += 24;
+    const group = element("g", { transform: `translate(0 ${top})` }, "number-line-row");
+    move(drawNumberLine(rowContent, rowPlan, context), group);
+    svg.append(group);
+    lines.push({ plan: rowPlan, top });
+    top += rowPlan.height;
+  }
+  const clampX = (x: number) => Math.min(plan.x1, Math.max(plan.x0, x));
+  if (view.magnify && lines[1]) {
+    const row = lines[1];
+    for (const [value, x] of [[view.magnify.from, row.plan.x0], [view.magnify.to, row.plan.x1]] as const) {
+      svg.append(element("line", { x1: clampX(plan.mapX(value)), y1: plan.lineY + 9, x2: x, y2: row.top + row.plan.lineY - 9 }, "number-line-magnify-leader"));
+    }
+  }
+  const last = lines[lines.length - 1]!;
+  for (const value of view.guides ?? []) {
+    if (!plan.inView(value) || lines.length < 2) continue;
+    const x = plan.mapX(value);
+    svg.append(element("line", { x1: x, x2: x, y1: plan.lineY, y2: last.top + last.plan.lineY }, "number-line-guide"));
+  }
+  svg.setAttribute("viewBox", `0 0 ${NUMBER_LINE_VIEW_WIDTH} ${top}`);
+  return svg;
+}
+
+/**
  * A number line card's zoom, for the board to drive (decision 0024): the board routes the wheel and
  * two-finger pinches over the card, and a drag on the zoomed line, here instead of to its camera.
  */
@@ -473,8 +549,9 @@ export function numberLineZoomControl(card: Element | null | undefined): NumberL
 export function renderNumberLine(parent: HTMLElement, raw: Record<string, unknown>, context: NumberLineViewContext): void {
   const content = raw as unknown as NumberLineContent;
   const width = LINE_WIDTH;
-  const limits = numberLineZoomLimits(content, width);
-  let plan = planNumberLineCard(raw, context.variables, context.zoom?.window);
+  const limits = context.component?.no_zoom ? { ...numberLineZoomLimits(content, width), zoomable: false } : numberLineZoomLimits(content, width);
+  const component = context.component;
+  let plan = planNumberLineCard(raw, context.variables, context.zoom?.window, component);
   const view = document.createElement("div");
   view.className = "number-line-view";
   // A line that cannot zoom shows no zoom buttons (owner, 2026-12-06): three that can never work read as broken.
@@ -496,7 +573,8 @@ export function renderNumberLine(parent: HTMLElement, raw: Record<string, unknow
     toolbar.append(node);
     return node;
   };
-  let svg = drawNumberLine(content, plan, context);
+  const draw = (at: NumberLineCardPlan) => component?.rows?.length || component?.guides?.length ? drawComponentLines(content, at, context, component) : drawNumberLine(content, at, context);
+  let svg = draw(plan);
   const valueAt = (clientX: number) => {
     const rect = svg.getBoundingClientRect();
     const x = rect.width > 0 ? (clientX - rect.left) / rect.width * NUMBER_LINE_VIEW_WIDTH : (plan.x0 + plan.x1) / 2;
@@ -513,8 +591,8 @@ export function renderNumberLine(parent: HTMLElement, raw: Record<string, unknow
   const show = (next: NumberLineWindow | undefined, notify: boolean) => {
     const window = clampNumberLineWindow(content, next, width);
     if (window.min === plan.window.min && window.max === plan.window.max) return;
-    plan = planNumberLineCard(raw, context.variables, window);
-    const drawn = drawNumberLine(content, plan, context);
+    plan = planNumberLineCard(raw, context.variables, window, component);
+    const drawn = draw(plan);
     svg.replaceWith(drawn);
     svg = drawn;
     sync();

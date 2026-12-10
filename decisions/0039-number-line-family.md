@@ -189,7 +189,8 @@
 - `number_line_steps` 一行留在原处，说明加宽到一跳：A number line with a path of one to four jumps, each its own amount: adding or subtracting on a line, tens then ones, getting to the next ten or whole first, or counting up to find a difference.
 - 三行新的加在所有行的后面：
   - `number_line_skips`：A number line with equal jumps from a start: skip counting, repeated addition and multiplication, division as how many jumps fit, and counting on in equal fraction or decimal steps.
-  - `number_line_points`：Several numbers as points on one line: placing, comparing and ordering whole numbers, fractions, decimals or negatives, the gaps between them or distance from zero, and a closer look between two ticks.
+  - `number_line_points`：Several numbers as points on a line: placing, comparing and ordering whole numbers, fractions, decimals or negatives, the gaps between them or distance from zero, and a closer look between two ticks.
+  - （200 个字的上限：「on one line」写成「on a line」，199 个字。）
   - `number_line_names`：One point on a number line with several names: equivalent fractions on lines cut into different parts, a fraction as a decimal or percent, and improper fractions as mixed numbers.
 - `number_line_solution`、`number_line_rounding` 两行不变。0.12 的下限在 Jev 检查后重读（三行加入）。
 - Jev 检查的边界题：凑十题（JC-068、JC-079、MT-02 到 MT-04，看分步一行会不会高过凑十），分数条（FS-01 等），`ratio_table`（0 到 1 对 0% 到 100%），`hundred_grid`，`dot_plot`，`equal_groups`。
@@ -197,11 +198,15 @@
 ### 13. 画法：`number_line` 卡片，几个只有组件卡片能写的字段
 
 - 四个组件都画成 0013 的 `number_line` 卡片，和解集一样，所以有 0024 的缩放、强调、车道。
-- 新的画法放在 `number_line` 内容的几个新字段里，**只有组件卡片能写**（像组件的图 `legend_rows`）：课的数轴卡片写它们时校验照样拒绝，播放器只在 `node.component` 有值时读它们。
-  - `rows`：主线下面再画的线（`names` 的对齐的线，`points` 的放大的线），每条用现有的画法排版，和主线共用缩放的窗口（放大的线有自己的范围，不跟着缩放）。
-  - `hidden`：写成「?」的数（刻度下的数、点的名字、弧上的字），`reveal` 关着时由组件给出。
-  - `notes`：线下的一行字（`points` 的顺序）。
-- 课的数轴卡片、旧的配方和解集画出来一个像素都不变：浏览器检查把每张记录的数轴卡和解集卡在改动前后画一次，比较 SVG。
+- 新的画法**不放在 `number_line` 的内容里**，放在组件卡片呈现出的节点上（`number_line_view`，像条形图的 `statistics_of`）：播放器只在节点有 `component` 时把它交给数轴的画法（`NumberLineComponentView`）。课的数轴卡片没有这个字段，校验也从不见到它，所以课的卡片走的还是原来的路。字段：
+  - `reserve`：第 8 条留的地方：车道数 `lanes`、刻度字的行数 `tick_rows`、点的名字的行数 `name_rows`，以及 `fraction_rows`（刻度字行按分数的高度留，线分成 1 份、刻度写整数时也一样）。
+  - `hidden`：写成「?」的刻度字（`reveal` 关着时的答案）。点的名字和弧上的「?」由组件直接写在内容里。
+  - `rows`：主线下面再画的线（`names` 的对齐的线，`points` 的放大的线），每条用现有的画法排版，没有总览条；`rows_follow`：和主线共用缩放的窗口（`names`），否则用自己的范围（放大的线）。`row_reserve`、`row_hidden`：这些线留的地方和「?」。
+  - `magnify`：放大的那一段，两条虚线连到放大的线的两端。
+  - `guides`：一条竖的虚线穿过各条线上的同一个数（`names`）。
+  - `no_zoom`：这条线不缩放（没有按钮，也没有总览条）。`names` 有 `lines` 时用：份数由学生改，能不能缩放跟着份数变，卡片就会变大（第 8 条）。
+- 线下的一行字（`points` 的顺序、`steps` 和 `skips` 的算式）用现有的 `caption`，不另加 `notes`。`skips` 的「余」由 runtime 按语言写（中文「余」，英文「r」）。
+- 课的数轴卡片、旧的配方和解集画出来一个像素都不变：把每张记录的数轴卡和解集卡在改动前后画一次，比较 SVG（2026-12-09：记录里的 395 张，其中 7 张解集，全部一样）。
 
 ### 14. 控件的名字
 

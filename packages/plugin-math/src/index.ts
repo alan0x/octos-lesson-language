@@ -33,11 +33,12 @@ export const MATH_COMPONENT_LINES: Readonly<Record<string, string>> = {
   rectangle_unit_square_array: "A rectangle tiled by unit squares in rows and columns (up to 8 a side): area by counting squares, length times width, square units, and area versus perimeter.",
   geometric_rearrangement: "Area proofs by moving pieces: four right triangles in a square proving the Pythagorean theorem, squares and rectangles making the square of a sum, or two right triangles forming a rectangle.",
   circle_area_rearrangement: "A circle cut into equal wedges and laid out alternately into a near-rectangle with base half the circumference and height the radius: why a circle's area is pi r squared.",
-  number_line: "A number line with one jump: start at a number and add or subtract one amount, place a single number, or count on in equal fraction or decimal steps; works with negatives, fractions and decimals.",
-  number_line_compare: "Two numbers as two points on one number line, to see which is greater by position: fractions with different denominators, or negative numbers on either side of zero.",
+  // number_line and number_line_compare (decision 0013) are retired from Jev (decision 0039 §12): their questions go to
+  // number_line_steps, number_line_skips and number_line_points.
   number_line_solution: "An inequality's solution set on a number line: open or closed endpoints with a ray or an interval, for x > a, a <= x < b, or an absolute-value inequality once solved.",
   number_line_rounding: "Rounding on a number line: the number placed between the two round numbers on either side, with the halfway mark, to see which is nearer (nearest hundred, ten, one, tenth or hundredth).",
-  number_line_steps: "A number line with two or three jumps in a row, each its own step: a mental-math path such as tens then ones, getting to the next ten first in a two-digit sum, or going up then down.",
+  // Widened to one jump (decision 0039 §12); Coach reads it as math/number_line_steps@1 and as the legacy recipe.
+  number_line_steps: "A number line with a path of one to four jumps, each its own amount: adding or subtracting on a line, tens then ones, getting to the next ten or whole first, or counting up to find a difference.",
   solid_3d: "Everyday 3D solids (cube, box, cylinder, cone, sphere, prism, pyramid) to turn around, one or two together: volume, surface area, faces, edges and vertices, nets, and horizontal slices.",
   base_ten_trade: "Base-ten blocks for grades 1-2: a pile of loose ones and tens (and hundreds) where ten ones are traded for one ten and ten tens for one hundred, until the pile reads as a two- or three-digit number.",
   place_value_chart: "A place-value chart with value disks for grades 4-5 (to millions and thousandths): build one number from its word name or expanded form, or pull it apart into what each digit is worth.",
@@ -70,6 +71,10 @@ export const MATH_COMPONENT_LINES: Readonly<Record<string, string>> = {
   fraction_parts: "One fraction as equal parts of a bar, circle or rectangle, some shaded: naming fractions, unit fractions, fractions of one or more wholes, mixed numbers, and each part cut again for equal fractions.",
   fraction_strips: "Two to four fractions on strips of the same whole, one above another: comparing and ordering fractions, equivalent fractions, and fractions recut to a common unit.",
   hundred_grid: "A ten-by-ten grid of hundredths with some squares shaded: hundredths and tenths as fractions and decimals, decimals and percents of one whole, and amounts over one whole on a second grid.",
+  // The number line family (decision 0039 §12), verbatim: asked after every earlier line.
+  number_line_skips: "A number line with equal jumps from a start: skip counting, repeated addition and multiplication, division as how many jumps fit, and counting on in equal fraction or decimal steps.",
+  number_line_points: "Several numbers as points on a line: placing, comparing and ordering whole numbers, fractions, decimals or negatives, the gaps between them or distance from zero, and a closer look between two ticks.",
+  number_line_names: "One point on a number line with several names: equivalent fractions on lines cut into different parts, a fraction as a decimal or percent, and improper fractions as mixed numbers.",
 };
 
 /** A lesson number driving a recipe, as the caller's OLL expression. */
@@ -417,6 +422,12 @@ export * from "./fraction-common.js";
 export * from "./fraction-parts-component.js";
 export * from "./fraction-strips-component.js";
 export * from "./hundred-grid-component.js";
+// The number line family (decision 0039).
+export { NUMBER_LINE_COMPONENTS_PLUGIN_VERSION, NUMBER_LINE_UNITS } from "./number-line-common.js";
+export * from "./number-line-steps-component.js";
+export * from "./number-line-skips-component.js";
+export * from "./number-line-points-component.js";
+export * from "./number-line-names-component.js";
 export * from "./fraction-plan.js";
 // Tape diagrams, bar models and ratio tables (decision 0036).
 export * from "./tape-common.js";

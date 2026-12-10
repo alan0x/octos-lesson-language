@@ -82,20 +82,22 @@ export function skipsOf(args: JsonObject): Skips {
 
 /**
  * The sentence the facts and the card write: 4 × 3 = 12; 12 ÷ 3 = 4; 14 ÷ 3 = 4 r 2; 12 ÷ 4 = 3. `remainder` is the
- * word before what is left: "r" in the facts; the card's own word (余, r) through the runtime.
+ * word before what is left: "r" in the facts, the card's own word (余, r) through the runtime. `hide` writes the
+ * unknown as "?" (`reveal` off).
  */
-export function skipSentence(skips: Skips, mixed: boolean, remainder = "r"): string {
+export function skipSentence(skips: Skips, mixed: boolean, remainder = "r", hide = false): string {
   const write = (value: Exact) => writeNumber(value, skips.unit, mixed);
   const distance = absolute(sub(skips.end, skips.start));
   if (skips.unknown === "end") {
     const from = skips.start.n === 0 ? "" : `${write(skips.start)} ${skips.step.n < 0 ? "−" : "+"} `;
-    return `${from}${skips.count} × ${write(skips.size)} = ${skips.start.n === 0 ? write(absolute(skips.end)) : write(skips.end)}`;
+    const result = skips.start.n === 0 ? write(absolute(skips.end)) : write(skips.end);
+    return `${from}${skips.count} × ${write(skips.size)} = ${hide ? "?" : result}`;
   }
   if (skips.unknown === "count") {
-    const rest = skips.remainder.n === 0 ? "" : ` ${remainder} ${write(skips.remainder)}`;
-    return `${write(distance)} ÷ ${write(skips.size)} = ${skips.count}${rest}`;
+    const rest = skips.remainder.n === 0 ? "" : ` ${remainder} ${hide ? "?" : write(skips.remainder)}`;
+    return `${write(distance)} ÷ ${write(skips.size)} = ${hide ? "?" : skips.count}${rest}`;
   }
-  return `${write(distance)} ÷ ${skips.count} = ${write(skips.size)}`;
+  return `${write(distance)} ÷ ${skips.count} = ${hide ? "?" : write(skips.size)}`;
 }
 
 const planFor = (fraction: boolean, mixed: boolean) => (values: readonly Exact[], from?: number, to?: number): LineFrame =>
@@ -173,7 +175,11 @@ function valid(args: JsonObject): true | { reason: string } {
   return true;
 }
 
-/** The picture: the hops as jumps, the landings marked, the unknown hidden until `reveal`. */
+/**
+ * The picture: the hops as jumps, the start and end marked, the card's own drawing (`view`) and its words row. With
+ * `reveal` off the unknown is "?": the end (its point and tick), the count (the hops are still drawn, to count), or
+ * the size (on every hop).
+ */
 export function deriveSkips(args: JsonObject, frameJson: JsonObject): JsonObject {
   const frame = frameJson as unknown as LineFrame;
   const skips = skipsOf(args);
@@ -181,29 +187,28 @@ export function deriveSkips(args: JsonObject, frameJson: JsonObject): JsonObject
   const reveal = args.reveal !== false;
   const write = (value: Exact) => writeNumber(value, skips.unit, mixed);
   const stops = landings(skips);
-  // A hop's label: its size, ? while it is the unknown; with many hops, only the first is labelled.
+  // A hop's label: its size, "?" while it is the unknown; past 12 hops only the first is labelled.
   const hopText = !reveal && skips.unknown === "size" ? "?" : `${skips.step.n < 0 ? "−" : "+"}${write(skips.size)}`;
   const jumps: NumberLineJump[] = stops.slice(0, -1).map((from, index) => ({
-    as: `h${index + 1}`, from: cardValue(from) as number, by: cardValue(skips.step), ...(index === 0 || skips.count <= 12 ? { label: hopText } : {}),
+    as: `h${index + 1}`, from: cardValue(from), by: cardValue(skips.step), ...(index === 0 || skips.count <= 12 ? { label: hopText } : {}),
   }));
   if (skips.remainder.n !== 0) {
-    jumps.push({ as: "rest", from: cardValue(skips.reached) as number, by: cardValue(sub(skips.end, skips.reached)), label: !reveal ? "?" : write(skips.remainder) });
+    jumps.push({ as: "rest", from: cardValue(skips.reached), by: cardValue(sub(skips.end, skips.reached)), label: !reveal ? "?" : write(skips.remainder) });
   }
-  const points: NumberLinePoint[] = [{ as: "start", value: cardValue(skips.start) }];
-  points.push({ as: "end", value: cardValue(skips.end), ...(!reveal && skips.unknown === "end" ? { label: "?" } : {}) });
-  const hidden = !reveal && skips.unknown === "end" ? [valueOf(skips.end)] : [];
-  // One lane: equal jumps in one direction never overlap. The tick rows are kept for the most landings (§8).
+  const hideEnd = !reveal && skips.unknown === "end";
+  const points: NumberLinePoint[] = [
+    { as: "start", value: cardValue(skips.start), label: write(skips.start) },
+    // The end is named whatever `reveal` says, so its name row is always there (§8).
+    { as: "end", value: cardValue(skips.end), label: hideEnd ? "?" : write(skips.end) },
+  ];
   const line: JsonObject = {
     ...(typeof args.title === "string" ? { title: args.title } : {}),
     range: { ...frame.range }, ticks: { ...frame.ticks },
     points: points as unknown as JsonObject[], jumps: jumps as unknown as JsonObject[],
-    steady: true, lanes: 1, tick_rows: 2,
-    ...(hidden.length ? { hidden } : {}),
   };
-  const sentence = skipSentence(skips, mixed, "{remainder}");
-  const unknownText = skips.unknown === "end" ? write(skips.start.n === 0 ? absolute(skips.end) : skips.end) : skips.unknown === "size" ? write(skips.size) : null;
-  const caption = reveal ? sentence : skips.unknown === "count" ? sentence.replace(/= .*$/u, "= ?") : unknownText !== null ? sentence.replace(/= [^=]*$/u, "= ?") : sentence;
-  return { line, caption };
+  // One lane: equal jumps one way never overlap; two tick rows and a name row whatever the count (§8).
+  const view: JsonObject = { reserve: { lanes: 1, tick_rows: 2, name_rows: 1 }, ...(hideEnd ? { hidden: [valueOf(skips.end)] } : {}) };
+  return { line, view, caption: skipSentence(skips, mixed, "{remainder}", !reveal) };
 }
 
 function facts(args: JsonObject): ComponentFact[] {

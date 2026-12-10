@@ -73,6 +73,25 @@ const CALLS: Record<string, JsonObject[]> = {
     { strips: rows(2, (index) => ({ numerator: 1, denominator: index + 2, label: `s${index + 1}` })) },
   ],
   "math/hundred_grid": [{ shaded: 35 }, { shaded: 7, unit: "tenths" }],
+  // The number line family (decision 0039): every unknown; rows by their place, and by their name when they have one.
+  "math/number_line_steps": [
+    { unknown: "end", start: 38, moves: [{ by: 5 }, { by: -3 }, { by: 10, label: "tens" }], via: "next_ten" },
+    { unknown: "start", end: 8, moves: [{ by: 3 }] },
+    { unknown: "move", start: 5, end: 12 },
+  ],
+  "math/number_line_skips": [
+    { size: 3, count: 4, direction: "forward" },
+    { unknown: "count", end: 14, size: 3 },
+    { unknown: "size", start: 2, end: 14, count: 4 },
+  ],
+  "math/number_line_points": [
+    { values: rows(8, (index) => ({ value: index - 3 })) },
+    { values: [{ value: 0.75, unit: "0.01", label: "Ana" }, { value: 0.5, unit: "1/2" }], show: "gaps", zoom: true },
+  ],
+  "math/number_line_names": [
+    { values: [{ value: 0.75, unit: "1/8" }], lines: rows(3, (index) => ({ parts: [2, 4, 8][index]! })), as_lowest: true, as_decimal: true, as_percent: true },
+    { values: rows(3, (index) => ({ value: (index + 1) / 4, unit: "1/4", ...(index === 2 ? { label: "c" } : {}) })) },
+  ],
 };
 
 function boardOf(card: ComponentCardState): SemanticBoardState {

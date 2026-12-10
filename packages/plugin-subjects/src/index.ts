@@ -106,8 +106,8 @@ export const COMPONENT_IDS = [
   "geometric_rearrangement",
   "circle_area_rearrangement",
   "process_diagram",
-  "number_line",
-  "number_line_compare",
+  // number_line and number_line_compare (decision 0013) are retired (decision 0039 §12): no longer asked; every later
+  // line moves up two places.
   "number_line_solution",
   "number_line_rounding",
   "number_line_steps",
@@ -146,6 +146,10 @@ export const COMPONENT_IDS = [
   "fraction_parts",
   "fraction_strips",
   "hundred_grid",
+  // The number line family (decision 0039 §12): after every earlier line. number_line_steps keeps its place above.
+  "number_line_skips",
+  "number_line_points",
+  "number_line_names",
 ] as const;
 
 const PLUGIN_COMPONENT_LINES: Readonly<Record<string, string>> = {

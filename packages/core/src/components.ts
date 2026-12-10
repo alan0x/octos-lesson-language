@@ -22,6 +22,10 @@ import { SHARE_COMPONENT } from "../../plugin-math/src/share-component.js";
 import { FRACTION_PARTS_COMPONENT } from "../../plugin-math/src/fraction-parts-component.js";
 import { FRACTION_STRIPS_COMPONENT } from "../../plugin-math/src/fraction-strips-component.js";
 import { HUNDRED_GRID_COMPONENT } from "../../plugin-math/src/hundred-grid-component.js";
+import { NUMBER_LINE_STEPS_COMPONENT } from "../../plugin-math/src/number-line-steps-component.js";
+import { NUMBER_LINE_SKIPS_COMPONENT } from "../../plugin-math/src/number-line-skips-component.js";
+import { NUMBER_LINE_POINTS_COMPONENT } from "../../plugin-math/src/number-line-points-component.js";
+import { NUMBER_LINE_NAMES_COMPONENT } from "../../plugin-math/src/number-line-names-component.js";
 
 export type { ComponentDefinition, ComponentFact, ComponentParameter, ParameterAddress, ParameterLimits, SettleRecord } from "./component-types.js";
 export { requiredWhenText, requiredWhenValues } from "./component-types.js";
@@ -40,6 +44,8 @@ export const FIRST_PARTY_COMPONENTS: readonly ComponentDefinition[] = Object.fre
   COMPARE_BARS_COMPONENT, UNIT_BARS_COMPONENT, RATIO_TABLE_COMPONENT,
   // Fraction models (decision 0037): after every earlier component.
   FRACTION_PARTS_COMPONENT, FRACTION_STRIPS_COMPONENT, HUNDRED_GRID_COMPONENT,
+  // The number line family (decision 0039): after every earlier component.
+  NUMBER_LINE_STEPS_COMPONENT, NUMBER_LINE_SKIPS_COMPONENT, NUMBER_LINE_POINTS_COMPONENT, NUMBER_LINE_NAMES_COMPONENT,
 ]);
 
 const ROW_NAME = /^[a-z][a-z0-9_]{0,15}$/;
