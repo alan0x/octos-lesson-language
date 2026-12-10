@@ -82,7 +82,7 @@ export interface NumberLineComponentView {
    * A time line's ticks (decision 0040 §11 (a)): values are minutes, written as times (3:45) on the 12- or 24-hour
    * clock; a day boundary is written midnight and, on a whole-day line, noon is too. Its words are the board's.
    */
-  time?: { format: "12" | "24"; periods: boolean; first: number; day?: boolean; words?: { midnight?: string; noon?: string } };
+  time?: { format: "12" | "24"; periods: boolean; first: number; day?: boolean; words?: { midnight?: string; noon?: string; am?: string; pm?: string } };
 }
 
 /** A tick's label on a time line (decision 0040 §11): the time, or the names of midnight and noon. */
@@ -90,7 +90,10 @@ export function timeTickText(value: number, time: NonNullable<NumberLineComponen
   const clock = ((value % DAY_MINUTES) + DAY_MINUTES) % DAY_MINUTES;
   if (clock === 0 && (time.day || dayOf(value) !== dayOf(time.first) || value !== time.first)) return time.words?.midnight ?? "午夜";
   if (clock === DAY_MINUTES / 2 && time.day) return time.words?.noon ?? "中午";
-  return writeTime(value, time.format, time.periods);
+  // a.m. and p.m. in the board's words (下午3:45, 3:45 pm), from templates whose {time} is the clock time.
+  if (!time.periods || time.format === "24") return writeTime(value, time.format, false);
+  const template = clock < DAY_MINUTES / 2 ? time.words?.am ?? "{time} am" : time.words?.pm ?? "{time} pm";
+  return template.replace("{time}", writeTime(value, time.format, false));
 }
 
 type Part = { id?: string; as?: string };

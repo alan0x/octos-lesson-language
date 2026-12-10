@@ -12,7 +12,7 @@ import type { ComponentDefinition, ComponentFact, ComponentParameter, ParameterA
 import type { JsonObject } from "../../core/src/types.js";
 import type { NumberLineJump, NumberLinePoint } from "./number-line.js";
 import { CLOCKS_COINS_PLUGIN_VERSION } from "./clock-component.js";
-import { DAY_MINUTES, DURATION_HOW_TO, TIME_HOW_TO, dayOf, readDuration, readTime, writeDuration, writeTime } from "./time-common.js";
+import { DAY_MINUTES, DURATION_HOW_TO, TIME_HOW_TO, dayOf, markTime, readDuration, readTime, unmarkTimes, writeDuration, writeTime } from "./time-common.js";
 
 export const TIME_LINE_COMPONENT_ID = "math/time_line";
 export const TIME_LINE_COMPONENT_FEATURE = "plugin:math/time-line@1";
@@ -189,7 +189,7 @@ function limits(args: JsonObject, frameJson: JsonObject, address: ParameterAddre
 function timeText(minutes: number, args: JsonObject): string {
   const day = dayOf(minutes);
   const mark = day > 0 ? " {next_day}" : day < 0 ? " {day_before}" : "";
-  return `${writeTime(minutes, formatOf(args), args.periods === true)}${mark}`;
+  return `${markTime(minutes, formatOf(args), args.periods === true)}${mark}`;
 }
 
 /** A point's name: the time alone (its day is the line's to show). */
@@ -241,7 +241,7 @@ export function deriveTimeLine(args: JsonObject, frameJson: JsonObject): JsonObj
 
 function facts(args: JsonObject): ComponentFact[] {
   const line = timeLineOf(args);
-  const plain = (text: string) => text.replace(" {next_day}", " (next day)").replace(" {day_before}", " (the day before)");
+  const plain = (text: string) => unmarkTimes(text.replace(/ \{next_day\}/gu, " (next day)").replace(/ \{day_before\}/gu, " (the day before)"));
   const jumps = timeJumps(line.start, line.end, String(args.route ?? "next_hour"));
   const sentence = plain(timeSentence(args));
   return [

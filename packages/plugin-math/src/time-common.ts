@@ -80,6 +80,18 @@ export function writeTime(minutes: number, format: "12" | "24", period: boolean)
   return `${hour}:${two(mins)}${period ? (hours < 12 ? " am" : " pm") : ""}`;
 }
 
+/**
+ * A time as a card writes it for the board (§12): as `writeTime`, but a.m. and p.m. as marks ({am}, {pm}) the runtime
+ * writes in the board's words (3:45 pm; 下午3:45). Facts and the model's texts use `writeTime`.
+ */
+export function markTime(minutes: number, format: "12" | "24", period: boolean): string {
+  const plain = writeTime(minutes, format, false);
+  if (!period || format === "24") return plain;
+  return `${plain} ${clockMinutes(minutes) < 720 ? "{am}" : "{pm}"}`;
+}
+/** A marked text with its a.m. and p.m. as plain English (the facts, the model's texts). */
+export const unmarkTimes = (text: string) => text.replace(/ \{(am|pm)\}/gu, " $1");
+
 /** A duration as the card writes it: 35 min, 2 h, 1 h 45 min, 0 min; negative with a minus (−35 min, §8). */
 export function writeDuration(minutes: number): string {
   const sign = minutes < 0 ? "−" : "";

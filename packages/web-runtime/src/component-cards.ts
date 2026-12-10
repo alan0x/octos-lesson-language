@@ -34,6 +34,9 @@ export interface ComponentCardWords {
   /** A time line's names for its noon and midnight ticks (default 「中午」「午夜」). */
   noon?: string;
   midnight?: string;
+  /** A time written with a.m. or p.m., its {time} the clock time (decision 0040 §12; default 「上午{time}」「下午{time}」). */
+  am?: string;
+  pm?: string;
 }
 
 /** The source texts of a component plot's words; the runtime localizes them (`ui`). */
@@ -48,11 +51,18 @@ export const COMPONENT_PLOT_WORDS = {
   dayBefore: "（前一天）",
   noon: "中午",
   midnight: "午夜",
+  am: "上午{time}",
+  pm: "下午{time}",
 } as const;
 
-/** A time line's day marks (decision 0040 §4) in the board's words: `{next_day}` and `{day_before}` in a source text. */
-export function withDayMarks(text: string, words: Pick<ComponentCardWords, "nextDay" | "dayBefore">): string {
-  return text.replace(/ ?\{next_day\}/gu, () => words.nextDay ?? COMPONENT_PLOT_WORDS.nextDay).replace(/ ?\{day_before\}/gu, () => words.dayBefore ?? COMPONENT_PLOT_WORDS.dayBefore);
+/**
+ * A clock's and a time line's marks (decision 0040 §4, §12) in the board's words: a time's `{am}` and `{pm}` (3:45 pm,
+ * 下午3:45) and a time line's `{next_day}` and `{day_before}`.
+ */
+export function withTimeWords(text: string, words: Pick<ComponentCardWords, "nextDay" | "dayBefore" | "am" | "pm">): string {
+  return text
+    .replace(/(\d{1,2}:\d{2}) \{(am|pm)\}/gu, (_match, time: string, period: string) => (period === "am" ? words.am ?? COMPONENT_PLOT_WORDS.am : words.pm ?? COMPONENT_PLOT_WORDS.pm).replace("{time}", time))
+    .replace(/ ?\{next_day\}/gu, () => words.nextDay ?? COMPONENT_PLOT_WORDS.nextDay).replace(/ ?\{day_before\}/gu, () => words.dayBefore ?? COMPONENT_PLOT_WORDS.dayBefore);
 }
 
 /**
@@ -122,17 +132,21 @@ type ComponentPresenter = (card: ComponentCardState, words: ComponentCardWords) 
 
 /** A number line family card: its line, its words row (always there, a no-break space when empty, so the card keeps one height) and its own drawing. */
 function numberLineFamily(card: ComponentCardState, words: ComponentCardWords): ReturnType<ComponentPresenter> {
-  const row = typeof card.derived.caption === "string" && card.derived.caption.trim() ? withDayMarks(card.derived.caption.replace("{remainder}", () => words.remainder ?? COMPONENT_PLOT_WORDS.remainder), words) : " ";
+  const row = typeof card.derived.caption === "string" && card.derived.caption.trim() ? withTimeWords(card.derived.caption.replace("{remainder}", () => words.remainder ?? COMPONENT_PLOT_WORDS.remainder), words) : " ";
   const view = card.derived.view ? structuredClone(card.derived.view) as Record<string, unknown> : undefined;
+  const line = structuredClone(card.derived.line as Record<string, unknown>);
   // A time line's ticks (decision 0040 §11 (a)): the day marks and the names of noon and midnight, in the board's words.
   if (view?.time && typeof view.time === "object") {
     view.time = { ...view.time as Record<string, unknown>, words: {
       next_day: words.nextDay ?? COMPONENT_PLOT_WORDS.nextDay, day_before: words.dayBefore ?? COMPONENT_PLOT_WORDS.dayBefore,
       noon: words.noon ?? COMPONENT_PLOT_WORDS.noon, midnight: words.midnight ?? COMPONENT_PLOT_WORDS.midnight,
+      am: words.am ?? COMPONENT_PLOT_WORDS.am, pm: words.pm ?? COMPONENT_PLOT_WORDS.pm,
     } };
+    // A time named by its point (between two ticks) in the board's words too.
+    if (Array.isArray(line.points)) line.points = (line.points as Array<Record<string, unknown>>).map((point) => (typeof point.label === "string" ? { ...point, label: withTimeWords(point.label, words) } : point));
   }
   return {
-    kind: "number_line", content: { ...structuredClone(card.derived.line as Record<string, unknown>), caption: row },
+    kind: "number_line", content: { ...line, caption: row },
     extra: view ? { number_line_view: view } : {},
   };
 }
@@ -567,7 +581,7 @@ export class ComponentControlsView {
       if (Number(input.value) !== model.value) input.value = String(model.value);
       // A component that writes its own value (decision 0040 §13) is shown so, its day marks in the host's words.
       const text = model.valueText !== undefined
-        ? withDayMarks(model.valueText, { nextDay: this.words(COMPONENT_PLOT_WORDS.nextDay), dayBefore: this.words(COMPONENT_PLOT_WORDS.dayBefore) })
+        ? withTimeWords(model.valueText, { nextDay: this.words(COMPONENT_PLOT_WORDS.nextDay), dayBefore: this.words(COMPONENT_PLOT_WORDS.dayBefore), am: this.words(COMPONENT_PLOT_WORDS.am), pm: this.words(COMPONENT_PLOT_WORDS.pm) })
         : String(Number(Number(model.value).toPrecision(10)));
       if (output && output.textContent !== text) output.textContent = text;
     }

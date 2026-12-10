@@ -7,7 +7,7 @@
  */
 import type { ComponentDefinition, ComponentFact, ComponentParameter, ParameterAddress, SettleRecord } from "../../core/src/component-types.js";
 import type { JsonObject } from "../../core/src/types.js";
-import { DAY_MINUTES, TIME_HOW_TO, clockMinutes, readTime, timeWords, writeTime, type Period } from "./time-common.js";
+import { DAY_MINUTES, TIME_HOW_TO, clockMinutes, markTime, readTime, timeWords, writeTime, type Period } from "./time-common.js";
 
 export const CLOCK_COMPONENT_ID = "math/clock";
 export const CLOCK_COMPONENT_FEATURE = "plugin:math/clock@1";
@@ -166,7 +166,7 @@ function valueText(args: JsonObject, _frame: JsonObject, address: ParameterAddre
   const name = address.parameter.name;
   if (name !== "time" && name !== "hands") return undefined;
   if (name === "time" && questionOf(args) === "read" && args.reveal === false) return "?";
-  return writeTime(minutesOf(value), formatOf(args), name === "time" && writesPeriod(args));
+  return markTime(minutesOf(value), formatOf(args), name === "time" && writesPeriod(args));
 }
 
 export const CLOCK_COMPONENT: ComponentDefinition = {

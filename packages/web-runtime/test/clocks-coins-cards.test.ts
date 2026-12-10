@@ -6,7 +6,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { normalizeAuthoringLesson, type AuthoringLesson, type ComponentCardState } from "../../core/src/index.js";
 import type { PlaybackCheckpoint } from "../../player-core/src/index.js";
-import { componentControlModels, presentComponentNode, withDayMarks } from "../src/component-cards.js";
+import { componentControlModels, presentComponentNode, withTimeWords } from "../src/component-cards.js";
 import { measureSemanticNode } from "../src/layout.js";
 import { BrowserLessonSession, type PlaybackStore } from "../src/runtime.js";
 import type { StudentOperationLog } from "../src/student-operations.js";
@@ -119,9 +119,15 @@ test("the clock's and the time line's sliders write times; a hidden answer reads
   assert.equal(componentControlModels(set.projection.board).find((model) => model.path === "hands")!.valueText, "12:00");
   const night = played("night-value", CALLS.overnight!);
   const end = componentControlModels(night.projection.board).find((model) => model.path === "end")!;
-  assert.equal(end.valueText, "1:15 am {next_day}");
-  assert.equal(withDayMarks(end.valueText!, { nextDay: uiText("en-US", "（第二天）"), dayBefore: uiText("en-US", "（前一天）") }), "1:15 am (next day)");
-  assert.equal(withDayMarks(end.valueText!, { nextDay: "（第二天）", dayBefore: "（前一天）" }), "1:15 am（第二天）");
+  assert.equal(end.valueText, "1:15 {am} {next_day}");
+  const english = { nextDay: uiText("en-US", "（第二天）"), dayBefore: uiText("en-US", "（前一天）"), am: uiText("en-US", "上午{time}"), pm: uiText("en-US", "下午{time}") };
+  assert.equal(withTimeWords(end.valueText!, english), "1:15 am (next day)");
+  assert.equal(withTimeWords(end.valueText!, { nextDay: "（第二天）", dayBefore: "（前一天）", am: "上午{time}", pm: "下午{time}" }), "上午1:15（第二天）");
+  // A Chinese time line writes 上午 and 下午 on its ticks and its sentence, never am or pm (the browser check, 2026-12-10).
+  const wideSession = played("wide-words", CALLS.wide!);
+  const wide = presentComponentNode(wideSession.projection.board!.nodes[idOf(wideSession)]!, { noSolution: "", am: "上午{time}", pm: "下午{time}" });
+  assert.equal((wide.content as { caption: string }).caption, "下午8:15 − 上午7:15 = 13 h");
+  assert.deepEqual(((wide as unknown as { number_line_view: { time: { words: Record<string, string> } } }).number_line_view.time.words), { next_day: "（第二天）", day_before: "（前一天）", noon: "中午", midnight: "午夜", am: "上午{time}", pm: "下午{time}" });
   assert.equal(componentControlModels(played("elapsed-value", CALLS.elapsed!).projection.board).find((model) => model.path === "duration")!.valueText, "35 min");
 });
 
