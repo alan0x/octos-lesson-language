@@ -29,8 +29,10 @@ export const MATH_PLUGIN_MANIFEST = {
   // diagrams, bar models and ratio tables, the components `math/compare_bars@1`, `math/unit_bars@1` and
   // `math/ratio_table@1`, and `part_whole`'s `layout` (decision 0036); their lessons require player 0.26.0. 0.21.0:
   // fraction models, the components `math/fraction_parts@1`, `math/fraction_strips@1` and `math/hundred_grid@1`
-  // (decision 0037); their lessons require player 0.26.0.
-  version: "0.21.0",
+  // (decision 0037); their lessons require player 0.26.0. 0.22.0: the number line family, the components
+  // `math/number_line_steps@1`, `math/number_line_skips@1`, `math/number_line_points@1` and `math/number_line_names@1`
+  // (decision 0039); their lessons require player 0.26.0.
+  version: "0.22.0",
   // Every subject plugin depends on the shared tools (decision 0012).
   depends: { shared: "0.4.0" },
   ollCore: ">=0.10.0",

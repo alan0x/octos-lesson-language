@@ -4,7 +4,12 @@
  */
 import type { JsonObject } from "./types.js";
 
-export type ComponentParameterType = "number" | "integer" | "boolean" | "choice" | "text" | "rows";
+/**
+ * `exact` (decision 0039 §2, owner 2026-12-09): a number the model writes as text, exactly as the question writes it
+ * ("3", "−2", "0.75", "6/8", "1 3/4"). The component reads it (`written`); the card holds the number, and the unit it
+ * was written on in a `program` field. No earlier component uses it.
+ */
+export type ComponentParameterType = "number" | "integer" | "exact" | "boolean" | "choice" | "text" | "rows";
 
 export interface ComponentParameterAllowed {
   min?: number;
@@ -40,8 +45,27 @@ export interface ComponentParameter {
    * Required only when the named choice parameter has this value (decision 0035 §2): the model must write it then,
    * and may not write it otherwise (a call that does is refused, as one that leaves it out is). `required` is false
    * on such a parameter. No component of decisions 0032 and 0034 uses it, so their signatures are unchanged.
+   * `in` (decision 0039 §3) names several values instead of one; no earlier component uses it.
    */
-  required_when?: { parameter: string; equals: string };
+  required_when?: { parameter: string; equals: string } | { parameter: string; in: readonly string[] };
+  /**
+   * Written by the program from what the model writes, never by the model (decision 0039 §2: the unit a number was
+   * written on). Coach leaves it out of the request; a lesson cannot set it. No earlier component uses it.
+   */
+  program?: boolean;
+}
+
+/**
+ * The choice values a `required_when` parameter belongs to: its one `equals`, or each of its `in` (decision 0039 §3:
+ * a number line's size, count and end each belong to two of three `unknown` values).
+ */
+export function requiredWhenValues(when: NonNullable<ComponentParameter["required_when"]>): readonly string[] {
+  return "in" in when ? when.in : [when.equals];
+}
+
+/** The values as a refusal names them: `end`, or `end or count`. */
+export function requiredWhenText(when: NonNullable<ComponentParameter["required_when"]>): string {
+  return requiredWhenValues(when).join(" or ");
 }
 
 /**
@@ -58,7 +82,7 @@ export interface ParameterAddress {
 
 /** What a control may set a parameter to now (decision 0032 §5), from the card's current arguments and frame. */
 export type ParameterLimits =
-  | { type: "number"; min: number; max: number; step: number }
+  | { type: "number"; min: number; max: number; step: number; written?: { min: string; max: string; step: string } }
   | { type: "integer"; min: number; max: number }
   | { type: "boolean" }
   | { type: "choice"; choices: readonly string[] };
@@ -141,6 +165,20 @@ export interface ComponentDefinition {
   unset?(args: JsonObject, address: ParameterAddress, frame: JsonObject): unknown;
   /** The picture's content, from the arguments and frame: pure, language-free (the view writes the words). */
   derive(args: JsonObject, frame: JsonObject): JsonObject;
+  /**
+   * Whether a row's own `label` still describes the row at these arguments and frame (owner 2026-12-09, decision 0039
+   * §4: a move's label shows only while the move is the value it was labelled with). Undefined: always.
+   */
+  labelHolds?(args: JsonObject, frame: JsonObject, parameter: string, index: number): boolean;
+  /**
+   * Numbers written as text (`exact`, decision 0039 §2): `read` turns each text in the arguments into the number the card
+   * holds and sets the `program` fields (the unit), leaving numbers already read as they are; a text it cannot read
+   * fails at `at`. `text` writes a held number back as text on its unit, for what Coach tells later sections.
+   */
+  written?: {
+    read(args: JsonObject, fail: (path: string, message: string) => never, at: string): JsonObject;
+    text(args: JsonObject, path: string): string | undefined;
+  };
   /**
    * The values the body computes from these arguments, whether or not the card shows them now (a mean with
    * `show_mean` off). Undefined: the component computes nothing a lesson would state.

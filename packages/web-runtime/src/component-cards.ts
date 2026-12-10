@@ -26,7 +26,8 @@ export interface ComponentCardWords {
   /** Why a scatter plot has no line of best fit: fewer than two points (default 「没有最佳拟合线：少于两个点」). */
   noFitFewPoints?: string;
   /** A drawn line's legend row, its name and its equation in the language's own brackets (default 「{name}（{equation}）」). */
-  lineLabel?: string;
+  lineLabel?: string;  /** The word before what is left in a number line's division (14 ÷ 3 = 4 余 2; default 「余」). */
+  remainder?: string;
 }
 
 /** The source texts of a component plot's words; the runtime localizes them (`ui`). */
@@ -36,6 +37,7 @@ export const COMPONENT_PLOT_WORDS = {
   noFitSameX: "没有最佳拟合线：所有点的 x 都相同",
   noFitFewPoints: "没有最佳拟合线：少于两个点",
   lineLabel: "{name}（{equation}）",
+  remainder: "余",
 } as const;
 
 /**
@@ -103,6 +105,15 @@ export function scatterPlotLines(fit: ScatterFit, own: { slope: number; height: 
  */
 type ComponentPresenter = (card: ComponentCardState, words: ComponentCardWords) => { kind: string; content: unknown; extra?: Record<string, unknown> };
 
+/** A number line family card: its line, its words row (always there, a no-break space when empty, so the card keeps one height) and its own drawing. */
+function numberLineFamily(card: ComponentCardState, words: ComponentCardWords): ReturnType<ComponentPresenter> {
+  const row = typeof card.derived.caption === "string" && card.derived.caption.trim() ? card.derived.caption.replace("{remainder}", () => words.remainder ?? COMPONENT_PLOT_WORDS.remainder) : " ";
+  return {
+    kind: "number_line", content: { ...structuredClone(card.derived.line as Record<string, unknown>), caption: row },
+    extra: card.derived.view ? { number_line_view: structuredClone(card.derived.view) } : {},
+  };
+}
+
 /** Each component's presenter, by the call's reference. A component with none is drawn as the call itself. */
 const PRESENTERS: Readonly<Record<string, ComponentPresenter>> = {
   "shared/bar_chart@1": (card) => ({
@@ -134,7 +145,12 @@ const PRESENTERS: Readonly<Record<string, ComponentPresenter>> = {
   // The words row is always there, empty but for a no-break space when the set is not empty, so the card keeps one height.
   "math/number_line_solution@1": (card, words) => ({
     kind: "number_line", content: { ...structuredClone(card.derived.line as Record<string, unknown>), caption: card.derived.empty ? words.noSolution : " " },
-  }),
+  }),  // The number line family (decision 0039 §13): drawn as number lines; what only a component's line draws (room kept,
+  // "?" ticks, further lines) goes on the node, never into the content, so a lesson's own number line is unchanged.
+  "math/number_line_steps@1": numberLineFamily,
+  "math/number_line_skips@1": numberLineFamily,
+  "math/number_line_points@1": numberLineFamily,
+  "math/number_line_names@1": numberLineFamily,
 };
 
 /** A component card as the kind its picture is drawn as, or the node itself. */
@@ -220,7 +236,9 @@ function labelOf(definition: ComponentDefinition, card: ComponentCardState, addr
     const rows = card.args[address.parameter.name] as Array<Record<string, unknown>>;
     const index = rows.findIndex((candidate) => candidate.name === address.row!.name);
     const label = rows[index]?.label;
-    const named = typeof label === "string" && label.trim() ? label : undefined;
+    // A label the lesson wrote about the row's value names it only while it still holds (decision 0039 §4).
+    const holds = definition.labelHolds?.(card.args, card.frame, address.parameter.name, index) ?? true;
+    const named = holds && typeof label === "string" && label.trim() ? label : undefined;
     // The component may pick words of its own for a row's control (`rowLabel`: a ratio table's column names its
     // quantity; a fraction strip's two sliders name their field, with the row's label in them, decision 0037 §9).
     const picked = definition.rowLabel?.(card.args, address.parameter.name, index, address.row.field.name);
@@ -250,7 +268,9 @@ export function componentControlModels(board: SemanticBoardState | null, options
     const locked = options.locked?.(node.id) ?? false;
     return adjustableAddresses(definition, card.args).map((address): ComponentControlModel => {
       const limits = definition.limits(card.args, card.frame, address);
-      const type = (address.row?.field ?? address.parameter).type as ComponentControlModel["type"];
+      // A number written as text (`exact`, decision 0039 §2) is held as a number: its control is a slider.
+      const declared = (address.row?.field ?? address.parameter).type;
+      const type = (declared === "exact" ? "number" : declared) as ComponentControlModel["type"];
       // As the card shows it: set, else its default, else the body's rule for an unset one (a chart's `shown`: all).
       const value = componentParameterValue(card, address.path, options.components);
       const fallback = type === "boolean" ? false : type === "choice" ? "" : 0;

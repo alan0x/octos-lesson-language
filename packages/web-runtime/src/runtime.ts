@@ -2341,7 +2341,9 @@ export class BrowserLessonSession {
     const definition = componentDefinition(before.component);
     const change = planLessonSet(definition, before, action.parameter.path, action.parameter.value);
     const address = parameterAddress(definition.signature, change.end, action.parameter.path);
-    const type = (address.row?.field ?? address.parameter).type;
+    // A number written as text (`exact`) is held as a number, and plays as one.
+    const declared = (address.row?.field ?? address.parameter).type;
+    const type = declared === "exact" ? "number" : declared;
     const set = parameterValue(change.start, address);
     // Counters and groups (decision 0035): a parameter left out is drawn as its default or its body's rule for an
     // unset one (equal groups' `shown`: every group; share's `dealt`: the whole total), and the set starts from what is

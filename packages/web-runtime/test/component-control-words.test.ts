@@ -73,6 +73,25 @@ const CALLS: Record<string, JsonObject[]> = {
     { strips: rows(2, (index) => ({ numerator: 1, denominator: index + 2, label: `s${index + 1}` })) },
   ],
   "math/hundred_grid": [{ shaded: 35 }, { shaded: 7, unit: "tenths" }],
+  // The number line family (decision 0039): every unknown; rows by their place, and by their name when they have one.
+  "math/number_line_steps": [
+    { unknown: "end", start: 38, moves: [{ by: 5 }, { by: -3 }, { by: 10, label: "tens" }], via: "next_ten" },
+    { unknown: "start", end: 8, moves: [{ by: 3 }] },
+    { unknown: "move", start: 5, end: 12 },
+  ],
+  "math/number_line_skips": [
+    { unknown: "end", size: 3, count: 4, direction: "forward" },
+    { unknown: "count", end: 14, size: 3 },
+    { unknown: "size", start: 2, end: 14, count: 4 },
+  ],
+  "math/number_line_points": [
+    { values: rows(8, (index) => ({ value: index - 3 })) },
+    { values: [{ value: 0.75, unit: "0.01", label: "Ana" }, { value: 0.5, unit: "1/2" }], show: "gaps", zoom: true },
+  ],
+  "math/number_line_names": [
+    { values: [{ value: 0.75, unit: "1/8" }], lines: rows(3, (index) => ({ parts: [2, 4, 8][index]! })), as_lowest: true, as_decimal: true, as_percent: true },
+    { values: rows(3, (index) => ({ value: (index + 1) / 4, unit: "1/4", ...(index === 2 ? { label: "c" } : {}) })) },
+  ],
 };
 
 function boardOf(card: ComponentCardState): SemanticBoardState {
@@ -316,4 +335,41 @@ test("a fraction strip's two sliders each name their field: by the strip's place
   assert.deepEqual(words({ strips: [{ numerator: 1, denominator: 2, label: "Ana" }, { numerator: 2, denominator: 3 }] }), [
     ["Ana：分子", "Ana: numerator"], ["Ana：分母", "Ana: denominator"], ["第 2 条的分子", "Strip 2 numerator"], ["第 2 条的分母", "Strip 2 denominator"],
   ]);
+});
+
+test("a move's label names its control only while the move is the lesson's value; then its place (decision 0039 §4)", async () => {
+  const { applyLearnerSet } = await import("../../core/src/index.js");
+  const steps = FIRST_PARTY_COMPONENTS.find((each) => each.id === "math/number_line_steps")!;
+  const card = callComponent({ component: "math/number_line_steps@1", args: { unknown: "end", start: 38, moves: [{ by: 5 }, { by: -3, label: "take 3" }] } });
+  const named = (state: ComponentCardState) => componentControlModels(boardOf(state)).find((model) => model.path === "moves.r2.by")!.label;
+  assert.deepEqual(named(card), { text: "take 3" });
+  const moved = applyLearnerSet(steps, card, "moves.r2.by", -4);
+  assert.deepEqual(named(moved), { source: steps.labels!["moves.*"], values: { n: 2 } });
+  assert.equal(componentControlWords(sourceOf(named(moved))!, { n: 2 }, "en-US"), "Step 2");
+  assert.deepEqual(named(applyLearnerSet(steps, moved, "moves.r2.by", -3)), { text: "take 3" });
+});
+
+test("a lesson's set that changes a labelled move names the control by its place too; a number written as text is a slider (owner 2026-12-09)", async () => {
+  const { planLessonSet } = await import("../../core/src/index.js");
+  const steps = FIRST_PARTY_COMPONENTS.find((each) => each.id === "math/number_line_steps")!;
+  const card = callComponent({ component: "math/number_line_steps@1", args: { unknown: "end", start: "38", moves: [{ by: "5" }, { by: "-3", label: "take 3" }] } });
+  const model = (state: ComponentCardState) => componentControlModels(boardOf(state)).find((each) => each.path === "moves.r2.by")!;
+  assert.deepEqual(model(card).label, { text: "take 3" });
+  assert.equal(model(card).type, "number");
+  const set = planLessonSet(steps, card, "moves.r2.by", "-4").card;
+  assert.equal(componentControlWords(sourceOf(model(set).label)!, { n: 2 }, "en-US"), "Step 2");
+  assert.deepEqual(model(planLessonSet(steps, set, "moves.r2.by", "-3").card).label, { text: "take 3" });
+});
+
+test("a point's label that is only a number does not name its control: its place, 第 {n} 个数 / 1st value; words do (owner 2026-12-09)", () => {
+  for (const id of ["math/number_line_points", "math/number_line_names"]) {
+    const definition = FIRST_PARTY_COMPONENTS.find((each) => each.id === id)!;
+    const values = id.endsWith("points") ? [{ value: "0.37", label: "0.37" }, { value: "1/2", label: "Ana" }] : [{ value: "3/4", label: "3/4" }, { value: "1/2", label: "Home" }];
+    const labels = modelsOf(definition, { values }).filter((each) => each.path.startsWith("values.")).map((each) => each.label);
+    const first = labels[0]!;
+    // The shared place words for a row with no name (dot plot, picture graph …): 0039 §14 wrote "Number {n}" in error.
+    assert.equal(componentControlWords(sourceOf(first)!, { n: 1 }, "en-US"), "1st value", id);
+    assert.equal(componentControlWords(sourceOf(first)!, { n: 1 }, "zh-CN"), "第 1 个数", id);
+    assert.deepEqual(labels[1], { text: values[1]!.label }, id);
+  }
 });

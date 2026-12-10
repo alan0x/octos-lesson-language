@@ -6,7 +6,7 @@ import { disposePlotExplorer, renderPlotExplorer, updatePlotExplorer } from "./p
 import { disposeGeometryExplorer, renderGeometryExplorer } from "./geometry-explorer.js";
 import { planAxisTicks } from "./axis-ticks.js";
 import { visibleBoard } from "./visible-board.js";
-import { numberLineZoomControl, renderNumberLine, type NumberLineViewContext, type NumberLineZoomControl } from "../../plugin-math/src/number-line-view.js";
+import { numberLineZoomControl, renderNumberLine, type NumberLineComponentView, type NumberLineViewContext, type NumberLineZoomControl } from "../../plugin-math/src/number-line-view.js";
 import { renderFractionModel } from "../../plugin-math/src/fraction-model-view.js";
 import { renderDataChart } from "../../plugin-shared/src/data-chart-view.js";
 import { baseTenStepDelay, baseTenStepFrames, renderBaseTenTrade, updateBaseTenTrade, type BaseTenTradeViewContext } from "../../plugin-math/src/base-ten-trade-view.js";
@@ -371,7 +371,7 @@ function syncEmphasisClass(element: Element, emphasis: string | undefined): void
 
 function nodeContentSignature(node: Record<string, any>): string {
   // A component card's drawing context besides its content (decision 0032/0034): its statistics' count and its table.
-  return JSON.stringify({ kind: node.kind, role: node.role, content: node.content, statistics_of: node.statistics_of, table: node.component_table });
+  return JSON.stringify({ kind: node.kind, role: node.role, content: node.content, statistics_of: node.statistics_of, table: node.component_table, line: node.number_line_view });
 }
 
 function plotVariableSignature(node: Record<string, any>, variables: Record<string, number>): string {
@@ -2385,6 +2385,8 @@ function renderContent(
       ...(variableStates ? { variables: variableStates } : {}),
       ...(numberLineZoom ? { zoom: numberLineZoom } : {}),
       localize: (element, apply) => bindUi(parent, element, "number-line", () => apply((source) => ui(parent, source))),
+      // A component card's own drawing (decision 0039 §13): read only from a presented component node.
+      ...(typeof node.component === "string" && node.number_line_view && typeof node.number_line_view === "object" ? { component: node.number_line_view as NumberLineComponentView } : {}),
     });
     return;
   }
