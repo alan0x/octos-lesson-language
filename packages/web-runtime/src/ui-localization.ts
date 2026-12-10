@@ -48,7 +48,7 @@ const EN: Readonly<Record<string, string>> = {
   "最佳拟合": "Best fit", "目测拟合": "Fit by eye", "斜率": "Slope", "线的高度": "Line height", "y 值": "y values",
   "没有最佳拟合线：所有点的 x 都相同": "No line of best fit: every point has the same x",
   "没有最佳拟合线：少于两个点": "No line of best fit: fewer than two points",
-  "画出的条数": "Bars shown", "画出的点数": "Points shown", "画出的列数": "Columns shown", "画出的数": "Values shown", "每个数": "Values", "每列的数": "Column counts", "每个点的数": "Point values", "显示表格": "Show table", "名称": "Name", "数值": "Value", "显示数值": "Show values", "平均数": "Mean", "中位数": "Median", "每根条的数": "Bar values",
+  "画出的条数": "Bars shown", "画出的点数": "Points shown", "画出的列数": "Columns shown", "画出的步数": "Steps shown", "显示什么": "What it shows", "画出的数": "Values shown", "每个数": "Values", "每列的数": "Column counts", "每个点的数": "Point values", "显示表格": "Show table", "名称": "Name", "数值": "Value", "显示数值": "Show values", "平均数": "Mean", "中位数": "Median", "每根条的数": "Bar values",
   "解集形式": "Form", "或": "or", "边界 a": "Bound a", "边界 b": "Bound b",
   // A component's rows with no label of their own are named by their place; a section with no name of its own.
   "第 {n} 个数": "{n|ordinal} value", "每一行的数": "Row values",

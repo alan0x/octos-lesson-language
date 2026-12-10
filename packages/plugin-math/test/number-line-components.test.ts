@@ -96,6 +96,8 @@ function learnerReach(definition: ComponentDefinition, start: ComponentCardState
       const limits = parameterLimits(definition, card, address.path);
       // A parameter the call does not write (the unknown) has no control: the runtime hides it.
       if (!parameterApplies(definition, card.args, address.parameter) || (address.parameter.name === card.args.unknown)) { assert.equal(limits, undefined, `${address.path}: the unknown has no control`); continue; }
+      // The points line's `show` is the lesson's alone (owner 2026-12-10, as the hundred grid's unit): no control.
+      if (definition.id === "math/number_line_points" && address.path === "show") { assert.equal(limits, undefined, "show has no control"); continue; }
       assert.ok(limits, `${address.path} has a control`);
       const values = limits!.type === "integer" || limits!.type === "number" ? [limits!.max, limits!.min, Number(((limits!.min + limits!.max) / 2).toPrecision(12))] : limits!.type === "boolean" ? [false, true] : [];
       for (const raw of values) {
@@ -715,4 +717,79 @@ test("a lesson writes the numbers as text in its call, its sets and its practice
     bad.lesson.tasks[0]!.completion.value = value;
     assert.throws(() => validateAuthoringLesson(bad as unknown as AuthoringLesson), pattern, value);
   }
+});
+
+// --- Staged pictures (owner 2026-12-10): the steps line's `shown`, the points line's `show` switched by the lesson -----
+const ST_DEF = NUMBER_LINE_STEPS_COMPONENT, PT_DEF = NUMBER_LINE_POINTS_COMPONENT;
+const lessonSet = (definition: ComponentDefinition, card: ComponentCardState, path: string, value: unknown) => planLessonSet(definition, card, path, value, failing);
+const values = (card: ComponentCardState) => ((lineOf(card).points ?? []) as Array<{ value: number }>).map((point) => point.value);
+
+test("steps shown: the moves drawn so far, never the end before the last; the line and the card keep their size", () => {
+  const args = { unknown: "end", start: "2 3/4", moves: [{ by: "-1" }, { by: "-1/2" }] };
+  const whole = call("math/number_line_steps@1", args);
+  const at = (shown: number, extra: JsonObject = {}) => call("math/number_line_steps@1", { ...args, shown, ...extra });
+  // Left out, and every move: as before.
+  assert.deepEqual(at(2).derived, whole.derived);
+  assert.equal(whole.derived.caption, "11/4 − 1 − 2/4 = 5/4");
+  // One move: the start, the first jump and where it lands; the sum so far; the end (5/4) nowhere.
+  const one = at(1);
+  assert.equal(lineOf(one).jumps!.length, 1);
+  assert.deepEqual(values(one), [11 / 4, 7 / 4]);
+  assert.equal(one.derived.caption, "11/4 − 1 = 7/4");
+  assert.doesNotMatch(String(one.derived.caption), /5\/4/u);
+  // None: the start alone.
+  const none = at(0);
+  assert.equal((lineOf(none).jumps ?? []).length, 0);
+  assert.deepEqual(values(none), [11 / 4]);
+  assert.equal(none.derived.caption, "11/4");
+  // The frame, the reserved lanes and the card's height are the whole path's at every count.
+  for (const card of [none, one]) {
+    assert.deepEqual(card.frame, whole.frame);
+    assert.deepEqual(viewOf(card).reserve, viewOf(whole).reserve);
+    assert.equal(heightOf(card), heightOf(whole));
+  }
+  // Facts are the whole path's (the program's work), whatever is drawn.
+  assert.deepEqual(facts(one), facts(whole));
+  // Reveal off: the end is "?" only once it is drawn; a landing from given numbers is written.
+  assert.equal(at(1, { reveal: false }).derived.caption, "11/4 − 1 = 7/4");
+  assert.equal(at(2, { reveal: false }).derived.caption, "11/4 − 1 − 2/4 = ?");
+  // The start unknown: every landing is worked out from it, so each is "?" with reveal off.
+  const fromEnd = call("math/number_line_steps@1", { unknown: "start", end: "5", moves: [{ by: "2" }, { by: "3" }], shown: 1, reveal: false });
+  assert.equal(fromEnd.derived.caption, "? + 2 = ?");
+  assert.deepEqual(labels(fromEnd, "points"), ["?", "?"]);
+  // A move split at the next whole (`via`) is one move: shown 1 draws both its pieces.
+  const split = call("math/number_line_steps@1", { unknown: "end", start: "1/2", moves: [{ by: "1" }, { by: "1/4" }], via: "next_whole", shown: 1 });
+  assert.equal(lineOf(split).jumps!.length, 2);
+  assert.equal(split.derived.caption, "2/4 + 2/4 + 2/4 = 6/4");
+});
+
+test("steps shown: a lesson reveals move by move; the learner's control runs 0 to the moves; more than there are draws all, recorded", () => {
+  const card = call("math/number_line_steps@1", { unknown: "end", start: "8", moves: [{ by: "5" }, { by: "-2" }, { by: "4" }], shown: 1 });
+  const two = lessonSet(ST_DEF, card, "shown", 2).card;
+  assert.equal(lineOf(two).jumps!.length, 2);
+  assert.equal(two.derived.caption, "8 + 5 − 2 = 11");
+  assert.deepEqual(parameterLimits(ST_DEF, card, "shown"), { type: "integer", min: 0, max: 3 });
+  // Left out, the control starts at every move.
+  assert.equal(ST_DEF.unset?.(call("math/number_line_steps@1", { unknown: "end", start: "8", moves: [{ by: "5" }, { by: "-2" }] }).args, { path: "shown", parameter: ST_DEF.signature.find((p) => p.name === "shown")! }, {}), 2);
+  const past = lessonSet(ST_DEF, card, "shown", 4);
+  assert.equal(lineOf(past.card).jumps!.length, 3);
+  assert.deepEqual((past.card.settled ?? []).map((record) => [record.field, record.reason]), [["shown", "more moves shown than there are: every move is drawn"]]);
+});
+
+test("points show: the lesson switches it after the call; the learner has no control; a target on it is refused", () => {
+  const card = call("math/number_line_points@1", { values: [{ value: "37" }, { value: "42" }, { value: "45" }] });
+  assert.equal(card.derived.caption, " ");
+  // Order later: the sentence is drawn, the line unchanged.
+  const ordered = lessonSet(PT_DEF, card, "show", "order").card;
+  assert.equal(ordered.derived.caption, "37 < 42 < 45");
+  assert.deepEqual(ordered.frame, card.frame);
+  // Distances later: 0 comes onto the line, as on a card called with them.
+  const distances = lessonSet(PT_DEF, card, "show", "from_zero").card;
+  const calledWith = call("math/number_line_points@1", { values: [{ value: "37" }, { value: "42" }, { value: "45" }], show: "from_zero" });
+  assert.deepEqual(lineOf(distances).range, lineOf(calledWith).range);
+  assert.ok(lineOf(distances).range.min <= 0);
+  assert.equal(lineOf(distances).jumps!.length, 3);
+  // The learner: no control, no task.
+  assert.equal(parameterLimits(PT_DEF, card, "show"), undefined);
+  assert.notEqual(checkComponentTarget(card, "show", "order"), true);
 });
