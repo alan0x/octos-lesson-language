@@ -220,9 +220,10 @@ export function deriveSteps(args: JsonObject, frameJson: JsonObject): JsonObject
   const reveal = args.reveal !== false;
   const hide = reveal ? undefined : path.unknown;
   const write = (value: Exact) => writeNumber(value, path.unit, mixed);
+  // The tick under each end writes its number; a point is named only while it is the unknown ("?"). Its row is kept.
   const points: NumberLinePoint[] = [
-    { as: "start", value: cardValue(path.start), label: hide === "start" ? "?" : write(path.start) },
-    { as: "end", value: cardValue(path.end), label: hide === "end" ? "?" : write(path.end) },
+    { as: "start", value: cardValue(path.start), ...(hide === "start" ? { label: "?" } : {}) },
+    { as: "end", value: cardValue(path.end), ...(hide === "end" ? { label: "?" } : {}) },
   ];
   const rows = rowsOf(args);
   const jumps: NumberLineJump[] = path.jumps.map((jump, index) => {
@@ -241,7 +242,7 @@ export function deriveSteps(args: JsonObject, frameJson: JsonObject): JsonObject
     range: { ...frame.range }, ticks: { ...frame.ticks },
     points: points as unknown as JsonObject[], jumps: jumps as unknown as JsonObject[],
   };
-  const view: JsonObject = { reserve: { lanes: turns ? most : 1, tick_rows: 2, name_rows: 2 }, ...(hidden.length ? { hidden } : {}) };
+  const view: JsonObject = { reserve: { lanes: turns ? most : 1, tick_rows: 2, name_rows: 1 }, ...(hidden.length ? { hidden } : {}) };
   return { line, view, caption: stepSentence(path, mixed, hide) };
 }
 

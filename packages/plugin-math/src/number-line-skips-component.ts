@@ -196,10 +196,10 @@ export function deriveSkips(args: JsonObject, frameJson: JsonObject): JsonObject
     jumps.push({ as: "rest", from: cardValue(skips.reached), by: cardValue(sub(skips.end, skips.reached)), label: !reveal ? "?" : write(skips.remainder) });
   }
   const hideEnd = !reveal && skips.unknown === "end";
+  // The tick under each end writes its number; the end is named only while it is the unknown ("?"). Its row is kept.
   const points: NumberLinePoint[] = [
-    { as: "start", value: cardValue(skips.start), label: write(skips.start) },
-    // The end is named whatever `reveal` says, so its name row is always there (§8).
-    { as: "end", value: cardValue(skips.end), label: hideEnd ? "?" : write(skips.end) },
+    { as: "start", value: cardValue(skips.start) },
+    { as: "end", value: cardValue(skips.end), ...(hideEnd ? { label: "?" } : {}) },
   ];
   const line: JsonObject = {
     ...(typeof args.title === "string" ? { title: args.title } : {}),

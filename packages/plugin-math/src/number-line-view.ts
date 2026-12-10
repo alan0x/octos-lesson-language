@@ -480,24 +480,19 @@ function drawNumberLine(content: NumberLineContent, plan: NumberLineCardPlan, co
  * planned and drawn as a number line; the further lines keep no overview strip.
  */
 function drawComponentLines(content: NumberLineContent, plan: NumberLineCardPlan, context: NumberLineViewContext, view: NumberLineComponentView): SVGSVGElement {
-  const main = drawNumberLine(content, plan, context);
   const svg = element("svg", { role: "img" }, "number-line-preview", plan.zoomed ? "number-line-zoomed" : "");
   const move = (from: Element, to: Element) => { for (const child of Array.from(from.children)) to.append(child); };
-  move(main, svg);
+  // Every line's place first, so the dashed lines go under the lines and their words.
   let top = plan.height;
-  const lines: Array<{ plan: NumberLineCardPlan; top: number }> = [{ plan, top: 0 }];
+  const lines: Array<{ plan: NumberLineCardPlan; top: number; content?: NumberLineContent }> = [{ plan, top: 0 }];
   for (const row of view.rows ?? []) {
-    const rowContent = row as unknown as NumberLineContent;
     const planned = planNumberLineCard(row, undefined, view.rows_follow ? plan.window : undefined, {
       ...(view.row_reserve ? { reserve: view.row_reserve } : {}), ...(view.row_hidden ? { hidden: view.row_hidden } : {}),
     });
     const rowPlan: NumberLineCardPlan = planned.stripY === undefined ? planned : { ...planned, stripY: undefined, height: planned.stripY - STRIP_GAP + 8 };
     // A magnified stretch leaves room for the dashed lines that join it to the main line.
     if (view.magnify && lines.length === 1) top += 24;
-    const group = element("g", { transform: `translate(0 ${top})` }, "number-line-row");
-    move(drawNumberLine(rowContent, rowPlan, context), group);
-    svg.append(group);
-    lines.push({ plan: rowPlan, top });
+    lines.push({ plan: rowPlan, top, content: row as unknown as NumberLineContent });
     top += rowPlan.height;
   }
   const clampX = (x: number) => Math.min(plan.x1, Math.max(plan.x0, x));
@@ -512,6 +507,12 @@ function drawComponentLines(content: NumberLineContent, plan: NumberLineCardPlan
     if (!plan.inView(value) || lines.length < 2) continue;
     const x = plan.mapX(value);
     svg.append(element("line", { x1: x, x2: x, y1: plan.lineY, y2: last.top + last.plan.lineY }, "number-line-guide"));
+  }
+  move(drawNumberLine(content, plan, context), svg);
+  for (const line of lines.slice(1)) {
+    const group = element("g", { transform: `translate(0 ${line.top})` }, "number-line-row");
+    move(drawNumberLine(line.content!, line.plan, context), group);
+    svg.append(group);
   }
   svg.setAttribute("viewBox", `0 0 ${NUMBER_LINE_VIEW_WIDTH} ${top}`);
   return svg;

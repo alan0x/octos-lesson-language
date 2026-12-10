@@ -182,17 +182,17 @@ test("steps: unknown end, start or move; via splits a move at the next ten or wh
 test("steps with reveal off: the unknown is ? on its point, its tick and in the sum, and only the unknown", () => {
   const end = call("math/number_line_steps@1", { start: 38, moves: [{ by: 5 }], reveal: false });
   assert.equal(end.derived.caption, "38 + 5 = ?");
-  assert.deepEqual(labels(end, "points"), ["38", "?"]);
+  assert.deepEqual(labels(end, "points"), ["", "?"]);
   assert.deepEqual(viewOf(end).hidden, [43]);
   assert.ok(tickTexts(end).includes("?") && !tickTexts(end).includes("43"), "the end's tick reads ?");
   const start = call("math/number_line_steps@1", { unknown: "start", end: 8, moves: [{ by: 3 }], reveal: false });
   assert.equal(start.derived.caption, "? + 3 = 8");
-  assert.deepEqual(labels(start, "points"), ["?", "8"]);
+  assert.deepEqual(labels(start, "points"), ["?", ""]);
   assert.deepEqual(viewOf(start).hidden, [5]);
   const move = call("math/number_line_steps@1", { unknown: "move", start: 5, end: 12, reveal: false, via: "next_ten" });
   assert.equal(move.derived.caption, "5 + ? = 12");
   assert.deepEqual(labels(move, "jumps"), ["?", "?"]);
-  assert.deepEqual(labels(move, "points"), ["5", "12"]);
+  assert.deepEqual(labels(move, "points"), ["", ""]);
   assert.equal(viewOf(move).hidden, undefined, "the start and end are given: no tick is hidden");
   // The facts are the lesson's values whatever reveal says (§11).
   assert.equal(facts(end).end, "43");
@@ -276,7 +276,7 @@ test("skips: unknown end, count or size; a remainder past the last whole jump; b
 test("skips with reveal off: the end on its point and tick, the count only in the sum (the hops are drawn to count), the size on every hop", () => {
   const end = call("math/number_line_skips@1", { size: 3, count: 4, direction: "forward", reveal: false });
   assert.equal(end.derived.caption, "4 × 3 = ?");
-  assert.deepEqual(labels(end, "points"), ["0", "?"]);
+  assert.deepEqual(labels(end, "points"), ["", "?"]);
   assert.deepEqual(viewOf(end).hidden, [12]);
   const count = call("math/number_line_skips@1", { unknown: "count", end: 14, size: 3, reveal: false });
   assert.equal(count.derived.caption, "14 ÷ 3 = ? {remainder} ?");
