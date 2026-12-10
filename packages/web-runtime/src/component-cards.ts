@@ -236,7 +236,9 @@ function labelOf(definition: ComponentDefinition, card: ComponentCardState, addr
     const rows = card.args[address.parameter.name] as Array<Record<string, unknown>>;
     const index = rows.findIndex((candidate) => candidate.name === address.row!.name);
     const label = rows[index]?.label;
-    const named = typeof label === "string" && label.trim() ? label : undefined;
+    // A label the lesson wrote about the row's value names it only while it still holds (decision 0039 §4).
+    const holds = definition.labelHolds?.(card.args, card.lesson_args ?? card.args, address.parameter.name, index) ?? true;
+    const named = holds && typeof label === "string" && label.trim() ? label : undefined;
     // The component may pick words of its own for a row's control (`rowLabel`: a ratio table's column names its
     // quantity; a fraction strip's two sliders name their field, with the row's label in them, decision 0037 §9).
     const picked = definition.rowLabel?.(card.args, address.parameter.name, index, address.row.field.name);

@@ -153,8 +153,17 @@ export interface ComponentDefinition {
    * practice target compares against it (decision 0032 amendment 3). Undefined: nothing.
    */
   unset?(args: JsonObject, address: ParameterAddress, frame: JsonObject): unknown;
-  /** The picture's content, from the arguments and frame: pure, language-free (the view writes the words). */
-  derive(args: JsonObject, frame: JsonObject): JsonObject;
+  /**
+   * The picture's content, from the arguments and frame: pure, language-free (the view writes the words). `lesson` is
+   * the arguments as the lesson last set them (the card's `lesson_args`; the arguments themselves at a call and while
+   * a lesson's set plays), for words the lesson wrote about a value it set (`labelHolds`). Most bodies ignore it.
+   */
+  derive(args: JsonObject, frame: JsonObject, lesson?: JsonObject): JsonObject;
+  /**
+   * Whether a row's own `label`, written by the lesson, still describes the row at these arguments (owner 2026-12-09,
+   * decision 0039 §4: a move's label shows only while the move is the lesson's value). Undefined: always.
+   */
+  labelHolds?(args: JsonObject, lesson: JsonObject, parameter: string, index: number): boolean;
   /**
    * The values the body computes from these arguments, whether or not the card shows them now (a mean with
    * `show_mean` off). Undefined: the component computes nothing a lesson would state.

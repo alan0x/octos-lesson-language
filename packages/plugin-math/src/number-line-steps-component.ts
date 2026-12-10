@@ -43,6 +43,17 @@ type Row = { name: string; by?: unknown; label?: unknown };
 const rowsOf = (args: JsonObject): Row[] => (Array.isArray(args.moves) ? args.moves : []) as Row[];
 const unknownOf = (args: JsonObject): StepUnknown => (STEP_UNKNOWNS as readonly string[]).includes(String(args.unknown)) ? args.unknown as StepUnknown : "end";
 const labelOf = (raw: unknown): string | undefined => (typeof raw === "string" && raw.trim() ? raw.trim().slice(0, NUMBER_LINE_LABEL_LENGTH) : undefined);
+/**
+ * A move's label shows only while the move is the value the lesson set (owner 2026-12-09, decision 0039 §4: "take 3"
+ * is false over −4); once changed, the jump writes its amount and the control its place. Compared exactly.
+ */
+function moveLabelHolds(args: JsonObject, lesson: JsonObject | undefined, index: number): boolean {
+  if (!lesson) return true;
+  const own = rowsOf(args)[index], set = rowsOf(lesson)[index];
+  if (!own || !set || own.name !== set.name) return false;
+  const unit = stepPath(args).unit;
+  return compare(exactOf(own.by, unit), exactOf(set.by, unit)) === 0;
+}
 
 /** One jump drawn: from, by, which move it belongs to, and whether it is the first piece of a split move. */
 export interface StepJump { from: Exact; by: Exact; move: number; piece: number }
@@ -214,7 +225,7 @@ function valid(args: JsonObject): true | { reason: string } {
  * The picture: a number line card's content, the card's own drawing (`view`: room kept, the "?" tick) and its words
  * row. With `reveal` off the unknown is "?" on its point, its tick or its jump, and in the sum; the path is drawn.
  */
-export function deriveSteps(args: JsonObject, frameJson: JsonObject): JsonObject {
+export function deriveSteps(args: JsonObject, frameJson: JsonObject, lesson?: JsonObject): JsonObject {
   const frame = frameJson as unknown as LineFrame;
   const path = stepPath(args);
   const mixed = args.mixed === true;
@@ -228,7 +239,7 @@ export function deriveSteps(args: JsonObject, frameJson: JsonObject): JsonObject
   ];
   const rows = rowsOf(args);
   const jumps: NumberLineJump[] = path.jumps.map((jump, index) => {
-    const own = labelOf(rows[jump.move]?.label);
+    const own = moveLabelHolds(args, lesson, jump.move) ? labelOf(rows[jump.move]?.label) : undefined;
     const split = path.jumps.some((other) => other !== jump && other.move === jump.move);
     const text = hide === "move" ? "?" : own && !split ? own : signed(jump.by, path.unit, mixed);
     return { as: `j${index + 1}`, from: cardValue(jump.from), by: cardValue(jump.by), label: text };
@@ -273,5 +284,6 @@ export const NUMBER_LINE_STEPS_COMPONENT: ComponentDefinition = {
   settle,
   limits,
   derive: deriveSteps,
+  labelHolds: (args, lesson, parameter, index) => parameter !== "moves" || moveLabelHolds(args, lesson, index),
   facts,
 };

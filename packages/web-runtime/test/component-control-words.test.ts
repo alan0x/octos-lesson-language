@@ -336,3 +336,15 @@ test("a fraction strip's two sliders each name their field: by the strip's place
     ["Ana：分子", "Ana: numerator"], ["Ana：分母", "Ana: denominator"], ["第 2 条的分子", "Strip 2 numerator"], ["第 2 条的分母", "Strip 2 denominator"],
   ]);
 });
+
+test("a move's label names its control only while the move is the lesson's value; then its place (decision 0039 §4)", async () => {
+  const { applyLearnerSet } = await import("../../core/src/index.js");
+  const steps = FIRST_PARTY_COMPONENTS.find((each) => each.id === "math/number_line_steps")!;
+  const card = callComponent({ component: "math/number_line_steps@1", args: { unknown: "end", start: 38, moves: [{ by: 5 }, { by: -3, label: "take 3" }] } });
+  const named = (state: ComponentCardState) => componentControlModels(boardOf(state)).find((model) => model.path === "moves.r2.by")!.label;
+  assert.deepEqual(named(card), { text: "take 3" });
+  const moved = applyLearnerSet(steps, card, "moves.r2.by", -4);
+  assert.deepEqual(named(moved), { source: steps.labels!["moves.*"], values: { n: 2 } });
+  assert.equal(componentControlWords(sourceOf(named(moved))!, { n: 2 }, "en-US"), "Step 2");
+  assert.deepEqual(named(applyLearnerSet(steps, moved, "moves.r2.by", -3)), { text: "take 3" });
+});

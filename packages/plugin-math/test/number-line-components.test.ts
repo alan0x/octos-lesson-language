@@ -4,7 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  adjustableAddresses, applyLearnerSet, callComponent, checkComponentArgs, componentCardFacts, deriveExecutionRequirements, learnerCanSet,
+  adjustableAddresses, applyLearnerSet, callComponent, checkComponentArgs, componentCardAt, componentCardFacts, deriveExecutionRequirements, learnerCanSet,
   normalizeAuthoringLesson, parameterApplies, parameterLimits, planLessonSet, type AuthoringLesson, type ComponentCardState, type ComponentDefinition, type JsonObject,
 } from "../../core/src/index.js";
 import {
@@ -556,3 +556,25 @@ test("the number line family are features of math 0.22.0: a lesson that writes o
 });
 
 function rows(count: number, row: (index: number) => JsonObject): JsonObject[] { return Array.from({ length: count }, (_, index) => row(index)); }
+
+test("a move's label shows only while the move is the lesson's value; then the jump writes its amount (owner 2026-12-09, decision 0039 §4)", () => {
+  const labels = (card: ComponentCardState) => ((card.derived as { line: NumberLineContent }).line.jumps ?? []).map((jump) => jump.label);
+  const card = call("math/number_line_steps@1", { unknown: "end", start: 38, moves: [{ by: 5 }, { by: -3, label: "take 3" }] });
+  assert.deepEqual(labels(card), ["+5", "take 3"]);
+  const moved = applyLearnerSet(NUMBER_LINE_STEPS_COMPONENT, card, "moves.r2.by", -4, failing);
+  assert.deepEqual(labels(moved), ["+5", "−4"]);
+  // Back to the lesson's value: the label is back.
+  assert.deepEqual(labels(applyLearnerSet(NUMBER_LINE_STEPS_COMPONENT, moved, "moves.r2.by", -3, failing)), ["+5", "take 3"]);
+  // Another move's change leaves it.
+  assert.deepEqual(labels(applyLearnerSet(NUMBER_LINE_STEPS_COMPONENT, card, "moves.r1.by", 4, failing)), ["+4", "take 3"]);
+  // Exact, in the move's unit: a third.
+  const thirds = call("math/number_line_steps@1", { unknown: "end", start: 0, unit: "1/3", moves: [{ by: 1 / 3, label: "a third" }] });
+  assert.deepEqual(labels(thirds), ["a third"]);
+  const two = applyLearnerSet(NUMBER_LINE_STEPS_COMPONENT, thirds, "moves.r1.by", 2 / 3, failing);
+  assert.notDeepEqual(labels(two), ["a third"]);
+  assert.deepEqual(labels(applyLearnerSet(NUMBER_LINE_STEPS_COMPONENT, two, "moves.r1.by", 1 / 3, failing)), ["a third"]);
+  // The lesson's own set of the labelled move is the lesson's value (the owner's wording): the label stays.
+  assert.deepEqual(labels(planLessonSet(NUMBER_LINE_STEPS_COMPONENT, card, "moves.r2.by", -4, failing).card), ["+5", "take 3"]);
+  // While a lesson's set plays, the label holds on the way.
+  assert.deepEqual(labels(componentCardAt(card, { ...card.args, moves: [{ name: "r1", by: 5 }, { name: "r2", by: -3.5, label: "take 3" }] })), ["+5", "take 3"]);
+});

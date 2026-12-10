@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **The number line family as components** (decision 0039, Phase 2B-5; owner 2026-12-09, decisions 1–3 (a); math 0.22.0):
+  - **What.** Four route B components in plugin-math: `math/number_line_steps@1` (a start and one to four moves), `math/number_line_skips@1` (equal jumps), `math/number_line_points@1` (two to eight numbers on one line), `math/number_line_names@1` (one point's names on up to three lines). They draw the `number_line` card kind, extended additively; the legacy compilers are unchanged.
+  - **core.** `required_when` may name several values (`in`). `derive` takes the lesson's arguments as an optional third argument, and a definition may say whether a row's label still holds (`labelHolds`); every other component ignores both.
+  - **Room (§8, owner accepted).** A steps or skips line leaves a quarter of its span each side, at least two units (skips: one more jump and one more unit per jump), never crossing 0. A lesson set that leaves less widens it once, recorded.
+  - **`unknown` required** on steps and skips (owner accepted): the model states which number the question asks.
+  - **A move's label** shows over its jump, and names its control, only while the move is the lesson's value; once the learner changes it, the jump writes its amount and the control "Step {n}" (owner, 3 (a)).
+  - **Vertical lines** are left out of v1 (§15, owner (a)).
+  - Every recorded lesson's number-line cards (395) draw as before.
+
 - **Practice queues** (decision 0038, owner 2026-12-09, after live lessons; player 0.29.0):
   - **What.** A task's `availability` may name a `queue` (an alias). Tasks in the same queue open one after another as before; queues do not wait for each other. Tasks without a queue share one queue, so a lesson that names none plays exactly as before.
   - **Why.** Learn merges every lesson on a whiteboard into one, and "the first unfinished task" was the whole board's. One unfinished practice in the first lesson kept every later lesson's practice locked.

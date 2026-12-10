@@ -325,7 +325,7 @@ export function callComponent(content: JsonObject, path = "content", fail: Fail 
   // A bound settled for a value the call writes (decision 0035 §6: more crossed out than there are counters) is
   // recorded as a set's is. The components of decisions 0032 and 0034 record nothing at a call: their cards are as before.
   return {
-    component: `${definition.id}@${definition.major}`, args, frame, derived: definition.derive(args, frame), lesson_args: structuredClone(args), moved: [],
+    component: `${definition.id}@${definition.major}`, args, frame, derived: definition.derive(args, frame, args), lesson_args: structuredClone(args), moved: [],
     ...(records.length ? { settled: records } : {}),
   };
 }
@@ -379,7 +379,7 @@ export function planLessonSet(definition: ComponentDefinition, card: ComponentCa
   return {
     start, end, reset,
     card: {
-      ...card, args: end, frame, derived: definition.derive(end, frame), lesson_args: lessonArgs,
+      ...card, args: end, frame, derived: definition.derive(end, frame, lessonArgs), lesson_args: lessonArgs,
       moved: reset.length ? [] : card.moved.filter((moved) => moved !== path),
       ...(records.length || card.settled ? { settled: [...(card.settled ?? []), ...records] } : {}),
     },
@@ -431,7 +431,7 @@ export function applyLearnerSet(definition: ComponentDefinition, card: Component
   const moved = [...card.moved];
   for (const each of [path, ...records.map((record) => record.field)]) if (!moved.includes(each)) moved.push(each);
   return {
-    ...card, args: end, derived: definition.derive(end, card.frame), moved,
+    ...card, args: end, derived: definition.derive(end, card.frame, card.lesson_args), moved,
     ...(records.length ? { settled: [...(card.settled ?? []), ...records] } : {}),
   };
 }
@@ -442,7 +442,8 @@ export function applyLearnerSet(definition: ComponentDefinition, card: Component
  */
 export function componentCardAt(card: ComponentCardState, args: JsonObject, components: readonly ComponentDefinition[] = FIRST_PARTY_COMPONENTS): ComponentCardState {
   const definition = componentDefinition(card.component, "component", throwing, components);
-  return { ...card, args: structuredClone(args), derived: definition.derive(args, card.frame) };
+  // The lesson is setting these values: what it wrote about them holds on the way.
+  return { ...card, args: structuredClone(args), derived: definition.derive(args, card.frame, args) };
 }
 
 /** Why a practice target cannot be a task (decision 0032 amendment 3): the one check the validator and Coach share. */
@@ -506,7 +507,7 @@ export function componentTaskStart(card: ComponentCardState, earlierTargets: Rea
   const definition = componentDefinition(card.component, "component", throwing, components);
   let args = structuredClone(card.lesson_args);
   for (const target of earlierTargets) args = withParameter(args, parameterAddress(definition.signature, args, target.parameter), target.value);
-  return { ...card, args, derived: definition.derive(args, card.frame), moved: [] };
+  return { ...card, args, derived: definition.derive(args, card.frame, card.lesson_args), moved: [] };
 }
 
 /**
