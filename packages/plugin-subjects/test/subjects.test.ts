@@ -91,8 +91,8 @@ test("the Jev component question is the 2026-11-28 probe's question plus the fig
   // (decision 0040 §10: clock, time_line, coins); measured by the Jev check before hosts take it (paid, the owner's
   // go-ahead first).
   const json = JSON.stringify(question);
-  assert.equal(json.length, 9792);
-  assert.equal(createHash("sha256").update(json).digest("hex"), "2ba421844db17830ffc12b3a0a0ff3010aa1df154d7ad1b3de83b3f520b539ab");
+  assert.equal(json.length, 9784);
+  assert.equal(createHash("sha256").update(json).digest("hex"), "00d0bf70da31def9088d5cc8b996623a47a7bf5d81a38dc5ea928b38a277b430");
 });
 
 test("the component question is the same for every lesson language: the lines stay English", () => {

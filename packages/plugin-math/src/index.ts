@@ -79,7 +79,7 @@ export const MATH_COMPONENT_LINES: Readonly<Record<string, string>> = {
   // change (a number line's counting up) or turns and angles (the figure).
   clock: "An analogue clock with hour and minute hands, and the time as digits or words: reading and setting times to the hour, half hour, five minutes or minute, a.m. and p.m., and 12- or 24-hour time.",
   time_line: "A time line from a start time to an end time, jumping to the next hour and then the minutes: elapsed time, finding a start or end time, and times that cross noon or midnight.",
-  coins: "Coins and notes of one currency (US, Chinese or British money): counting a set, making an amount, trading a coin for smaller ones, and writing a total in cents and in dollars (125¢ = $1.25).",
+  coins: "Coins and notes of one currency (US, Chinese or British money): counting a set, making an amount, trading a coin for smaller ones, and writing an amount both in cents and in dollars.",
 };
 
 /** A lesson number driving a recipe, as the caller's OLL expression. */

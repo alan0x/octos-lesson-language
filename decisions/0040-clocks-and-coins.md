@@ -224,7 +224,7 @@
 
 - `clock`：An analogue clock with hour and minute hands, and the time as digits or words: reading and setting times to the hour, half hour, five minutes or minute, a.m. and p.m., and 12- or 24-hour time.
 - `time_line`：A time line from a start time to an end time, jumping to the next hour and then the minutes: elapsed time, finding a start or end time, and times that cross noon or midnight.
-- `coins`：Coins and notes of one currency (US, Chinese or British money): counting a set, making an amount, trading a coin for smaller ones, and writing a total in cents and in dollars (125¢ = $1.25).
+- `coins`：Coins and notes of one currency (US, Chinese or British money): counting a set, making an amount, trading a coin for smaller ones, and writing an amount both in cents and in dollars.
 - 说明里不写「找零」（change）和角度（turn、angle）。Jev 检查的边界题：找零（应先选 `number_line_steps`），钱在位值里（应先选位值卡），钟面上的转角和度数（应选 `figure`），时间轴上的历史年代（都不选），数轴上的分数和小数（应选数轴一族）。
 
 ### 11. 画法
@@ -297,6 +297,7 @@
 7. **时间轴的滑杆**（第 7 条）：经过的时间最少 1 分钟。0 分钟时没有跳，数轴卡片的高度按有没有跳算，卡片会变矮。
 8. **时间轴留的行**（第 6 条）：按线的跨度和刻度留刻度字和点名字的行；13 条时间轴把每个滑杆从头拖到尾，每张卡片的高度都只有一个值。
 9. **人民币的字**（第 14 条）：钱的字是语言无关的「源文字 + 值」，英文写 5 jiao、1 yuan 6 jiao 5 fen，美元、英镑的写法两种语言一样。
+10. **钱币的 Jev 说明**（第 10 条）：去掉括号里的例子「(125¢ = $1.25)」，改成「both in cents and in dollars」：Jev 的说明只写这个东西，不带题目里的数（负责人 2026-11-24，Coach 的检查）。
 
 ## 不做
 
