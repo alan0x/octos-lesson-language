@@ -37,7 +37,11 @@ export function readTime(text: string): ReadTime | undefined {
     period = /^p/iu.test(suffix[1]!) ? "pm" : "am";
     rest = rest.slice(0, suffix.index).trim();
   }
-  const match = /^(\d{1,2}):(\d{2})$/u.exec(rest);
+  // Noon and midnight as words (12 noon, 中午12点 is the hour form below).
+  if (/^(12\s*)?(noon|midday)$/iu.test(rest) && period !== "am") return { minutes: 720, period: "pm" };
+  if (/^(12\s*)?midnight$/iu.test(rest) && period !== "pm") return { minutes: 0, period: "am" };
+  // 3:45, and 3.45 as a British question writes it.
+  const match = /^(\d{1,2})[:.](\d{2})$/u.exec(rest) ?? hourForm(rest, period !== undefined) ?? wordForm(rest);
   if (!match) return undefined;
   const hours = Number(match[1]), minutes = Number(match[2]);
   if (minutes > 59 || hours > 24 || (hours === 24 && minutes !== 0)) return undefined;
@@ -48,9 +52,48 @@ export function readTime(text: string): ReadTime | undefined {
   return { minutes: hour * 60 + minutes, period };
 }
 
+/**
+ * A time written with its hour as a word mark, as [hour, minutes]: 3点45分, 3点半, 3点一刻, 3点整, 3点 (a Chinese question's
+ * forms, browser check 2026-12-10), and, with a period or o'clock, 3 pm, 3 o'clock. A bare number is not a time.
+ */
+function hourForm(text: string, withPeriod: boolean): [string, string, string] | undefined {
+  const chinese = /^(\d{1,2})\s*[点點时]\s*(?:(\d{1,2})\s*分?|(半)|(一刻)|(三刻)|整)?\s*钟?$/u.exec(text);
+  if (chinese) return [text, chinese[1]!, chinese[2] ?? (chinese[3] ? "30" : chinese[4] ? "15" : chinese[5] ? "45" : "0")];
+  const english = /^(\d{1,2})(\s*o'?\s?clock)?$/iu.exec(text);
+  if (english && (english[2] || withPeriod)) return [text, english[1]!, "0"];
+  return undefined;
+}
+
+const HOUR_WORDS = ["twelve", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
+const MINUTE_WORDS: Record<string, number> = { five: 5, ten: 10, quarter: 15, "a quarter": 15, twenty: 20, "twenty-five": 25, "twenty five": 25, half: 30 };
+const hourOf = (word: string) => (/^\d{1,2}$/u.test(word) ? Number(word) : HOUR_WORDS.indexOf(word.toLowerCase()));
+/**
+ * A time in English words, as an English question gives a time to set: half past three, quarter to four, 20 past 6,
+ * ten to nine, five o'clock (the forms `timeWords` writes, read back). Hours 1 to 12.
+ */
+function wordForm(text: string): [string, string, string] | undefined {
+  const words = text.toLowerCase().replace(/\s+/gu, " ").trim();
+  const clock = /^([a-z]+|\d{1,2}) o'?\s?clock$/u.exec(words);
+  if (clock) { const hour = hourOf(clock[1]!); return hour >= 1 && hour <= 12 ? [text, String(hour), "0"] : undefined; }
+  const relative = /^(a quarter|quarter|half|twenty[- ]five|twenty|ten|five|\d{1,2})(?: minutes?)? (past|after|to) ([a-z]+|\d{1,2})$/u.exec(words);
+  if (!relative) return undefined;
+  const by = /^\d/u.test(relative[1]!) ? Number(relative[1]) : MINUTE_WORDS[relative[1]!.replace(/-/gu, "-")];
+  const hour = hourOf(relative[3]!);
+  if (by === undefined || by < 1 || by > 59 || hour < 1 || hour > 12 || (relative[1] === "half" && relative[2] === "to")) return undefined;
+  if (relative[2] === "to") { const before = hour === 1 ? 12 : hour - 1; return [text, String(before), String(60 - by)]; }
+  return [text, String(hour), String(by)];
+}
+
 /** A duration written as text, in minutes; undefined when it is not one. */
 export function readDuration(text: string): number | undefined {
   const rest = text.trim().replace(/\s+/gu, " ");
+  // Halves and quarters of an hour (半小时, 一个半小时, 2个半小时, 一刻钟, 三刻钟) and hours as a decimal (1.5 h).
+  const named: Record<string, number> = { "半小时": 30, "半个小时": 30, "一刻钟": 15, "三刻钟": 45, "一个半小时": 90 };
+  if (named[rest] !== undefined) return named[rest];
+  const andHalf = /^(\d+)\s*个?半\s*小时$/u.exec(rest);
+  if (andHalf) return Number(andHalf[1]) * 60 + 30;
+  const decimal = /^(\d+\.\d+)\s*(?:h|hr|hrs|hour|hours|小时|个小时)$/iu.exec(rest);
+  if (decimal) { const minutes = Number(decimal[1]) * 60; return Number.isInteger(Math.round(minutes * 1e6) / 1e6) ? Math.round(minutes) : undefined; }
   const whole = /^(?:(\d+)\s*(?:h|hr|hrs|hour|hours|小时|个小时))?\s*(?:(\d+)\s*(?:m|min|mins|minute|minutes|分钟|分))?$/iu.exec(rest);
   if (!whole || (whole[1] === undefined && whole[2] === undefined)) return undefined;
   const hours = whole[1] === undefined ? 0 : Number(whole[1]);

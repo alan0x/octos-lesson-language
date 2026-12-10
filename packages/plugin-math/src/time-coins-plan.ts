@@ -61,6 +61,11 @@ export interface CoinsColumnPlan {
   box: Box;
   /** The ten places a piece is drawn in, first (top) to tenth. */
   pieces: Box[];
+  /**
+   * `exchange`: the ten places side by side in rows, none on another, so the learner counts what the coin is traded
+   * into (the browser check, 2026-12-10); used up to ten pieces, the pile and "× n" past ten.
+   */
+  spread?: Box[];
   /** Where "× n" is written once the count is past ten. */
   stack: Box;
   /** The learner's buttons, always drawn (decision: no hover-only controls). */
@@ -88,6 +93,23 @@ export function pieceSize(kind: "coin" | "note", columnWidth: number): { width: 
   return kind === "coin" ? { width: coin, height: coin } : { width: Math.min(84, columnWidth - 10), height: Math.min(40, coin * 0.72) };
 }
 
+/** The pile's height: the room ten pieces of a column take (the spread keeps to it, so the card is one size). */
+const PILE_HEIGHT = (COINS_DRAWN - 1) * PIECE_STEP + 56;
+/** Ten places in rows across a column this wide, as large as the pile's room lets, none on another. */
+function spread(x: number, top: number, width: number): Box[] {
+  let best = { across: 1, size: 0 };
+  for (let across = 1; across <= COINS_DRAWN; across += 1) {
+    const rows = Math.ceil(COINS_DRAWN / across);
+    const size = Math.min(56, width / across - 6, PILE_HEIGHT / rows - 6);
+    if (size > best.size) best = { across, size };
+  }
+  const cell = best.size + 6, rowsWidth = cell * best.across, left = x + (width - rowsWidth) / 2;
+  // A piece is drawn at its column width less 14 (pieceSize): the place is that much wider than the piece.
+  return Array.from({ length: COINS_DRAWN }, (_, at) => ({
+    x: left + (at % best.across) * cell + cell / 2 - (best.size + 14) / 2, y: top + Math.floor(at / best.across) * cell, width: best.size + 14, height: best.size,
+  }));
+}
+
 function column(x: number, top: number, width: number, buttons: boolean): CoinsColumnPlan {
   const piece = pieceSize("coin", width).height;
   const pieces = Array.from({ length: COINS_DRAWN }, (_, at) => ({ x, y: top + at * PIECE_STEP, width, height: piece }));
@@ -111,8 +133,8 @@ export function planCoins(picture: Pick<CoinsPicture, "question" | "room" | "exc
     const coin = { x: 16, y: top, width: 110, height: pieceSize("coin", 110).height };
     const area = { x: 190, y: top, width: WIDTH - 190 - 12, height: 0 };
     const kinds = Math.max(1, Math.min(4, new Set(picture.exchange?.pieces.map((piece) => piece.value) ?? []).size));
-    const width = Math.min(COLUMN_MAX, area.width / Math.max(kinds, 3));
-    const columns = Array.from({ length: kinds }, (_, at) => column(area.x + at * width, top, width, false));
+    const width = area.width / kinds;
+    const columns = Array.from({ length: kinds }, (_, at) => ({ ...column(area.x + at * width, top, width, false), spread: spread(area.x + at * width, top, width) }));
     area.height = columns[0]!.box.height;
     const total = { x: 0, y: top + area.height + 10, width: WIDTH, height: TEXT_ROW };
     return { picture: "coins", width: WIDTH, height: total.y + total.height + 6, columns, exchange: { coin, arrow: { from: 136, to: 180, y: top + coin.height / 2 }, area }, total };

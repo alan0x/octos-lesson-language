@@ -171,3 +171,43 @@ test("coins layout (the browser check, 2026-12-10): with 1 to 8 columns no two b
   assert.equal((node.content as { label?: string }).label, "When does the film start?");
   assert.equal("title" in (node.content as object), false);
 });
+
+test("times and durations as questions write them (the forms check, 2026-12-10): each read, none refused into a retry", async () => {
+  const { readTime, readDuration } = await import("../../plugin-math/src/time-common.js");
+  const TIMES: Array<[string, number]> = [
+    ["3:45", 225], ["3:45 pm", 945], ["3:45 PM", 945], ["3:45pm", 945], ["3:45 p.m.", 945], ["15:45", 945], ["03:45", 225], ["3.45 pm", 945],
+    ["下午3:45", 945], ["3点45分", 225], ["下午3点45分", 945], ["3点", 180], ["3点半", 210], ["8点一刻", 495], ["8点整", 480], ["上午8点", 480],
+    ["noon", 720], ["12 noon", 720], ["midnight", 0], ["3 pm", 900], ["3pm", 900], ["3 o'clock", 180], ["five o'clock", 300],
+    ["half past three", 210], ["quarter to four", 225], ["a quarter past 6", 375], ["20 past 6", 380], ["ten to nine", 530], ["25 minutes to 12", 695], ["24:00", 1440],
+  ];
+  for (const [text, minutes] of TIMES) assert.equal(readTime(text)?.minutes, minutes, text);
+  // Not times: a bare number, a time past the day, half to.
+  for (const text of ["3", "3/4", "25:00", "3:75", "half to four"]) assert.equal(readTime(text), undefined, text);
+  const DURATIONS: Array<[string, number]> = [
+    ["35 min", 35], ["35 minutes", 35], ["1 h 45 min", 105], ["1 hour 45 minutes", 105], ["1h45m", 105], ["2 hours", 120], ["90 minutes", 90], ["1.5 h", 90],
+    ["45分钟", 45], ["1小时45分", 105], ["2小时", 120], ["半小时", 30], ["一刻钟", 15], ["一个半小时", 90], ["2个半小时", 150],
+  ];
+  for (const [text, minutes] of DURATIONS) assert.equal(readDuration(text), minutes, text);
+  for (const text of ["3/4", "1.23 h", "abc"]) assert.equal(readDuration(text), undefined, text);
+});
+
+test("exchange layout (the browser check, 2026-12-10): up to ten traded pieces lie side by side, none on another, inside the area, for 1 to 4 kinds", async () => {
+  const { planCoins } = await import("../../plugin-math/src/time-coins-plan.js");
+  for (let kinds = 1; kinds <= 4; kinds += 1) {
+    const pieces = Array.from({ length: kinds }, (_, at) => ({ value: [50, 20, 10, 5][at]! }));
+    const plan = planCoins({ question: "exchange", room: 1, exchange: { pieces } as never });
+    const area = plan.exchange!.area;
+    for (const column of plan.columns) {
+      const places = column.spread!;
+      assert.equal(places.length, 10);
+      // Each piece's drawn square (its place less 14 across), inside the area and on no other.
+      const drawn = places.map((place) => ({ x: place.x + 7, y: place.y, size: place.height }));
+      for (const each of drawn) assert.ok(each.x >= area.x - 0.5 && each.x + each.size <= area.x + area.width + 0.5 && each.y + each.size <= area.y + area.height + 0.5, `${kinds} kinds: a piece leaves the area`);
+      for (let i = 0; i < drawn.length; i += 1) for (let j = i + 1; j < drawn.length; j += 1) {
+        const a = drawn[i]!, b = drawn[j]!;
+        assert.ok(a.x + a.size <= b.x + 0.5 || b.x + b.size <= a.x + 0.5 || a.y + a.size <= b.y + 0.5 || b.y + b.size <= a.y + 0.5, `${kinds} kinds: pieces ${i} and ${j} overlap`);
+      }
+      assert.ok(drawn[0]!.size >= 24, `${kinds} kinds: pieces of ${drawn[0]!.size} px`);
+    }
+  }
+});

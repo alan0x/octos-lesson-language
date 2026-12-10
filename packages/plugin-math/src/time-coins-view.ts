@@ -133,7 +133,8 @@ function piece(parent: Element, kind: "coin" | "note", box: { x: number; y: numb
 function pile(svg: SVGSVGElement, plan: CoinsColumnPlan, kind: "coin" | "note", value: number, money: MoneyWords, count: number, context: CountersViewContext): void {
   if (count === 0) piece(svg, kind, plan.pieces[0]!, plan.box.width, money, context, value, true);
   const drawn = Math.min(count, COINS_DRAWN);
-  for (let at = 0; at < drawn; at += 1) piece(svg, kind, plan.pieces[at]!, plan.box.width, money, context, value);
+  const places = plan.spread && count <= COINS_DRAWN ? plan.spread : plan.pieces;
+  for (let at = 0; at < drawn; at += 1) piece(svg, kind, places[at]!, places[at]!.width, money, context, value);
   if (count > COINS_DRAWN) {
     const many = textAt(svg, plan.box.x + plan.box.width / 2, plan.stack.y + plan.stack.height / 2, 15, "coin-stack");
     words(context, many, (text) => { many.textContent = text(TIME_COINS_WORDS.times, { n: count }); });
