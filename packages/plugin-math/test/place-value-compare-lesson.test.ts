@@ -85,7 +85,7 @@ test("the registry entry: judgements and signs by place index, every field card-
   assert.equal(cardHowTo(PLACE_VALUE_COMPARE_KIND, content), placeValueCompareHowTo(content));
   assert.equal(MATH_BUILDERS.place_value_compare, buildPlaceValueCompare);
   // A stated digit-1 times pair (0028 revision 4) moved the manifest on since; a compare lesson still needs only math 0.12.0.
-  assert.equal(MATH_PLUGIN_MANIFEST.version, "0.22.0");
+  assert.equal(MATH_PLUGIN_MANIFEST.version, "0.23.0");
   assert.equal(PLACE_VALUE_COMPARE_PLUGIN_VERSION, "0.12.0");
 });
 

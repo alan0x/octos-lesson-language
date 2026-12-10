@@ -201,4 +201,10 @@ export interface ComponentDefinition {
    * so setting it to what it already is converts nothing. Components that do not read it are unchanged.
    */
   dependents?(args: JsonObject, changed: string | undefined, previous?: JsonObject): { args: JsonObject; records: SettleRecord[] };
+  /**
+   * What a control writes beside its slider for a value (decision 0040 §13): a clock's 3:45, and "?" while the value is
+   * the hidden answer. A source text: `{next_day}` and `{day_before}` are the runtime's words. Undefined (or a component
+   * without it): the number, as before.
+   */
+  valueText?(args: JsonObject, frame: JsonObject, address: ParameterAddress, value: unknown): string | undefined;
 }

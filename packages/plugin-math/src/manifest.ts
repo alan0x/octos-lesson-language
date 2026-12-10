@@ -31,8 +31,9 @@ export const MATH_PLUGIN_MANIFEST = {
   // fraction models, the components `math/fraction_parts@1`, `math/fraction_strips@1` and `math/hundred_grid@1`
   // (decision 0037); their lessons require player 0.26.0. 0.22.0: the number line family, the components
   // `math/number_line_steps@1`, `math/number_line_skips@1`, `math/number_line_points@1` and `math/number_line_names@1`
-  // (decision 0039); their lessons require player 0.26.0.
-  version: "0.22.0",
+  // (decision 0039); their lessons require player 0.26.0. 0.23.0: clocks, time lines and coins, the components
+  // `math/clock@1`, `math/time_line@1` and `math/coins@1` (decision 0040); their lessons require player 0.26.0.
+  version: "0.23.0",
   // Every subject plugin depends on the shared tools (decision 0012).
   depends: { shared: "0.4.0" },
   ollCore: ">=0.10.0",

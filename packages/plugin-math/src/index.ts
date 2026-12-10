@@ -75,6 +75,11 @@ export const MATH_COMPONENT_LINES: Readonly<Record<string, string>> = {
   number_line_skips: "A number line with equal jumps from a start: skip counting, repeated addition and multiplication, division as how many jumps fit, and counting on in equal fraction or decimal steps.",
   number_line_points: "Several numbers as points on a line: placing, comparing and ordering whole numbers, fractions, decimals or negatives, the gaps between them or distance from zero, and a closer look between two ticks.",
   number_line_names: "One point on a number line with several names: equivalent fractions on lines cut into different parts, a fraction as a decimal or percent, and improper fractions as mixed numbers.",
+  // Clocks, time lines and coins (decision 0040 §10), verbatim: asked after every earlier line. No line names making
+  // change (a number line's counting up) or turns and angles (the figure).
+  clock: "An analogue clock with hour and minute hands, and the time as digits or words: reading and setting times to the hour, half hour, five minutes or minute, a.m. and p.m., and 12- or 24-hour time.",
+  time_line: "A time line from a start time to an end time, jumping to the next hour and then the minutes: elapsed time, finding a start or end time, and times that cross noon or midnight.",
+  coins: "Coins and notes of one currency (US, Chinese or British money): counting a set, making an amount, trading a coin for smaller ones, and writing a total in cents and in dollars (125¢ = $1.25).",
 };
 
 /** A lesson number driving a recipe, as the caller's OLL expression. */
@@ -426,6 +431,10 @@ export * from "./hundred-grid-component.js";
 export { NUMBER_LINE_COMPONENTS_PLUGIN_VERSION, NUMBER_LINE_UNITS } from "./number-line-common.js";
 export * from "./number-line-steps-component.js";
 export * from "./number-line-skips-component.js";
+export * from "./time-common.js";
+export * from "./clock-component.js";
+export * from "./time-line-component.js";
+export * from "./coins-component.js";
 export * from "./number-line-points-component.js";
 export * from "./number-line-names-component.js";
 export * from "./fraction-plan.js";

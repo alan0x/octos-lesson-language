@@ -17,6 +17,7 @@ import {
   type NumberLineContent, type NumberLineJump, type NumberLinePoint, type NumberLineInterval, type NumberLineWindow, type PlannedTick, type TickLabel,
 } from "./number-line.js";
 import { evaluateMathExpression, referencedMathVariables } from "../../core/src/math-expression.js";
+import { DAY_MINUTES, dayOf, writeTime } from "./time-common.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 export const NUMBER_LINE_VIEW_WIDTH = 520;
@@ -77,6 +78,19 @@ export interface NumberLineComponentView {
   /** Room every further line keeps, and its values whose tick label is "?" (as `reserve` and `hidden` are for the main line). */
   row_reserve?: NumberLineComponentView["reserve"];
   row_hidden?: number[];
+  /**
+   * A time line's ticks (decision 0040 §11 (a)): values are minutes, written as times (3:45) on the 12- or 24-hour
+   * clock; a day boundary is written midnight and, on a whole-day line, noon is too. Its words are the board's.
+   */
+  time?: { format: "12" | "24"; periods: boolean; first: number; day?: boolean; words?: { midnight?: string; noon?: string } };
+}
+
+/** A tick's label on a time line (decision 0040 §11): the time, or the names of midnight and noon. */
+export function timeTickText(value: number, time: NonNullable<NumberLineComponentView["time"]>): string {
+  const clock = ((value % DAY_MINUTES) + DAY_MINUTES) % DAY_MINUTES;
+  if (clock === 0 && (time.day || dayOf(value) !== dayOf(time.first) || value !== time.first)) return time.words?.midnight ?? "午夜";
+  if (clock === DAY_MINUTES / 2 && time.day) return time.words?.noon ?? "中午";
+  return writeTime(value, time.format, time.periods);
 }
 
 type Part = { id?: string; as?: string };
@@ -225,9 +239,14 @@ export function planNumberLineCard(raw: Record<string, unknown>, variables?: Num
   const window = component?.no_zoom ? whole : clampNumberLineWindow(content, requested, x1 - x0);
   const zoomed = isZoomedWindow(content, window);
   const hidden = component?.hidden ?? [];
-  const allTicks = hidden.length
-    ? planNumberLineTicks(content).map((tick) => tick.label && hidden.some((value) => Math.abs(value - tick.value) <= 1e-9 * Math.max(1, Math.abs(value))) ? { ...tick, label: { kind: "text" as const, text: "?" } } : tick)
+  // A time line's ticks are written as times (decision 0040 §11): only a component's line has `time`.
+  const time = component?.time;
+  const planned = time
+    ? planNumberLineTicks(content).map((tick) => (tick.label ? { ...tick, label: { kind: "text" as const, text: timeTickText(tick.value, time) } } : tick))
     : planNumberLineTicks(content);
+  const allTicks = hidden.length
+    ? planned.map((tick) => tick.label && hidden.some((value) => Math.abs(value - tick.value) <= 1e-9 * Math.max(1, Math.abs(value))) ? { ...tick, label: { kind: "text" as const, text: "?" } } : tick)
+    : planned;
   const fractions = allTicks.some((tick) => tick.label?.kind === "fraction");
   const jumps = content.jumps ?? [];
   const intervals = content.intervals ?? [];
