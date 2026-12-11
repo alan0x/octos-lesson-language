@@ -117,6 +117,29 @@ const CALLS: Record<string, JsonObject[]> = {
   ],
   // Measuring tools (decision 0041): held values, as a call's degrees are once read.
   "math/protractor": [{ question: "measure", angle: 35 }, { question: "draw", angle: 250, arm: 0, first_arm: "left" }],
+  // Algebra and area (decision 0042): held values; a two-part first factor has its Split control.
+  "math/area_model": [
+    { question: "product", first: [{ coefficient: 5 }, { coefficient: 2 }], second: [{ coefficient: 3 }] },
+    { question: "factor", area: [{ coefficient: 24 }, { coefficient: 36 }] },
+  ],
+  "math/algebra_tiles": [{ question: "collect", first: [{ coefficient: 3, x: 1 }, { coefficient: -1 }] }],
+  // Algebra and area (decision 0042): both numerators on squares, the bar's darkened parts, and share's one slider.
+  "math/fraction_product": [
+    { question: "product", first_numerator: 2, first_denominator: 3, second_numerator: 3, second_denominator: 4 },
+    { question: "product", first_numerator: 2, first_denominator: 3, second_numerator: 3, second_denominator: 4, view: "bar" },
+    { question: "share", first_numerator: 1, first_denominator: 3, parts: 4 },
+  ],
+  // The balance (decision 0042 §15): its controls named by the letter, each letter once, and missing's □ with no letter.
+  "math/balance": [
+    { question: "missing", left_units: 7, right_boxes: 1, right_units: 2 },
+    { question: "solve", left_boxes: 2, left_units: 3, right_units: 8 },
+    { question: "solve", left_boxes: 2, left_units: 3, right_units: 8, letter: "x" },
+    { question: "solve", left_boxes: 2, left_units: 3, right_units: 8, letter: "y" },
+    { question: "solve", left_boxes: 2, left_units: 3, right_units: 8, letter: "n" },
+    { question: "solve", left_boxes: 2, left_units: 3, right_units: 8, letter: "a" },
+    { question: "solve", left_boxes: 2, left_units: 3, right_units: 8, letter: "□" },
+    { question: "solve", left_boxes: 2, left_units: 3, right_units: 8, letter: "?" },
+  ],
 };
 
 function boardOf(card: ComponentCardState): SemanticBoardState {

@@ -25,6 +25,14 @@ import type { ProtractorPicture } from "./protractor-component.js";
 import { planProtractor, type ProtractorPlan } from "./protractor-plan.js";
 import type { ScalePicture } from "./scale-reading-component.js";
 import { planScale, type ScalePlan } from "./scale-plan.js";
+import type { AreaModelPicture } from "./area-model-component.js";
+import { planAreaModel, type AreaModelPlan } from "./area-model-plan.js";
+import type { AlgebraTilesPicture } from "./algebra-tiles-component.js";
+import { planAlgebraTiles, type AlgebraTilesPlan } from "./algebra-tiles-plan.js";
+import type { FractionProductPicture } from "./fraction-product-component.js";
+import { planFractionProduct, type FractionProductPlan } from "./fraction-product-plan.js";
+import type { BalancePicture } from "./balance-component.js";
+import { planBalance, type BalancePlan } from "./balance-plan.js";
 
 /**
  * The pictures drawn as `counters` cards: 0035's four, the tape pictures of decision 0036, the fraction pictures of 0037
@@ -33,7 +41,11 @@ import { planScale, type ScalePlan } from "./scale-plan.js";
 export type CountersPicture = TenFramePicture | PartWholePicture | EqualGroupsPicture | SharePicture | CompareBarsPicture | UnitBarsPicture | RatioTablePicture
   | FractionPartsPicture | FractionStripsPicture | HundredGridPicture | ClockPicture | CoinsPicture
   // The measuring tools of decision 0041.
-  | RulerPicture | ScalePicture | ProtractorPicture;
+  | RulerPicture | ScalePicture | ProtractorPicture
+  // Algebra and area (decision 0042).
+  | AreaModelPicture | AlgebraTilesPicture
+  | FractionProductPicture
+  | BalancePicture;
 
 /** The picture's width: every card of the four is as wide, whatever its counts. */
 export const COUNTERS_WIDTH = 560;
@@ -281,7 +293,9 @@ export function planShare(picture: Pick<SharePicture, "total" | "groups" | "per"
 }
 
 export type CountersPlan = TenFramePlan | PartWholePlan | EqualGroupsPlan | SharePlan | TapePlan | FractionPartsPlan | FractionStripsPlan | HundredGridPlan | ClockPlan | CoinsPlan
-  | RulerPlan | ScalePlan | ProtractorPlan;
+  | RulerPlan | ScalePlan | ProtractorPlan | AreaModelPlan | AlgebraTilesPlan
+  | FractionProductPlan
+  | BalancePlan;
 
 /** The plan of any of the pictures drawn as `counters` cards. */
 export function planCounters(picture: CountersPicture): CountersPlan {
@@ -301,5 +315,9 @@ export function planCounters(picture: CountersPicture): CountersPlan {
     case "ruler": return planRuler(picture);
     case "scale": return planScale(picture);
     case "protractor": return planProtractor(picture);
+    case "area_model": return planAreaModel(picture);
+    case "algebra_tiles": return planAlgebraTiles(picture);
+    case "fraction_product": return planFractionProduct(picture);
+    case "balance": return planBalance(picture);
   }
 }

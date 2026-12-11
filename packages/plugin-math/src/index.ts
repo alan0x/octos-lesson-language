@@ -88,6 +88,11 @@ export const MATH_COMPONENT_LINES: Readonly<Record<string, string>> = {
   ruler: "A ruler in cm or inches with one or two objects laid along it at given marks: a length from any starting mark, the difference of two measured lengths, two lengths joined, and reading between marks.",
   scale_reading: "A measuring jug, a dial with a pointer, a thermometer or a straight strip of numbered marks: reading the number shown between marks, and the change between two readings, in metric or US units.",
   protractor: "A protractor with inner and outer scales laid on an angle's two arms: measuring an angle with it or drawing one of given degrees, reading the scale that starts on the first arm, and reflex angles.",
+  // Algebra and area (decision 0042 §11), verbatim: asked after every earlier line, so none moves.
+  area_model: "A rectangle split by the parts of two factors (numbers, or terms in x and y): partial products and their total, a missing side found strip by strip, or factorising.",
+  fraction_product: "A fraction times a fraction on a unit square cut both ways (the overlap is the product), or a fraction of a fraction on a bar; a fraction shared into equal parts.",
+  algebra_tiles: "Algebra tiles for one or two expressions: x², x and unit tiles, negatives in a second colour; like tiles collected, zero pairs removed, expressions added or subtracted.",
+  balance: "A pan balance with unknown boxes, unit weights and numbered blocks on each pan: level or tipped, the box's value that levels it, and the same step on both pans to solve.",
 };
 
 /** A lesson number driving a recipe, as the caller's OLL expression. */
@@ -456,6 +461,24 @@ export { SCALE_WORDS, SCALE_UNIT_WORDS, unitWords } from "./scale-view.js";
 export * from "./protractor-component.js";
 export * from "./protractor-plan.js";
 export { PROTRACTOR_WORDS, kindWords, protractorReadout } from "./protractor-view.js";
+// Algebra and area (decision 0042).
+export * from "./algebra-terms.js";
+export * from "./tiles-plan.js";
+export { TILES_WORDS } from "./tiles-view.js";
+export * from "./area-model-component.js";
+export * from "./area-model-plan.js";
+export { AREA_MODEL_WORDS } from "./area-model-view.js";
+export * from "./algebra-tiles-component.js";
+export * from "./algebra-tiles-plan.js";
+export { ALGEBRA_TILES_WORDS } from "./algebra-tiles-view.js";
+// Algebra and area (decision 0042): the fraction product.
+export * from "./fraction-product-component.js";
+export * from "./fraction-product-plan.js";
+export { FRACTION_PRODUCT_WORDS, FRACTION_PRODUCT_BAR_CUT_MIN } from "./fraction-product-view.js";
+// Algebra and area (decision 0042): the balance.
+export * from "./balance-component.js";
+export * from "./balance-plan.js";
+export { BALANCE_WORDS, balanceAnswer } from "./balance-view.js";
 export * from "./number-line-points-component.js";
 export * from "./number-line-names-component.js";
 export * from "./fraction-plan.js";

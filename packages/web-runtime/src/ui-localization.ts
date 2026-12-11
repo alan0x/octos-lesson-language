@@ -111,6 +111,24 @@ const EN: Readonly<Record<string, string>> = {
   "多了 {amount}": "up {amount}", "少了 {amount}": "down {amount}",
   "{n}毫升": "{n} ml", "{n}升": "{n} L", "{n}杯": "{n} {cups}", "{n}液量盎司": "{n} fl oz", "{n}克": "{n} g", "{n}千克": "{n} kg",
   "{n}磅": "{n} lb", "{n}盎司": "{n} oz", "{n}°C": "{n} °C", "{n}°F": "{n} °F", "{n}牛": "{n} N",
+  // Algebra and area (decision 0042 §13, §14, §15): the area model's and algebra tiles' controls, names, the line under
+  // the rectangle (余 is the remainder's word above), the tile steps (the Steps slider writes them) and the take-away caption.
+  "拆分": "Split", "填格子": "Cells", "步骤": "Steps", "x 的长度": "Length of x", "面积模型": "Area model", "代数块": "Algebra tiles",
+  "{lhs} = {rhs}": "{lhs} = {rhs}", "{lhs} = {rhs} 余 {remainder}": "{lhs} = {rhs} r {remainder}",
+  "{lhs}：在整数范围内不能分解": "{lhs}: does not factor over the integers", "{lhs}：没有大于 1 的公因数": "{lhs}: no common factor greater than 1",
+  "{lhs}：只有一项，不用分解": "{lhs}: one term, nothing to factor", "{lhs} ÷ 0：不能除以 0": "{lhs} ÷ 0: cannot divide by 0",
+  "散着": "Loose", "同类放在一起": "Like tiles together", "去掉零对": "Zero pairs removed", "两个式子": "Two expressions",
+  "放在一起": "Put together", "先加零对": "Zero pairs added", "拿走第二个式子": "Second taken away", "拿走 {expression}": "Take away {expression}",
+  // The fraction product (decision 0042 §13, §15): its controls (涂色列数 and 写出答案 are above), its name and the words
+  // under its line.
+  "涂色行数": "Rows shaded", "加深份数": "Parts darkened", "分数乘分数": "Fraction × fraction",
+  "重叠部分 {count} × {cell}": "Overlap: {count} × {cell}", "一份是整体的 {piece}": "One part is {piece} of the whole",
+  // The balance (decision 0042 §13, §15): its controls (named by the letter), its name, the answer's row and the buttons.
+  "x 的值": "Value of x", "y 的值": "Value of y", "n 的值": "Value of n", "a 的值": "Value of a", "□ 的值": "Value of □", "? 的值": "Value of ?",
+  "两边减去 x": "x off both pans", "两边减去 y": "y off both pans", "两边减去 n": "n off both pans", "两边减去 a": "a off both pans", "两边减去 □": "□ off both pans", "两边减去 ?": "? off both pans", "两边减去": "Off both pans", "两边同除": "Divide both",
+  "天平": "Balance", "一样重": "Level", "左边重": "Left is heavier", "右边重": "Right is heavier",
+  "没有解": "No solution", "任何数都对": "Every value works", "{solution}（小于 0，天平不会平）": "{solution} (below 0: never level)",
+  "{letter}：{label}": "{letter}: {label}", "两边减1": "−1 both", "两边减{letter}": "−{letter} both", "两边÷{n}": "÷{n} both",
 };
 
 /** 1st, 2nd, 3rd, 4th … 11th, 12th, 13th, 21st. */

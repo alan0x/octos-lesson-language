@@ -158,6 +158,11 @@ export const COMPONENT_IDS = [
   "ruler",
   "scale_reading",
   "protractor",
+  // Algebra and area (decision 0042 §11): after every earlier line.
+  "area_model",
+  "fraction_product",
+  "algebra_tiles",
+  "balance",
 ] as const;
 
 const PLUGIN_COMPONENT_LINES: Readonly<Record<string, string>> = {

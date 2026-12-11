@@ -681,6 +681,83 @@
 .protractor-vertex { fill: #1d2433; }
 .protractor-readout { fill: #1d2433; font-weight: 700; font-variant-numeric: tabular-nums; }
 .protractor-reflex { fill: #c0463c; font-weight: 700; font-variant-numeric: tabular-nums; }
+/* The area model (decision 0042 §3, §12): cells filled one at a time (an empty one only outlined), a negative part's
+   cells in the second colour, the parts' lines (the split line stands out), unit squares and their badges, the
+   remainder's column, and the line under the rectangle. */
+.area-cell-box { fill: #ffffff; stroke: #c9d2df; stroke-width: 1; }
+.area-filled .area-cell-box { fill: #e6f0fb; }
+.area-filled.area-negative .area-cell-box { fill: #fbe5e1; }
+.area-remainder.area-filled .area-cell-box { fill: #f3ecd8; }
+.area-cell-text { fill: #1d2433; font-weight: 600; font-variant-numeric: tabular-nums; }
+.area-negative .area-cell-text { fill: #a6372c; }
+.area-label { fill: #2f5fa8; font-weight: 700; font-variant-numeric: tabular-nums; }
+.area-label-negative { fill: #a6372c; }
+.area-remainder-label { fill: #8a6d1f; }
+.area-line { stroke: #1d2433; stroke-width: 2; }
+.area-split-line { stroke: #c0463c; stroke-width: 3; }
+.area-rect { fill: none; stroke: #1d2433; stroke-width: 2.5; }
+.area-unit { stroke: #9fb3cf; stroke-width: 1; }
+.area-badge { fill: rgba(255, 255, 255, 0.92); stroke: #9fb3cf; stroke-width: 1; }
+.area-remainder-unit { fill: #ecd9a0; stroke: #8a6d1f; stroke-width: 1; }
+.area-total { fill: #1d2433; font-weight: 700; font-variant-numeric: tabular-nums; }
+/* Algebra tiles (decision 0042 §5, §12): positive tiles in one colour, negative in a second, each labelled; a zero pair
+   put in is dashed, a tile taken away or a zero pair removed is only its outline; the tray, its captions and the line. */
+.tile-body { stroke-width: 1.5; }
+.tile-positive .tile-body { fill: #8fc1e8; stroke: #2f5fa8; }
+.tile-negative .tile-body { fill: #f0a29a; stroke: #a6372c; }
+.tile-label { fill: #1d2433; font-weight: 700; pointer-events: none; }
+.tile-added .tile-body { stroke-dasharray: 4 3; stroke-width: 2; }
+.tile-taken .tile-body, .tile-removed .tile-body { fill: none; stroke-dasharray: 4 3; }
+.tile-taken .tile-label, .tile-removed .tile-label { fill: #7b8494; }
+.tile-pile { fill: #1d2433; font-weight: 700; font-variant-numeric: tabular-nums; }
+.tile-pile.tile-taken, .tile-pile.tile-removed { fill: #7b8494; }
+.tiles-step { fill: #4f5b57; font-weight: 600; }
+.tiles-tray { fill: #f6f8fb; stroke: #c9d2df; stroke-width: 1.5; }
+.tiles-divider { stroke: #c9d2df; stroke-width: 1.5; stroke-dasharray: 6 5; }
+.tiles-caption { fill: #2f5fa8; font-weight: 700; }
+.tiles-result { fill: #1d2433; font-weight: 700; font-variant-numeric: tabular-nums; }
+/* The fraction product (decision 0042 §4, §12): unit squares (or a bar) cut both ways, the first number's columns, the
+   second's rows, the overlap a third look, share's one part outlined, and the lines under it. */
+.fraction-product-unit { fill: #fff; }
+.fraction-product-first { fill: #fde7a8; }
+.fraction-product-second { fill: rgba(47, 111, 214, .22); }
+.fraction-product-overlap { fill: #3f9a7a; }
+.fraction-product-cut { stroke: #8a93a6; stroke-width: 1; }
+.fraction-product-part { stroke: #1d2433; stroke-width: 1.6; }
+.fraction-product-group { stroke: #1f6e55; stroke-width: 2; }
+.fraction-product-square { fill: none; stroke: #1d2433; stroke-width: 2.5; }
+.fraction-product-piece { fill: none; stroke: #c0463c; stroke-width: 3.5; }
+.fraction-product-words { fill: #1d2433; font-weight: 600; font-variant-numeric: tabular-nums; }
+/* The balance (decision 0042 §12): the stand and the tilting beam, the trays, framed groups, boxes with their letter,
+   unit weights (those added to settle a minus number a shade darker), numbered weights, empty places where things were
+   taken off, the buttons' row and the answer. */
+.balance-stand { fill: #8a6d2b; }
+.balance-beam { stroke: #5a4520; stroke-width: 7; stroke-linecap: round; }
+.balance-pivot { fill: #1d2433; }
+.balance-post { stroke: #5a4520; stroke-width: 4; }
+.balance-tray { fill: #c9a75a; stroke: #5a4520; stroke-width: 1.5; }
+.balance-frame { fill: rgba(47, 95, 168, 0.06); stroke: #2f5fa8; stroke-width: 1.5; }
+.balance-frame-gone { fill: none; stroke-dasharray: 5 4; opacity: 0.6; }
+.balance-box { fill: #f3c08a; stroke: #1d2433; stroke-width: 1.5; }
+.balance-box-letter { fill: #1d2433; font-weight: 700; pointer-events: none; }
+.balance-cube { fill: #9cc3ea; stroke: #1d2433; stroke-width: 1.2; }
+.balance-cube-added { fill: #5d8fca; }
+.balance-empty { fill: none; stroke: #9aa3a0; stroke-width: 1.2; stroke-dasharray: 3 3; }
+.balance-pile { fill: #1d2433; font-weight: 700; font-variant-numeric: tabular-nums; }
+.balance-weight-body { fill: #b9c2c9; stroke: #1d2433; stroke-width: 1.5; }
+.balance-handle { fill: none; stroke: #1d2433; stroke-width: 2; }
+.balance-weight-result .balance-weight-body { fill: #c8e6c9; }
+.balance-weight-added .balance-weight-body { fill: #8794a0; }
+.balance-weight-gone { opacity: 0.35; }
+.balance-weight-gone .balance-weight-body { fill: none; stroke-dasharray: 4 3; }
+.balance-weight-number, .balance-weight-label { fill: #1d2433; font-weight: 700; font-variant-numeric: tabular-nums; pointer-events: none; }
+.balance-weight-label { font-weight: 600; }
+.balance-legend { fill: #4f5b57; font-weight: 600; }
+.balance-tap-body { fill: #fff; stroke: #2f5fa8; stroke-width: 2.5; }
+.balance-tap-label { fill: #2f5fa8; font-weight: 700; pointer-events: none; }
+.balance-tap-off { opacity: 0.45; }
+.counters-live .balance-tap { cursor: pointer; }
+.balance-answer { fill: #1d2433; font-weight: 700; font-variant-numeric: tabular-nums; }
 .coin-coin .coin-body { fill: #ecd9a0; stroke: #8a6d1f; stroke-width: 2; }
 .coin-note .coin-body { fill: #d6ead3; stroke: #4b7a4a; stroke-width: 2; }
 .coin-label { fill: #3a2e10; font-weight: 700; font-variant-numeric: tabular-nums; pointer-events: none; }
