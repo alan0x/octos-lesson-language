@@ -103,17 +103,17 @@ export function pieceSize(kind: "coin" | "note", columnWidth: number): { width: 
 
 /** The pile's height: the room ten pieces of a column take (the spread keeps to it, so the card is one size). */
 const PILE_HEIGHT = (COINS_DRAWN - 1) * PIECE_STEP + 56;
-/** Ten places in rows across a column this wide, as large as the pile's room lets, none on another. */
-function spread(x: number, top: number, width: number): Box[] {
+/** `count` places (ten by default) in rows across a column this wide, as large as `height` lets, none on another. */
+function spread(x: number, top: number, width: number, count = COINS_DRAWN, height = PILE_HEIGHT): Box[] {
   let best = { across: 1, size: 0 };
-  for (let across = 1; across <= COINS_DRAWN; across += 1) {
-    const rows = Math.ceil(COINS_DRAWN / across);
-    const size = Math.min(56, width / across - 6, PILE_HEIGHT / rows - 6);
+  for (let across = 1; across <= count; across += 1) {
+    const rows = Math.ceil(count / across);
+    const size = Math.min(56, width / across - 6, height / rows - 6);
     if (size > best.size) best = { across, size };
   }
   const cell = best.size + 6, rowsWidth = cell * best.across, left = x + (width - rowsWidth) / 2;
   // A piece is drawn at its column width less 14 (pieceSize): the place is that much wider than the piece.
-  return Array.from({ length: COINS_DRAWN }, (_, at) => ({
+  return Array.from({ length: count }, (_, at) => ({
     x: left + (at % best.across) * cell + cell / 2 - (best.size + 14) / 2, y: top + Math.floor(at / best.across) * cell, width: best.size + 14, height: best.size,
   }));
 }
@@ -136,6 +136,19 @@ function column(x: number, top: number, width: number, buttons: boolean): CoinsC
 
 /** A change column's narrowest: no buttons, so a coin and its amount (12 kinds fit in 900). */
 const CHANGE_COLUMN_MIN = 70;
+/**
+ * The most of one coin or note a change in the fewest pieces holds (4: 4¢, 4 × 1角, 4 × 1元; the test checks every
+ * amount to 100 in each currency), laid side by side so the learner counts them.
+ */
+export const CHANGE_MOST_OF_ONE = 4;
+const CHANGE_HEIGHT = 2 * (56 + 6);
+
+/** A change column: its places side by side in two rows and the amount it makes under them; no buttons. */
+function changeColumn(x: number, top: number, width: number): CoinsColumnPlan {
+  const places = spread(x, top, width, CHANGE_MOST_OF_ONE, CHANGE_HEIGHT);
+  const amount = { x, y: top + CHANGE_HEIGHT + 4, width, height: 24 };
+  return { box: { x, y: top, width, height: amount.y + amount.height - top }, pieces: places, spread: places, stack: { x, y: top + CHANGE_HEIGHT - 22, width, height: 22 }, amount };
+}
 
 export function planCoins(picture: Pick<CoinsPicture, "question" | "room" | "exchange">): CoinsPlan {
   const top = 10;
@@ -145,7 +158,7 @@ export function planCoins(picture: Pick<CoinsPicture, "question" | "room" | "exc
     const cardWidth = Math.max(WIDTH, room * CHANGE_COLUMN_MIN + 24);
     const width = Math.max(CHANGE_COLUMN_MIN, Math.min(COLUMN_MAX, (cardWidth - 24) / room));
     const left = (cardWidth - width * room) / 2;
-    const columns = Array.from({ length: room }, (_, at) => column(left + at * width, top + 4, width, false));
+    const columns = Array.from({ length: room }, (_, at) => changeColumn(left + at * width, top + 4, width));
     const area = { x: left, y: top, width: width * room, height: columns[0]!.box.height + 8 };
     const total = { x: 0, y: area.y + area.height + 10, width: cardWidth, height: TEXT_ROW };
     return { picture: "coins", width: cardWidth, height: total.y + total.height + 6, columns, change: { area }, total };

@@ -229,7 +229,7 @@ test("the clock's angle (owner, 2026-12-11): every minute's angle between the ha
 test("the coins' change (owner, 2026-12-11): the change and its fewest coins, the count up, a short payment settled, one size before and after", async () => {
   const { change, countUp } = await import("../../plugin-math/src/coins-component.js");
   const { componentCardFacts } = await import("../../core/src/index.js");
-  const { planCoins } = await import("../../plugin-math/src/time-coins-plan.js");
+  const { planCoins, CHANGE_MOST_OF_ONE } = await import("../../plugin-math/src/time-coins-plan.js");
   assert.deepEqual(change(72, 100, "USD"), { amount: 28, pieces: [25, 1, 1, 1], short: 0 });
   assert.deepEqual(countUp(72, [25, 1, 1, 1]), [72, 73, 74, 75, 100]);
   assert.deepEqual(change(100, 50, "USD"), { amount: 0, pieces: [], short: 50 });
@@ -251,12 +251,28 @@ test("the coins' change (owner, 2026-12-11): the change and its fewest coins, th
   const { DENOMINATIONS, fewest } = await import("../../plugin-math/src/coins-component.js");
   for (const currency of ["USD", "CNY", "GBP"] as const) {
     const values = DENOMINATIONS[currency].map((each) => each.value);
-    let most = 0;
-    for (let amount = 1; amount < 10_000; amount += 1) most = Math.max(most, new Set(fewest(amount, values)).size);
+    let most = 0, ofOne = 0;
+    for (let amount = 1; amount < 10_000; amount += 1) {
+      const pieces = fewest(amount, values)!;
+      most = Math.max(most, new Set(pieces).size);
+      for (const value of new Set(pieces)) ofOne = Math.max(ofOne, pieces.filter((each) => each === value).length);
+    }
+    assert.ok(ofOne <= CHANGE_MOST_OF_ONE, `${currency}: ${ofOne} of one coin`);
     const plan = planCoins({ question: "change", room: most });
     assert.equal(plan.columns.length, most);
     assert.ok(plan.width <= 900, `${currency}: ${most} kinds in ${plan.width}`);
-    for (const column of plan.columns) assert.ok(column.box.x >= 0 && column.box.x + column.box.width <= plan.width);
+    const area = plan.change!.area;
+    for (const column of plan.columns) {
+      assert.ok(column.box.x >= 0 && column.box.x + column.box.width <= plan.width);
+      // The places lie side by side, none on another, inside the area (each piece's drawn square: its place less 14).
+      const drawn = column.spread!.map((place) => ({ x: place.x + 7, y: place.y, size: place.height }));
+      assert.equal(drawn.length, CHANGE_MOST_OF_ONE);
+      for (const each of drawn) assert.ok(each.size >= 24 && each.x >= area.x - 0.5 && each.x + each.size <= area.x + area.width + 0.5 && each.y + each.size <= area.y + area.height + 0.5, `${currency}: a piece leaves the area`);
+      for (let i = 0; i < drawn.length; i += 1) for (let j = i + 1; j < drawn.length; j += 1) {
+        const p = drawn[i]!, q = drawn[j]!;
+        assert.ok(p.x + p.size <= q.x + 0.5 || q.x + q.size <= p.x + 0.5 || p.y + p.size <= q.y + 0.5 || q.y + q.size <= p.y + 0.5, `${currency}: places ${i} and ${j} overlap`);
+      }
+    }
   }
 });
 
