@@ -92,6 +92,14 @@ const EN: Readonly<Record<string, string>> = {
   "加一个 {coin}": "Add one {coin}", "拿走一个 {coin}": "Take away one {coin}", "换开 {coin}": "Trade {coin}", "× {n}": "× {n}",
   "{y}元": "{y} yuan", "{j}角": "{j} jiao", "{f}分": "{f} fen", "{y}元{j}角": "{y} yuan {j} jiao", "{y}元{f}分": "{y} yuan {f} fen",
   "{j}角{f}分": "{j} jiao {f} fen", "{y}元{j}角{f}分": "{y} yuan {j} jiao {f} fen",
+  // The measuring scale (decision 0041 §12, §14): its controls, the instruments' names, the line under it, and each
+  // unit after a number ({cups} is the English word's number).
+  "读数": "Reading", "之前": "Before", "之后": "After",
+  "量杯": "Measuring jug", "盘秤": "Dial scale", "温度计": "Thermometer", "直的刻度": "Straight scale",
+  "读数 {amount}": "reading {amount}", "{before} → {after}：{change}": "{before} → {after}: {change}",
+  "多了 {amount}": "up {amount}", "少了 {amount}": "down {amount}",
+  "{n}毫升": "{n} ml", "{n}升": "{n} L", "{n}杯": "{n} {cups}", "{n}液量盎司": "{n} fl oz", "{n}克": "{n} g", "{n}千克": "{n} kg",
+  "{n}磅": "{n} lb", "{n}盎司": "{n} oz", "{n}°C": "{n} °C", "{n}°F": "{n} °F", "{n}牛": "{n} N",
 };
 
 /** 1st, 2nd, 3rd, 4th … 11th, 12th, 13th, 21st. */

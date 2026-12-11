@@ -105,6 +105,11 @@ const CALLS: Record<string, JsonObject[]> = {
     { question: "make", currency: "CNY", amount: 125, coins: [{ value: 100, count: 0 }, { value: 10, count: 0 }, { value: 5, count: 0 }] },
     { question: "exchange", currency: "GBP", coin: 100, into: 10 },
   ],
+  // The measuring scale (decision 0041 §4): a reading, and a change whose controls are named 之前 and 之后.
+  "math/scale_reading": [
+    { question: "reading", scale: "jug_ml", reading: 730 },
+    { question: "change", scale: "dial_kg", reading: 1.5, second: 2, second_scale: true },
+  ],
 };
 
 function boardOf(card: ComponentCardState): SemanticBoardState {

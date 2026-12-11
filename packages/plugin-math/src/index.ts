@@ -82,6 +82,8 @@ export const MATH_COMPONENT_LINES: Readonly<Record<string, string>> = {
   // history-year questions with every wording tried; under clock_duration this wording clears them (the name test).
   clock_duration: "A day's clock times in hours and minutes: a start, a wait (55 min, 1 h 10 min) and an end, jumping to the next hour then the minutes, across noon or midnight; clock times only, not years.",
   coins: "Coins and notes of one currency (US, Chinese or British money): counting a set, making an amount, trading a coin for smaller ones, and writing an amount both in cents and in dollars.",
+  // Measuring tools (decision 0041 §10), verbatim: asked after every earlier line.
+  scale_reading: "A measuring jug, dial scale, thermometer or straight scale with marked intervals: reading a level or a pointer between marks, and the change between two readings, in metric or US units.",
 };
 
 /** A lesson number driving a recipe, as the caller's OLL expression. */
@@ -439,6 +441,10 @@ export * from "./time-line-component.js";
 export * from "./coins-component.js";
 export * from "./time-coins-plan.js";
 export { TIME_COINS_WORDS, timeWordsSource } from "./time-coins-view.js";
+// Measuring tools (decision 0041).
+export * from "./scale-reading-component.js";
+export * from "./scale-plan.js";
+export { SCALE_WORDS, SCALE_UNIT_WORDS, unitWords } from "./scale-view.js";
 export * from "./number-line-points-component.js";
 export * from "./number-line-names-component.js";
 export * from "./fraction-plan.js";

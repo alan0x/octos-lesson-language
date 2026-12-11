@@ -251,6 +251,11 @@ const STATES: Record<string, Array<{ condition: string; args: JsonObject }>> = {
     { condition: "make", args: { question: "make", currency: "GBP", amount: 65, coins: [{ value: 50, count: 0 }, { value: 10, count: 1 }, { value: 5, count: 0 }] } },
     { condition: "exchange", args: { question: "exchange", currency: "CNY", coin: 100, into: 10, reveal: false } },
   ],
+  "math/scale_reading": [
+    { condition: "reading, answer kept back", args: { question: "reading", scale: "jug_ml", reading: 730, reveal: false } },
+    { condition: "change with a second unit", args: { question: "change", scale: "thermometer_c", reading: -5, second: 12, second_scale: true } },
+    { condition: "newtons", args: { question: "reading", scale: "straight_n", reading: 3.5 } },
+  ],
 };
 
 /** Values to try for a target: the control's own ends, steps near them and its middle, or the type's values. */
@@ -351,7 +356,7 @@ test("coverage: every address a card task can target has a control in sight that
     console.log(["| Component | Address | Admitted when (lesson states; second-task openings) | Openings checked | Control found |", "| --- | --- | --- | --- | --- |",
       ...sorted.map((cell) => `| ${cell.component} | \`${cell.address}\` | ${conditions(cell)} | ${cell.checked} | ${cell.checked === 0 ? "n/a" : cell.found ? "yes" : `NO: ${cell.misses.slice(0, 3).join("; ")}`} |`)].join("\n"));
   }
-  assert.equal(new Set(table.map((cell) => cell.component)).size, 23);
+  assert.equal(new Set(table.map((cell) => cell.component)).size, 24);
   assert.deepEqual(table.filter((cell) => !cell.found).map((cell) => `${cell.component} ${cell.address}: ${cell.misses.slice(0, 3).join("; ")}`), []);
   // Every adjustable parameter is a target somewhere: the sweep reaches them all. A hundred grid's `unit` is the lesson's
   // to switch and has no control (decision 0037 amendment 1), so no card task can target it; so is the points line's
