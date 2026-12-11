@@ -121,7 +121,48 @@ const CASES: Record<string, JsonObject> = {
   "solve 2(y − 1) = y + 4": { question: "solve", left_groups: 2, left_boxes: 1, left_units: -1, right_boxes: 1, right_units: 4, letter: "y" },
   "solve 3y = 20": { question: "solve", left_boxes: 3, right_units: 20, letter: "y", box_label: "一个菠萝" },
   "solve blocks": { question: "solve", left_boxes: 2, left_blocks: [{ value: "1 1/2", label: "bag" }], right_units: 5, unit: "kg" },
+  // Equal groups (pending item 5): ÷p when it leaves one box to find; else taken from as one pan, then ÷ the boxes.
+  "solve 3(2x + 1) = 21": { question: "solve", left_groups: 3, left_boxes: 2, left_units: 1, right_units: 21 },
+  "solve 3(x + 2) = 20": { question: "solve", left_groups: 3, left_boxes: 1, left_units: 2, right_units: 20 },
+  "solve 2(x + 3) = 4x + 2": { question: "solve", left_groups: 2, left_boxes: 1, left_units: 3, right_boxes: 4, right_units: 2 },
+  "solve 2(x + 1) = 2(x + 3)": { question: "solve", left_groups: 2, left_boxes: 1, left_units: 1, right_groups: 2, right_boxes: 1, right_units: 3 },
+  "solve 2(x + 1) = 2x − 2": { question: "solve", left_groups: 2, left_boxes: 1, left_units: 1, right_boxes: 2, right_units: -2 },
+  "solve x + 9 = 2(x + 1)": { question: "solve", left_boxes: 1, left_units: 9, right_groups: 2, right_boxes: 1, right_units: 1 },
+  "solve 2(x + 1) = [5]": { question: "solve", left_groups: 2, left_boxes: 1, left_units: 1, right_blocks: [{ value: "5" }] },
 };
+
+/** The balance as drawn now, written as an equation: 2x + 3 = 8, x = 5/2 (a division's block), 0 = 2. */
+function drawnForm(card: ComponentCardState): string {
+  const side = (pan: BalancePicture["pans"][number]) => {
+    const boxes = pan.boxes.filter((each) => each.present).length, cubes = pan.cubes.filter((each) => each.present).length;
+    const terms = [boxes ? (boxes === 1 ? pictureOf(card).letter : `${boxes}${pictureOf(card).letter}`) : "", cubes ? String(cubes) : "", ...pan.blocks.filter((each) => each.present).map((each) => each.text ?? "?"), pan.result ?? ""].filter(Boolean);
+    return terms.length ? terms.join(" + ") : "0";
+  };
+  return `${side(pictureOf(card).pans[0])} = ${side(pictureOf(card).pans[1])}`;
+}
+
+/**
+ * Where the buttons stop (every sequence ends here): with only unit weights, at the solution (one box alone against the
+ * weights), at 0 = 0, at 0 = c, or at a box and weights against nothing (below 0). Numbered blocks are never taken
+ * (pending item 6 (a)): those cases stop where written in DEAD_ENDS (needs the owner).
+ */
+const DEAD_ENDS: Record<string, string> = {
+  "solve blocks": "2x + 1 1/2 = 5",
+  "solve 2(x + 1) = [5]": "x + 1 = 5/2",
+};
+function solvedEnd(card: ComponentCardState, at: string): void {
+  const solution = balanceSolution(card.args);
+  const [left, right] = pictureOf(card).pans.map((pan) => ({
+    boxes: pan.boxes.filter((each) => each.present).length,
+    weights: pan.cubes.some((each) => each.present) || pan.blocks.some((each) => each.present) || pan.result !== undefined,
+  })) as [{ boxes: number; weights: boolean }, { boxes: number; weights: boolean }];
+  const form = `${at}: ends at ${drawnForm(card)}`;
+  const alone = (a: typeof left, b: typeof left) => a.boxes === 1 && !a.weights && b.boxes === 0;
+  if (solution.kind === "value") assert.ok(alone(left, right) || alone(right, left), form);
+  if (solution.kind === "all") assert.ok(!left.boxes && !right.boxes && !left.weights && !right.weights, form);
+  if (solution.kind === "none") assert.ok(!left.boxes && !right.boxes && left.weights !== right.weights, form);
+  if (solution.kind === "below") assert.ok((left.boxes > 0 && left.weights && !right.boxes && !right.weights) || (right.boxes > 0 && right.weights && !left.boxes && !left.weights), form);
+}
 
 test("every case of the truth table draws inside the card and keeps its size under every slider value and every sequence of buttons", () => {
   let states = 0;
@@ -136,6 +177,13 @@ test("every case of the truth table draws inside the card and keeps its size und
     // Only solve has buttons, and its row is always kept.
     assert.equal(Boolean(pictureOf(card).taps), pictureOf(card).question === "solve", `${name}: buttons only on solve`);
     assert.equal(Boolean(plan.taps), pictureOf(card).question === "solve", `${name}: the buttons' row`);
+    if (pictureOf(card).question === "solve" && balanceSolution(card.args).kind !== "unknown") {
+      assert.ok(result.ends.length >= 1, name);
+      for (const end of result.ends) {
+        if (DEAD_ENDS[name]) assert.equal(drawnForm(end), DEAD_ENDS[name], `${name}: the buttons stop here`);
+        else solvedEnd(end, name);
+      }
+    }
   }
   assert.ok(states > 300, `${states} learner states`);
 });
@@ -184,6 +232,35 @@ test("the solution: every value, none, below 0, a fraction via ÷2, groups via �
   assert.deepEqual(pictureOf(groups).taps, { units: false, boxes: false });
   assert.equal(factsOf(groups).steps!.text, "3(x + 2) = 21; divide both pans by 3: x + 2 = 7; take 2 off both pans: x = 5");
   assert.equal(answerOf(groups), "x = 5");
+  // 3(2x + 1) = 21: ÷3 would leave 2x = 6, a second division one switch cannot make: taken from as one pan, then ÷6.
+  let twice = call(CASES["solve 3(2x + 1) = 21"]!);
+  assert.deepEqual(pictureOf(twice).taps, { units: true, boxes: false });
+  for (let k = 0; k < 3; k += 1) twice = tapOn(twice, "units")!;
+  assert.equal(pictureOf(twice).taps!.divide, 6);
+  twice = tapOn(twice, "divide")!;
+  assert.equal(drawnForm(twice), "x = 3");
+  assert.equal(factsOf(twice).steps!.text, "3(2x + 1) = 21; take 3 off both pans: 6x = 18; divide both pans by 6: x = 3");
+  // 3(x + 2) = 20: ÷3 would leave 20/3, which −1 cannot take from: −1 six times, then ÷3: x = 14/3.
+  const twenty = call(CASES["solve 3(x + 2) = 20"]!);
+  assert.equal(pictureOf(twenty).taps!.divide, undefined);
+  assert.equal(factsOf(twenty).steps!.text, "3(x + 2) = 20; take 6 off both pans: 3x = 14; divide both pans by 3: x = 14/3");
+  // 2(x + 3) = 4x + 2: the other pan's boxes divide too: ÷2 keeps 2x + 1 there; then −x, −1: x = 2.
+  let both = tapOn(call(CASES["solve 2(x + 3) = 4x + 2"]!), "divide")!;
+  assert.equal(drawnForm(both), "x + 3 = 2x + 1");
+  both = tapOn(tapOn(both, "boxes")!, "units")!;
+  assert.equal(drawnForm(both), "2 = x");
+  // Groups on both pans: each keeps its first group.
+  const pair = tapOn(call(CASES["solve 2(x + 1) = 2(x + 3)"]!), "divide")!;
+  assert.equal(drawnForm(pair), "x + 1 = x + 3");
+  assert.deepEqual(pictureOf(pair).pans[1].boxes.map((each) => each.present), [true, false]);
+  // 2(x + 1) = 2x − 2: 2 added to both pans; ÷2 keeps the first group whole and one of the two added weights.
+  const added = tapOn(call(CASES["solve 2(x + 1) = 2x − 2"]!), "divide")!;
+  assert.deepEqual(pictureOf(added).pans[0].cubes, [{ group: 0, present: true }, { group: 1, present: false }, { group: -1, present: true }, { group: -1, present: false }]);
+  assert.equal(drawnForm(added), "x + 2 = x");
+  assert.equal(factsOf(added).solution!.text, "no solution: no value of x levels the pans");
+  // A pan of groups whose other pan's boxes do not divide: −x takes the last group's box.
+  const nine = tapOn(call(CASES["solve x + 9 = 2(x + 1)"]!), "boxes")!;
+  assert.deepEqual(pictureOf(nine).pans[1].boxes.map((each) => each.present), [true, false]);
 });
 
 test("a minus number of unit weights is settled by adding to both pans, recorded, with a fact saying so", () => {

@@ -277,7 +277,17 @@ function dividePan(places: BalancePanPlaces, now: BalancePanNow, d: number): Bal
   const box = keepFirst(now.box, count(now.box) / d);
   const blocks = now.block.some(Boolean);
   const cubes = count(now.cube);
-  if (!blocks && !now.result && cubes % d === 0) return { box, cube: keepFirst(now.cube, cubes / d), block: now.block };
+  if (!blocks && !now.result && cubes % d === 0) {
+    // The groups' unit weights and those added to settle a minus number are kept apart when each divides, so a pan of
+    // equal groups keeps its first group whole.
+    const grouped = now.cube.map((present, index) => present && places.cubes[index]! >= 0);
+    const added = now.cube.map((present, index) => present && places.cubes[index]! < 0);
+    if (count(grouped) % d === 0 && count(added) % d === 0) {
+      const a = keepFirst(grouped, count(grouped) / d), b = keepFirst(added, count(added) / d);
+      return { box, cube: a.map((kept, index) => kept || b[index]!), block: now.block };
+    }
+    return { box, cube: keepFirst(now.cube, cubes / d), block: now.block };
+  }
   const w = weightOf(places, now);
   return { box, cube: now.cube.map(() => false), block: now.block.map(() => false), ...(isZero(w) ? {} : { result: over(w, d) }) };
 }
@@ -292,17 +302,23 @@ function groupedPan(places: Record<BalanceSide, BalancePanPlaces>): { pan: Balan
 const fresh = (places: BalancePanPlaces): BalancePanNow => ({ box: places.boxes.map(() => true), cube: places.cubes.map(() => true), block: places.blocks.map(() => true) });
 
 /**
- * Whether the groups divide (§6): a pan holds p ≥ 2 equal groups, the other pan's boxes divide by p, and every block has
- * a number. Then `divided` is the groups' division, first in the order; otherwise it is the division by the boxes'
- * count, last (a §17 item: one switch, one division).
+ * Whether the groups are divided first (§6, pending item 5 (a); a §17 item): a pan holds p ≥ 2 equal groups, the other
+ * pan's boxes divide by p, the boxes left after ÷p differ by at most one (so no second division is needed), and each
+ * pan's unit weights divide by p (a pan with numbered blocks has its weights written as one block). Then `divided` is
+ * the groups' division, first in the order. Otherwise the groups are taken from as one pan and `divided` is the
+ * division by the boxes' count, last: one switch, one division, and the buttons still reach the solution
+ * (3(2x + 1) = 21 by −1 three times and ÷6; 3(x + 2) = 20 by −1 six times and ÷3).
  */
 export function groupsDivide(args: JsonObject): number | undefined {
   if (drawnQuestion(args) !== "solve" || anyUnknown(args)) return undefined;
   const places = balancePlaces(args);
   const grouped = groupedPan(places);
   if (!grouped) return undefined;
-  const other = grouped.pan === "left" ? places.right : places.left;
-  return other.boxes.length % grouped.p === 0 ? grouped.p : undefined;
+  const { p } = grouped;
+  const own = places[grouped.pan], other = grouped.pan === "left" ? places.right : places.left;
+  if (other.boxes.length % p !== 0 || Math.abs(own.boxes.length / p - other.boxes.length / p) > 1) return undefined;
+  const divides = (pan: BalancePanPlaces) => pan.blocks.length > 0 || pan.cubes.length % p === 0;
+  return divides(own) && divides(other) ? p : undefined;
 }
 
 /** The division by the boxes' count, if it holds now: one pan n ≥ 2 boxes alone, the other only weights. */
@@ -730,7 +746,7 @@ function facts(args: JsonObject, _frame: JsonObject): ComponentFact[] {
     if (anyUnknown(args)) {
       const said = args.heavier;
       const text = said === "left" || said === "right" ? `the ${said} pan is heavier` : said === "level" ? "the pans are level" : "not known which pan is heavier";
-      out.push({ name: "relation", value: said === "left" ? ">" : said === "right" ? "<" : said === "level" ? "=" : null, text, meaning: "how the pans compare, as the question says (a thing has no number)" });
+      out.push({ name: "relation", value: said === "left" ? ">" : said === "right" ? "<" : said === "level" ? "=" : "unknown", text, meaning: "how the pans compare, as the question says (a thing has no number)" });
     } else if (totalBoxes(args) > 0) {
       const text = dependsText(args, letter);
       out.push({ name: "relation", value: "depends", text, meaning: `how the pans compare: it depends on the weight of ${letter}` });

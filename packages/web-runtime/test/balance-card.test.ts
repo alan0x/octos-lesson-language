@@ -1,4 +1,4 @@
-// The balance in the web runtime (decision 0042 §6, §7, §12–§15): drawn as a `counters` card tagged "balance"; its
+// The balance in the web runtime (decision 0042 §6, §7, §12–§15): drawn as a `counters` card; its
 // size never follows the learner (every value of every control as the runtime offers it, and every sequence of the
 // buttons under the pans, through the session's taps); its controls are named by the letter, in two short rows; its
 // own words follow the board's language.
@@ -73,27 +73,41 @@ function sweepControls(session: BrowserLessonSession, name: string, size: string
   }
 }
 
+const LEGAL = ["units", "boxes", "divide"] as const;
+const legalKinds = (session: BrowserLessonSession) => {
+  const taps = pictureOf(session).taps;
+  return taps ? LEGAL.filter((kind) => (kind === "divide" ? taps.divide : taps[kind])) : [];
+};
+
 test("the balance is a counters card, and its size never follows the learner: every control, every sequence of buttons", () => {
-  let taps = 0;
+  let sequences = 0;
   for (const [name, args] of Object.entries(CALLS)) {
-    const session = played(name, args);
-    const id = idOf(session);
-    assert.equal(presented(session).kind, "counters", name);
-    const size = sizeOf(session);
-    sweepControls(session, name, size);
-    // Press the legal buttons until none is left, the first legal one each time, then sweep the controls again.
-    for (let round = 0; round < 40; round += 1) {
-      const legal = pictureOf(session).taps;
-      const kind = legal?.units ? "units" : legal?.boxes ? "boxes" : legal?.divide ? "divide" : undefined;
-      if (!kind) break;
-      assert.ok("operation" in session.tapStudentCard(id, { kind, place: 0 }, "touch"), `${name}: ${kind}`);
-      assert.equal(sizeOf(session), size, `${name}: after ${kind} the card keeps its size`);
-      taps += 1;
+    const first = played(name, args);
+    assert.equal(presented(first).kind, "counters", name);
+    const size = sizeOf(first);
+    sweepControls(first, name, size);
+    // Every sequence of the buttons, breadth first, each replayed on a fresh session through the session's taps; at
+    // each state reached, every control's every value.
+    const seen = new Set<string>([JSON.stringify(cardOf(first).args)]);
+    const queue: string[][] = [[]];
+    while (queue.length) {
+      const sequence = queue.shift()!;
+      const session = played(`${name} ${sequence.join(" ")}`, args);
+      for (const kind of sequence) assert.ok("operation" in session.tapStudentCard(idOf(session), { kind, place: 0 }, "touch"), `${name}: ${sequence.join(", ")}`);
+      assert.equal(sizeOf(session), size, `${name} after ${sequence.join(", ")}: the card keeps its size`);
+      const legal = legalKinds(session);
+      for (const kind of LEGAL) if (!legal.includes(kind)) assert.ok(!("operation" in session.tapStudentCard(idOf(session), { kind, place: 0 })), `${name}: ${kind} is not legal after ${sequence.join(", ")}`);
+      for (const kind of legal) {
+        const next = played(`${name} probe`, args);
+        for (const step of [...sequence, kind]) next.tapStudentCard(idOf(next), { kind: step, place: 0 });
+        const key = JSON.stringify(cardOf(next).args);
+        if (!seen.has(key)) { seen.add(key); queue.push([...sequence, kind]); }
+      }
+      if (sequence.length) sweepControls(session, `${name} after ${sequence.join(", ")}`, size);
+      sequences += 1;
     }
-    for (const kind of ["units", "boxes", "divide"]) assert.ok(!("operation" in session.tapStudentCard(id, { kind, place: 0 })), `${name}: no button is left`);
-    sweepControls(session, name, size);
   }
-  assert.ok(taps >= 10, `${taps} taps`);
+  assert.ok(sequences >= 20, `${sequences} sequences`);
 });
 
 test("2x + 3 = 11 by the buttons: −1 three times, ÷2, x = 4; the controls are the same parameters", () => {
