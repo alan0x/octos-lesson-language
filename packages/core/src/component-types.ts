@@ -55,7 +55,9 @@ export interface ComponentParameter {
   required_when?: { parameter: string; equals: string } | { parameter: string; in: readonly string[] };
   /**
    * Written by the program from what the model writes, never by the model (decision 0039 §2: the unit a number was
-   * written on). Coach leaves it out of the request; a lesson cannot set it. No earlier component uses it.
+   * written on). Coach leaves it out of the request; a lesson cannot set it. No earlier component uses it. One may be
+   * adjustable (decision 0041 §0.3: the ruler's `shift`, the learner's Position slider): core treats it as any other
+   * adjustable parameter, and Coach still never writes it, offers it to a set or names it in a card's facts.
    */
   program?: boolean;
 }

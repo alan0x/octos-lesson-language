@@ -63,3 +63,12 @@ export function readMeasure(raw: unknown, marks: readonly string[]): MeasureRead
   const value = valueOf(read.value);
   return mark === undefined ? { value } : { value, mark, foreign: !marks.includes(mark) };
 }
+
+/**
+ * Each unit mark's name as a source text the runtime localizes (§12): a card and a slider write the English mark (3 cm)
+ * in the facts and the model's words, and the board writes the name in its language (3 厘米 in Chinese, 3 cm in English).
+ * Degrees and temperatures (°, °C, °F) are written alike in both languages, so they have none.
+ */
+export const MEASURE_UNIT_SOURCES: Readonly<Record<string, string>> = {
+  cm: "厘米", mm: "毫米", in: "英寸", ml: "毫升", L: "升", cup: "杯", "fl oz": "液量盎司", g: "克", kg: "千克", lb: "磅", oz: "盎司", N: "牛",
+};
