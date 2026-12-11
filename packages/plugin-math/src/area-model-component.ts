@@ -130,6 +130,15 @@ function partsFor(name: string, terms: readonly Term[], placeValue: boolean, sty
   return parts;
 }
 
+/**
+ * A factor as the question wrote it, for the line under the rectangle: its terms in the question's order ((x − y²), not
+ * (−y² + x)), unless like terms are to be collected (a factor written as parts 40 and 7 is 47).
+ */
+function asWritten(terms: readonly Term[]): Term[] {
+  const keys = terms.map((term) => `${term.x},${term.y}`);
+  return new Set(keys).size === keys.length ? terms.filter((term) => !isZero(term.coefficient)) : collect(terms);
+}
+
 const cellsOf = (columns: readonly Part[], rows: readonly Part[]): Term[][][] => rows.map((down) => columns.map((across) => multiply(across, down)));
 
 /** The model at these arguments: the lesson's parts, with the learner's (or the lesson's) split applied. */
@@ -145,7 +154,7 @@ export function areaModelOf(args: JsonObject): AreaModel {
     const product = multiply(first, second);
     model = {
       question, style, numbers: allConstant([...first, ...second]), columns, rows, cells: cellsOf(columns, rows), unsplit: false, view: "grid", product, notes,
-      total: { kind: "equals", lhs: productText([collect(first), collect(second)], style), rhs: expressionText(product, style) },
+      total: { kind: "equals", lhs: productText([asWritten(first), asWritten(second)], style), rhs: expressionText(product, style) },
     };
     const two = twoWhole(columns);
     if (two) model.split = { axis: "columns", total: two[0] + two[1], first: two[0] };
@@ -153,7 +162,7 @@ export function areaModelOf(args: JsonObject): AreaModel {
     const side = termsOf(args, "first"), area = termsOf(args, "area");
     const rows = partsFor("first", side, placeValue, style, notes);
     const numbers = allConstant([...side, ...area]);
-    const lhs = `${bracketed(numbers ? [termOf(sumOf(area))] : collect(area), style)} ÷ ${bracketed(numbers ? [termOf(sumOf(side))] : collect(side), style)}`;
+    const lhs = `${bracketed(numbers ? [termOf(sumOf(area))] : asWritten(area), style)} ÷ ${bracketed(numbers ? [termOf(sumOf(side))] : asWritten(side), style)}`;
     const base = { question, style, numbers, notes, view: "grid" as const };
     if (!collect(side).length) {
       notes.push({ flag: "zero_side", record: { field: "first", from: { side: 0 }, to: { cells: 1 }, reason: "the side is 0: an area cannot be divided by 0; the area is drawn as one cell" } });
@@ -416,7 +425,7 @@ export function deriveAreaModel(args: JsonObject, frame: JsonObject): AreaModelP
   const rowsHidden = !reveal && question === "factor" && !model.unsplit;
   const sideOf = (part: Part, hidden: boolean): AreaSide => {
     const tiles = model.view === "tiles" ? tileSide(part) : undefined;
-    return { text: part.length ? sumText([part], style) : "", size: partSize(part), negative: negativePart(part), hidden, ...(tiles ? { tiles } : {}) };
+    return { text: part.length ? expressionText(part, style) : "", size: partSize(part), negative: negativePart(part), hidden, ...(tiles ? { tiles } : {}) };
   };
   let at = 0;
   const cell = (content: Term[], across?: Part, down?: Part): AreaCell => {
@@ -501,7 +510,11 @@ function facts(args: JsonObject): ComponentFact[] {
   const line = areaTotalLine({ ...model.total, hidden: false });
   const sentence = fill(AREA_TOTAL_FACTS[line.kind], line.values);
   const value = (terms: readonly Term[]) => (model.numbers && terms.length <= 1 ? rnum(terms[0]?.coefficient ?? ZERO) : expressionText(terms, style));
-  const partsText = model.cells.flatMap((row, r) => row.map((content, c) => `${bracketed(model.columns[c]!, style)} × ${bracketed(model.rows[r]!, style)} = ${cellText(content, style)}`)).join(", ");
+  // Each cell as a part times a part: product's first factor across times its second down; side's side given times a strip.
+  const partsText = model.cells.flatMap((row, r) => row.map((content, c) => {
+    const across = bracketed(model.columns[c]!, style), down = bracketed(model.rows[r]!, style);
+    return `${model.question === "side" ? `${down} × ${across}` : `${across} × ${down}`} = ${cellText(content, style)}`;
+  })).join(", ");
   const cellsSum = sumText(model.cells.flat(), style);
   if (model.question === "product") {
     const product = model.product ?? [];
@@ -520,7 +533,8 @@ function facts(args: JsonObject): ComponentFact[] {
       ];
     }
     const quotient = model.quotient ?? [];
-    const strips = model.columns.length > 1 ? `${sumText(model.columns, style)} = ` : "";
+    // Numbers: the strips added, then the quotient (100 + 30 + 2 = 132); an expression's strips are its quotient's terms.
+    const strips = model.numbers && model.columns.length > 1 ? `${sumText(model.columns, style)} = ` : "";
     const full = model.total.kind === "remainder" ? `${model.total.lhs} = ${strips}${model.total.rhs} r ${model.total.remainder}` : `${model.total.lhs} = ${strips}${model.total.rhs}`;
     return [
       { name: "quotient", value: value(quotient), text: model.total.rhs, meaning: "the other side: the area divided by the side given" },

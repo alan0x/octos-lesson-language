@@ -19,7 +19,7 @@ import { renderMakeTen, updateMakeTen, type MakeTenViewContext } from "../../plu
 import { renderCounters } from "../../plugin-math/src/counters-view.js";
 
 /** A tape or fraction picture's corner tag (decisions 0036, 0037): bars, a ratio table or a double number line; none for the counters pictures of 0035. */
-function tapeCardTag(content: unknown): string | undefined {
+export function tapeCardTag(content: unknown): string | undefined {
   const picture = (content as { picture?: unknown; layout?: unknown } | undefined) ?? {};
   if (picture.picture === "compare_bars" || picture.picture === "unit_bars" || (picture.picture === "part_whole" && picture.layout === "bar")) return "bars";
   if (picture.picture === "ratio_table") return picture.layout === "double_number_line" ? "double number line" : "ratio table";
