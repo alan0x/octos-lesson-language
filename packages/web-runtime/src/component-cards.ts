@@ -423,7 +423,7 @@ export function componentControlModels(board: SemanticBoardState | null, options
         ...(limits?.type === "choice" ? { choices: limits.choices } : {}),
         section: address.row ? "rows" : "main",
         ...(address.row ? { sectionLabel: componentRowsSectionLabel(definition, address.parameter.name) } : {}),
-        disabled: locked,
+        disabled: locked || limits?.disabled === true,
         hidden: limits === undefined,
         ...(valueText !== undefined ? { valueText } : {}),
       };

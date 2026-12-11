@@ -57,10 +57,17 @@ function drawsInside(card: ComponentCardState, at: string): void {
  */
 function sweep(card: ComponentCardState, at: string): { states: number; ends: ComponentCardState[] } {
   const size = sizeOf(card), frame = JSON.stringify(card.frame), facts = JSON.stringify(componentCardFacts(card));
+  const controls = controlsOf(card);
+  const reached: Record<string, number | boolean> = {};
   const check = (moved: ComponentCardState, what: string) => {
     assert.equal(sizeOf(moved), size, `${at} ${what}: the card keeps its size`);
     assert.equal(JSON.stringify(moved.frame), frame, `${at} ${what}: the frame stays`);
     assert.equal(JSON.stringify(componentCardFacts(moved)), facts, `${at} ${what}: the facts read the lesson's values`);
+    // The controls are fixed for the lesson (§17 item 34): the same paths and ranges in every state; only whether one
+    // can be used now (and its value) changes.
+    assert.equal(controlsOf(moved), controls, `${at} ${what}: the controls and their ranges stay`);
+    for (const path of ["taken_boxes", "taken_units"]) reached[path] = Math.max(Number(reached[path] ?? 0), Number(moved.args[path] ?? 0));
+    if (moved.args.divided === true) reached.divided = true;
     drawsInside(moved, `${at} ${what}`);
   };
   let states = 0;
@@ -91,14 +98,34 @@ function sweep(card: ComponentCardState, at: string): { states: number; ends: Co
       if (!seen.has(key)) { seen.set(key, next); queue.push(next); }
     }
     if (!any) ends.push(here);
-    for (const path of ["taken_units", "taken_boxes"]) {
+    for (const path of ["taken_units", "taken_boxes", "divided"]) {
       const limits = parameterLimits(BALANCE_COMPONENT, here, path);
+      if (limits?.type === "boolean") for (const value of [true, false]) { check(applyLearnerSet(BALANCE_COMPONENT, here, path, value, failing), `${path} = ${value}`); states += 1; }
       if (limits?.type !== "integer") continue;
       for (let value = limits.min; value <= limits.max; value += 1) { check(applyLearnerSet(BALANCE_COMPONENT, here, path, value, failing), `${path} back to ${value}`); states += 1; }
     }
   }
+  // A control is there only if it is used at some point of the solve, and its range is exactly as far as it goes.
+  for (const path of ["taken_boxes", "taken_units"]) {
+    const limits = parameterLimits(BALANCE_COMPONENT, card, path);
+    assert.equal(limits?.type === "integer" ? limits.max : 0, reached[path] ?? 0, `${at} ${path}: the range is the most the solve reaches`);
+  }
+  assert.equal(parameterLimits(BALANCE_COMPONENT, card, "divided") !== undefined, reached.divided === true, `${at}: the division's switch only when the solve divides`);
   return { states, ends };
 }
+
+/** Each control's path and range, without whether it can be used now. */
+function controlsOf(card: ComponentCardState): string {
+  return JSON.stringify(adjustableAddresses(BALANCE_COMPONENT, card.args).map((address) => {
+    const limits = parameterLimits(BALANCE_COMPONENT, card, address.path);
+    if (!limits) return [address.path, null];
+    const { disabled: _disabled, ...range } = limits;
+    return [address.path, range];
+  }));
+}
+
+/** The paths of the controls greyed now. */
+const disabledOf = (card: ComponentCardState) => adjustableAddresses(BALANCE_COMPONENT, card.args).filter((address) => parameterLimits(BALANCE_COMPONENT, card, address.path)?.disabled === true).map((address) => address.path);
 
 /** The lessons the truth table runs: every question, and the balance rows of §9. */
 const CASES: Record<string, JsonObject> = {
@@ -391,6 +418,38 @@ test("exact arithmetic: thirds level exactly; blocks as written; the slider's to
   assert.deepEqual(recoverExact(2 / 3), { n: 2, d: 3 });
   assert.deepEqual(recoverExact(0.125), { n: 1, d: 8 });
   assert.deepEqual(balanceSolution({ question: "solve", left_boxes: 7, right_units: 100 }), { kind: "value", value: { n: 100, d: 7 } });
+});
+
+test("the controls are fixed for the lesson: present when the solve uses them, greyed while they cannot be used yet", () => {
+  // The written equations that start with a greyed control; every other row of the truth table starts with all usable.
+  const GREYED: Record<string, string[]> = {
+    "solve 2x + 3 = 8": ["divided"],
+    "solve 2x + 3 = 11": ["divided"],
+    "solve 3(x + 2) = 21": ["taken_units"],
+    "solve x + 7 = 3x + 1": ["divided"],
+    "solve 3(2x + 1) = 21": ["divided"],
+    "solve 3(x + 2) = 20": ["divided"],
+    "solve 2(x + 3) = 4x + 2": ["taken_boxes", "taken_units"],
+    "solve 2(x + 1) = 2(x + 3)": ["taken_boxes", "taken_units"],
+    "solve 2(x + 1) = 2x − 2": ["taken_boxes"],
+  };
+  for (const [name, args] of Object.entries(CASES)) assert.deepEqual(disabledOf(call(args)), GREYED[name] ?? [], name);
+  // 3(x + 2) = 21: the take is there from the start (0 to 2), usable once ÷3 is done, greyed again when undone.
+  let card = call(CASES["solve 3(x + 2) = 21"]!);
+  assert.deepEqual(parameterLimits(BALANCE_COMPONENT, card, "taken_units"), { type: "integer", min: 0, max: 2, disabled: true });
+  card = tapOn(card, "divide")!;
+  assert.deepEqual(parameterLimits(BALANCE_COMPONENT, card, "taken_units"), { type: "integer", min: 0, max: 2, disabled: false });
+  card = applyLearnerSet(BALANCE_COMPONENT, card, "taken_units", 2, failing);
+  assert.deepEqual(disabledOf(card), []);
+  card = applyLearnerSet(BALANCE_COMPONENT, card, "divided", false, failing);
+  assert.equal(card.args.taken_units, 0, "undoing ÷3 brings the take back");
+  assert.deepEqual(disabledOf(card), ["taken_units"]);
+  // 2x + 3 = 11: the division's switch greyed until the 3 is taken off both pans.
+  card = call(CASES["solve 2x + 3 = 11"]!);
+  card = applyLearnerSet(BALANCE_COMPONENT, card, "taken_units", 2, failing);
+  assert.deepEqual(disabledOf(card), ["divided"]);
+  card = applyLearnerSet(BALANCE_COMPONENT, card, "taken_units", 3, failing);
+  assert.deepEqual(disabledOf(card), []);
 });
 
 test("the buttons: only when legal, in the canonical order, the same picture whatever order they are pressed in", () => {

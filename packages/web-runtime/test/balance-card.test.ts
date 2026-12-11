@@ -45,6 +45,8 @@ const cardOf = (session: BrowserLessonSession) => session.projection.board!.node
 const pictureOf = (session: BrowserLessonSession) => cardOf(session).derived as unknown as BalancePicture;
 const presented = (session: BrowserLessonSession) => presentComponentNode(session.projection.board!.nodes[idOf(session)]!, { noSolution: "" });
 const sizeOf = (session: BrowserLessonSession) => JSON.stringify(measureSemanticNode(presented(session)));
+/** The controls as the host lays them out: every one's path, kind, range, label and whether it is shown; not its value, whether it can be used now, or the session's node id. */
+const controlsOf = (session: BrowserLessonSession) => JSON.stringify(componentControlModels(session.projection.board).map(({ key: _key, nodeId: _node, value: _value, valueText: _text, disabled: _disabled, ...shape }) => shape));
 
 // As the model writes them.
 const CALLS: Record<string, Record<string, unknown>> = {
@@ -59,8 +61,8 @@ const CALLS: Record<string, Record<string, unknown>> = {
   minus: { question: "solve", left_boxes: 2, left_units: 1, left_blocks: [{ value: "-1.5" }], right_units: 6 },
 };
 
-/** Every value of every visible control, as the runtime offers it: the card's size stays. */
-function sweepControls(session: BrowserLessonSession, name: string, size: string): void {
+/** Every value of every visible control, as the runtime offers it: the card's size and the controls stay. */
+function sweepControls(session: BrowserLessonSession, name: string, size: string, controls: string): void {
   const id = idOf(session);
   for (const model of componentControlModels(session.projection.board).filter((each) => !each.hidden)) {
     if (model.type !== "boolean") assert.ok(model.max! > model.min!, `${name} ${model.path}: more than one value`);
@@ -69,6 +71,7 @@ function sweepControls(session: BrowserLessonSession, name: string, size: string
     for (const value of values) {
       session.changeStudentParameter(id, model.path, value, "mouse");
       assert.equal(sizeOf(session), size, `${name} ${model.path} = ${String(value)}: the card keeps its size`);
+      assert.equal(controlsOf(session), controls, `${name} ${model.path} = ${String(value)}: the same controls, the same ranges`);
     }
     session.changeStudentParameter(id, model.path, start, "mouse");
   }
@@ -85,8 +88,8 @@ test("the balance is a counters card, and its size never follows the learner: ev
   for (const [name, args] of Object.entries(CALLS)) {
     const first = played(name, args);
     assert.equal(presented(first).kind, "counters", name);
-    const size = sizeOf(first);
-    sweepControls(first, name, size);
+    const size = sizeOf(first), controls = controlsOf(first);
+    sweepControls(first, name, size, controls);
     // Every sequence of the buttons, breadth first, each replayed on a fresh session through the session's taps; at
     // each state reached, every control's every value.
     const seen = new Set<string>([JSON.stringify(cardOf(first).args)]);
@@ -96,6 +99,7 @@ test("the balance is a counters card, and its size never follows the learner: ev
       const session = played(`${name} ${sequence.join(" ")}`, args);
       for (const kind of sequence) assert.ok("operation" in session.tapStudentCard(idOf(session), { kind, place: 0 }, "touch"), `${name}: ${sequence.join(", ")}`);
       assert.equal(sizeOf(session), size, `${name} after ${sequence.join(", ")}: the card keeps its size`);
+      assert.equal(controlsOf(session), controls, `${name} after ${sequence.join(", ")}: the same controls, the same ranges`);
       const legal = legalKinds(session);
       for (const kind of LEGAL) if (!legal.includes(kind)) assert.ok(!("operation" in session.tapStudentCard(idOf(session), { kind, place: 0 })), `${name}: ${kind} is not legal after ${sequence.join(", ")}`);
       for (const kind of legal) {
@@ -104,21 +108,24 @@ test("the balance is a counters card, and its size never follows the learner: ev
         const key = JSON.stringify(cardOf(next).args);
         if (!seen.has(key)) { seen.add(key); queue.push([...sequence, kind]); }
       }
-      if (sequence.length) sweepControls(session, `${name} after ${sequence.join(", ")}`, size);
+      if (sequence.length) sweepControls(session, `${name} after ${sequence.join(", ")}`, size, controls);
       sequences += 1;
     }
   }
   assert.ok(sequences >= 20, `${sequences} sequences`);
 });
 
-test("2x + 3 = 11 by the buttons: −1 three times, ÷2, x = 4; the controls are the same parameters", () => {
+test("2x + 3 = 11 by the buttons: −1 three times, ÷2, x = 4; the controls are the same parameters, greyed until usable", () => {
   const session = played("steps", CALLS.steps!);
   const id = idOf(session);
   const visible = () => componentControlModels(session.projection.board).filter((each) => !each.hidden).map((each) => each.path);
-  assert.deepEqual(visible(), ["value", "taken_units", "reveal"]);
+  const greyed = () => componentControlModels(session.projection.board).filter((each) => each.disabled).map((each) => each.path);
+  assert.deepEqual(visible(), ["value", "taken_units", "divided", "reveal"]);
+  assert.deepEqual(greyed(), ["divided"], "÷2 is there from the start, greyed until the 3 is taken off");
   for (let k = 0; k < 3; k += 1) session.tapStudentCard(id, { kind: "units", place: 0 });
   assert.equal(cardOf(session).args.taken_units, 3);
   assert.deepEqual(visible(), ["value", "taken_units", "divided", "reveal"]);
+  assert.deepEqual(greyed(), []);
   assert.equal(pictureOf(session).taps?.divide, 2);
   session.tapStudentCard(id, { kind: "divide", place: 0 });
   assert.equal(cardOf(session).args.divided, true);
@@ -127,6 +134,7 @@ test("2x + 3 = 11 by the buttons: −1 three times, ÷2, x = 4; the controls are
   // The learner's slider back: the division no longer holds and is undone.
   session.changeStudentParameter(id, "taken_units", 1, "mouse");
   assert.equal(cardOf(session).args.divided, false);
+  assert.deepEqual(greyed(), ["divided"]);
   const value = componentControlModels(session.projection.board).find((model) => model.path === "value")!;
   assert.equal(value.valueText, "x = 0");
   session.changeStudentParameter(id, "value", 4, "mouse");

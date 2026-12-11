@@ -634,16 +634,37 @@ function limits(args: JsonObject, frame: JsonObject, address: ParameterAddress):
     const max = typeof frame.value_max === "number" ? frame.value_max : 12;
     return { type: "number", min: 0, max, step: 1 / den };
   }
-  if (drawnQuestion(args) !== "solve" || anyUnknown(args)) return undefined;
+  // The three solving controls are fixed for the lesson (§17 item 34): present and ranged from the written equation
+  // alone, greyed (`disabled`) while they cannot be used now, never hidden, so the card keeps its size.
+  const lesson = lessonReach(args);
   if (name === "taken_boxes" || name === "taken_units") {
-    const most = reach(args, name);
-    return most > 0 ? { type: "integer", min: 0, max: most } : undefined;
+    const most = name === "taken_boxes" ? lesson.boxes : lesson.units;
+    return most > 0 ? { type: "integer", min: 0, max: most, disabled: !(reach(args, name) > 0) } : undefined;
   }
   if (name === "divided") {
+    if (!lesson.divides) return undefined;
     const state = balanceState(args);
-    return state.divided || divisor({ ...args, taken_boxes: state.taken_boxes, taken_units: state.taken_units, divided: true }) ? { type: "boolean" } : undefined;
+    const now = state.divided || divisor({ ...args, taken_boxes: state.taken_boxes, taken_units: state.taken_units, divided: true }) !== undefined;
+    return { type: "boolean", disabled: !now };
   }
   return undefined;
+}
+
+/**
+ * The most each solving control can ever reach in this equation's solve, from the written arguments alone (the
+ * learner's three values cleared): the solve walked in `BALANCE_ORDER` with every take as large as it goes, which no
+ * other order beats (each take is clamped by what both pans hold; a partial take only leaves more on the pans).
+ */
+function lessonReach(args: JsonObject): { boxes: number; units: number; divides: boolean } {
+  if (drawnQuestion(args) !== "solve" || anyUnknown(args)) return { boxes: 0, units: 0, divides: false };
+  let walk: JsonObject = { ...args, taken_boxes: 0, taken_units: 0, divided: false };
+  const groups = groupsDivide(walk);
+  if (groups) walk = { ...walk, divided: true };
+  const boxes = reach(walk, "taken_boxes");
+  walk = { ...walk, taken_boxes: boxes };
+  const units = reach(walk, "taken_units");
+  walk = { ...walk, taken_units: units };
+  return { boxes, units, divides: groups !== undefined || divisor({ ...walk, divided: true }) !== undefined };
 }
 
 /** A button under the pans (§6, pending item 4): the same change its control makes, only when it is legal now. */
