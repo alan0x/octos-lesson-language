@@ -117,6 +117,12 @@ const CALLS: Record<string, JsonObject[]> = {
   ],
   // Measuring tools (decision 0041): held values, as a call's degrees are once read.
   "math/protractor": [{ question: "measure", angle: 35 }, { question: "draw", angle: 250, arm: 0, first_arm: "left" }],
+  // Algebra and area (decision 0042): held values; a two-part first factor has its Split control.
+  "math/area_model": [
+    { question: "product", first: [{ coefficient: 5 }, { coefficient: 2 }], second: [{ coefficient: 3 }] },
+    { question: "factor", area: [{ coefficient: 24 }, { coefficient: 36 }] },
+  ],
+  "math/algebra_tiles": [{ question: "collect", first: [{ coefficient: 3, x: 1 }, { coefficient: -1 }] }],
 };
 
 function boardOf(card: ComponentCardState): SemanticBoardState {
