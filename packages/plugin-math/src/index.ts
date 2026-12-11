@@ -456,6 +456,10 @@ export { SCALE_WORDS, SCALE_UNIT_WORDS, unitWords } from "./scale-view.js";
 export * from "./protractor-component.js";
 export * from "./protractor-plan.js";
 export { PROTRACTOR_WORDS, kindWords, protractorReadout } from "./protractor-view.js";
+// Algebra and area (decision 0042): the balance.
+export * from "./balance-component.js";
+export * from "./balance-plan.js";
+export { BALANCE_WORDS, balanceAnswer } from "./balance-view.js";
 export * from "./number-line-points-component.js";
 export * from "./number-line-names-component.js";
 export * from "./fraction-plan.js";

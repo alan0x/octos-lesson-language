@@ -34,6 +34,8 @@ function tapeCardTag(content: unknown): string | undefined {
   if (picture.picture === "ruler") return "ruler";
   if (picture.picture === "scale") return "scale";
   if (picture.picture === "protractor") return "protractor";
+  // Algebra and area (decision 0042 §12).
+  if (picture.picture === "balance") return "balance";
   return undefined;
 }
 
