@@ -321,6 +321,14 @@ test("a full pan: piles of unit weights past twelve are drawn as one and × n, t
   assert.equal(plan.pans[0].boxes.filter(Boolean).length, 100);
   assert.ok(plan.pans[1].piles[0]!.cubes.length > BALANCE_PILE);
   drawsInside(dense, "dense");
+  // Everything the schema lets a pan hold, on both pans: still drawn inside, at half size, the card 560 × 527.
+  const full = call({
+    question: "solve", left_groups: 10, left_boxes: 10, left_units: 100, right_groups: 10, right_boxes: 10, right_units: 100, box_label: "pineapple",
+    left_blocks: Array.from({ length: 6 }, () => ({ value: "100000", label: "x".repeat(24) })), right_blocks: Array.from({ length: 6 }, () => ({ value: "1 1/2", label: "a bag" })),
+  });
+  drawsInside(full, "full");
+  assert.deepEqual([planOf(full).scale, sizeOf(full)], [0.5, "560×527"]);
+  for (const kind of ["divide", "boxes", "units"]) { const next = tapOn(full, kind); if (next) { assert.equal(sizeOf(next), sizeOf(full)); drawsInside(next, `full ${kind}`); } }
   const small = call({ question: "compare", left_units: 1, right_units: 2 });
   assert.equal(planOf(small).scale, 1);
 });
