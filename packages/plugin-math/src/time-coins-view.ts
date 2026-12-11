@@ -58,8 +58,12 @@ export function timeWordsSource(minutes: number): { source: string; values: Reco
   return { source, values };
 }
 
-/** How far past the rim the half words (过, 差; past, to) are centred: 30 until 2026-12-10, nudged 12 outward. */
-export const HALF_WORD_OUT = 42;
+/**
+ * How far past the rim the half words (过, 差; past, to) begin, their inner edge. Until 2026-12-10 they were centred 30
+ * past it, so 过 and 差 (15 wide) began at 22.5 and touched the 15 and 45 (which end about 23 past it); now they begin
+ * at 34, 11.5 further out, and a wider English word ("past") keeps the same gap.
+ */
+export const HALF_WORD_OUT = 34;
 
 const ROMAN = ["XII", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI"];
 
@@ -77,9 +81,10 @@ export function drawClock(svg: SVGSVGElement, picture: ClockPicture, plan: Clock
   }
   svg.append(element("circle", { cx: center.x, cy: center.y, r: radius }, "clock-face"));
   if (picture.halves) {
-    // HALF_WORD_OUT past the rim, clear of the 15 and the 45 the minute numbers write there (owner, 2026-12-10).
-    const past = textAt(svg, center.x + radius + HALF_WORD_OUT, center.y, 15, "clock-half-word");
-    const to = textAt(svg, center.x - radius - HALF_WORD_OUT, center.y, 15, "clock-half-word");
+    // Their inner edge HALF_WORD_OUT past the rim, clear of the 15 and the 45 the minute numbers write there, in either
+    // language whatever the word's width (owner, 2026-12-10: nudged about 12 outward).
+    const past = textAt(svg, center.x + radius + HALF_WORD_OUT, center.y, 15, "clock-half-word", "start");
+    const to = textAt(svg, center.x - radius - HALF_WORD_OUT, center.y, 15, "clock-half-word", "end");
     words(context, past, (text) => { past.textContent = text(TIME_COINS_WORDS.past); });
     words(context, to, (text) => { to.textContent = text(TIME_COINS_WORDS.to); });
   }

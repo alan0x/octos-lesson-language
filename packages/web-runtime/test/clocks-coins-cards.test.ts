@@ -169,8 +169,8 @@ test("noon and midnight (owner, 2026-12-10): Chinese writes 中午12:00 and 午�
 });
 
 test("the clock's corner words and the coin values (owner, 2026-12-10)", () => {
-  // 过 and 差 sit 12 further out than before, clear of the 15 and the 45 the minute numbers write at the rim + 15.
-  assert.equal(HALF_WORD_OUT, 42);
+  // 过 and 差 begin 34 past the rim (their inner edge), clear of the 15 and the 45 the minute numbers write at the rim + 15.
+  assert.equal(HALF_WORD_OUT, 34);
   // A coin's value is one of the 14 values the three currencies' coins and notes have, in the schema's signature too.
   assert.deepEqual(COIN_VALUES, [1, 2, 5, 10, 20, 25, 50, 100, 200, 500, 1000, 2000, 5000, 10000]);
   const signature = coinsComponent.signature;
