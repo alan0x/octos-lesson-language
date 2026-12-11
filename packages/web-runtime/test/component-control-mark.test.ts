@@ -266,6 +266,16 @@ const STATES: Record<string, Array<{ condition: string; args: JsonObject }>> = {
     { condition: "measure past a half turn", args: { question: "measure", angle: 250, first_arm: "left" } },
     { condition: "draw", args: { question: "draw", angle: 120, arm: 0 } },
   ],
+  // Algebra and area (decision 0042): held values, as a call's coefficients are once read; a two-part first factor has Split.
+  "math/area_model": [
+    { condition: "product split in two, answer kept back", args: { question: "product", first: [{ coefficient: 5 }, { coefficient: 2 }], second: [{ coefficient: 3 }], reveal: false } },
+    { condition: "side with a remainder", args: { question: "side", first: [{ coefficient: 13 }], area: [{ coefficient: 1717 }] } },
+    { condition: "factor", args: { question: "factor", area: [{ coefficient: 1, x: 2 }, { coefficient: 5, x: 1 }, { coefficient: 6 }] } },
+  ],
+  "math/algebra_tiles": [
+    { condition: "collect, answer kept back", args: { question: "collect", first: [{ coefficient: 3, x: 1 }, { coefficient: 2 }, { coefficient: -1, x: 1 }, { coefficient: -5 }], reveal: false } },
+    { condition: "subtract", args: { question: "subtract", first: [{ coefficient: 2, x: 1 }], second: [{ coefficient: 3 }] } },
+  ],
   // Algebra and area (decision 0042).
   "math/fraction_product": [
     { condition: "product, answer kept back", args: { question: "product", first_numerator: 2, first_denominator: 3, second_numerator: 3, second_denominator: 4, reveal: false } },
@@ -379,7 +389,7 @@ test("coverage: every address a card task can target has a control in sight that
     console.log(["| Component | Address | Admitted when (lesson states; second-task openings) | Openings checked | Control found |", "| --- | --- | --- | --- | --- |",
       ...sorted.map((cell) => `| ${cell.component} | \`${cell.address}\` | ${conditions(cell)} | ${cell.checked} | ${cell.checked === 0 ? "n/a" : cell.found ? "yes" : `NO: ${cell.misses.slice(0, 3).join("; ")}`} |`)].join("\n"));
   }
-  assert.equal(new Set(table.map((cell) => cell.component)).size, 28);
+  assert.equal(new Set(table.map((cell) => cell.component)).size, 30);
   assert.deepEqual(table.filter((cell) => !cell.found).map((cell) => `${cell.component} ${cell.address}: ${cell.misses.slice(0, 3).join("; ")}`), []);
   // Every adjustable parameter is a target somewhere: the sweep reaches them all. A hundred grid's `unit` is the lesson's
   // to switch and has no control (decision 0037 amendment 1), so no card task can target it; so is the points line's

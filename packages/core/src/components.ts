@@ -32,6 +32,8 @@ import { TIME_LINE_COMPONENT } from "../../plugin-math/src/time-line-component.j
 import { COINS_COMPONENT } from "../../plugin-math/src/coins-component.js";
 import { RULER_COMPONENT } from "../../plugin-math/src/ruler-component.js";
 import { PROTRACTOR_COMPONENT } from "../../plugin-math/src/protractor-component.js";
+import { AREA_MODEL_COMPONENT } from "../../plugin-math/src/area-model-component.js";
+import { ALGEBRA_TILES_COMPONENT } from "../../plugin-math/src/algebra-tiles-component.js";
 import { FRACTION_PRODUCT_COMPONENT } from "../../plugin-math/src/fraction-product-component.js";
 import { BALANCE_COMPONENT } from "../../plugin-math/src/balance-component.js";
 
@@ -61,6 +63,8 @@ export const FIRST_PARTY_COMPONENTS: readonly ComponentDefinition[] = Object.fre
   SCALE_READING_COMPONENT,
   PROTRACTOR_COMPONENT,
   // Algebra and area (decision 0042): after every earlier component.
+  AREA_MODEL_COMPONENT,
+  ALGEBRA_TILES_COMPONENT,
   FRACTION_PRODUCT_COMPONENT,
   BALANCE_COMPONENT,
 ]);

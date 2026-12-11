@@ -23,6 +23,10 @@ import type { ProtractorPlan } from "./protractor-plan.js";
 import { drawProtractor, PROTRACTOR_WORDS } from "./protractor-view.js";
 import type { ScalePlan } from "./scale-plan.js";
 import { drawScale, SCALE_WORDS } from "./scale-view.js";
+import type { AreaModelPlan } from "./area-model-plan.js";
+import { drawAreaModel, AREA_MODEL_WORDS } from "./area-model-view.js";
+import type { AlgebraTilesPlan } from "./algebra-tiles-plan.js";
+import { drawAlgebraTiles, ALGEBRA_TILES_WORDS } from "./algebra-tiles-view.js";
 import type { FractionProductPlan } from "./fraction-product-plan.js";
 import { drawFractionProduct, FRACTION_PRODUCT_WORDS } from "./fraction-product-view.js";
 import type { BalancePlan } from "./balance-plan.js";
@@ -226,6 +230,8 @@ const NAMES: Record<CountersPicture["picture"], string> = {
   ruler: RULER_WORDS.ruler,
   scale: SCALE_WORDS.jug,
   protractor: PROTRACTOR_WORDS.protractor,
+  area_model: AREA_MODEL_WORDS.areaModel,
+  algebra_tiles: ALGEBRA_TILES_WORDS.algebraTiles,
   fraction_product: FRACTION_PRODUCT_WORDS.name,
   balance: BALANCE_WORDS.balance,
 };
@@ -264,6 +270,8 @@ export function renderCounters(parent: HTMLElement, content: Record<string, unkn
   else if (picture.picture === "ruler") drawRuler(svg, picture, plan as RulerPlan, context);
   else if (picture.picture === "scale") drawScale(svg, picture, plan as ScalePlan, context);
   else if (picture.picture === "protractor") drawProtractor(svg, picture, plan as ProtractorPlan, context);
+  else if (picture.picture === "area_model") drawAreaModel(svg, picture, plan as AreaModelPlan, context);
+  else if (picture.picture === "algebra_tiles") drawAlgebraTiles(svg, picture, plan as AlgebraTilesPlan, context);
   else if (picture.picture === "fraction_product") drawFractionProduct(svg, picture, plan as FractionProductPlan, context);
   else if (picture.picture === "balance") drawBalance(svg, picture, plan as BalancePlan, context);
   else if (picture.layout === "double_number_line") drawRatioLine(svg, picture, plan as RatioLinePlan);

@@ -25,6 +25,10 @@ import type { ProtractorPicture } from "./protractor-component.js";
 import { planProtractor, type ProtractorPlan } from "./protractor-plan.js";
 import type { ScalePicture } from "./scale-reading-component.js";
 import { planScale, type ScalePlan } from "./scale-plan.js";
+import type { AreaModelPicture } from "./area-model-component.js";
+import { planAreaModel, type AreaModelPlan } from "./area-model-plan.js";
+import type { AlgebraTilesPicture } from "./algebra-tiles-component.js";
+import { planAlgebraTiles, type AlgebraTilesPlan } from "./algebra-tiles-plan.js";
 import type { FractionProductPicture } from "./fraction-product-component.js";
 import { planFractionProduct, type FractionProductPlan } from "./fraction-product-plan.js";
 import type { BalancePicture } from "./balance-component.js";
@@ -39,6 +43,7 @@ export type CountersPicture = TenFramePicture | PartWholePicture | EqualGroupsPi
   // The measuring tools of decision 0041.
   | RulerPicture | ScalePicture | ProtractorPicture
   // Algebra and area (decision 0042).
+  | AreaModelPicture | AlgebraTilesPicture;
   | FractionProductPicture
   | BalancePicture;
 
@@ -288,6 +293,7 @@ export function planShare(picture: Pick<SharePicture, "total" | "groups" | "per"
 }
 
 export type CountersPlan = TenFramePlan | PartWholePlan | EqualGroupsPlan | SharePlan | TapePlan | FractionPartsPlan | FractionStripsPlan | HundredGridPlan | ClockPlan | CoinsPlan
+  | RulerPlan | ScalePlan | ProtractorPlan | AreaModelPlan | AlgebraTilesPlan;
   | RulerPlan | ScalePlan | ProtractorPlan
   | FractionProductPlan
   | BalancePlan;
@@ -310,6 +316,8 @@ export function planCounters(picture: CountersPicture): CountersPlan {
     case "ruler": return planRuler(picture);
     case "scale": return planScale(picture);
     case "protractor": return planProtractor(picture);
+    case "area_model": return planAreaModel(picture);
+    case "algebra_tiles": return planAlgebraTiles(picture);
     case "fraction_product": return planFractionProduct(picture);
     case "balance": return planBalance(picture);
   }
