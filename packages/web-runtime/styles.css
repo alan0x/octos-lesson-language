@@ -681,6 +681,18 @@
 .protractor-vertex { fill: #1d2433; }
 .protractor-readout { fill: #1d2433; font-weight: 700; font-variant-numeric: tabular-nums; }
 .protractor-reflex { fill: #c0463c; font-weight: 700; font-variant-numeric: tabular-nums; }
+/* The fraction product (decision 0042 §4, §12): unit squares (or a bar) cut both ways, the first number's columns, the
+   second's rows, the overlap a third look, share's one part outlined, and the lines under it. */
+.fraction-product-unit { fill: #fff; }
+.fraction-product-first { fill: #fde7a8; }
+.fraction-product-second { fill: rgba(47, 111, 214, .22); }
+.fraction-product-overlap { fill: #3f9a7a; }
+.fraction-product-cut { stroke: #8a93a6; stroke-width: 1; }
+.fraction-product-part { stroke: #1d2433; stroke-width: 1.6; }
+.fraction-product-group { stroke: #1f6e55; stroke-width: 2; }
+.fraction-product-square { fill: none; stroke: #1d2433; stroke-width: 2.5; }
+.fraction-product-piece { fill: none; stroke: #c0463c; stroke-width: 3.5; }
+.fraction-product-words { fill: #1d2433; font-weight: 600; font-variant-numeric: tabular-nums; }
 .coin-coin .coin-body { fill: #ecd9a0; stroke: #8a6d1f; stroke-width: 2; }
 .coin-note .coin-body { fill: #d6ead3; stroke: #4b7a4a; stroke-width: 2; }
 .coin-label { fill: #3a2e10; font-weight: 700; font-variant-numeric: tabular-nums; pointer-events: none; }
