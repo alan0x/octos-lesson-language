@@ -129,6 +129,11 @@ const CASES: Record<string, JsonObject> = {
   "solve 2(x + 1) = 2x − 2": { question: "solve", left_groups: 2, left_boxes: 1, left_units: 1, right_boxes: 2, right_units: -2 },
   "solve x + 9 = 2(x + 1)": { question: "solve", left_boxes: 1, left_units: 9, right_groups: 2, right_boxes: 1, right_units: 1 },
   "solve 2(x + 1) = [5]": { question: "solve", left_groups: 2, left_boxes: 1, left_units: 1, right_blocks: [{ value: "5" }] },
+  // A numbered block with a minus number (settled as minus unit weights are): decimal, whole, on either pan, beside groups.
+  "solve 2x − 1.5 = 5": { question: "solve", left_boxes: 2, left_blocks: [{ value: "-1.5" }], right_units: 5 },
+  "solve x = 3 − 2": { question: "solve", left_boxes: 1, right_units: 3, right_blocks: [{ value: "−2" }] },
+  "solve 2(x − 1) − 2 = 10": { question: "solve", left_groups: 2, left_boxes: 1, left_units: -1, left_blocks: [{ value: "-2" }], right_units: 10 },
+  "compare 5 − 2 = 3": { question: "compare", left_units: 5, left_blocks: [{ value: "-2", label: "balloon" }], right_units: 3 },
 };
 
 /** The balance as drawn now, written as an equation: 2x + 3 = 8, x = 5/2 (a division's block), 0 = 2. */
@@ -149,6 +154,7 @@ function drawnForm(card: ComponentCardState): string {
 const DEAD_ENDS: Record<string, string> = {
   "solve blocks": "2x + 1 1/2 = 5",
   "solve 2(x + 1) = [5]": "x + 1 = 5/2",
+  "solve x = 3 − 2": "x + 2 = 3",
 };
 function solvedEnd(card: ComponentCardState, at: string): void {
   const solution = balanceSolution(card.args);
@@ -261,6 +267,38 @@ test("the solution: every value, none, below 0, a fraction via ÷2, groups via �
   // A pan of groups whose other pan's boxes do not divide: −x takes the last group's box.
   const nine = tapOn(call(CASES["solve x + 9 = 2(x + 1)"]!), "boxes")!;
   assert.deepEqual(pictureOf(nine).pans[1].boxes.map((each) => each.present), [true, false]);
+});
+
+test("a minus block is settled as minus unit weights are: its size added to both pans, drawn as added on the other pan", () => {
+  // 2x − 1.5 = 5: the −1.5 leaves the left pan; 1.5 goes on the right, drawn as added; then ÷2: x = 13/4.
+  let decimal = call(CASES["solve 2x − 1.5 = 5"]!);
+  assert.equal((decimal.args.left_blocks as JsonObject[])[0]!.value, -1.5, "the lesson's value is kept");
+  assert.deepEqual(pictureOf(decimal).pans[0].blocks, []);
+  assert.deepEqual(pictureOf(decimal).pans[1].blocks, [{ text: "1.5", added: true, present: true }]);
+  assert.equal(factsOf(decimal).left!.text, "2x − 1.5");
+  assert.equal(factsOf(decimal).settled!.text, "1.5 added to both pans: 2x − 1.5 = 5 drawn as 2x = 5 + 1.5");
+  assert.deepEqual(reasons(decimal), ["a pan holds no minus weight: 1.5 added to both pans (2x − 1.5 = 5 drawn as 2x = 5 + 1.5)"]);
+  assert.equal(factsOf(decimal).steps!.text, "2x − 1.5 = 5; add 1.5 to both pans: 2x = 13/2; divide both pans by 2: x = 13/4");
+  decimal = tapOn(decimal, "divide")!;
+  assert.equal(drawnForm(decimal), "x = 13/4");
+  assert.ok(drawn(decimal, false).all().some((node) => node.classes().includes("balance-weight-added")), "drawn a shade darker");
+  // On the right pan, whole: x = 3 − 2 is drawn x + 2 = 3; −1 never takes a block (pending item 6 (a)).
+  const whole = call(CASES["solve x = 3 − 2"]!);
+  assert.deepEqual(pictureOf(whole).pans[0].blocks, [{ text: "2", added: true, present: true }]);
+  assert.equal(factsOf(whole).settled!.text, "2 added to both pans: x = 3 − 2 drawn as x + 2 = 3");
+  assert.equal(factsOf(whole).solution!.text, "x = 1");
+  // Beside equal groups: a block lies outside the groups, so it counts once; the minus units count groups × units.
+  const grouped = call(CASES["solve 2(x − 1) − 2 = 10"]!);
+  assert.equal(factsOf(grouped).settled!.text, "4 added to both pans: 2(x − 1) − 2 = 10 drawn as 2 × x = 10 + 2 + 2");
+  assert.equal(reasons(grouped).length, 1, "one record for the units and the block together");
+  assert.equal(drawnForm(tapOn(grouped, "divide")!), "x = 7");
+  // Compare: 5 − 2 and 3 are level once 2 is added to both.
+  const level = call(CASES["compare 5 − 2 = 3"]!);
+  assert.equal(pictureOf(level).tilt, 0);
+  assert.equal(factsOf(level).relation!.text, "5 − 2 = 3");
+  assert.deepEqual(pictureOf(level).pans[1].blocks, [{ text: "2", label: "balloon", added: true, present: true }]);
+  // The card is the size of the balance as drawn (the block on the other pan), under every learner value.
+  assert.equal(sizeOf(call(CASES["solve 2x − 1.5 = 5"]!)), sizeOf(call({ question: "solve", left_boxes: 2, right_units: 5, right_blocks: [{ value: "1.5" }] })));
 });
 
 test("a minus number of unit weights is settled by adding to both pans, recorded, with a fact saying so", () => {
@@ -418,7 +456,10 @@ test("only an unreadable number, one out of range, or text too long is refused, 
   assert.throws(() => call({ question: "solve", left_units: 500, right_units: 1 }), /at most 100/u);
   assert.throws(() => call({ question: "solve", left_boxes: 11, right_units: 1 }), /'left_boxes' is one of/u);
   assert.throws(() => call({ question: "solve", left_groups: 0, right_units: 1 }), /'left_groups' is one of/u);
-  assert.throws(() => call({ question: "compare", left_blocks: [{ value: "-2" }], right_units: 1 }), /at least 0/u);
+  // Nothing below 0 is refused: a minus block is settled, as minus unit weights are; only its size is bounded.
+  for (const value of ["-2", "−1.5", "-1/2", "-1 1/2", "-3 kg", "-100000"]) assert.ok(call({ question: "compare", left_blocks: [{ value }], right_units: 1 }), value);
+  assert.ok(call({ question: "solve", left_boxes: 1, left_units: -100, right_units: 1 }));
+  assert.throws(() => call({ question: "compare", left_blocks: [{ value: "-100001" }], right_units: 1 }), /at least -100000/u);
   assert.throws(() => call({ question: "compare", left_units: 1, box_label: "x".repeat(25) }), /at most 24 characters/u);
   assert.throws(() => call({ question: "compare", left_units: 1, unit: "x".repeat(13) }), /at most 12 characters/u);
   assert.throws(() => call({ question: "compare", left_blocks: [{ value: "1", label: "x".repeat(25) }] }), /at most 24 characters/u);

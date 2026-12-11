@@ -119,7 +119,7 @@ export function drawBalance(svg: SVGSVGElement, picture: BalancePicture, plan: B
       const box = place.blocks[at];
       if (!box) return;
       const number = block.text ? `${block.text}${unit}` : "?";
-      weight(group, box, block.label ? [block.label, number] : [number], block.present ? "balance-weight" : "balance-weight balance-weight-gone", scale);
+      weight(group, box, block.label ? [block.label, number] : [number], `balance-weight${block.added ? " balance-weight-added" : ""}${block.present ? "" : " balance-weight-gone"}`, scale);
     });
     if (place.result && pan.result) weight(group, place.result, [`${pan.result}${unit}`], "balance-weight balance-weight-result", scale);
     svg.append(group);
