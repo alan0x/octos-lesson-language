@@ -46,7 +46,7 @@ test("the static list holds the two pilots, the data-chart family, counters and 
     "math/ten_frame@1", "math/part_whole@1", "math/equal_groups@1", "math/share@1", "math/compare_bars@1", "math/unit_bars@1", "math/ratio_table@1",
     "math/fraction_parts@1", "math/fraction_strips@1", "math/hundred_grid@1",
     "math/number_line_steps@1", "math/number_line_skips@1", "math/number_line_points@1", "math/number_line_names@1",
-    "math/clock@1", "math/time_line@1", "math/coins@1"]);
+    "math/clock@1", "math/time_line@1", "math/coins@1", "math/protractor@1"]);
   const signature = componentSignature(BAR_CHART_COMPONENT);
   assert.equal(signature.component, "shared/bar_chart@1");
   assert.deepEqual(JSON.parse(JSON.stringify(signature)), signature);

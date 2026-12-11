@@ -92,6 +92,11 @@ const EN: Readonly<Record<string, string>> = {
   "加一个 {coin}": "Add one {coin}", "拿走一个 {coin}": "Take away one {coin}", "换开 {coin}": "Trade {coin}", "× {n}": "× {n}",
   "{y}元": "{y} yuan", "{j}角": "{j} jiao", "{f}分": "{f} fen", "{y}元{j}角": "{y} yuan {j} jiao", "{y}元{f}分": "{y} yuan {f} fen",
   "{j}角{f}分": "{j} jiao {f} fen", "{y}元{j}角{f}分": "{y} yuan {j} jiao {f} fen",
+  // The protractor (decision 0041 §12, §14): its controls, its name, the line under it, the reflex line and the angle's kinds.
+  "角度": "Angle", "画的角": "Your angle", "量角器": "Protractor",
+  "{degrees}（{kind}）": "{degrees} ({kind})", "{name} = {degrees}（{kind}）": "{name} = {degrees} ({kind})", "{name} = ?": "{name} = ?",
+  "画一个 {degrees} 的角": "Draw an angle of {degrees}", "画 {name} = {degrees}": "Draw {name} = {degrees}", "360° − {smaller} = {degrees}": "360° − {smaller} = {degrees}",
+  "零角": "zero angle", "锐角": "acute", "直角": "right angle", "钝角": "obtuse", "平角": "straight angle", "优角": "reflex", "周角": "full turn",
 };
 
 /** 1st, 2nd, 3rd, 4th … 11th, 12th, 13th, 21st. */

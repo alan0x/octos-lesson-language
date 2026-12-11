@@ -82,6 +82,8 @@ export const MATH_COMPONENT_LINES: Readonly<Record<string, string>> = {
   // history-year questions with every wording tried; under clock_duration this wording clears them (the name test).
   clock_duration: "A day's clock times in hours and minutes: a start, a wait (55 min, 1 h 10 min) and an end, jumping to the next hour then the minutes, across noon or midnight; clock times only, not years.",
   coins: "Coins and notes of one currency (US, Chinese or British money): counting a set, making an amount, trading a coin for smaller ones, and writing an amount both in cents and in dollars.",
+  // Measuring tools (decision 0041 §10), verbatim: asked after every earlier line.
+  protractor: "A protractor with inner and outer scales on an angle's two arms: measuring or drawing an angle, reading the scale that starts on the first arm, and reflex angles past a straight line.",
 };
 
 /** A lesson number driving a recipe, as the caller's OLL expression. */
@@ -439,6 +441,11 @@ export * from "./time-line-component.js";
 export * from "./coins-component.js";
 export * from "./time-coins-plan.js";
 export { TIME_COINS_WORDS, timeWordsSource } from "./time-coins-view.js";
+// Measuring tools (decision 0041).
+export * from "./measure-common.js";
+export * from "./protractor-component.js";
+export * from "./protractor-plan.js";
+export { PROTRACTOR_WORDS, kindWords, protractorReadout } from "./protractor-view.js";
 export * from "./number-line-points-component.js";
 export * from "./number-line-names-component.js";
 export * from "./fraction-plan.js";

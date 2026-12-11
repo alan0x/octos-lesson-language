@@ -19,13 +19,15 @@ import { planFractionParts, planFractionStrips, planHundredGrid, type FractionPa
 import type { ClockPicture } from "./clock-component.js";
 import type { CoinsPicture } from "./coins-component.js";
 import { planClock, planCoins, type ClockPlan, type CoinsPlan } from "./time-coins-plan.js";
+import type { ProtractorPicture } from "./protractor-component.js";
+import { planProtractor, type ProtractorPlan } from "./protractor-plan.js";
 
 /**
  * The pictures drawn as `counters` cards: 0035's four, the tape pictures of decision 0036, the fraction pictures of 0037
- * and the clock and the coins of 0040.
+ * the clock and the coins of 0040, and the protractor of 0041.
  */
 export type CountersPicture = TenFramePicture | PartWholePicture | EqualGroupsPicture | SharePicture | CompareBarsPicture | UnitBarsPicture | RatioTablePicture
-  | FractionPartsPicture | FractionStripsPicture | HundredGridPicture | ClockPicture | CoinsPicture;
+  | FractionPartsPicture | FractionStripsPicture | HundredGridPicture | ClockPicture | CoinsPicture | ProtractorPicture;
 
 /** The picture's width: every card of the four is as wide, whatever its counts. */
 export const COUNTERS_WIDTH = 560;
@@ -272,7 +274,7 @@ export function planShare(picture: Pick<SharePicture, "total" | "groups" | "per"
   };
 }
 
-export type CountersPlan = TenFramePlan | PartWholePlan | EqualGroupsPlan | SharePlan | TapePlan | FractionPartsPlan | FractionStripsPlan | HundredGridPlan | ClockPlan | CoinsPlan;
+export type CountersPlan = TenFramePlan | PartWholePlan | EqualGroupsPlan | SharePlan | TapePlan | FractionPartsPlan | FractionStripsPlan | HundredGridPlan | ClockPlan | CoinsPlan | ProtractorPlan;
 
 /** The plan of any of the pictures drawn as `counters` cards. */
 export function planCounters(picture: CountersPicture): CountersPlan {
@@ -289,5 +291,6 @@ export function planCounters(picture: CountersPicture): CountersPlan {
     case "hundred_grid": return planHundredGrid(picture);
     case "clock": return planClock(picture);
     case "coins": return planCoins(picture);
+    case "protractor": return planProtractor(picture);
   }
 }

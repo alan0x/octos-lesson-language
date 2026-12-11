@@ -105,6 +105,8 @@ const CALLS: Record<string, JsonObject[]> = {
     { question: "make", currency: "CNY", amount: 125, coins: [{ value: 100, count: 0 }, { value: 10, count: 0 }, { value: 5, count: 0 }] },
     { question: "exchange", currency: "GBP", coin: 100, into: 10 },
   ],
+  // Measuring tools (decision 0041): held values, as a call's degrees are once read.
+  "math/protractor": [{ question: "measure", angle: 35 }, { question: "draw", angle: 250, arm: 0, first_arm: "left" }],
 };
 
 function boardOf(card: ComponentCardState): SemanticBoardState {
