@@ -95,7 +95,7 @@ const EN: Readonly<Record<string, string>> = {
   // Measuring tools (decision 0041 §12, §14): each unit's name after a number (the English mark), and the ruler's
   // picture, answer row and controls.
   "厘米": "cm", "毫米": "mm", "英寸": "in", "毫升": "ml", "升": "L", "杯": "cup", "液量盎司": "fl oz", "克": "g", "千克": "kg", "磅": "lb", "盎司": "oz", "牛": "N",
-  "{n} {unit}": "{n} {unit}",
+  "{n}{unit}": "{n} {unit}",
   "尺子": "Ruler", "长度 {length}": "Length {length}", "长 {difference}": "Longer by {difference}", "合起来 {joined}": "Together {joined}",
   "位置": "Position", "位置 2": "Position 2",
   // The protractor (decision 0041 §12, §14): its controls, its name, the line under it, the reflex line and the angle's kinds.

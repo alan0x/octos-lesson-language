@@ -78,9 +78,9 @@ test("the Position slider writes the mark the object's left end lies on, its uni
   assert.equal(shift.valueText, "3 cm");
   assert.equal(shift.label && "source" in shift.label ? shift.label.source : undefined, "位置");
   const zh = (source: string) => uiText("zh-CN", source), en = (source: string) => uiText("en-US", source);
-  assert.equal(withUnitWords("3 cm", zh), "3 厘米");
+  assert.equal(withUnitWords("3 cm", zh), "3厘米");
   assert.equal(withUnitWords("3 cm", en), "3 cm");
-  assert.equal(withUnitWords("2 3/8 in", zh), "2 3/8 英寸");
+  assert.equal(withUnitWords("2 3/8 in", zh), "2 3/8英寸");
   assert.equal(withUnitWords("3:45", zh), "3:45", "a time is left as it is");
   assert.equal(withUnitWords("12", zh), "12");
   // Every unit a measuring card writes has its English back as the mark itself.
@@ -91,10 +91,10 @@ test("the Position slider writes the mark the object's left end lies on, its uni
 
 test("the ruler's own words in both languages", () => {
   const say = (locale: string) => (source: string, values?: Record<string, string | number>) => uiText(locale, source, values);
-  assert.equal(rulerMeasure(say("zh-CN"), 7.5, "cm"), "7.5 厘米");
+  assert.equal(rulerMeasure(say("zh-CN"), 7.5, "cm"), "7.5厘米");
   assert.equal(rulerMeasure(say("en-US"), 2.375, "in"), "2 3/8 in");
   assert.equal(uiText("en-US", RULER_WORDS.length, { length: "7.5 cm" }), "Length 7.5 cm");
-  assert.equal(uiText("zh-CN", RULER_WORDS.length, { length: "7.5 厘米" }), "长度 7.5 厘米");
+  assert.equal(uiText("zh-CN", RULER_WORDS.length, { length: "7.5厘米" }), "长度 7.5厘米");
   assert.equal(uiText("en-US", RULER_WORDS.difference, { difference: "5 cm" }), "Longer by 5 cm");
   assert.equal(uiText("en-US", RULER_WORDS.joined, { joined: "?" }), "Together ?");
   for (const source of Object.values(RULER_WORDS) as string[]) assert.doesNotMatch(uiText("en-US", source, { length: "1", difference: "1", joined: "1", n: "1", unit: "cm" }), /[一-鿿]/u, source);

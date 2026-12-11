@@ -1,7 +1,7 @@
 /**
  * The ruler (decision 0041 §3, §11, §12) as SVG, drawn on a `counters` card from a component card's derived picture and
  * its plan. Words are source texts the runtime localizes (`localize`), so they follow the board's language: the unit's
- * name (厘米, cm), the answer's row (长度 7.5 厘米, Length 7.5 cm).
+ * name (厘米, cm), the answer's row (长度 7.5厘米, Length 7.5 cm).
  */
 import { element, round, textAt, words, type CountersViewContext, type Text } from "./counters-svg.js";
 import { measureNumber, type RulerPicture, type RulerUnit } from "./ruler-component.js";
@@ -15,10 +15,10 @@ export const RULER_WORDS = {
   length: "长度 {length}",
   difference: "长 {difference}",
   joined: "合起来 {joined}",
-  measure: "{n} {unit}",
+  measure: "{n}{unit}",
 } as const;
 
-/** A length with its unit's name in the board's language: 7.5 厘米, 2 3/8 in. */
+/** A length with its unit's name in the board's language: 7.5厘米, 2 3/8 in (Chinese writes no space, as the scale's 250毫升). */
 export function rulerMeasure(text: Text, value: number, unit: RulerUnit): string {
   return text(RULER_WORDS.measure, { n: measureNumber(value, unit), unit: text(RULER_WORDS[unit]) });
 }

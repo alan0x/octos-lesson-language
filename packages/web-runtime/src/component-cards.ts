@@ -92,11 +92,11 @@ export function withDurationWords(text: string, words: Pick<ComponentCardWords, 
 }
 
 /**
- * A measuring card's unit after a number (decision 0041 §12) in the board's words: a slider's 3 cm is 3 厘米 in Chinese.
- * `word` writes a source text in the board's language.
+ * A measuring card's unit after a number (decision 0041 §12) in the board's words: a slider's 3 cm is 3厘米 in Chinese
+ * (no space, as the scale's 250毫升), 3 cm in English. `word` writes a source text in the board's language.
  */
 export function withUnitWords(text: string, word: (source: string) => string): string {
-  return text.replace(/(\d) (fl oz|cm|mm|in|ml|L|cup|kg|g|lb|oz|N)$/u, (_all, digit: string, mark: string) => `${digit} ${word(MEASURE_UNIT_SOURCES[mark] ?? mark)}`);
+  return text.replace(/(\d) (fl oz|cm|mm|in|ml|L|cup|kg|g|lb|oz|N)$/u, (_all, digit: string, mark: string) => `${digit}${word("{n}{unit}").replace("{n}", "").replace("{unit}", word(MEASURE_UNIT_SOURCES[mark] ?? mark))}`);
 }
 
 /**
