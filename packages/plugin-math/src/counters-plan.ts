@@ -43,7 +43,7 @@ export type CountersPicture = TenFramePicture | PartWholePicture | EqualGroupsPi
   // The measuring tools of decision 0041.
   | RulerPicture | ScalePicture | ProtractorPicture
   // Algebra and area (decision 0042).
-  | AreaModelPicture | AlgebraTilesPicture;
+  | AreaModelPicture | AlgebraTilesPicture
   | FractionProductPicture
   | BalancePicture;
 
@@ -293,8 +293,7 @@ export function planShare(picture: Pick<SharePicture, "total" | "groups" | "per"
 }
 
 export type CountersPlan = TenFramePlan | PartWholePlan | EqualGroupsPlan | SharePlan | TapePlan | FractionPartsPlan | FractionStripsPlan | HundredGridPlan | ClockPlan | CoinsPlan
-  | RulerPlan | ScalePlan | ProtractorPlan | AreaModelPlan | AlgebraTilesPlan;
-  | RulerPlan | ScalePlan | ProtractorPlan
+  | RulerPlan | ScalePlan | ProtractorPlan | AreaModelPlan | AlgebraTilesPlan
   | FractionProductPlan
   | BalancePlan;
 
