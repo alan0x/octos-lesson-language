@@ -117,6 +117,12 @@ const CALLS: Record<string, JsonObject[]> = {
   ],
   // Measuring tools (decision 0041): held values, as a call's degrees are once read.
   "math/protractor": [{ question: "measure", angle: 35 }, { question: "draw", angle: 250, arm: 0, first_arm: "left" }],
+  // Algebra and area (decision 0042): both numerators on squares, the bar's darkened parts, and share's one slider.
+  "math/fraction_product": [
+    { question: "product", first_numerator: 2, first_denominator: 3, second_numerator: 3, second_denominator: 4 },
+    { question: "product", first_numerator: 2, first_denominator: 3, second_numerator: 3, second_denominator: 4, view: "bar" },
+    { question: "share", first_numerator: 1, first_denominator: 3, parts: 4 },
+  ],
 };
 
 function boardOf(card: ComponentCardState): SemanticBoardState {

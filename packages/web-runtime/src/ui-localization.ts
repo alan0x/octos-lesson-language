@@ -111,6 +111,10 @@ const EN: Readonly<Record<string, string>> = {
   "多了 {amount}": "up {amount}", "少了 {amount}": "down {amount}",
   "{n}毫升": "{n} ml", "{n}升": "{n} L", "{n}杯": "{n} {cups}", "{n}液量盎司": "{n} fl oz", "{n}克": "{n} g", "{n}千克": "{n} kg",
   "{n}磅": "{n} lb", "{n}盎司": "{n} oz", "{n}°C": "{n} °C", "{n}°F": "{n} °F", "{n}牛": "{n} N",
+  // The fraction product (decision 0042 §13, §15): its controls (涂色列数 and 写出答案 are above), its name and the words
+  // under its line.
+  "涂色行数": "Rows shaded", "加深份数": "Parts darkened", "分数乘分数": "Fraction × fraction",
+  "重叠 {count} 格，每格 {cell}": "Overlap: {count} cells of {cell}", "一份是整体的 {piece}": "One part is {piece} of the whole",
 };
 
 /** 1st, 2nd, 3rd, 4th … 11th, 12th, 13th, 21st. */
