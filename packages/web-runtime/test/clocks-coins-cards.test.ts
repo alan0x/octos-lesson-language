@@ -135,7 +135,7 @@ test("the clock's and the time line's sliders write times; a hidden answer reads
   const englishWide = presentComponentNode(wideSession.projection.board!.nodes[idOf(wideSession)]!, { noSolution: "", am: "{time} am", pm: "{time} pm", hoursMinutes: "{h} h {m} min", hours: "{h} h", minutes: "{m} min" });
   assert.equal((englishWide.content as { caption: string }).caption, "8:15 pm − 7:15 am = 13 h");
   assert.equal(withDurationWords("1 h 45 min", {}), "1小时45分钟");
-  assert.deepEqual(((wide as unknown as { number_line_view: { time: { words: Record<string, string> } } }).number_line_view.time.words), { next_day: "（第二天）", day_before: "（前一天）", noon: "中午", midnight: "午夜", am: "上午{time}", pm: "下午{time}", noon_time: "中午{time}", midnight_time: "午夜{time}" });
+  assert.deepEqual(((wide as unknown as { number_line_view: { time: { words: Record<string, string> } } }).number_line_view.time.words), { next_day: "（第二天）", day_before: "（前一天）", noon: "中午", midnight: "午夜", am: "上午{time}", pm: "下午{time}", noon_time: "中午{time}", midnight_time: "午夜{time}", early_time: "凌晨0:{mm}" });
   assert.equal(componentControlModels(played("elapsed-value", CALLS.elapsed!).projection.board).find((model) => model.path === "duration")!.valueText, "35 min");
 });
 
@@ -145,7 +145,7 @@ test("noon and midnight (owner, 2026-12-10): Chinese writes 中午12:00 and 午�
   assert.equal(withTimeWords("12:00 {pm}", chinese), "中午12:00");
   assert.equal(withTimeWords("12:00 {am}", chinese), "午夜12:00");
   assert.equal(withTimeWords("12:00 {am} {next_day}", chinese), "午夜12:00（第二天）");
-  assert.equal(withTimeWords("12:30 {pm} − 12:00 {pm}", chinese), "下午12:30 − 中午12:00");
+  assert.equal(withTimeWords("12:30 {pm} − 12:00 {pm}", chinese), "中午12:30 − 中午12:00");
   assert.equal(withTimeWords("12:00 {pm}", english), "12:00 pm");
   assert.equal(withTimeWords("12:00 {am} {next_day}", english), "12:00 am (next day)");
   // Without the noon and midnight words (an older caller), as before.
@@ -166,6 +166,98 @@ test("noon and midnight (owner, 2026-12-10): Chinese writes 中午12:00 and 午�
   assert.equal(uiText("en-US", TIME_COINS_WORDS.noonTime, { time: "twelve o'clock" }), "twelve o'clock pm");
   assert.deepEqual([timeWords(720, "zh", true), timeWords(0, "zh", true), timeWords(780, "zh", true)], ["中午12时", "午夜12时", "下午1时"]);
   assert.deepEqual([timeWords(720, "en", true), timeWords(0, "en", true)], ["twelve o'clock pm", "twelve o'clock am"]);
+});
+
+test("the hour after midnight and after noon (owner, 2026-12-11): Chinese writes 凌晨0:30 and 中午12:30; English keeps 12:30 am and 12:30 pm", async () => {
+  const { readTime, writeTime, markTime } = await import("../../plugin-math/src/time-common.js");
+  const chinese = { am: "上午{time}", pm: "下午{time}", noonTime: "中午{time}", midnightTime: "午夜{time}", earlyTime: "凌晨0:{mm}" };
+  const english = Object.fromEntries(Object.entries(chinese).map(([key, source]) => [key, uiText("en-US", source)]));
+  assert.deepEqual(["12:01 {am}", "12:30 {am}", "12:59 {am}", "12:01 {pm}", "12:45 {pm}", "1:00 {am}", "1:00 {pm}", "11:59 {pm}"].map((text) => withTimeWords(text, chinese)),
+    ["凌晨0:01", "凌晨0:30", "凌晨0:59", "中午12:01", "中午12:45", "上午1:00", "下午1:00", "下午11:59"]);
+  // Every minute of the day: English is unchanged (h:mm am/pm), Chinese never writes 上午12 or 下午12.
+  for (let minute = 0; minute < 1440; minute += 1) {
+    const marked = markTime(minute, "12", true);
+    assert.equal(withTimeWords(marked, english), writeTime(minute, "12", true), String(minute));
+    assert.doesNotMatch(withTimeWords(marked, chinese), /^(上午|下午)12:/u, String(minute));
+  }
+  // Ticks (a line whose times carry a.m. or p.m.); a whole-day line and the midnight a line crosses keep their words.
+  const zhWords = { noon: "中午", midnight: "午夜", am: "上午{time}", pm: "下午{time}", noon_time: "中午{time}", midnight_time: "午夜{time}", early_time: "凌晨0:{mm}" };
+  const enWords = Object.fromEntries(Object.entries(zhWords).map(([key, source]) => [key, uiText("en-US", source)]));
+  const line = { format: "12" as const, periods: true, first: 0 };
+  assert.deepEqual([15, 30, 60, 735, 750, 780].map((value) => timeTickText(value, { ...line, words: zhWords })), ["凌晨0:15", "凌晨0:30", "上午1:00", "中午12:15", "中午12:30", "下午1:00"]);
+  assert.deepEqual([15, 30, 60, 735, 750, 780].map((value) => timeTickText(value, { ...line, words: enWords })), ["12:15 am", "12:30 am", "1:00 am", "12:15 pm", "12:30 pm", "1:00 pm"]);
+  assert.equal(timeTickText(1440, { format: "12", periods: true, first: 1320, words: zhWords }), "午夜");
+  assert.equal(timeTickText(720, { format: "12", periods: true, first: 0, day: true, words: zhWords }), "中午");
+  // The facts' Chinese words, and the clock's words readout: 凌晨0时30分, 中午12时30分.
+  assert.deepEqual([30, 40, 750, 0, 720, 60].map((minute) => timeWords(minute, "zh", true)), ["凌晨0时30分", "凌晨0时40分", "中午12时30分", "午夜12时", "中午12时", "上午1时"]);
+  assert.deepEqual([timeWords(30, "zh", false), timeWords(30, "en", true)], ["12时30分", "half past twelve am"]);
+  assert.equal(uiText("zh-CN", TIME_COINS_WORDS.earlyWords, { time: uiText("zh-CN", TIME_COINS_WORDS.halfPast, { ...timeWordsSource(30).values, h: 0 }) }), "凌晨0时30分");
+  assert.equal(uiText("en-US", TIME_COINS_WORDS.earlyWords, { time: uiText("en-US", TIME_COINS_WORDS.halfPast, { ...timeWordsSource(30).values, h: 0 }) }), "half past twelve am");
+  assert.deepEqual([uiText("zh-CN", TIME_COINS_WORDS.earlyTime, { mm: "30" }), uiText("en-US", TIME_COINS_WORDS.earlyTime, { mm: "30" })], ["凌晨0:30", "12:30 am"]);
+  // Read back as written, without a note: 凌晨0:30 is 0:30 a.m.; 中午12:30 is 12:30 p.m.
+  assert.deepEqual(readTime("凌晨0:30"), { minutes: 30, period: "am" });
+  assert.deepEqual(readTime("中午12:30"), { minutes: 750, period: "pm" });
+  assert.deepEqual(readTime("凌晨0时30分"), { minutes: 30, period: "am" });
+});
+
+test("the clock's angle (owner, 2026-12-11): every minute's angle between the hands, the arc, ? while hidden, and a slider that writes the time", async () => {
+  const { handsAngle, degreesText } = await import("../../plugin-math/src/clock-component.js");
+  const { componentCardFacts } = await import("../../core/src/index.js");
+  for (let minute = 0; minute < 1440; minute += 1) {
+    const h = Math.floor(minute / 60) % 12, m = minute % 60;
+    const raw = Math.abs(30 * h - 5.5 * m) % 360;
+    const angle = handsAngle(minute);
+    assert.equal(angle.degrees, Math.min(raw, 360 - raw), String(minute));
+    assert.equal(angle.degrees + angle.larger, 360);
+    assert.ok(angle.degrees >= 0 && angle.degrees <= 180);
+    assert.ok(Math.abs((((angle.to - angle.from) % 360) + 360) % 360 - (angle.degrees % 360)) < 1e-9, `${minute}: the arc turns clockwise from one hand to the other`);
+  }
+  assert.deepEqual([180, 195, 0, 360, 380].map((minute) => degreesText(handsAngle(minute).degrees)), ["90°", "7.5°", "0°", "180°", "70°"]);
+  const call = { component: "math/clock@1", args: { question: "angle", time: "3:00", reveal: false }, kind: "counters" };
+  const session = played("angle", call);
+  const picture = presented(session).content as unknown as { angle: { degrees: number; hidden: boolean }; readout: { hidden: boolean } };
+  assert.deepEqual([picture.angle.degrees, picture.angle.hidden, picture.readout.hidden], [90, true, false]);
+  const facts = Object.fromEntries(componentCardFacts(cardOf(session)).map((fact) => [fact.name, fact.text]));
+  assert.deepEqual([facts.angle, facts.hour_hand, facts.minute_hand], ["90°", "90°", "0°"]);
+  // The time is given, so its slider writes it (never ?), while the degrees are kept back.
+  assert.equal(componentControlModels(session.projection.board).find((model) => model.path === "time")!.valueText, "3:00");
+  // One size whether the degrees are written or ?.
+  assert.equal(sizeOf(session), sizeOf(played("angle-shown", { ...call, args: { ...call.args, reveal: true } })));
+  assert.deepEqual([uiText("zh-CN", TIME_COINS_WORDS.angle, { degrees: "90°" }), uiText("en-US", TIME_COINS_WORDS.angle, { degrees: "90°" })], ["夹角 90°", "angle 90°"]);
+});
+
+test("the coins' change (owner, 2026-12-11): the change and its fewest coins, the count up, a short payment settled, one size before and after", async () => {
+  const { change, countUp } = await import("../../plugin-math/src/coins-component.js");
+  const { componentCardFacts } = await import("../../core/src/index.js");
+  const { planCoins } = await import("../../plugin-math/src/time-coins-plan.js");
+  assert.deepEqual(change(72, 100, "USD"), { amount: 28, pieces: [25, 1, 1, 1], short: 0 });
+  assert.deepEqual(countUp(72, [25, 1, 1, 1]), [72, 73, 74, 75, 100]);
+  assert.deepEqual(change(100, 50, "USD"), { amount: 0, pieces: [], short: 50 });
+  const call = { component: "math/coins@1", args: { question: "change", currency: "USD", price: 72, paid: 100, reveal: false }, kind: "counters" };
+  const hidden = played("change", call);
+  const shown = played("change-shown", { ...call, args: { ...call.args, reveal: true } });
+  const facts = Object.fromEntries(componentCardFacts(cardOf(shown)).map((fact) => [fact.name, fact.text]));
+  assert.deepEqual([facts.change, facts.change_coins, facts.count_up], ["28¢ = $0.28", "25¢ + 1¢ + 1¢ + 1¢", "72¢ → 73¢ → 74¢ → 75¢ → $1"]);
+  const picture = (session: BrowserLessonSession) => presented(session).content as unknown as CoinsPicture;
+  assert.deepEqual([picture(hidden).columns.length, picture(hidden).room, picture(hidden).change!.given], [0, 2, false]);
+  assert.deepEqual(picture(shown).columns.map((column) => [column.value, column.count]), [[25, 1], [1, 3]]);
+  assert.equal(sizeOf(hidden), sizeOf(shown));
+  assert.equal(uiText("en-US", TIME_COINS_WORDS.change, { paid: "$1", price: "72¢", change: "28¢" }), "change $1 − 72¢ = 28¢");
+  // A payment less than the price: no change, recorded, the card drawn.
+  const short = played("change-short", { ...call, args: { ...call.args, paid: 50 } });
+  assert.match(String(componentCardFacts(cardOf(short)).find((fact) => fact.name === "change")!.text), /22¢ less than the price/u);
+  assert.equal(picture(short).change!.short, true);
+  // Every price and amount paid up to the limit draws: the most kinds any change needs fits the card's columns.
+  const { DENOMINATIONS, fewest } = await import("../../plugin-math/src/coins-component.js");
+  for (const currency of ["USD", "CNY", "GBP"] as const) {
+    const values = DENOMINATIONS[currency].map((each) => each.value);
+    let most = 0;
+    for (let amount = 1; amount < 10_000; amount += 1) most = Math.max(most, new Set(fewest(amount, values)).size);
+    const plan = planCoins({ question: "change", room: most });
+    assert.equal(plan.columns.length, most);
+    assert.ok(plan.width <= 900, `${currency}: ${most} kinds in ${plan.width}`);
+    for (const column of plan.columns) assert.ok(column.box.x >= 0 && column.box.x + column.box.width <= plan.width);
+  }
 });
 
 test("the clock's corner words and the coin values (owner, 2026-12-10)", () => {

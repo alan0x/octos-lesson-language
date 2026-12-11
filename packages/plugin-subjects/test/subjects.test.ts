@@ -89,10 +89,12 @@ test("the Jev component question is the 2026-11-28 probe's question plus the fig
   // number_line_names); measured by the Jev check before hosts take it (paid, the owner's go-ahead first): 9199
   // characters (sha256 7adfe71b…135e). This one adds the clocks, time lines and coins' three lines after every other
   // (decision 0040 §10: clock, time_line, coins); measured by the Jev check before hosts take it (paid, the owner's
-  // go-ahead first).
+  // go-ahead first): 9784 characters (sha256 00d0bf70…b430). This one rewords time_line's line in its place so it does
+  // not say "time line" (owner, 2026-12-11: Jev led history-year questions with it); re-measured by a Jev check of its
+  // own before hosts take it.
   const json = JSON.stringify(question);
-  assert.equal(json.length, 9784);
-  assert.equal(createHash("sha256").update(json).digest("hex"), "00d0bf70da31def9088d5cc8b996623a47a7bf5d81a38dc5ea928b38a277b430");
+  assert.equal(json.length, 9809);
+  assert.equal(createHash("sha256").update(json).digest("hex"), "8a7c434cd49d46a32a8a7e2530f5416677418f6d688a3c85a2f0af173518493a");
 });
 
 test("the component question is the same for every lesson language: the lines stay English", () => {

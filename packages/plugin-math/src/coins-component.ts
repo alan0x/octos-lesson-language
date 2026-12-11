@@ -1,8 +1,9 @@
 /**
  * `math/coins@1` (decision 0040 §5): coins and notes of one currency. The model writes the currency, the coins as
  * values in the smallest unit (cents, 分, pence) with a count each, and what the question asks: `total` (how much the
- * coins make), `make` (an amount, made from the coins the learner is given) or `exchange` (one coin or note traded for
- * smaller ones). The program works out the total in both written forms, the fewest coins for an amount and the trade.
+ * coins make), `make` (an amount, made from the coins the learner is given), `exchange` (one coin or note traded for
+ * smaller ones) or `change` (the change from paying `paid` for `price`; owner, 2026-12-11). The program works out the
+ * total in both written forms, the fewest coins for an amount, the trade, and the change with its coins.
  * Taps add or take away a coin (§12), the same change the count's slider makes; on `exchange` a tap on the coin is the
  * trade, `reveal`.
  */
@@ -15,11 +16,14 @@ export const COINS_COMPONENT_FEATURE = "plugin:math/coins@1";
 
 export const CURRENCIES = ["USD", "CNY", "GBP"] as const;
 export type Currency = typeof CURRENCIES[number];
-const QUESTIONS = ["total", "make", "exchange"] as const;
+const QUESTIONS = ["total", "make", "exchange", "change"] as const;
 type Question = typeof QUESTIONS[number];
 
-/** The most of one coin a card holds, and the most kinds of coin. */
-export const COINS_LIMITS = Object.freeze({ count: 50, rows: 8, amount: 100_000 });
+/**
+ * The most of one coin a card holds, the most kinds of coin, the largest amount to make, and the largest price or amount
+ * paid (100 dollars, 元 or pounds: the change from it needs at most 12 kinds of coin and note, so it always draws).
+ */
+export const COINS_LIMITS = Object.freeze({ count: 50, rows: 8, amount: 100_000, paid: 10_000 });
 
 /**
  * Each currency's coins and notes in its smallest unit (decision 0040 table 5.1; sources: the US Mint and the Federal
@@ -44,7 +48,7 @@ const valuesOf = (currency: Currency) => DENOMINATIONS[currency].map((each) => e
 export const COIN_VALUES: readonly number[] = Object.freeze([...new Set(Object.values(DENOMINATIONS).flatMap((list) => list.map((each) => each.value)))].sort((a, b) => a - b));
 
 const SIGNATURE: readonly ComponentParameter[] = [
-  { name: "question", meaning: "what the question asks: total (how much the coins make), make (an amount made from the coins given) or exchange (one coin or note traded for smaller ones)", type: "choice", required: true, allowed: { choices: QUESTIONS }, access: "hidden" },
+  { name: "question", meaning: "what the question asks: total (how much the coins make), make (an amount made from the coins given), exchange (one coin or note traded for smaller ones) or change (the change when an amount is paid for a price)", type: "choice", required: true, allowed: { choices: QUESTIONS }, access: "hidden" },
   { name: "currency", meaning: "the money: USD (cents and dollars), CNY (分, 角 and 元) or GBP (pence and pounds)", type: "choice", required: true, allowed: { choices: CURRENCIES }, access: "hidden" },
   {
     name: "coins", meaning: "the coins and notes, one row for each kind: its value in the smallest unit (25 for 25¢, 50 for 5角, 100 for £1) and how many. For make, the kinds the learner makes the amount from (count 0 to start)", type: "rows", required: false, allowed: { min_rows: 1, max_rows: COINS_LIMITS.rows }, access: "hidden",
@@ -57,7 +61,9 @@ const SIGNATURE: readonly ComponentParameter[] = [
   { name: "amount", meaning: "the amount to make, in the smallest unit (65 for 65¢, 125 for $1.25)", type: "integer", required: false, allowed: { min: 1, max: COINS_LIMITS.amount }, access: "hidden", required_when: { parameter: "question", equals: "make" } },
   { name: "coin", meaning: "the coin or note traded, its value in the smallest unit", type: "integer", required: false, allowed: { min: 1, max: 10_000, values: COIN_VALUES }, access: "hidden", required_when: { parameter: "question", equals: "exchange" } },
   { name: "into", meaning: "the smaller coin it is traded into, its value in the smallest unit (1元 into 1角: coin 100, into 10)", type: "integer", required: false, allowed: { min: 1, max: 10_000, values: COIN_VALUES }, access: "hidden", required_when: { parameter: "question", equals: "exchange" } },
-  { name: "reveal", meaning: "the answer shown: the total (total), or the coins after the trade (exchange); off, the total is ? and the coin is not yet traded. For make, the amount the learner has put out is always written", type: "boolean", required: false, default: true, access: "adjustable" },
+  { name: "price", meaning: "the price, in the smallest unit (72 for 72¢, 325 for $3.25)", type: "integer", required: false, allowed: { min: 1, max: COINS_LIMITS.paid }, access: "hidden", required_when: { parameter: "question", equals: "change" } },
+  { name: "paid", meaning: "the amount paid, in the smallest unit (100 for $1, 500 for a $5 note)", type: "integer", required: false, allowed: { min: 1, max: COINS_LIMITS.paid }, access: "hidden", required_when: { parameter: "question", equals: "change" } },
+  { name: "reveal", meaning: "the answer shown: the total (total), the coins after the trade (exchange), or the change and its coins (change); off, the total is ?, the coin is not yet traded, and the change is ? with its coins not yet given. For make, the amount the learner has put out is always written", type: "boolean", required: false, default: true, access: "adjustable" },
   { name: "title", meaning: "the picture's title", type: "text", required: false, allowed: { max_length: 120 }, access: "hidden" },
 ];
 
@@ -135,6 +141,23 @@ export function fewest(amount: number, values: readonly number[]): number[] | un
   return out.sort((a, b) => b - a);
 }
 
+/**
+ * The change (owner, 2026-12-11): what is left when `paid` pays `price`, in the fewest coins and notes of the currency,
+ * largest first; `short` when the amount paid is less than the price (then there is no change).
+ */
+export function change(price: number, paid: number, currency: Currency): { amount: number; pieces: number[]; short: number } {
+  if (paid < price) return { amount: 0, pieces: [], short: price - paid };
+  const amount = paid - price;
+  return { amount, pieces: amount ? fewest(amount, valuesOf(currency)) ?? [] : [], short: 0 };
+}
+
+/** Counting up from the price to the amount paid with the change's coins, smallest first: 72¢ → 73¢ … → 75¢ → $1. */
+export function countUp(price: number, pieces: readonly number[]): number[] {
+  const steps = [price];
+  for (const value of [...pieces].sort((a, b) => a - b)) steps.push(steps[steps.length - 1]! + value);
+  return steps;
+}
+
 /** The trade (§5): `coin` into as many `into` as it holds, the rest in the fewest smaller coins. */
 export function trade(coin: number, into: number, currency: Currency): { pieces: number[]; intoCount: number; settled?: "into_not_smaller" | "smallest" } {
   const smaller = valuesOf(currency).filter((value) => value < coin);
@@ -182,8 +205,18 @@ function settle(args: JsonObject, previous: JsonObject | undefined, lesson?: Jso
   const own = lesson ?? args;
   const records: SettleRecord[] = [];
   const before = previous ?? {};
-  // One column per kind of coin the lesson writes; the columns never change under the learner (§6).
-  const columns = Math.max(questionOf(own) === "exchange" ? 1 : rowsOf(own).length, typeof before.columns === "number" ? before.columns : 0);
+  // One column per kind of coin the lesson writes (for change, per kind the change needs); the columns never change
+  // under the learner (§6): the price and the amount paid are the lesson's.
+  const question = questionOf(own);
+  const result = question === "change" ? change(whole(own.price), whole(own.paid), currencyOf(own)) : undefined;
+  const kinds = question === "exchange" ? 1 : result ? Math.max(1, new Set(result.pieces).size) : rowsOf(own).length;
+  const columns = Math.max(kinds, typeof before.columns === "number" ? before.columns : 0);
+  if (result) {
+    if (result.short && before.short !== result.short) {
+      records.push({ field: "paid", from: { paid: whole(own.paid) }, to: { change: 0 }, reason: `the amount paid is less than the price, by ${moneyText(result.short, currencyOf(own))}: there is no change` });
+    }
+    return { frame: { columns, ...(result.short ? { short: result.short } : {}) }, records };
+  }
   if (questionOf(own) === "exchange") {
     const result = trade(whole(own.coin), whole(own.into), currencyOf(own));
     if (result.settled && before.settled !== result.settled) {
@@ -216,6 +249,11 @@ export interface CoinsPicture {
   make?: { built: MoneyWords; target: MoneyWords; done: boolean };
   /** `exchange`: the coin, and the pieces it is traded into by kind (drawn only while `reveal` is on). */
   exchange?: { coin: Piece; pieces: Array<Piece & { count: number }>; traded: boolean };
+  /**
+   * `change`: the amount paid, the price and the change, with the change's coins by kind in the columns (drawn only
+   * while `reveal` is on); `short` when the amount paid is less than the price.
+   */
+  change?: { paid: MoneyWords; price: MoneyWords; amount: MoneyWords; short: boolean; given: boolean };
   /** The card's heading (the board writes it above the picture, as a counters card's label). */
   label?: string;
 }
@@ -235,6 +273,15 @@ export function deriveCoins(args: JsonObject, frame: JsonObject): CoinsPicture {
     const result = trade(coin, whole(args.into), currency);
     const kinds = [...new Set(result.pieces)].map((value) => ({ ...piece(value), count: result.pieces.filter((each) => each === value).length }));
     return { ...base, columns: [], exchange: { coin: piece(coin), pieces: kinds, traded: reveal } };
+  }
+  if (question === "change") {
+    const price = whole(args.price), paid = whole(args.paid);
+    const result = change(price, paid, currency);
+    const columns = [...new Set(result.pieces)].map((value, index): CoinsColumn => {
+      const count = result.pieces.filter((each) => each === value).length;
+      return { row: index, ...piece(value), count, amount: moneyWords(value * count, currency) };
+    });
+    return { ...base, columns: reveal ? columns : [], change: { paid: moneyWords(paid, currency), price: moneyWords(price, currency), amount: moneyWords(result.amount, currency), short: result.short > 0, given: reveal } };
   }
   const rows = rowsOf(args);
   // A total kept back keeps each column's amount back too: adding them up is the question.
@@ -261,6 +308,7 @@ function facts(args: JsonObject): ComponentFact[] {
       ...(rest.length ? [{ name: "rest", value: rest.map((value) => denominationText(value, currency)).join(" + "), text: rest.map((value) => denominationText(value, currency)).join(" + "), meaning: "what makes up the rest, in the fewest smaller coins" } as ComponentFact] : []),
     ];
   }
+  if (question === "change") return changeFacts(whole(args.price), whole(args.paid), currency);
   const rows = rowsOf(args);
   const sum = rows.reduce((total, row) => total + row.value * row.count, 0);
   const each: ComponentFact[] = rows.map((row) => ({ name: `amount_${row.value}`, value: row.value * row.count, text: moneyText(row.value * row.count, currency), meaning: `what the ${row.count} × ${denominationText(row.value, currency)} make` }));
@@ -276,12 +324,31 @@ function facts(args: JsonObject): ComponentFact[] {
   ];
 }
 
+/** `change`'s facts: the price, the amount paid, the change, its fewest coins and the count up from the price. */
+function changeFacts(price: number, paid: number, currency: Currency): ComponentFact[] {
+  const result = change(price, paid, currency);
+  const pieces = result.pieces.map((value) => denominationText(value, currency)).join(" + ");
+  const steps = countUp(price, result.pieces).map((value) => moneyText(value, currency)).join(" → ");
+  return [
+    { name: "price", value: price, text: moneyText(price, currency, "long"), meaning: "the price" },
+    { name: "paid", value: paid, text: moneyText(paid, currency, "long"), meaning: "the amount paid" },
+    result.short
+      ? { name: "change", value: 0, text: `no change: the amount paid is ${moneyText(result.short, currency)} less than the price`, meaning: "the change" }
+      : { name: "change", value: result.amount, text: moneyText(result.amount, currency, "long"), meaning: "the change: the amount paid take away the price" },
+    ...(result.pieces.length ? [
+      { name: "change_coins", value: result.pieces.length, text: pieces, meaning: `the change in the fewest coins and notes (${result.pieces.length})` } as ComponentFact,
+      { name: "count_up", value: steps, text: steps, meaning: "counting up from the price to the amount paid with the change's coins, smallest first" } as ComponentFact,
+    ] : []),
+  ];
+}
+
 /**
  * A tap changes one count (§12): a column's + adds a coin, its − takes one away (the place is the row's, whatever order
  * the columns are drawn in); on `exchange` a tap on the coin is the trade (`reveal`). Past 0 or 50 a tap changes nothing.
  */
 function tap(args: JsonObject, _frame: JsonObject, piece: { kind: string; place: number }) {
   if (questionOf(args) === "exchange") return piece.kind === "trade" ? { path: "reveal", value: args.reveal === false } : undefined;
+  if (questionOf(args) === "change") return undefined;
   const row = rowsOf(args)[piece.place];
   if (!row) return undefined;
   const path = `coins.r${piece.place + 1}.count`;
@@ -295,7 +362,7 @@ export const COINS_COMPONENT: ComponentDefinition = {
   major: 1,
   feature: COINS_COMPONENT_FEATURE,
   plugin: { id: "math", version: CLOCKS_COINS_PLUGIN_VERSION },
-  meaning: "coins and notes of one currency in columns: counting a set, making an amount, or trading a coin for smaller ones, with the totals written",
+  meaning: "coins and notes of one currency in columns: counting a set, making an amount, trading a coin for smaller ones, or giving change, with the totals written",
   signature: SIGNATURE,
   labels: { reveal: "写出答案", "reveal?question=exchange": "换开", coins: "钱", "coins.*@coin": "{label}", "coins.*@yuan": "{label}元", "coins.*@jiao": "{label}角", "coins.*@fen": "{label}分" },
   // A row is named by its coin, never with a measure word (§14): 25¢, $1, 50p and £2 as written in every language;

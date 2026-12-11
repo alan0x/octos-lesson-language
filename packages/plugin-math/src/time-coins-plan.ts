@@ -26,16 +26,22 @@ export interface ClockPlan {
   radius: number;
   /** The line under the face (always kept, so the card is one size whatever it writes). */
   readout: Box;
+  /** `angle`: the line under the readout that writes the angle's degrees (kept whether they are written or ?). */
+  angle?: Box;
+  /** `angle`: how far from the centre the arc between the hands is drawn. */
+  arc?: number;
 }
 
-export function planClock(picture: Pick<ClockPicture, "five_minutes">): ClockPlan {
+export function planClock(picture: Pick<ClockPicture, "five_minutes"> & { angle?: unknown }): ClockPlan {
   const top = 8;
   const center = { x: WIDTH / 2, y: top + CLOCK_FACE / 2 };
   const radius = picture.five_minutes ? CLOCK_FACE / 2 - 26 : CLOCK_FACE / 2 - 6;
   const readout = { x: 0, y: top + CLOCK_FACE + 8, width: WIDTH, height: TEXT_ROW + 4 };
+  const angle = picture.angle ? { x: 0, y: readout.y + readout.height, width: WIDTH, height: TEXT_ROW } : undefined;
+  const bottom = angle ?? readout;
   return {
-    picture: "clock", width: WIDTH, height: readout.y + readout.height + 6,
-    center, radius, readout,
+    picture: "clock", width: WIDTH, height: bottom.y + bottom.height + 6,
+    center, radius, readout, ...(angle ? { angle, arc: Math.round(radius * 0.3) } : {}),
   };
 }
 
@@ -83,6 +89,8 @@ export interface CoinsPlan {
   columns: CoinsColumnPlan[];
   /** `exchange`: the coin traded, the arrow, and the pieces' columns (drawn once traded, their room kept before). */
   exchange?: { coin: Box; arrow: { from: number; to: number; y: number }; area: Box };
+  /** `change`: the room of the change's columns (drawn once given, the room kept before). */
+  change?: { area: Box };
   /** The total, or `make`'s amount put out and the amount to make, or the trade written out. */
   total: Box;
 }
@@ -126,8 +134,22 @@ function column(x: number, top: number, width: number, buttons: boolean): CoinsC
   };
 }
 
+/** A change column's narrowest: no buttons, so a coin and its amount (12 kinds fit in 900). */
+const CHANGE_COLUMN_MIN = 70;
+
 export function planCoins(picture: Pick<CoinsPicture, "question" | "room" | "exchange">): CoinsPlan {
   const top = 10;
+  if (picture.question === "change") {
+    // The change's columns in a kept room, largest coin first; the sentence under them.
+    const room = Math.max(1, picture.room);
+    const cardWidth = Math.max(WIDTH, room * CHANGE_COLUMN_MIN + 24);
+    const width = Math.max(CHANGE_COLUMN_MIN, Math.min(COLUMN_MAX, (cardWidth - 24) / room));
+    const left = (cardWidth - width * room) / 2;
+    const columns = Array.from({ length: room }, (_, at) => column(left + at * width, top + 4, width, false));
+    const area = { x: left, y: top, width: width * room, height: columns[0]!.box.height + 8 };
+    const total = { x: 0, y: area.y + area.height + 10, width: cardWidth, height: TEXT_ROW };
+    return { picture: "coins", width: cardWidth, height: total.y + total.height + 6, columns, change: { area }, total };
+  }
   if (picture.question === "exchange") {
     // The coin on the left, the arrow, and up to four columns of what it is traded into on the right.
     const coin = { x: 16, y: top, width: 110, height: pieceSize("coin", 110).height };

@@ -9,7 +9,7 @@
 
 - 第 2B-6 阶段分两波（设计决定 2，选 a）。本决定是第一波 2B-6a：钟面、时间轴和钱币。第二波（尺子、刻度、量角器）另写决定。
 - 读图（handoff `phase2b6/reading.py`）：这三个函数对 40 张关键图，估计画出 22 张（钟面 18 张里 14 张，时间轴 9 张里 6 张，钱币 13 张里 2 张）；这是一个人读的上限，以新的标注员重标为准。2B-5 推迟的 6 张时间轴里 5 张归 `time_line`（设计决定 3，选 a）。
-- 冻结的需求表里，钟面、钱币各有核心的几行：K2M-07（钟面的指针一起走）、35M-01（读到分钟）、35M-02（时间轴上的经过时间）、K2M-13（数钱币）。找零（K2M-14）不是钱币的问题，从价钱往上数是 `number_line_steps` 的跳（设计决定 1）。
+- 冻结的需求表里，钟面、钱币各有核心的几行：K2M-07（钟面的指针一起走）、35M-01（读到分钟）、35M-02（时间轴上的经过时间）、K2M-13（数钱币）。找零（K2M-14）原来定为不是钱币的问题，从价钱往上数是 `number_line_steps` 的跳（设计决定 1）；**负责人 2026-12-11 改了：找零是 `coins` 的 `change`**（第 5 条、第 17 条第 25 点）。
 - 产品负责人的规则：题目问的数由程序算，模型只写题目给的事实，并说出题目问的是什么（`question`、`unknown`）。改变程序算什么的开关都是模型写出的输入，程序从不从哪些空填了去猜。
 
 ## 决定
@@ -36,7 +36,7 @@
 | clock | 没有 | `hands`（`set` 时必填） | `set` 时学生拨的针要有一个开始的位置，和 `time`（给的时间）分开 |
 | time_line | `given`（三个里的两个） | `unknown`（三个里的一个） | 和 `number_line_skips` 同一个写法；说出的东西一样 |
 | time_line | `end_day` 同一天或第二天（给了开始和结束时） | `end_day` 只在 `unknown` 是 duration 时必填 | 一个组件只能按一个选项分支；只有给了开始和结束时才要说是哪一天 |
-| coins | `given`：一组钱、一个钱数、价钱和付的钱、一个硬币 | `question` total、make、exchange；没有价钱和付的钱 | 找零归 `number_line_steps`（设计决定 1） |
+| coins | `given`：一组钱、一个钱数、价钱和付的钱、一个硬币 | `question` total、make、exchange；没有价钱和付的钱 | 找零归 `number_line_steps`（设计决定 1）。负责人 2026-12-11 改了：加 `change`，有 `price`、`paid`（第 17 条第 25 点） |
 | coins | `make` 可以写「题目说出的个数」 | 去掉 | 分支里的字段都是必填（第 2 点） |
 | coins | 没有 | `into`（`exchange` 时必填） | 「1元换成几个 1角」是课本的问法；不写时只能按最少的个数换（1元 → 两个 5角） |
 | coins | 没有 | `make` 时也写 `coins`（盘） | 第 6 点 |
@@ -65,8 +65,8 @@
 
 | 参数 | 类型 | 必填 | 默认 | 允许的值 | 学生 |
 | --- | --- | --- | --- | --- | --- |
-| question | 选项 read、set | 是 | | | 隐藏 |
-| time | 时间（第 2 条） | 是 | | 0:00 到 23:59 | `read` 时可调，一步一分钟 |
+| question | 选项 read、set、angle | 是 | | | 隐藏 |
+| time | 时间（第 2 条） | 是 | | 0:00 到 23:59 | `read`、`angle` 时可调，一步一分钟 |
 | hands | 时间（第 2 条） | question 是 set 时 | | 0:00 到 23:59 | 可调，一步一分钟 |
 | format | 选项 12、24 | 否 | 12 | | 隐藏 |
 | numerals | 选项 arabic、roman | 否 | arabic | | 隐藏 |
@@ -79,12 +79,14 @@
 - **题目问的**（`question`，必填）：
   - `read`：钟面画在 `time`，读出的时间是答案。学生拖「时间」，两根针一起走。
   - `set`：题目给 `time`，卡片写出它（数字或文字）；针画在 `hands`，学生拖「指针」把针拨到那个时间。`hands` 是针开始的位置（例如 12:00），由模型写。
+  - `angle`（负责人 2026-12-11）：题目给 `time`，问两根针之间的角。钟面画在 `time`，两针之间画一块浅红的扇形（较小的那个角，0 到 180 度；180 度时从时针顺时针画），读数下面多一行写「夹角 90°」/ angle 90°。度数由程序算：时针一分钟走半度，分针一分钟走 6 度，所以角总是半度的整数倍（3:15 是 7.5°）。`reveal` 关着时度数写「?」，扇形照画，时间照写（时间是题目给的）；「时间」滑杆写时间，不写「?」。学生拖「时间」，扇形和度数跟着变。多出的一行只在 `angle` 时有，所以卡片的大小只由课定，开关 `reveal` 不变。
 - **画法**：
   - 钟面、1 到 12 的数（`roman` 写 I 到 XII）、60 个分钟刻度。时针在两个数之间按分钟走（3:45 的时针在 3 和 4 之间四分之三处），由程序算，模型不写角度。
   - `five_minutes`：钟面外圈写 5、10 … 55（设计里的「5 分钟数」）。
   - `halves`：右半边浅色写「过」/ past，左半边写「差」/ to（设计里的过和差）。
   - `display`：钟面下一行写数字（`3:45`、`15:45`）或文字（第 12 条的写法）；`none` 不写。
 - **答案**：
+  - `angle` 时 `reveal` 关着，度数写「?」（见上）。
   - `read` 时 `reveal` 关着，读出的那一行写「?」，「时间」滑杆的值也写「?」（第 13 条）；针照画（读针就是题目）。
   - `set` 时 `reveal` 关着，只有学生的针；开着时多画一对虚线的针在 `time` 上，学生对照。
   - `set` 而 `display` 是 `none`：给的时间就哪里都没写了，所以写数字，记一条记录（第 8 条）。
@@ -131,12 +133,14 @@
 
 | 参数 | 类型 | 必填 | 默认 | 允许的值 | 学生 |
 | --- | --- | --- | --- | --- | --- |
-| question | 选项 total、make、exchange | 是 | | | 隐藏 |
+| question | 选项 total、make、exchange、change | 是 | | | 隐藏 |
 | currency | 选项 USD、CNY、GBP | 是 | | | 隐藏 |
 | coins | 行：value、count | question 是 total 或 make 时 | | 1 到 8 行；value 是这种货币的面值（最小单位的整数，表 5.1）；count 整数 0 到 50 | 每行的 count 可调；value 隐藏 |
 | amount | 整数（最小单位） | question 是 make 时 | | 1 到 100,000 | 隐藏 |
 | coin | 整数（最小单位） | question 是 exchange 时 | | 表 5.1 的面值 | 隐藏 |
 | into | 整数（最小单位） | question 是 exchange 时 | | 表 5.1 的面值 | 隐藏 |
+| price | 整数（最小单位） | question 是 change 时 | | 1 到 10,000 | 隐藏 |
+| paid | 整数（最小单位） | question 是 change 时 | | 1 到 10,000 | 隐藏 |
 | reveal | 是/否 | 否 | 是 | | 可调 |
 | title | 文字 | 否 | | 最多 120 个字 | 隐藏 |
 
@@ -145,6 +149,7 @@
   - `total`：给几种硬币各几个，程序算一共多少。
   - `make`：给一个钱数，`coins` 是学生拿来凑的那几种面值（个数通常写 0）。程序算用的硬币最少的凑法（事实），卡片写学生摆出的一共多少和要凑的钱数。
   - `exchange`：给一个硬币或纸币（`coin`）和换成哪一种（`into`，例如 1元换成 1角），程序算换成几个；除不尽时，余下的用最少的更小的面值补上（25¢ 换成 10¢：两个 10¢ 和一个 5¢）。
+  - `change`（负责人 2026-12-11）：给价钱（`price`）和付的钱（`paid`），程序算找回多少（`paid` − `price`）和找回的钱用最少的硬币纸币怎么给（每种面值一列，从大到小），事实里还写从价钱往上数（72¢ → 73¢ → 74¢ → 75¢ → $1，从小的面值数起）。卡片最下一行写「找回 $1 − 72¢ = 28¢」/ change $1 − 72¢ = 28¢。`reveal` 关着时找回的钱写「?」，那些列的位置留着、画虚线框（和 `exchange` 一样，卡片大小不变）；开着时画出找回的钱。没有点按（按钮只在 `total`、`make`）。价钱和付的钱最多 10,000（100 美元、100元、100 英镑）：这个范围里找零最多用 12 种面值（英镑 88.88），卡片最宽 864，一定画得下（有测试）。`paid` 比 `price` 少：没有找零，卡片写「50¢ < 72¢」，事实写差多少，记一条记录（第 8 条）。
 - **画法**：每种面值一列，从大到小排；硬币是圆，纸币是长方形，大小和颜色按表 5.1 分开，上面写面值（不画真的钱币图案）。一列最多摆开 10 个，第 11 个起这一列画成一摞，旁边写「× 个数」。个数是 0 的一列画一个虚线的这种钱币，看得出这一列放的是哪种钱。每列至少宽到能并排放下「−」「+」，列多时卡片变宽。列下写这一种一共多少，最下一行写总数。换开以后的钱不超过 10 个时一行行并排摆开（不叠在一起），数得清；超过 10 个时画成一摞和「× 个数」。
 - **答案**：
   - `total`：`reveal` 关着时总数写「?」。
@@ -214,9 +219,9 @@
 
 | 组件 | `facts` |
 | --- | --- |
-| clock | `time`（3:45，和 12、24 小时两种写法）、`words`（第 12 条）、`period`（上午、下午，或没写）、`hands`（`set` 时针现在的时间） |
+| clock | `time`（3:45，和 12、24 小时两种写法）、`words`（第 12 条）、`period`（上午、下午，或没写）、`hands`（`set` 时针现在的时间）；`angle`：`angle`（较小的角，也写较大的）、`hour_hand`、`minute_hand`（各从 12 顺时针多少度） |
 | time_line | `start`、`end`、`duration`（1 h 45 min）、每个落点 `landing_1`…、`sentence`（2:45 + 35 min = 3:20；2:45 → 3:00 → 3:20） |
-| coins | `total`（两种写法）、每种面值一共多少；`make`：`target`、`fewest`（最少的凑法）、`built`（学生摆出的一共多少）、`reachable`；`exchange`：`into_count`、`rest`（补上的面值） |
+| coins | `total`（两种写法）、每种面值一共多少；`make`：`target`、`fewest`（最少的凑法）、`built`（学生摆出的一共多少）、`reachable`；`exchange`：`into_count`、`rest`（补上的面值）；`change`：`price`、`paid`、`change`（两种写法；付的不够时写差多少）、`change_coins`（最少的给法）、`count_up`（从价钱往上数） |
 
 - 和 0034 到 0039 一样只读 `lesson_args`，和 `reveal`、`display` 无关。每个 `text` 和卡片上写的一样，由同一个写法的函数写。
 
@@ -225,10 +230,11 @@
 三行加在所有行的后面，前面每一行的位置都不变（每行最多 200 个字，建造时数）：
 
 - `clock`：An analogue clock with hour and minute hands, and the time as digits or words: reading and setting times to the hour, half hour, five minutes or minute, a.m. and p.m., and 12- or 24-hour time.
-- `time_line`：A time line from a start time to an end time, jumping to the next hour and then the minutes: elapsed time, finding a start or end time, and times that cross noon or midnight.
+- `time_line`：Elapsed time on the clock in hours and minutes: from a start time to an end time, jumping to the next hour and then the minutes; finding the time taken, the start or the end, across noon or midnight.（负责人 2026-12-11 定改写，不再说 time line；原来是 "A time line from a start time to an end time, jumping to the next hour and then the minutes: elapsed time, finding a start or end time, and times that cross noon or midnight."。Jev 的问题从 9,784 个字变成 9,809 个字，sha256 8a7c434c…493a。）
 - `coins`：Coins and notes of one currency (US, Chinese or British money): counting a set, making an amount, trading a coin for smaller ones, and writing an amount both in cents and in dollars.
 - 说明里不写「找零」（change）和角度（turn、angle）。Jev 检查的边界题：找零（应先选 `number_line_steps`），钱在位值里（应先选位值卡），钟面上的转角和度数（应选 `figure`），时间轴上的历史年代（都不选），数轴上的分数和小数（应选数轴一族）。
 - **Jev 检查的结果（2026-12-11，`cross/jev-components/clocks-coins-2026-12-10`）**：边界题里找零、钟面的角和历史年代三组没通过（`coins`、`clock`、`time_line` 排在第一），交负责人定。**这一条原来写错了一处**：钟面的角，改动前的 Jev 一次也没有先选 `figure`，8 个回答都先选 `circle_and_arc`；「应选 `figure`」是我的预期，没有核对过。
+- **负责人 2026-12-11 的决定**：历史年代，改写 `time_line` 一行（见上）；钟面两针之间的角，`clock` 加 `angle`（第 3 条）；找零，`coins` 加 `change`（第 5 条）。`clock`、`coins` 两行没改（仍不写 angle、change）；改不改是另一个决定，交负责人。所以「说明里不写找零和角度」对这两行仍成立，但边界题的预期变了：两针之间的角，`clock` 可以；找零，`coins` 可以。分针转过的角（「20 分钟分针转多少度」）`angle` 画不出来，仍不算 `clock` 的题。
 
 ### 11. 画法
 
@@ -246,6 +252,7 @@
   - 英文：整点 "three o'clock"；30 分 "half past three"；15 分 "quarter past three"；45 分 "quarter to four"；1 到 29 分 "ten past three"、"twenty-five past three"；31 到 59 分 "twenty to four"（不是 5 的倍数时写 "seven minutes past three"）。24 小时的写法写 "15:45"，不写文字。
   - 中文（钟面下的一行，和事实一样）：教材「几时几分」的写法，「3时」「3时15分」「3时30分」「3时45分」「3时10分」「3时50分」；上午下午写在前面（「下午3时45分」）。**负责人 2026-12-10 定：钟面的时间用「3时45分」**，题目里的「3点45分」照样读（第 2 条）；整点写「3时」、一刻半点也写成几时几分（不写「3点半」「差一刻4点」），是我按这个决定的理解，见第 17 条第 19 点。
   - 12:00 的中午和午夜：带上午下午写时，中文写「中午12:00」「午夜12:00」（钟面的文字「中午12时」），从不写「下午12:00」「上午12:00」；英文仍写 12:00 pm、12:00 am；24 小时的写法写 12:00、00:00（负责人 2026-12-10）。整天的线的正午刻度和跨天的午夜刻度照旧只写「中午」「午夜」。
+  - 午夜后和中午后的一小时（负责人 2026-12-11）：12:01 到 12:59 am 中文写「凌晨0:30」（钟面的文字「凌晨0时30分」），12:01 到 12:59 pm 写「中午12:30」（「中午12时30分」）；英文仍写 12:30 am、12:30 pm。一天里没有一个时间再写「上午12」「下午12」（每一分钟都有测试）。题目里写的「凌晨0:30」「中午12:30」照样读。「凌晨0时30分」的文字写法是我的理解。
 - **点按**（0035 第 5 条的同一条路：一次一个参数，同样的范围，播放时锁住）：
   - 钱币，`total` 和 `make`：每列下面一直画着「−」和「+」两个按钮（不靠悬停），点「+」这一行 count 加 1，点「−」减 1；到 50 或到 0 时点了不变。点按带的是这一行的位置（列按面值从大到小画，和行的顺序不同）。点硬币本身不做事（第 17 条）。
   - 钱币，`exchange`：点 `coin`，`reveal` 开关一次。
@@ -276,7 +283,7 @@
 
 ### 15. 相邻的组件
 
-- `number_line_steps@1`：数和数之间的跳，包括从价钱往上数（找零）。时间之间的经过时间是 `time_line`。
+- `number_line_steps@1`：数和数之间的跳。找零是 `coins` 的 `change`（负责人 2026-12-11）；只用数（不用钱币）往上数的题仍可以是跳。时间之间的经过时间是 `time_line`。
 - `number_line_points@1`：线上的几个数。
 - `compare_bars@1`、`unit_bars@1`：用条画的钱的应用题。钱币本身是 `coins`。
 - 位值卡片：钱写成几个十几个一（位值的情境）是位值卡；数一把钱是 `coins`。
@@ -323,11 +330,20 @@
 22. **「过」「差」往外挪**（第 11 条）：钟面写分钟数时，「过」「差」原来贴着 15 和 45（字的中心在钟面外 30，内边在 22.5）。现在字的内边在钟面外 34，中文往外挪了 11.5；按内边放，英文更宽的 past、to 离 15 和 45 也一样远（浏览器里量过，两种语言都有 4 px 以上的空）。
 23. **右上角的字**：钟面和钱币卡片右上角原来写 COUNTERS，现在写 CLOCK、COINS。时间轴的卡片仍写 NUMBER_LINE，负责人没提，没改。
 
+以下是负责人 2026-12-11 的决定（Jev 检查的三组和四点说明），照着改了：
+
+24. **钟面的角**（第 3 条）：`question` 加 `angle`。两针之间画扇形，度数由程序算，`reveal` 关着时写「?」。签名多一个选项，不多参数。
+25. **找零**（第 5 条）：`question` 加 `change`，`price`、`paid` 两个整数。程序算找回多少、最少的给法、往上数。这推翻了设计决定 1(d) 和「不做」里的「找零的组件」。
+26. **`time_line` 的 Jev 一行**（第 10 条）：改写，不说 time line。`clock`、`coins` 两行没动。
+27. **凌晨和中午**（第 12 条）：12:01 到 12:59 写「凌晨0:30」「中午12:30」。整天的线和跨天的午夜刻度照旧写「午夜」「中午」。
+28. **时间轴右上角**：写 TIME LINE（只改右上角的字，卡片的 `data-kind` 仍是 number_line，拖动和输入照旧按它找）。只有时间轴是这样，别的数轴卡片照旧写 NUMBER_LINE。
+29. 负责人确认：「3时」的写法和数字读数的「下午3:45」照旧；`make` 一开始摆好的钱照旧可以。
+
 ## 不做
 
 - 第二波的尺子、刻度、量角器（设计决定 2）。
 - 日历、计时器和秒表、天平、直角尺、直接比较长短（设计决定 4）。
-- 找零的组件（设计决定 1(d)）；`make` 的「题目说出的个数」（第 0 条）。
+- `make` 的「题目说出的个数」（第 0 条）。（找零的组件原来在这里，负责人 2026-12-11 改为做：`coins` 的 `change`。）
 - 拖动钟面的针、拖动硬币（设计决定 6，以后作为所有卡片的一条路）。
 - 真的钱币图案（硬币和纸币只画成写着面值的圆和长方形）。
 

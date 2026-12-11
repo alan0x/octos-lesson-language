@@ -46,6 +46,8 @@ export function readTime(text: string): ReadTime | undefined {
   const hours = Number(match[1]), minutes = Number(match[2]);
   if (minutes > 59 || hours > 24 || (hours === 24 && minutes !== 0)) return undefined;
   if (!period) return { minutes: hours * 60 + minutes };
+  // 凌晨0:30 (owner, 2026-12-11): the hour after midnight as a Chinese card writes it, read back without a note.
+  if (hours === 0 && period === "am" && minutes > 0) return { minutes, period };
   // 13:45 pm: a 24-hour time with a period it does not need; read as the 24-hour time, noted (§8).
   if (hours === 0 || hours > 12) return { minutes: hours * 60 + minutes, period, note: "period_unused" };
   const hour = (hours % 12) + (period === "pm" ? 12 : 0);
@@ -159,8 +161,9 @@ export function timeWords(minutes: number, language: "en" | "zh", period: boolea
   const hours = Math.floor(clock / 60), mins = clock % 60;
   const twelve = (hour: number) => (hour % 12 === 0 ? 12 : hour % 12);
   if (language === "zh") {
-    const prefix = !period ? "" : clock === 720 ? "中午" : clock === 0 ? "午夜" : hours < 12 ? "上午" : "下午";
-    return `${prefix}${twelve(hours)}时${mins ? `${mins}分` : ""}`;
+    // 12:00 is 中午 and 午夜; the hour after midnight is 凌晨0时 and the hour after noon 中午12时 (owner, 2026-12-11).
+    const prefix = !period ? "" : clock === 720 ? "中午" : clock === 0 ? "午夜" : hours === 0 ? "凌晨" : hours === 12 ? "中午" : hours < 12 ? "上午" : "下午";
+    return `${prefix}${period && hours === 0 && mins ? 0 : twelve(hours)}时${mins ? `${mins}分` : ""}`;
   }
   const suffix = period ? (hours < 12 ? " am" : " pm") : "";
   const name = (hour: number) => englishNumber(twelve(hour));

@@ -82,7 +82,7 @@ export interface NumberLineComponentView {
    * A time line's ticks (decision 0040 §11 (a)): values are minutes, written as times (3:45) on the 12- or 24-hour
    * clock; a day boundary is written midnight and, on a whole-day line, noon is too. Its words are the board's.
    */
-  time?: { format: "12" | "24"; periods: boolean; first: number; day?: boolean; words?: { midnight?: string; noon?: string; am?: string; pm?: string; noon_time?: string; midnight_time?: string } };
+  time?: { format: "12" | "24"; periods: boolean; first: number; day?: boolean; words?: { midnight?: string; noon?: string; am?: string; pm?: string; noon_time?: string; midnight_time?: string; early_time?: string } };
 }
 
 /** A tick's label on a time line (decision 0040 §11): the time, or the names of midnight and noon. */
@@ -92,11 +92,15 @@ export function timeTickText(value: number, time: NonNullable<NumberLineComponen
   if (clock === DAY_MINUTES / 2 && time.day) return time.words?.noon ?? "中午";
   // a.m. and p.m. in the board's words (下午3:45, 3:45 pm), from templates whose {time} is the clock time.
   if (!time.periods || time.format === "24") return writeTime(value, time.format, false);
-  // 12:00 at noon and midnight have their own (中午12:00, 午夜12:00; English 12:00 pm, 12:00 am).
-  const template = clock === DAY_MINUTES / 2 ? time.words?.noon_time ?? time.words?.pm ?? "{time} pm"
+  // 12:00 at noon and midnight have their own (中午12:00, 午夜12:00; English 12:00 pm, 12:00 am), and so has the hour
+  // after each (中午12:30, 凌晨0:30; English 12:30 pm, 12:30 am; owner, 2026-12-11).
+  const noonHour = clock >= DAY_MINUTES / 2 && clock < DAY_MINUTES / 2 + 60;
+  const template = noonHour ? time.words?.noon_time ?? time.words?.pm ?? "{time} pm"
     : clock === 0 ? time.words?.midnight_time ?? time.words?.am ?? "{time} am"
+    : clock < 60 ? time.words?.early_time ?? time.words?.am ?? "{time} am"
     : clock < DAY_MINUTES / 2 ? time.words?.am ?? "{time} am" : time.words?.pm ?? "{time} pm";
-  return template.replace("{time}", writeTime(value, time.format, false));
+  const written = writeTime(value, time.format, false);
+  return template.replace("{time}", written).replace("{mm}", written.slice(-2));
 }
 
 type Part = { id?: string; as?: string };

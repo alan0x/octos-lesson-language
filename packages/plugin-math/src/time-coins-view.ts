@@ -6,7 +6,7 @@
  * coin (`trade`); the board sends the tap to the card's component.
  */
 import { element, round, textAt, words, type CountersViewContext, type Text } from "./counters-svg.js";
-import type { ClockPicture } from "./clock-component.js";
+import { degreesText, type ClockPicture } from "./clock-component.js";
 import type { CoinsPicture, MoneyWords } from "./coins-component.js";
 import { COINS_DRAWN, onFace, pieceSize, type ClockPlan, type CoinsPlan, type CoinsColumnPlan } from "./time-coins-plan.js";
 import { writeTime } from "./time-common.js";
@@ -21,6 +21,10 @@ export const TIME_COINS_WORDS = {
   pm: "下午{time}",
   noonTime: "中午{time}",
   midnightTime: "午夜{time}",
+  // The hour after midnight in Chinese is 凌晨0:30, 凌晨0时30分 (English 12:30 am, half past twelve am); the hour after
+  // noon is 中午12:30, with noonTime's text (owner, 2026-12-11).
+  earlyTime: "凌晨0:{mm}",
+  earlyWords: "凌晨{time}",
   // The Chinese forms are the school form 几时几分 (owner, 2026-12-10), as the facts write it; each has its own source
   // text so the English one is its own (quarter past three, twenty to four). {mm} is the minutes as {m} is.
   oclock: "{h}时",
@@ -29,11 +33,15 @@ export const TIME_COINS_WORDS = {
   quarterTo: "{h}时45分",
   minutesPast: "{h}时{m}分",
   minutesTo: "{h}时{mm}分",
+  // The angle between the hands (owner, 2026-12-11): its degrees under the time, ? while they are the hidden answer.
+  angle: "夹角 {degrees}",
   total: "一共 {amount}",
   made: "凑出 {built}，要凑 {target}",
   add: "加一个 {coin}",
   remove: "拿走一个 {coin}",
   trade: "换开 {coin}",
+  // The change (owner, 2026-12-11): the amount paid take away the price; ? while it is the hidden answer.
+  change: "找回 {paid} − {price} = {change}",
   times: "× {n}",
   yuan: "{y}元", jiao: "{j}角", fen: "{f}分", yuanJiao: "{y}元{j}角", yuanFen: "{y}元{f}分", jiaoFen: "{j}角{f}分", yuanJiaoFen: "{y}元{j}角{f}分",
 } as const;
@@ -107,9 +115,20 @@ export function drawClock(svg: SVGSVGElement, picture: ClockPicture, plan: Clock
     hand(svg, plan, picture.answer.hour, radius * 0.5, "clock-hand clock-hour clock-answer");
     hand(svg, plan, picture.answer.minute, radius * 0.8, "clock-hand clock-minute clock-answer");
   }
+  // The angle between the hands: a shaded arc from one hand clockwise to the other, under the hands.
+  if (picture.angle && plan.arc && picture.angle.degrees > 0) {
+    const { from, degrees } = picture.angle;
+    const start = onFace(plan, from, plan.arc), end = onFace(plan, from + degrees, plan.arc);
+    svg.append(element("path", { d: `M${round(center.x)} ${round(center.y)}L${round(start.x)} ${round(start.y)}A${plan.arc} ${plan.arc} 0 0 1 ${round(end.x)} ${round(end.y)}Z` }, "clock-angle"));
+  }
   hand(svg, plan, picture.hands.hour, radius * 0.5, "clock-hand clock-hour");
   hand(svg, plan, picture.hands.minute, radius * 0.8, "clock-hand clock-minute");
   svg.append(element("circle", { cx: center.x, cy: center.y, r: 6 }, "clock-pin"));
+  if (picture.angle && plan.angle) {
+    const { angle } = picture;
+    const degrees = textAt(svg, plan.width / 2, plan.angle.y + plan.angle.height / 2, 22, "clock-angle-text");
+    words(context, degrees, (text: Text) => { degrees.textContent = text(TIME_COINS_WORDS.angle, { degrees: angle.hidden ? "?" : degreesText(angle.degrees) }); });
+  }
   // The line under the face.
   const { readout } = picture;
   if (readout.kind === "none") return;
@@ -118,10 +137,13 @@ export function drawClock(svg: SVGSVGElement, picture: ClockPicture, plan: Clock
     if (readout.hidden) { line.textContent = "?"; return; }
     const clock = ((readout.minutes % 1440) + 1440) % 1440, pm = clock >= 720;
     let body: string;
-    if (readout.kind === "words") { const time = timeWordsSource(readout.minutes); body = text(time.source, time.values); }
+    // The hour after midnight (0:01 to 0:59) is 凌晨0:30 and 凌晨0时30分 (owner, 2026-12-11).
+    const early = readout.period && clock > 0 && clock < 60;
+    if (readout.kind === "words") { const time = timeWordsSource(readout.minutes); body = text(time.source, early ? { ...time.values, h: 0 } : time.values); }
+    else if (early) { line.textContent = text(TIME_COINS_WORDS.earlyTime, { mm: String(clock).padStart(2, "0") }); return; }
     else body = writeTime(readout.minutes, readout.format, false);
-    // 12:00 at noon and midnight: 中午, 午夜 (English 12:00 pm, 12:00 am; owner, 2026-12-10).
-    const period = clock === 720 ? TIME_COINS_WORDS.noonTime : clock === 0 ? TIME_COINS_WORDS.midnightTime : pm ? TIME_COINS_WORDS.pm : TIME_COINS_WORDS.am;
+    // 12:00 at noon and midnight: 中午, 午夜 (English 12:00 pm, 12:00 am; owner, 2026-12-10); the hour after noon 中午.
+    const period = early ? TIME_COINS_WORDS.earlyWords : clock === 0 ? TIME_COINS_WORDS.midnightTime : clock >= 720 && clock < 780 ? TIME_COINS_WORDS.noonTime : pm ? TIME_COINS_WORDS.pm : TIME_COINS_WORDS.am;
     line.textContent = readout.period ? text(period, { time: body }) : body;
   });
 }
@@ -190,6 +212,25 @@ export function drawCoins(svg: SVGSVGElement, picture: CoinsPicture, plan: Coins
     const sentence = textAt(svg, plan.width / 2, totalY, 20, "coin-total");
     words(context, sentence, (text) => {
       sentence.textContent = traded ? `${say(text, coin.words)} = ${pieces.map((each) => `${each.count} × ${say(text, each.words)}`).join(" + ")}` : `${say(text, coin.words)} = ?`;
+    });
+    return;
+  }
+  if (picture.change && plan.change) {
+    const { change } = picture;
+    // Before the change is given its room is kept, dashed, so the card is one size before and after.
+    const { area } = plan.change;
+    svg.append(element("rect", { x: area.x - 4, y: area.y - 4, width: area.width + 8, height: area.height + 8, rx: 8 }, change.given ? "coin-area" : "coin-area coin-area-waiting"));
+    picture.columns.forEach((column, at) => {
+      const place = plan.columns[at];
+      if (!place) return;
+      pile(svg, place, column.kind, column.value, column.words, column.count, context);
+      const amount = textAt(svg, place.box.x + place.box.width / 2, place.amount.y + place.amount.height / 2, 15, "coin-amount");
+      words(context, amount, (text) => { amount.textContent = column.amount ? say(text, column.amount) : ""; });
+    });
+    const sentence = textAt(svg, plan.width / 2, totalY, 22, "coin-total");
+    words(context, sentence, (text) => {
+      const paid = say(text, change.paid), price = say(text, change.price);
+      sentence.textContent = change.short ? `${paid} < ${price}` : text(TIME_COINS_WORDS.change, { paid, price, change: change.given ? say(text, change.amount) : "?" });
     });
     return;
   }
