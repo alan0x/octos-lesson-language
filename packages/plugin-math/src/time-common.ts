@@ -89,9 +89,18 @@ function wordForm(text: string): [string, string, string] | undefined {
 /** A duration written as text, in minutes; undefined when it is not one. */
 export function readDuration(text: string): number | undefined {
   const rest = text.trim().replace(/\s+/gu, " ");
-  // Halves and quarters of an hour (半小时, 一个半小时, 2个半小时, 一刻钟, 三刻钟) and hours as a decimal (1.5 h).
-  const named: Record<string, number> = { "半小时": 30, "半个小时": 30, "一刻钟": 15, "三刻钟": 45, "一个半小时": 90 };
-  if (named[rest] !== undefined) return named[rest];
+  // Halves and quarters of an hour (半小时, 一个半小时, 2个半小时, 一刻钟, 三刻钟, half an hour, a quarter of an hour) and
+  // hours as a decimal (1.5 h).
+  const named: Record<string, number> = {
+    "半小时": 30, "半个小时": 30, "一刻钟": 15, "1刻钟": 15, "两刻钟": 30, "2刻钟": 30, "三刻钟": 45, "3刻钟": 45, "一个半小时": 90,
+    "half an hour": 30, "half hour": 30, "a half hour": 30, "a quarter of an hour": 15, "quarter of an hour": 15, "a quarter hour": 15, "quarter hour": 15,
+    "three quarters of an hour": 45, "an hour": 60, "one hour": 60, "an hour and a half": 90, "one and a half hours": 90,
+  };
+  const lower = rest.toLowerCase();
+  if (named[lower] !== undefined) return named[lower];
+  // Whole hours in Chinese numerals (一小时, 两个小时, 三小时), one to twelve.
+  const chineseHours = /^(一|两|二|三|四|五|六|七|八|九|十|十一|十二)\s*个?\s*小时$/u.exec(rest);
+  if (chineseHours) return ({ 一: 1, 两: 2, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10, 十一: 11, 十二: 12 } as Record<string, number>)[chineseHours[1]!]! * 60;
   const andHalf = /^(\d+)\s*个?半\s*小时$/u.exec(rest);
   if (andHalf) return Number(andHalf[1]) * 60 + 30;
   const decimal = /^(\d+\.\d+)\s*(?:h|hr|hrs|hour|hours|小时|个小时)$/iu.exec(rest);

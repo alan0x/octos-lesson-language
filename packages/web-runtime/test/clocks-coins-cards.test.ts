@@ -403,9 +403,12 @@ test("times and durations as questions write them (the forms check, 2026-12-10):
   const DURATIONS: Array<[string, number]> = [
     ["35 min", 35], ["35 minutes", 35], ["1 h 45 min", 105], ["1 hour 45 minutes", 105], ["1h45m", 105], ["2 hours", 120], ["90 minutes", 90], ["1.5 h", 90],
     ["45分钟", 45], ["1小时45分", 105], ["2小时", 120], ["半小时", 30], ["一刻钟", 15], ["一个半小时", 90], ["2个半小时", 150],
+    // The word forms a turn's question writes (2026-12-11): read for the time line too.
+    ["a quarter of an hour", 15], ["Half an hour", 30], ["three quarters of an hour", 45], ["an hour", 60], ["an hour and a half", 90],
+    ["3刻钟", 45], ["两刻钟", 30], ["一小时", 60], ["两个小时", 120], ["十二小时", 720],
   ];
   for (const [text, minutes] of DURATIONS) assert.equal(readDuration(text), minutes, text);
-  for (const text of ["3/4", "1.23 h", "abc"]) assert.equal(readDuration(text), undefined, text);
+  for (const text of ["3/4", "1.23 h", "abc", "20"]) assert.equal(readDuration(text), undefined, text);
 });
 
 test("exchange layout (the browser check, 2026-12-10): up to ten traded pieces lie side by side, none on another, inside the area, for 1 to 4 kinds", async () => {
