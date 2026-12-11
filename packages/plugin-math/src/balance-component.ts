@@ -52,7 +52,7 @@ function panParameters(pan: BalanceSide): ComponentParameter[] {
     {
       name: `${pan}_blocks`, meaning: `weights or things on the ${pan} pan with their own number, outside the groups: each its number as the question writes it (50, 2.5, 1/2) and, for a thing, its name; a thing whose weight the question does not give has no value`, type: "rows", required: false, allowed: { min_rows: 0, max_rows: BALANCE_LIMITS.blocks }, access: "hidden",
       rows: { fields: [
-        { name: "value", meaning: "its weight, as the question writes it (50, 2.5, 1/2, 1 3/4); left out when the question does not give it", type: "exact", required: false, allowed: { min: 0, max: BALANCE_LIMITS.block }, access: "hidden" },
+        { name: "value", meaning: "its weight, as the question writes it (50, 2.5, 1/2, 1 3/4); a subtraction in the equation is a minus number (2x − 1.5: −1.5); left out when the question does not give it", type: "exact", required: false, allowed: { min: -BALANCE_LIMITS.block, max: BALANCE_LIMITS.block }, access: "hidden" },
         { name: "label", meaning: "what it is (apple, a bag of rice)", type: "text", required: false, allowed: { max_length: 24 }, access: "hidden" },
         // The program's (a §17 item, as the number line's points): the unit the number was written on, so 0.5 stays 0.5
         // and 1/2 stays 1/2 on the card.
@@ -106,7 +106,8 @@ export const exactText = (value: Exact): string => fractionText(value);
 
 // --- The lesson's pans ---
 
-export interface BalanceBlock { value?: Exact; text?: string; label?: string }
+/** A numbered block or thing; `added` when it was put on to settle a minus block on the other pan (§9). */
+export interface BalanceBlock { value?: Exact; text?: string; label?: string; added?: boolean }
 export interface BalancePanArgs { boxes: number; units: number; groups: number; blocks: BalanceBlock[] }
 
 const int = (value: unknown, fallback = 0) => (typeof value === "number" && Number.isFinite(value) ? Math.round(value) : fallback);
@@ -193,13 +194,13 @@ export function linearText(a: number, c: Exact, letter: string): string {
 }
 
 /** A pan as the question writes it: 3(x + 2), 2x + 3, 3 + 4, x − 3 + 50 + apple; empty is 0. */
-export function panText(pan: BalancePanArgs, letter: string, added = 0, units = pan.units): string {
+export function panText(pan: BalancePanArgs, letter: string, extra: readonly string[] = [], units = pan.units): string {
   const parts: string[] = [];
   const inner = joinTerms([{ k: whole(pan.boxes), letter }, { k: whole(units) }]);
   const terms = (pan.boxes ? 1 : 0) + (units ? 1 : 0);
   if (terms) parts.push(pan.groups >= 2 ? (terms > 1 ? `${pan.groups}(${inner})` : `${pan.groups} × ${inner}`) : inner);
   for (const block of pan.blocks) parts.push(block.text ?? block.label ?? "?");
-  if (added) parts.push(String(added));
+  parts.push(...extra);
   return parts.length ? parts.join(" + ").replace(/\+ −/gu, "− ") : "0";
 }
 
@@ -232,8 +233,32 @@ export function settledAdds(args: JsonObject): Record<BalanceSide, number> {
   return { left: deficit(right), right: deficit(left) };
 }
 
+const isMinus = (block: BalanceBlock) => block.value !== undefined && block.value.n < 0;
+/**
+ * A block with a minus number, settled as minus unit weights are (§9, pending item 1 (a) extended): its size is added
+ * to both pans, so it leaves its own pan and a block of its size, drawn as added, goes on the other pan. Blocks lie
+ * outside the groups, so a block counts once, whatever the groups.
+ */
+export function settledBlocks(args: JsonObject): Record<BalanceSide, BalanceBlock[]> {
+  const moved = (pan: BalancePanArgs): BalanceBlock[] => pan.blocks.filter(isMinus).map((block) => ({
+    value: exact(-block.value!.n, block.value!.d), text: block.text!.replace(/^−/u, ""), ...(block.label ? { label: block.label } : {}), added: true,
+  }));
+  return { left: moved(panArgs(args, "right")), right: moved(panArgs(args, "left")) };
+}
+
+/** Everything a minus number settles: the unit weights and blocks added to each pan, and the weight added to both. */
+export function settlement(args: JsonObject): { units: Record<BalanceSide, number>; blocks: Record<BalanceSide, BalanceBlock[]>; total: Exact; any: boolean; text: string } {
+  const units = settledAdds(args), blocks = settledBlocks(args);
+  let total = whole(units.left + units.right);
+  for (const block of [...blocks.left, ...blocks.right]) total = plus(total, block.value!);
+  // Written as the minus blocks were: 1.5 when one was a decimal, else a whole number or a fraction (3/2).
+  const decimal = [...blocks.left, ...blocks.right].some((block) => block.text?.includes("."));
+  return { units, blocks, total, any: !isZero(total), text: decimal ? writeNumber(total, unitOf("0.001")) : exactText(total) };
+}
+
 export function balancePlaces(args: JsonObject): Record<BalanceSide, BalancePanPlaces> {
   const adds = settledAdds(args);
+  const moved = settledBlocks(args);
   const places = (pan: BalanceSide): BalancePanPlaces => {
     const lesson = panArgs(args, pan);
     const units = Math.max(0, lesson.units);
@@ -243,7 +268,7 @@ export function balancePlaces(args: JsonObject): Record<BalanceSide, BalancePanP
       for (let k = 0; k < units; k += 1) cubes.push(group);
     }
     for (let k = 0; k < adds[pan]; k += 1) cubes.push(-1);
-    return { groups: lesson.groups, boxes, cubes, blocks: lesson.blocks };
+    return { groups: lesson.groups, boxes, cubes, blocks: [...lesson.blocks.filter((block) => !isMinus(block)), ...moved[pan]] };
   };
   return { left: places("left"), right: places("right") };
 }
@@ -454,7 +479,8 @@ export interface BalancePanPicture {
   groups: number;
   boxes: Array<{ group: number; present: boolean }>;
   cubes: Array<{ group: number; present: boolean }>;
-  blocks: Array<{ text?: string; label?: string; present: boolean }>;
+  /** `added`: put on to settle a minus block on the other pan (drawn a shade darker, as added unit weights). */
+  blocks: Array<{ text?: string; label?: string; added?: boolean; present: boolean }>;
   /** Room kept for the one block a division may leave (`solve`), and that block's number now. */
   room: boolean;
   result?: string;
@@ -481,7 +507,7 @@ export function deriveBalance(args: JsonObject, frame: JsonObject): BalancePictu
       groups: places.groups,
       boxes: places.boxes.map((group, index) => ({ group, present: now.box[index]! })),
       cubes: places.cubes.map((group, index) => ({ group, present: now.cube[index]! })),
-      blocks: places.blocks.map((block, index) => ({ ...(block.text ? { text: block.text } : {}), ...(block.label ? { label: block.label } : {}), present: now.block[index]! })),
+      blocks: places.blocks.map((block, index) => ({ ...(block.text ? { text: block.text } : {}), ...(block.label ? { label: block.label } : {}), ...(block.added ? { added: true } : {}), present: now.block[index]! })),
       room: question === "solve",
       ...(now.result ? { result: exactText(now.result) } : {}),
     };
@@ -558,10 +584,11 @@ function settle(args: JsonObject, previous: JsonObject | undefined, lesson?: Jso
   const note = (flag: string, record: SettleRecord) => { frame[flag] = true; if (before[flag] !== true) records.push(record); };
   const question = questionOf(own);
   const left = panArgs(own, "left"), right = panArgs(own, "right");
-  const adds = settledAdds(own);
-  if (adds.left || adds.right) {
-    const added = adds.left + adds.right;
-    note("negative", { field: left.units < 0 ? "left_units" : "right_units", from: { left_units: left.units, right_units: right.units }, to: { left_added: adds.left, right_added: adds.right }, reason: `a pan holds no minus weight: ${added} added to both pans (${settledText(own)})` });
+  const settled = settlement(own);
+  if (settled.any) {
+    const field = left.units < 0 ? "left_units" : right.units < 0 ? "right_units" : left.blocks.some(isMinus) ? "left_blocks" : "right_blocks";
+    const added = (pan: BalanceSide) => valueOf(settled.blocks[pan].reduce((sum, block) => plus(sum, block.value!), whole(settled.units[pan])));
+    note("negative", { field, from: { left_units: left.units, right_units: right.units, minus_blocks: [...left.blocks, ...right.blocks].filter(isMinus).length }, to: { left_added: added("left"), right_added: added("right") }, reason: `a pan holds no minus weight: ${settled.text} added to both pans (${settledText(own)})` });
   }
   if (question !== "compare" && totalBoxes(own) === 0) note("no_box", { field: "question", from: { question }, to: { question: "compare" }, reason: "no box on either pan: drawn as compare" });
   if (question === "missing" && totalBoxes(own) > 1) note("several", { field: "question", from: { boxes: totalBoxes(own) }, to: { boxes: totalBoxes(own) }, reason: "more than one box: the answer is one box's value" });
@@ -587,9 +614,11 @@ const lcmOf = (a: number, b: number) => (a / gcdOf(a, b)) * b;
 function settledText(args: JsonObject): string {
   const letter = letterOf(args);
   const left = panArgs(args, "left"), right = panArgs(args, "right");
-  const adds = settledAdds(args);
+  const { units, blocks } = settlement(args);
   const written = `${panText(left, letter)} = ${panText(right, letter)}`;
-  const drawn = `${panText(left, letter, adds.left, Math.max(0, left.units))} = ${panText(right, letter, adds.right, Math.max(0, right.units))}`;
+  const drawnPan = (pan: BalancePanArgs, side: BalanceSide) => panText({ ...pan, blocks: pan.blocks.filter((block) => !isMinus(block)) }, letter,
+    [...(units[side] ? [String(units[side])] : []), ...blocks[side].map((block) => block.text ?? "?")], Math.max(0, pan.units));
+  const drawn = `${drawnPan(left, "left")} = ${drawnPan(right, "right")}`;
   return `${written} drawn as ${drawn}`;
 }
 
@@ -684,16 +713,15 @@ export function solutionFactText(solution: BalanceSolution, letter: string, unit
 export function balanceSteps(args: JsonObject): string[] {
   const letter = letterOf(args);
   const leftArgs = panArgs(args, "left"), rightArgs = panArgs(args, "right");
-  const adds = settledAdds(args);
+  const settled = settlement(args);
   const steps = [`${panText(leftArgs, letter)} = ${panText(rightArgs, letter)}`];
   const l = totals(leftArgs), r = totals(rightArgs);
   let L = { a: l.a, c: l.c }, R = { a: r.a, c: r.c };
   const eq = () => `${linearText(L.a, L.c, letter)} = ${linearText(R.a, R.c, letter)}`;
-  if (adds.left || adds.right) {
-    const added = adds.left + adds.right;
-    L = { a: L.a, c: plus(L.c, whole(added)) };
-    R = { a: R.a, c: plus(R.c, whole(added)) };
-    steps.push(`add ${added} to both pans: ${eq()}`);
+  if (settled.any) {
+    L = { a: L.a, c: plus(L.c, settled.total) };
+    R = { a: R.a, c: plus(R.c, settled.total) };
+    steps.push(`add ${settled.text} to both pans: ${eq()}`);
   }
   const groups = groupsDivide(args);
   if (groups) {
@@ -737,9 +765,8 @@ function facts(args: JsonObject, _frame: JsonObject): ComponentFact[] {
     return `${panText(pan, letter)} = ${linearText(t.a, t.c, letter)}`;
   });
   if (expanded.length) out.push({ name: "expanded", value: expanded.join("; "), text: expanded.join("; "), meaning: "a pan of equal groups written out: the boxes and unit weights are in each group" });
-  if (settledAdds(args).left || settledAdds(args).right) {
-    const adds = settledAdds(args);
-    const text = `${adds.left + adds.right} added to both pans: ${settledText(args)}`;
+  if (settlement(args).any) {
+    const text = `${settlement(args).text} added to both pans: ${settledText(args)}`;
     out.push({ name: "settled", value: text, text, meaning: "a pan holds no minus weight: the same weight was added to both pans, a legal step that keeps the equation's solution" });
   }
   if (question === "compare") {

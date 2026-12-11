@@ -56,6 +56,7 @@ const CALLS: Record<string, Record<string, unknown>> = {
   none: { question: "solve", left_boxes: 2, left_units: 3, right_boxes: 2, right_units: 5 },
   fraction: { question: "solve", left_boxes: 2, left_units: 3, right_units: 8, letter: "y", box_label: "a pineapple" },
   both: { question: "solve", left_boxes: 1, left_units: 7, right_boxes: 3, right_units: 1 },
+  minus: { question: "solve", left_boxes: 2, left_units: 1, left_blocks: [{ value: "-1.5" }], right_units: 6 },
 };
 
 /** Every value of every visible control, as the runtime offers it: the card's size stays. */
