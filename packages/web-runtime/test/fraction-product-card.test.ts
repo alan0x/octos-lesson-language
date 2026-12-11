@@ -12,7 +12,7 @@ import { BrowserLessonSession, type PlaybackStore } from "../src/runtime.js";
 import type { StudentOperationLog } from "../src/student-operations.js";
 import type { StudentTaskProgressLog } from "../src/student-tasks.js";
 import { uiText } from "../src/ui-localization.js";
-import { FRACTION_PRODUCT_COMPONENT, FRACTION_PRODUCT_WORDS, countersName, productTermsText, type CountersPicture, type FractionProductPicture } from "../../plugin-math/src/index.js";
+import { FRACTION_PRODUCT_COMPONENT, FRACTION_PRODUCT_WORDS, countersName, fractionProductTermsText, type CountersPicture, type FractionProductPicture } from "../../plugin-math/src/index.js";
 
 class MemoryStore implements PlaybackStore {
   values = new Map<string, PlaybackCheckpoint>();
@@ -83,20 +83,20 @@ test("the sliders write their fraction (never ?); the answer is ? while hidden; 
   const models = componentControlModels(hidden.projection.board);
   assert.equal(models.find((model) => model.path === "first_numerator")!.valueText, "3");
   assert.equal(models.find((model) => model.path === "second_numerator")!.valueText, "2/5");
-  assert.equal(productTermsText(pictureOf(hidden).line), "3 × 2/5 = ?");
+  assert.equal(fractionProductTermsText(pictureOf(hidden).line), "3 × 2/5 = ?");
   assert.equal(pictureOf(hidden).cells.hidden, true);
   const shown = played("p", CALLS.product!);
   const first = componentControlModels(shown.projection.board).find((model) => model.path === "first_numerator")!;
   assert.equal(first.valueText, "2/3");
   assert.equal(first.max, 3);
   const facts = Object.fromEntries(componentCardFacts(cardOf(shown)).map((fact) => [fact.name, fact]));
-  assert.equal(productTermsText(pictureOf(shown).line), facts.sentence!.text);
+  assert.equal(fractionProductTermsText(pictureOf(shown).line), facts.sentence!.text);
   assert.equal(facts.sentence!.text, "2/3 × 3/4 = 6/12 = 1/2");
   const mixed = componentControlModels(played("m", CALLS.mixed!).projection.board).find((model) => model.path === "second_numerator")!;
   assert.equal(mixed.valueText, "2 1/3");
   assert.equal(mixed.max, 3, "2 1/3 on 3 squares: the rows past the whole part run to 3 thirds");
   const shareBar = played("sb", CALLS.shareBar!);
-  assert.equal(productTermsText(pictureOf(shareBar).line), "2/3 ÷ 2 = ?");
+  assert.equal(fractionProductTermsText(pictureOf(shareBar).line), "2/3 ÷ 2 = ?");
   assert.equal(pictureOf(shareBar).piece!.hidden, true);
 });
 

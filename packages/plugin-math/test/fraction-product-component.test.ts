@@ -9,7 +9,7 @@ import {
   type ComponentCardState, type JsonObject,
 } from "../../core/src/index.js";
 import {
-  FRACTION_PRODUCT_COMPONENT, FRACTION_PRODUCT_PLUGIN_VERSION, FRACTION_PRODUCT_WORDS, planCounters, productTermsText, renderCounters,
+  FRACTION_PRODUCT_COMPONENT, FRACTION_PRODUCT_PLUGIN_VERSION, FRACTION_PRODUCT_WORDS, planCounters, fractionProductTermsText, renderCounters,
   type CountersPicture, type FractionProductPicture, type FractionProductPlan,
 } from "../src/index.js";
 import { MATH_PLUGIN_MANIFEST } from "../src/manifest.js";
@@ -52,7 +52,14 @@ function drawn(card: ComponentCardState): FakeNode {
 }
 const withClass = (svg: FakeNode, name: string) => svg.all().filter((node) => node.classes().includes(name));
 /** The line under the picture as the card draws it (its group carries the text the facts write). */
-const drawnLine = (svg: FakeNode) => withClass(svg, "fraction-product-line")[0]!.getAttribute("data-text");
+function drawnLine(svg: FakeNode): string {
+  const group = withClass(svg, "fraction-product-line")[0]!;
+  const text = group.getAttribute("data-text")!;
+  // The numbers and signs really drawn, read in order (stacked numerator then denominator): the text without spaces and slashes.
+  const written = group.all().filter((node) => node.tagName === "text").map((node) => node.textContent).join("");
+  assert.equal(written, text.replace(/[ /]/gu, ""), `the line draws every number and sign of ${text}`);
+  return text;
+}
 const drawnWords = (svg: FakeNode) => withClass(svg, "fraction-product-words")[0]!.textContent;
 
 /** Every box of the plan inside the card. */
@@ -338,7 +345,7 @@ test("every input combination draws inside the card, every fact's text is what t
               const facts = factsOf(card);
               const svg = drawn(card);
               assert.equal(drawnLine(svg), facts.sentence!.text, `${at}: the line is the sentence`);
-              assert.equal(productTermsText(picture.line), facts.sentence!.text, at);
+              assert.equal(fractionProductTermsText(picture.line), facts.sentence!.text, at);
               if (question === "product") {
                 assert.ok(facts.sentence!.text.endsWith(` = ${facts.product!.text}`), `${at}: the product is the line's end`);
                 const held = (name: string) => Number(card.args[name] ?? 0);

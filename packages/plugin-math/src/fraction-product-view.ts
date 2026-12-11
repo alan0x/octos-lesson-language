@@ -7,8 +7,8 @@
  */
 import { element, textAt, words, type CountersViewContext } from "./counters-svg.js";
 import { formText } from "./fraction-common.js";
-import { productTermsText, type FractionProductPicture, type ProductTerm } from "./fraction-product-component.js";
-import { layoutProductTerms, productLineSize, type FractionProductPlan } from "./fraction-product-plan.js";
+import { fractionProductTermsText, type FractionProductPicture, type FractionProductTerm } from "./fraction-product-component.js";
+import { fractionProductTermsLayout, fractionProductLineSize, type FractionProductPlan } from "./fraction-product-plan.js";
 
 /** The fraction product's own words, as source texts the runtime localizes. */
 export const FRACTION_PRODUCT_WORDS = {
@@ -27,11 +27,11 @@ function rect(parent: Element, box: Box, className: string): void {
 }
 
 /** A line of terms centred in `box`, numbers stacked; the group carries the line as the facts write it (`data-text`). */
-export function drawProductTerms(parent: Element, terms: readonly ProductTerm[], box: Box, size = productLineSize(terms, box.width), className = "fraction-product-line"): SVGGElement {
-  const { lefts, width } = layoutProductTerms(terms, size);
+function drawTerms(parent: Element, terms: readonly FractionProductTerm[], box: Box, size = fractionProductLineSize(terms, box.width), className = "fraction-product-line"): SVGGElement {
+  const { lefts, width } = fractionProductTermsLayout(terms, size);
   const start = box.x + (box.width - width) / 2;
   const cy = box.y + box.height / 2;
-  const group = element("g", { "data-text": productTermsText(terms) }, className);
+  const group = element("g", { "data-text": fractionProductTermsText(terms) }, className);
   terms.forEach((term, index) => {
     const x = start + lefts[index]!;
     if (typeof term === "string") {
@@ -56,7 +56,7 @@ export function drawProductTerms(parent: Element, terms: readonly ProductTerm[],
 }
 
 /** The smallest piece a bar draws its cuts at: closer than this, only the parts and the shaded part's cuts are drawn. */
-export const BAR_PIECE_CUT_MIN = 3;
+export const FRACTION_PRODUCT_BAR_CUT_MIN = 3;
 
 function drawSquares(svg: SVGSVGElement, picture: FractionProductPicture, plan: FractionProductPlan): void {
   const { body, column, row } = plan;
@@ -85,7 +85,7 @@ function drawBar(svg: SVGSVGElement, picture: FractionProductPicture, plan: Frac
   rect(group, { x: body.x, y: body.y, width: shaded, height: body.height }, "fraction-product-first");
   rect(group, { x: body.x, y: body.y, width: part * picture.shaded_rows, height: body.height }, "fraction-product-overlap");
   // Every part cut into d (or n) small pieces, when they are wide enough to see; the shaded part cut into d (or n).
-  if (row >= BAR_PIECE_CUT_MIN) for (let k = 1; k < picture.across * picture.columns * picture.rows; k += 1) if (k % picture.rows) line(group, body.x + k * row, body.y, body.x + k * row, body.y + body.height, "fraction-product-cut");
+  if (row >= FRACTION_PRODUCT_BAR_CUT_MIN) for (let k = 1; k < picture.across * picture.columns * picture.rows; k += 1) if (k % picture.rows) line(group, body.x + k * row, body.y, body.x + k * row, body.y + body.height, "fraction-product-cut");
   if (shaded > 0) for (let k = 1; k < picture.rows; k += 1) line(group, body.x + k * part, body.y - 6, body.x + k * part, body.y + body.height + 6, "fraction-product-group");
   for (let k = 1; k < picture.across * picture.columns; k += 1) if (k % picture.columns) line(group, body.x + k * column, body.y, body.x + k * column, body.y + body.height, "fraction-product-part");
   for (const unit of plan.units) rect(group, unit, "fraction-product-square");
@@ -97,9 +97,9 @@ export function drawFractionProduct(svg: SVGSVGElement, picture: FractionProduct
   if (picture.view === "bar") drawBar(svg, picture, plan);
   else drawSquares(svg, picture, plan);
   // The numbers on the edges: the first above, the second at the left (product's squares).
-  drawProductTerms(svg, [picture.first], { x: plan.body.x, y: plan.top.y, width: plan.body.width, height: plan.top.height }, 18, "fraction-product-edge");
-  if (plan.side && picture.second) drawProductTerms(svg, [picture.second], plan.side, 18, "fraction-product-edge");
-  drawProductTerms(svg, picture.line, plan.line);
+  drawTerms(svg, [picture.first], { x: plan.body.x, y: plan.top.y, width: plan.body.width, height: plan.top.height }, 18, "fraction-product-edge");
+  if (plan.side && picture.second) drawTerms(svg, [picture.second], plan.side, 18, "fraction-product-edge");
+  drawTerms(svg, picture.line, plan.line);
   // The words' row: the overlap's cells and a cell's size (product), or one part's size against the whole (share).
   const row = textAt(svg, plan.width / 2, plan.words.y + plan.words.height / 2, 18, "fraction-product-words");
   words(context, row, (text) => {

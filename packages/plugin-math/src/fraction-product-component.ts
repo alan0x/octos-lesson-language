@@ -54,37 +54,37 @@ const whole = (value: unknown, fallback: number, min: number, max: number) => {
 };
 
 /** One number as written: whole part, numerator, denominator. */
-export interface WrittenNumber { whole: number; numerator: number; denominator: number }
+interface WrittenNumber { whole: number; numerator: number; denominator: number }
 
 /** The first number, as the arguments hold it. A learner's numerator may pass 12 (§8), never the squares drawn. */
-export function firstNumber(args: JsonObject): WrittenNumber {
+function firstNumber(args: JsonObject): WrittenNumber {
   return { whole: whole(args.first_whole, 0, 0, 2), numerator: whole(args.first_numerator, 0, 0, 36), denominator: whole(args.first_denominator, 1, 1, 12) };
 }
 /** The second number: product's second fraction, or share's parts as a whole number (÷ n). */
-export function secondNumber(args: JsonObject): WrittenNumber {
+function secondNumber(args: JsonObject): WrittenNumber {
   if (questionOf(args) === "share") return { whole: 0, numerator: whole(args.parts, 2, 2, 12), denominator: 1 };
   return { whole: whole(args.second_whole, 0, 0, 2), numerator: whole(args.second_numerator, 0, 0, 36), denominator: whole(args.second_denominator, 1, 1, 12) };
 }
 
 /** A number's parts of its denominator: 1 1/2 is 3 halves. */
-export const improperOf = (number: WrittenNumber): number => number.whole * number.denominator + number.numerator;
+const improperOf = (number: WrittenNumber): number => number.whole * number.denominator + number.numerator;
 /** The unit squares a number needs that way: ⌈the number⌉, at least 1, at most 3 (§0.5). */
-export const squaresFor = (number: WrittenNumber): number =>
+const squaresFor = (number: WrittenNumber): number =>
   Math.min(FRACTION_PRODUCT_MAX_SQUARES, Math.max(1, Math.ceil(improperOf(number) / number.denominator - 1e-9)));
 
 // --- Writing (one writer for the card and the facts) ---
 
 /** A number as the question writes it: 2/3, 1 1/2, a whole number when the denominator is 1 (3), 1 when 1 0/3. */
-export function writtenForm(number: WrittenNumber): FractionForm {
+function writtenForm(number: WrittenNumber): FractionForm {
   if (number.denominator === 1) return { whole: number.whole + number.numerator };
   if (number.whole > 0 && number.numerator === 0) return { whole: number.whole };
   return number.whole > 0 ? { whole: number.whole, numerator: number.numerator, denominator: number.denominator } : { numerator: number.numerator, denominator: number.denominator };
 }
 /** n/d as written plainly, a whole number when d is 1: 21/6, 6. */
-export const plainOrWhole = (numerator: number, denominator: number): FractionForm =>
+const plainOrWhole = (numerator: number, denominator: number): FractionForm =>
   (denominator === 1 ? { whole: numerator } : { numerator, denominator });
 /** n/d in lowest terms; a whole number when it is one; a mixed number when `mixed` and it is past 1. */
-export function lowestForm(numerator: number, denominator: number, mixed: boolean): FractionForm {
+function lowestForm(numerator: number, denominator: number, mixed: boolean): FractionForm {
   const divisor = gcd(numerator, denominator) || 1;
   const n = numerator / divisor, d = denominator / divisor;
   if (d === 1) return { whole: n };
@@ -92,14 +92,14 @@ export function lowestForm(numerator: number, denominator: number, mixed: boolea
 }
 
 /** One term of the line under the picture: a number, a sign, or ? for the hidden answer. */
-export type ProductTerm = FractionForm | "×" | "÷" | "=" | "?";
+export type FractionProductTerm = FractionForm | "×" | "÷" | "=" | "?";
 
 /** Terms as text, as the facts write them: "2/3 × 3/4 = 6/12 = 1/2". */
-export const productTermsText = (terms: readonly ProductTerm[]): string =>
+export const fractionProductTermsText = (terms: readonly FractionProductTerm[]): string =>
   terms.map((term) => (typeof term === "string" ? term : formText(term))).join(" ");
 
 /** The answer's forms: the product (or one part) as cells counted, then in lowest terms when that differs. */
-export function answerForms(args: JsonObject): FractionForm[] {
+function answerForms(args: JsonObject): FractionForm[] {
   const first = firstNumber(args), second = secondNumber(args);
   const numerator = improperOf(first) * improperOf(second);
   // share: one part of a/b cut into n is a/(b·n) of the whole; product: (a·c)/(b·d).
@@ -116,11 +116,11 @@ export function answerForms(args: JsonObject): FractionForm[] {
  * numbers as written and then as improper fractions (1 1/2 × 2 1/3 = 3/2 × 7/3 = 21/6 = 3 1/2), the answer mixed. share:
  * `a/b ÷ n = a/bn` (1/3 ÷ 4 = 1/12). While hidden, everything after the numbers is ?.
  */
-export function productTerms(args: JsonObject, reveal: boolean): ProductTerm[] {
+function productTerms(args: JsonObject, reveal: boolean): FractionProductTerm[] {
   const first = firstNumber(args), second = secondNumber(args);
   const share = questionOf(args) === "share";
   const sign = share ? "÷" : "×";
-  const terms: ProductTerm[] = [writtenForm(first), sign, writtenForm(second)];
+  const terms: FractionProductTerm[] = [writtenForm(first), sign, writtenForm(second)];
   if (!reveal) return [...terms, "=", "?"];
   if (first.whole > 0 || second.whole > 0) {
     terms.push("=", plainOrWhole(improperOf(first), first.denominator), sign, plainOrWhole(improperOf(second), second.denominator));
@@ -130,14 +130,14 @@ export function productTerms(args: JsonObject, reveal: boolean): ProductTerm[] {
 }
 
 /** The answer in its last form (lowest terms, mixed when a whole was written): what one part is, for share. */
-export const finalForm = (args: JsonObject): FractionForm => answerForms(args).at(-1)!;
+const finalForm = (args: JsonObject): FractionForm => answerForms(args).at(-1)!;
 /** One cell's size: 1/(b·d), or 1/(b·n) for share. */
-export function cellForm(args: JsonObject): FractionForm {
+function cellForm(args: JsonObject): FractionForm {
   const first = firstNumber(args), second = secondNumber(args);
   return plainOrWhole(1, first.denominator * (questionOf(args) === "share" ? second.numerator : second.denominator));
 }
 /** The overlap: how many cells the product covers (share: the cells of one part). */
-export function overlapCells(args: JsonObject): number {
+function overlapCells(args: JsonObject): number {
   const first = firstNumber(args), second = secondNumber(args);
   return questionOf(args) === "share" ? improperOf(first) : improperOf(first) * improperOf(second);
 }
@@ -208,7 +208,7 @@ function settle(args: JsonObject, previous: JsonObject | undefined, lesson?: Jso
  * part (with no whole part: denominator × ⌈the number⌉), so the learner never needs another square. A slider with one
  * value is no control.
  */
-export function numeratorRange(args: JsonObject, frame: JsonObject, side: "first" | "second"): { min: number; max: number } | undefined {
+function numeratorRange(args: JsonObject, frame: JsonObject, side: "first" | "second"): { min: number; max: number } | undefined {
   const number = side === "first" ? firstNumber(args) : secondNumber(args);
   const squares = Number(frame[side === "first" ? "across" : "down"]) || 1;
   const max = Math.max(0, squares - number.whole) * number.denominator;
@@ -246,7 +246,7 @@ export interface FractionProductPicture {
   first: FractionForm;
   second?: FractionForm;
   /** The line under the picture, ? after "=" while hidden. */
-  line: ProductTerm[];
+  line: FractionProductTerm[];
   /** product: the overlap's cells and one cell's size; share: one part's size. Count and part are ? while hidden. */
   cells: { count: number; size: FractionForm; hidden: boolean };
   piece?: { size: FractionForm; hidden: boolean };
@@ -285,7 +285,7 @@ function facts(args: JsonObject): ComponentFact[] {
   const denominator = share ? first.denominator * second.numerator : first.denominator * second.denominator;
   const value = share ? improperOf(first) / denominator : (improperOf(first) * improperOf(second)) / denominator;
   const answer = answerForms(args).map(formText).join(" = ");
-  const sentence = productTermsText(productTerms(args, true));
+  const sentence = fractionProductTermsText(productTerms(args, true));
   const cell = formText(cellForm(args));
   const count = overlapCells(args);
   const perWhole = denominator;

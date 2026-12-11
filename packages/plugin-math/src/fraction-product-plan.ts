@@ -5,7 +5,7 @@
  * written at the left (product). The numerators the learner moves never reach this plan.
  */
 import type { FractionForm } from "./fraction-common.js";
-import type { FractionProductPicture, ProductTerm } from "./fraction-product-component.js";
+import type { FractionProductPicture, FractionProductTerm } from "./fraction-product-component.js";
 import { fractionTermWidth } from "./fraction-plan.js";
 
 interface Box { x: number; y: number; width: number; height: number }
@@ -76,21 +76,21 @@ export function planFractionProduct(picture: Pick<FractionProductPicture, "quest
 // --- The line, written stacked ---
 
 /** A term's width at `size`: a sign or ? with room either side; a number as the fraction cards write it. */
-export function productTermWidth(term: ProductTerm, size: number): number {
+function termWidth(term: FractionProductTerm, size: number): number {
   if (typeof term === "string") return size * 1.6;
   return fractionTermWidth(term as FractionForm, size);
 }
 
 /** Each term's left edge from the line's start, and the line's width. */
-export function layoutProductTerms(terms: readonly ProductTerm[], size: number): { lefts: number[]; width: number } {
+export function fractionProductTermsLayout(terms: readonly FractionProductTerm[], size: number): { lefts: number[]; width: number } {
   const lefts: number[] = [];
   let x = 0;
-  for (const term of terms) { lefts.push(x); x += productTermWidth(term, size); }
+  for (const term of terms) { lefts.push(x); x += termWidth(term, size); }
   return { lefts, width: x };
 }
 
 /** The size a line is written at: `size`, smaller until it fits `width` (never below 10). */
-export function productLineSize(terms: readonly ProductTerm[], width: number, size = FRACTION_PRODUCT_TEXT_SIZE): number {
-  const natural = layoutProductTerms(terms, size).width;
+export function fractionProductLineSize(terms: readonly FractionProductTerm[], width: number, size = FRACTION_PRODUCT_TEXT_SIZE): number {
+  const natural = fractionProductTermsLayout(terms, size).width;
   return natural <= width ? size : Math.max(10, Math.floor(((size * width) / natural) * 10) / 10);
 }

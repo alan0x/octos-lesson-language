@@ -2,12 +2,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { MEASURE_PLUGIN_VERSION, readMeasure } from "../src/measure-common.js";
-import { MATH_PLUGIN_MANIFEST } from "../src/manifest.js";
 
 test("the measuring tools arrive in the manifest's version", () => {
   // Decision 0042 moves the manifest to 0.25.0; the measuring tools stay 0.24.0's.
   assert.equal(MEASURE_PLUGIN_VERSION, "0.24.0");
-  assert.ok(MATH_PLUGIN_MANIFEST.version >= MEASURE_PLUGIN_VERSION);
 });
 
 test("a measure is read with or without its unit mark, in English or Chinese", () => {

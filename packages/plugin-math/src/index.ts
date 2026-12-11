@@ -459,7 +459,7 @@ export { PROTRACTOR_WORDS, kindWords, protractorReadout } from "./protractor-vie
 // Algebra and area (decision 0042): the fraction product.
 export * from "./fraction-product-component.js";
 export * from "./fraction-product-plan.js";
-export { FRACTION_PRODUCT_WORDS, BAR_PIECE_CUT_MIN, drawProductTerms } from "./fraction-product-view.js";
+export { FRACTION_PRODUCT_WORDS, FRACTION_PRODUCT_BAR_CUT_MIN } from "./fraction-product-view.js";
 export * from "./number-line-points-component.js";
 export * from "./number-line-names-component.js";
 export * from "./fraction-plan.js";
