@@ -23,6 +23,8 @@ import type { RulerPicture } from "./ruler-component.js";
 import { planRuler, type RulerPlan } from "./ruler-plan.js";
 import type { ProtractorPicture } from "./protractor-component.js";
 import { planProtractor, type ProtractorPlan } from "./protractor-plan.js";
+import type { ScalePicture } from "./scale-reading-component.js";
+import { planScale, type ScalePlan } from "./scale-plan.js";
 
 /**
  * The pictures drawn as `counters` cards: 0035's four, the tape pictures of decision 0036, the fraction pictures of 0037
@@ -31,7 +33,7 @@ import { planProtractor, type ProtractorPlan } from "./protractor-plan.js";
 export type CountersPicture = TenFramePicture | PartWholePicture | EqualGroupsPicture | SharePicture | CompareBarsPicture | UnitBarsPicture | RatioTablePicture
   | FractionPartsPicture | FractionStripsPicture | HundredGridPicture | ClockPicture | CoinsPicture
   // The measuring tools of decision 0041.
-  | RulerPicture | ProtractorPicture;
+  | RulerPicture | ScalePicture | ProtractorPicture;
 
 /** The picture's width: every card of the four is as wide, whatever its counts. */
 export const COUNTERS_WIDTH = 560;
@@ -279,7 +281,7 @@ export function planShare(picture: Pick<SharePicture, "total" | "groups" | "per"
 }
 
 export type CountersPlan = TenFramePlan | PartWholePlan | EqualGroupsPlan | SharePlan | TapePlan | FractionPartsPlan | FractionStripsPlan | HundredGridPlan | ClockPlan | CoinsPlan
-  | RulerPlan | ProtractorPlan;
+  | RulerPlan | ScalePlan | ProtractorPlan;
 
 /** The plan of any of the pictures drawn as `counters` cards. */
 export function planCounters(picture: CountersPicture): CountersPlan {
@@ -297,6 +299,7 @@ export function planCounters(picture: CountersPicture): CountersPlan {
     case "clock": return planClock(picture);
     case "coins": return planCoins(picture);
     case "ruler": return planRuler(picture);
+    case "scale": return planScale(picture);
     case "protractor": return planProtractor(picture);
   }
 }

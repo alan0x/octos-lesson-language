@@ -110,6 +110,11 @@ const CALLS: Record<string, JsonObject[]> = {
     { question: "length", ruler: "cm", start: 3, end: 10.5, broken: true },
     { question: "difference", ruler: "in_8", start: 0, end: 4.5, second_start: 1, second_end: 3.25, second_scale: true },
   ],
+  // The measuring scale (decision 0041 §4): a reading, and a change whose controls are named 之前 and 之后.
+  "math/scale_reading": [
+    { question: "reading", scale: "jug_ml", reading: 730 },
+    { question: "change", scale: "dial_kg", reading: 1.5, second: 2, second_scale: true },
+  ],
   // Measuring tools (decision 0041): held values, as a call's degrees are once read.
   "math/protractor": [{ question: "measure", angle: 35 }, { question: "draw", angle: 250, arm: 0, first_arm: "left" }],
 };

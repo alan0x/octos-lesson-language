@@ -27,6 +27,7 @@ import { NUMBER_LINE_SKIPS_COMPONENT } from "../../plugin-math/src/number-line-s
 import { NUMBER_LINE_POINTS_COMPONENT } from "../../plugin-math/src/number-line-points-component.js";
 import { NUMBER_LINE_NAMES_COMPONENT } from "../../plugin-math/src/number-line-names-component.js";
 import { CLOCK_COMPONENT } from "../../plugin-math/src/clock-component.js";
+import { SCALE_READING_COMPONENT } from "../../plugin-math/src/scale-reading-component.js";
 import { TIME_LINE_COMPONENT } from "../../plugin-math/src/time-line-component.js";
 import { COINS_COMPONENT } from "../../plugin-math/src/coins-component.js";
 import { RULER_COMPONENT } from "../../plugin-math/src/ruler-component.js";
@@ -55,6 +56,7 @@ export const FIRST_PARTY_COMPONENTS: readonly ComponentDefinition[] = Object.fre
   CLOCK_COMPONENT, TIME_LINE_COMPONENT, COINS_COMPONENT,
   // Measuring tools (decision 0041): after every earlier component.
   RULER_COMPONENT,
+  SCALE_READING_COMPONENT,
   PROTRACTOR_COMPONENT,
 ]);
 

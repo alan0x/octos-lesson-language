@@ -697,3 +697,22 @@
 .coin-arrow { fill: none; stroke: #1d2433; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
 .coin-area { fill: none; stroke: #c9c1b1; stroke-width: 1.5; }
 .coin-area-waiting { fill: #f6f3ec; stroke-dasharray: 6 5; }
+/* Measuring scales (decision 0041 §4): the instrument, its marks and numbers, the level or pointer (a change's first reading dashed). */
+.scale-body { fill: #fffdf7; stroke: #1d2433; stroke-width: 3; stroke-linejoin: round; }
+.scale-dial { stroke-width: 4; }
+.scale-jug { fill: none; }
+.scale-backing { fill: #fffdf7; stroke: none; }
+.scale-liquid { fill: #cfe3f6; }
+.scale-level { stroke: #2f5fa8; stroke-width: 3; }
+.scale-column { fill: #c0463c; stroke: none; }
+.scale-mark { stroke: #1d2433; stroke-width: 1.2; }
+.scale-mark-major { stroke-width: 2.4; }
+.scale-second-mark { stroke: #6b7385; stroke-width: 1; }
+.scale-number { fill: #1d2433; font-weight: 600; font-variant-numeric: tabular-nums; }
+.scale-second-number { fill: #6b7385; font-weight: 500; }
+.scale-unit { fill: #2f5fa8; font-weight: 700; }
+.scale-pointer { stroke: #c0463c; stroke-width: 4; stroke-linecap: round; }
+.scale-pointer-tip { fill: #c0463c; }
+.scale-before { stroke: #8a93a6; stroke-dasharray: 8 6; opacity: 0.9; }
+.scale-hub { fill: #1d2433; }
+.scale-readout { fill: #1d2433; font-weight: 700; font-variant-numeric: tabular-nums; }

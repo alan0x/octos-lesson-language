@@ -84,6 +84,7 @@ export const MATH_COMPONENT_LINES: Readonly<Record<string, string>> = {
   coins: "Coins and notes of one currency (US, Chinese or British money): counting a set, making an amount, trading a coin for smaller ones, and writing an amount both in cents and in dollars.",
   // Measuring tools (decision 0041 §10), verbatim: asked after every earlier line.
   ruler: "A ruler in centimeters or inches with one or two objects laid along it: measuring a length from any starting mark, how much longer one is, two lengths joined, and reading between marks.",
+  scale_reading: "A measuring jug, dial scale, thermometer or straight scale with marked intervals: reading a level or a pointer between marks, and the change between two readings, in metric or US units.",
   protractor: "A protractor with inner and outer scales on an angle's two arms: measuring or drawing an angle, reading the scale that starts on the first arm, and reflex angles past a straight line.",
 };
 
@@ -447,6 +448,9 @@ export * from "./measure-common.js";
 export * from "./ruler-component.js";
 export * from "./ruler-plan.js";
 export { RULER_WORDS, rulerMeasure } from "./ruler-view.js";
+export * from "./scale-reading-component.js";
+export * from "./scale-plan.js";
+export { SCALE_WORDS, SCALE_UNIT_WORDS, unitWords } from "./scale-view.js";
 export * from "./protractor-component.js";
 export * from "./protractor-plan.js";
 export { PROTRACTOR_WORDS, kindWords, protractorReadout } from "./protractor-view.js";

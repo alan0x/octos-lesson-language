@@ -11,6 +11,8 @@ import { lineEquation, lineExpression } from "../../plugin-shared/src/data-chart
 import { studentInputMethod, type StudentInputMethod } from "./student-operations.js";
 import { uiText } from "./ui-localization.js";
 import { MEASURE_UNIT_SOURCES } from "../../plugin-math/src/measure-common.js";
+import { SCALE_UNIT_WORDS } from "../../plugin-math/src/scale-view.js";
+import type { ScaleUnit } from "../../plugin-math/src/scale-reading-component.js";
 
 type BoardNode = SemanticBoardState["nodes"][string];
 
@@ -95,6 +97,18 @@ export function withDurationWords(text: string, words: Pick<ComponentCardWords, 
  */
 export function withUnitWords(text: string, word: (source: string) => string): string {
   return text.replace(/(\d) (fl oz|cm|mm|in|ml|L|cup|kg|g|lb|oz|N)$/u, (_all, digit: string, mark: string) => `${digit} ${word(MEASURE_UNIT_SOURCES[mark] ?? mark)}`);
+}
+
+/**
+ * A measuring scale's value with its unit (decision 0041 §12, §13: 250 ml, 2 cups, −5 °C, as the plugin writes it) in the
+ * board's words: 250毫升, 2杯, −5°C. `say` writes a source text with its values in the board's language.
+ */
+const SCALE_UNIT_TEXT = /^([−-]?\d+(?:\.\d+)?) (ml|L|cups?|fl oz|g|kg|lb|oz|°C|°F|N)$/u;
+export function withScaleUnitWords(text: string, say: (source: string, values: Record<string, string | number>) => string): string {
+  const match = SCALE_UNIT_TEXT.exec(text);
+  if (!match) return text;
+  const unit = (match[2]!.startsWith("cup") ? "cup" : match[2]) as ScaleUnit;
+  return say(SCALE_UNIT_WORDS[unit], { n: match[1]!, cups: match[2]! });
 }
 
 /**
@@ -252,6 +266,8 @@ const PRESENTERS: Readonly<Record<string, ComponentPresenter>> = {
   "math/time_line@1": numberLineFamily,
   // Measuring tools (decision 0041 §11): `counters` pictures.
   "math/ruler@1": (card) => ({ kind: "counters", content: structuredClone(card.derived) }),
+  // Measuring tools (decision 0041 §11): the scale as a `counters` picture.
+  "math/scale_reading@1": (card) => ({ kind: "counters", content: structuredClone(card.derived) }),
   // Measuring tools (decision 0041 §11): the protractor as a `counters` picture.
   "math/protractor@1": (card) => ({ kind: "counters", content: structuredClone(card.derived) }),
 };
@@ -642,8 +658,8 @@ export class ComponentControlsView {
       if (Number(input.value) !== model.value) input.value = String(model.value);
       // A component that writes its own value (decision 0040 §13) is shown so, its day marks in the host's words.
       const text = model.valueText !== undefined
-        ? withUnitWords(withDurationWords(withTimeWords(model.valueText, { nextDay: this.words(COMPONENT_PLOT_WORDS.nextDay), dayBefore: this.words(COMPONENT_PLOT_WORDS.dayBefore), am: this.words(COMPONENT_PLOT_WORDS.am), pm: this.words(COMPONENT_PLOT_WORDS.pm), noonTime: this.words(COMPONENT_PLOT_WORDS.noonTime), midnightTime: this.words(COMPONENT_PLOT_WORDS.midnightTime), earlyTime: this.words(COMPONENT_PLOT_WORDS.earlyTime) }),
-          { hoursMinutes: this.words(COMPONENT_PLOT_WORDS.hoursMinutes), hours: this.words(COMPONENT_PLOT_WORDS.hours), minutes: this.words(COMPONENT_PLOT_WORDS.minutes) }), (source) => this.words(source))
+        ? withUnitWords(withScaleUnitWords(withDurationWords(withTimeWords(model.valueText, { nextDay: this.words(COMPONENT_PLOT_WORDS.nextDay), dayBefore: this.words(COMPONENT_PLOT_WORDS.dayBefore), am: this.words(COMPONENT_PLOT_WORDS.am), pm: this.words(COMPONENT_PLOT_WORDS.pm), noonTime: this.words(COMPONENT_PLOT_WORDS.noonTime), midnightTime: this.words(COMPONENT_PLOT_WORDS.midnightTime), earlyTime: this.words(COMPONENT_PLOT_WORDS.earlyTime) }),
+          { hoursMinutes: this.words(COMPONENT_PLOT_WORDS.hoursMinutes), hours: this.words(COMPONENT_PLOT_WORDS.hours), minutes: this.words(COMPONENT_PLOT_WORDS.minutes) }), (source, values) => this.words(source, values)), (source) => this.words(source))
         : String(Number(Number(model.value).toPrecision(10)));
       if (output && output.textContent !== text) output.textContent = text;
     }

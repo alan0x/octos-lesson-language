@@ -102,7 +102,7 @@ export function measureNumber(value: number, unit: RulerUnit): string {
   return text.startsWith("-") ? `−${text.slice(1)}` : text;
 }
 /** A measure with its mark, as the facts and the slider write it: 7.5 cm, 2 3/8 in. */
-export const measureText = (value: number, unit: RulerUnit) => `${measureNumber(value, unit)} ${unit}`;
+export const rulerMeasureText = (value: number, unit: RulerUnit) => `${measureNumber(value, unit)} ${unit}`;
 
 // --- Reading ---
 
@@ -217,7 +217,7 @@ function settle(args: JsonObject, previous: JsonObject | undefined, lesson?: Jso
   // Records belong to the lesson's values, once: at the call, or when the lesson's set first brings each about.
   const note = (flag: string, record: SettleRecord) => { frame[flag] = true; if (before[flag] !== true) records.push(record); };
   objects.forEach((object, index) => {
-    if (object.swapped) note(`swapped_${index}`, { field: index ? "second_end" : "end", from: { end: object.lo }, to: { end: object.hi }, reason: `the end was written before the start: drawn from ${measureText(object.lo, unit)} to ${measureText(object.hi, unit)}` });
+    if (object.swapped) note(`swapped_${index}`, { field: index ? "second_end" : "end", from: { end: object.lo }, to: { end: object.hi }, reason: `the end was written before the start: drawn from ${rulerMeasureText(object.lo, unit)} to ${rulerMeasureText(object.hi, unit)}` });
     if (object.length === 0) note(`point_${index}`, { field: index ? "second_end" : "end", from: { length: 0 }, to: { length: 0 }, reason: "the start and the end are the same mark: drawn as a line, length 0" });
   });
   if (own.mark_note === "foreign") note("foreign", { field: "ruler", from: { ruler: kindOf(own) }, to: { ruler: kindOf(own) }, reason: `a number was written with another unit's mark: read as ${unit}` });
@@ -325,20 +325,20 @@ function facts(args: JsonObject, frame: JsonObject): ComponentFact[] {
     const name = object.label ?? (index ? "the second object" : "the object");
     const start = clean(object.lo + object.shift), end = clean(object.hi + object.shift);
     out.push(
-      { name: `${prefix}length`, value: clean(object.length), text: measureText(object.length, unit), meaning: `how long ${name} is (end − start)${second ? `; in the other unit ${otherUnit(object.length, unit)}` : ""}` },
-      { name: `${prefix}start`, value: start, text: measureText(start, unit), meaning: `the mark ${name} starts at` },
-      { name: `${prefix}end`, value: end, text: measureText(end, unit), meaning: `the mark ${name} ends at` },
-      { name: `${prefix}sentence`, value: `${measureNumber(end, unit)} − ${measureNumber(start, unit)} = ${measureText(object.length, unit)}`, text: `${measureNumber(end, unit)} − ${measureNumber(start, unit)} = ${measureText(object.length, unit)}`, meaning: `${name}'s length as end − start` },
+      { name: `${prefix}length`, value: clean(object.length), text: rulerMeasureText(object.length, unit), meaning: `how long ${name} is (end − start)${second ? `; in the other unit ${otherUnit(object.length, unit)}` : ""}` },
+      { name: `${prefix}start`, value: start, text: rulerMeasureText(start, unit), meaning: `the mark ${name} starts at` },
+      { name: `${prefix}end`, value: end, text: rulerMeasureText(end, unit), meaning: `the mark ${name} ends at` },
+      { name: `${prefix}sentence`, value: `${measureNumber(end, unit)} − ${measureNumber(start, unit)} = ${rulerMeasureText(object.length, unit)}`, text: `${measureNumber(end, unit)} − ${measureNumber(start, unit)} = ${rulerMeasureText(object.length, unit)}`, meaning: `${name}'s length as end − start` },
     );
     const off = (mark: number) => Math.abs(mark / minor - Math.round(mark / minor)) > 1e-6;
     if (off(start) || off(end)) {
       const nearest = clean(Math.round(end / minor) * minor - Math.round(start / minor) * minor);
-      out.push({ name: `${prefix}nearest`, value: nearest, text: measureText(nearest, unit), meaning: `${name}'s length to the nearest mark (an end lies between two marks)` });
+      out.push({ name: `${prefix}nearest`, value: nearest, text: rulerMeasureText(nearest, unit), meaning: `${name}'s length to the nearest mark (an end lies between two marks)` });
     }
   });
   const question = questionOf(args);
-  if (question === "difference") out.push({ name: "difference", value: rulerAnswer(args), text: measureText(rulerAnswer(args), unit), meaning: "how much longer the longer object is" });
-  if (question === "joined") out.push({ name: "joined", value: rulerAnswer(args), text: measureText(rulerAnswer(args), unit), meaning: "how long the two objects are laid end to end" });
+  if (question === "difference") out.push({ name: "difference", value: rulerAnswer(args), text: rulerMeasureText(rulerAnswer(args), unit), meaning: "how much longer the longer object is" });
+  if (question === "joined") out.push({ name: "joined", value: rulerAnswer(args), text: rulerMeasureText(rulerAnswer(args), unit), meaning: "how long the two objects are laid end to end" });
   return out;
 }
 
@@ -348,7 +348,7 @@ function valueText(args: JsonObject, _frame: JsonObject, address: ParameterAddre
   if (name !== "shift" && name !== "second_shift") return undefined;
   const object = rulerObjects(args)[name === "shift" ? 0 : 1];
   if (!object) return undefined;
-  return measureText(clean(object.lo + num(value)), unitOfRuler(args));
+  return rulerMeasureText(clean(object.lo + num(value)), unitOfRuler(args));
 }
 
 export const RULER_COMPONENT: ComponentDefinition = {
@@ -366,7 +366,7 @@ export const RULER_COMPONENT: ComponentDefinition = {
   derive: (args, frame) => deriveRuler(args, frame) as unknown as JsonObject,
   written: {
     read,
-    text: (args, path) => (["start", "end", "second_start", "second_end"].includes(path) && typeof args[path] === "number" ? measureText(args[path] as number, unitOfRuler(args)) : undefined),
+    text: (args, path) => (["start", "end", "second_start", "second_end"].includes(path) && typeof args[path] === "number" ? rulerMeasureText(args[path] as number, unitOfRuler(args)) : undefined),
   },
   facts,
   valueText,

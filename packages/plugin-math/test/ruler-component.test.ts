@@ -7,7 +7,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { applyLearnerSet, callComponent, componentCardFacts, learnerCanSet, parameterLimits, planLessonSet, type ComponentCardState, type JsonObject } from "../../core/src/index.js";
 import {
-  RULER_COMPONENT, RULERS, RULER_MARKS, measureNumber, measureText, otherUnit, planCounters, rulerMarks, rulerTicks, rulerX,
+  RULER_COMPONENT, RULERS, RULER_MARKS, measureNumber, rulerMeasureText, otherUnit, planCounters, rulerMarks, rulerTicks, rulerX,
   type CountersPicture, type RulerPicture, type RulerPlan,
 } from "../src/index.js";
 
@@ -199,7 +199,7 @@ test("the facts read the lesson's values, as the card writes them, with the othe
   assert.match(facts.length!.meaning, /3\.54 in/u);
   assert.equal(facts.second_length!.text, "4 cm");
   assert.equal(facts.difference!.text, "5 cm");
-  assert.equal(facts.difference!.text, measureText(pictureOf(card).answer.value, "cm"));
+  assert.equal(facts.difference!.text, rulerMeasureText(pictureOf(card).answer.value, "cm"));
   const joined = factsOf(call({ question: "joined", ruler: "in_4", start: "0", end: "4 1/4", second_start: "1", second_end: "3 1/2" }));
   assert.equal(joined.joined!.text, "6 3/4 in");
   assert.equal(otherUnit(3, "in"), "7.62 cm");

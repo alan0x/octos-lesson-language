@@ -55,7 +55,7 @@ test("the Jev component question is the 2026-11-28 probe's question plus the fig
     "constant_speed_motion", "place_value_trade", "make_ten", "place_value_times_ten", "place_value_compare",
     "figure", "right_triangle_leg", "point_mirror_in_axis", "bar_chart", "dot_plot", "line_graph", "scatter_plot", "picture_graph",
     "ten_frame", "part_whole", "equal_groups", "share", "compare_bars", "unit_bars", "ratio_table",
-    "fraction_parts", "fraction_strips", "hundred_grid", "number_line_skips", "number_line_points", "number_line_names", "clock", "clock_duration", "coins", "ruler", "protractor", "none",
+    "fraction_parts", "fraction_strips", "hundred_grid", "number_line_skips", "number_line_points", "number_line_names", "clock", "clock_duration", "coins", "ruler", "scale_reading", "protractor", "none",
   ]);
   assert.equal(question.type, "choice");
   assert.equal(question.instructions, "Which interactive component best helps teach this request? Choose none when no component fits.");
@@ -96,8 +96,8 @@ test("the Jev component question is the 2026-11-28 probe's question plus the fig
   // characters (sha256 9d0632d0…9e5f). This one adds the measuring tools' lines after every other (decision 0041 §10);
   // measured by the Jev check before hosts take it (paid, the owner's go-ahead first).
   const json = JSON.stringify(question);
-  assert.equal(json.length, 10197);
-  assert.equal(createHash("sha256").update(json).digest("hex"), "4b789bbd31c1d5ec428b36ca0b55fcafe4c78145e8d88adaf9b664b67b57fa0b");
+  assert.equal(json.length, 10401);
+  assert.equal(createHash("sha256").update(json).digest("hex"), "c4f7b1784c62289303caabb2178683014753a91403c8f6642f02744730a64a34");
 });
 
 test("the component question is the same for every lesson language: the lines stay English", () => {
@@ -110,11 +110,11 @@ test("each component line is owned by exactly one plugin, and every owned line i
   assert.equal(new Set(owned).size, owned.length);
   assert.deepEqual([...owned].sort(), [...COMPONENT_IDS].sort());
   assert.deepEqual(Object.keys(PHYSICS_COMPONENT_LINES), ["spring_and_mass", "constant_speed_motion"]);
-  assert.deepEqual(Object.keys(MATH_COMPONENT_LINES).slice(-18), ["ten_frame", "part_whole", "equal_groups", "share", "compare_bars", "unit_bars", "ratio_table", "fraction_parts", "fraction_strips", "hundred_grid", "number_line_skips", "number_line_points", "number_line_names", "clock", "clock_duration", "coins", "ruler", "protractor"]);
+  assert.deepEqual(Object.keys(MATH_COMPONENT_LINES).slice(-19), ["ten_frame", "part_whole", "equal_groups", "share", "compare_bars", "unit_bars", "ratio_table", "fraction_parts", "fraction_strips", "hundred_grid", "number_line_skips", "number_line_points", "number_line_names", "clock", "clock_duration", "coins", "ruler", "scale_reading", "protractor"]);
   assert.ok(!("fraction_model" in MATH_COMPONENT_LINES), "the retired fraction model is not asked (decision 0037 §1)");
   for (const retired of ["number_line", "number_line_compare"]) assert.ok(!(retired in MATH_COMPONENT_LINES) && !(COMPONENT_IDS as readonly string[]).includes(retired), `${retired} is not asked (decision 0039 §12)`);
   assert.equal(COMPONENT_IDS.indexOf("number_line_steps"), COMPONENT_IDS.indexOf("number_line_solution") + 2, "number_line_steps keeps its place among the number lines");
-  assert.deepEqual(COMPONENT_IDS.slice(-18), ["ten_frame", "part_whole", "equal_groups", "share", "compare_bars", "unit_bars", "ratio_table", "fraction_parts", "fraction_strips", "hundred_grid", "number_line_skips", "number_line_points", "number_line_names", "clock", "clock_duration", "coins", "ruler", "protractor"], "after every earlier line");
+  assert.deepEqual(COMPONENT_IDS.slice(-19), ["ten_frame", "part_whole", "equal_groups", "share", "compare_bars", "unit_bars", "ratio_table", "fraction_parts", "fraction_strips", "hundred_grid", "number_line_skips", "number_line_points", "number_line_names", "clock", "clock_duration", "coins", "ruler", "scale_reading", "protractor"], "after every earlier line");
   assert.deepEqual(Object.keys(SHARED_COMPONENT_LINES), ["process_diagram", "bar_chart", "dot_plot", "line_graph", "scatter_plot", "picture_graph"]);
   for (const id of COMPONENT_IDS) {
     assert.ok(COMPONENT_LINES[id]!.length <= 200, `${id} line is at most 200 characters`);

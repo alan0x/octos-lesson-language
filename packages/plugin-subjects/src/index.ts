@@ -156,6 +156,7 @@ export const COMPONENT_IDS = [
   "coins",
   // Measuring tools (decision 0041 §10): after every earlier line.
   "ruler",
+  "scale_reading",
   "protractor",
 ] as const;
 
