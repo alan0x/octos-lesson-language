@@ -44,7 +44,7 @@ test("plugins are selected from Jev's probabilities with T1 0.6 and T2 0.05", ()
   assert.equal(selectSubjectPlugins(undefined, installed), undefined);
 });
 
-test("the Jev component question is the 2026-11-28 probe's question plus the figure's line, its two components' lines, the bar chart's, the data-chart family's, counters and groups', the tape family's, the fraction models' and the number line family's, less the retired fraction model's and the two retired number lines', key for key and byte for byte", () => {
+test("the Jev component question is the 2026-11-28 probe's question plus the figure's line, its two components' lines, the bar chart's, the data-chart family's, counters and groups', the tape family's, the fraction models', the number line family's and the clocks, time lines and coins', less the retired fraction model's and the two retired number lines', key for key and byte for byte", () => {
   const question = componentQuestion("en-US");
   assert.equal(COMPONENT_QUESTION_NAME, "component");
   assert.deepEqual(Object.keys(question.criteria), [
@@ -55,7 +55,7 @@ test("the Jev component question is the 2026-11-28 probe's question plus the fig
     "constant_speed_motion", "place_value_trade", "make_ten", "place_value_times_ten", "place_value_compare",
     "figure", "right_triangle_leg", "point_mirror_in_axis", "bar_chart", "dot_plot", "line_graph", "scatter_plot", "picture_graph",
     "ten_frame", "part_whole", "equal_groups", "share", "compare_bars", "unit_bars", "ratio_table",
-    "fraction_parts", "fraction_strips", "hundred_grid", "number_line_skips", "number_line_points", "number_line_names", "none",
+    "fraction_parts", "fraction_strips", "hundred_grid", "number_line_skips", "number_line_points", "number_line_names", "clock", "clock_duration", "coins", "none",
   ]);
   assert.equal(question.type, "choice");
   assert.equal(question.instructions, "Which interactive component best helps teach this request? Choose none when no component fits.");
@@ -86,10 +86,16 @@ test("the Jev component question is the 2026-11-28 probe's question plus the fig
   // 09ed3867…4f46). This one drops the two retired number lines (decision 0039 §1, §12: number_line and
   // number_line_compare, so every later line moves up two places), widens number_line_steps' line in its place to one
   // jump, and adds the number line family's three lines after every other (number_line_skips, number_line_points,
-  // number_line_names); measured by the Jev check before hosts take it (paid, the owner's go-ahead first).
+  // number_line_names); measured by the Jev check before hosts take it (paid, the owner's go-ahead first): 9199
+  // characters (sha256 7adfe71b…135e). This one adds the clocks, time lines and coins' three lines after every other
+  // (decision 0040 §10: clock, time_line, coins); measured by the Jev check before hosts take it (paid, the owner's
+  // go-ahead first): 9784 characters (sha256 00d0bf70…b430). This one rewords time_line's line in its place so it does
+  // not say "time line" (owner, 2026-12-11: Jev led history-year questions with it); re-measured by a Jev check of its
+  // own before hosts take it. This one names math/time_line@1's line clock_duration, worded "A day's clock times …"
+  // (owner, 2026-12-11, after the name test); re-measured by the confirming Jev check before hosts take it.
   const json = JSON.stringify(question);
-  assert.equal(json.length, 9199);
-  assert.equal(createHash("sha256").update(json).digest("hex"), "7adfe71b5e083259f2e17515ed2abea9f523817b5ea76c6ac78d2cfcc3df135e");
+  assert.equal(json.length, 9802);
+  assert.equal(createHash("sha256").update(json).digest("hex"), "9d0632d0e48b63f988b86de607ae4737e8f1d4a6b8eca18559cb87a9aaf19e5f");
 });
 
 test("the component question is the same for every lesson language: the lines stay English", () => {
@@ -102,11 +108,11 @@ test("each component line is owned by exactly one plugin, and every owned line i
   assert.equal(new Set(owned).size, owned.length);
   assert.deepEqual([...owned].sort(), [...COMPONENT_IDS].sort());
   assert.deepEqual(Object.keys(PHYSICS_COMPONENT_LINES), ["spring_and_mass", "constant_speed_motion"]);
-  assert.deepEqual(Object.keys(MATH_COMPONENT_LINES).slice(-13), ["ten_frame", "part_whole", "equal_groups", "share", "compare_bars", "unit_bars", "ratio_table", "fraction_parts", "fraction_strips", "hundred_grid", "number_line_skips", "number_line_points", "number_line_names"]);
+  assert.deepEqual(Object.keys(MATH_COMPONENT_LINES).slice(-16), ["ten_frame", "part_whole", "equal_groups", "share", "compare_bars", "unit_bars", "ratio_table", "fraction_parts", "fraction_strips", "hundred_grid", "number_line_skips", "number_line_points", "number_line_names", "clock", "clock_duration", "coins"]);
   assert.ok(!("fraction_model" in MATH_COMPONENT_LINES), "the retired fraction model is not asked (decision 0037 §1)");
   for (const retired of ["number_line", "number_line_compare"]) assert.ok(!(retired in MATH_COMPONENT_LINES) && !(COMPONENT_IDS as readonly string[]).includes(retired), `${retired} is not asked (decision 0039 §12)`);
   assert.equal(COMPONENT_IDS.indexOf("number_line_steps"), COMPONENT_IDS.indexOf("number_line_solution") + 2, "number_line_steps keeps its place among the number lines");
-  assert.deepEqual(COMPONENT_IDS.slice(-13), ["ten_frame", "part_whole", "equal_groups", "share", "compare_bars", "unit_bars", "ratio_table", "fraction_parts", "fraction_strips", "hundred_grid", "number_line_skips", "number_line_points", "number_line_names"], "after every earlier line");
+  assert.deepEqual(COMPONENT_IDS.slice(-16), ["ten_frame", "part_whole", "equal_groups", "share", "compare_bars", "unit_bars", "ratio_table", "fraction_parts", "fraction_strips", "hundred_grid", "number_line_skips", "number_line_points", "number_line_names", "clock", "clock_duration", "coins"], "after every earlier line");
   assert.deepEqual(Object.keys(SHARED_COMPONENT_LINES), ["process_diagram", "bar_chart", "dot_plot", "line_graph", "scatter_plot", "picture_graph"]);
   for (const id of COMPONENT_IDS) {
     assert.ok(COMPONENT_LINES[id]!.length <= 200, `${id} line is at most 200 characters`);

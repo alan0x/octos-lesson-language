@@ -16,10 +16,16 @@ import type { FractionPartsPicture } from "./fraction-parts-component.js";
 import type { FractionStripsPicture } from "./fraction-strips-component.js";
 import type { HundredGridPicture } from "./hundred-grid-component.js";
 import { planFractionParts, planFractionStrips, planHundredGrid, type FractionPartsPlan, type FractionStripsPlan, type HundredGridPlan } from "./fraction-plan.js";
+import type { ClockPicture } from "./clock-component.js";
+import type { CoinsPicture } from "./coins-component.js";
+import { planClock, planCoins, type ClockPlan, type CoinsPlan } from "./time-coins-plan.js";
 
-/** The pictures drawn as `counters` cards: 0035's four, the tape pictures of decision 0036 and the fraction pictures of 0037. */
+/**
+ * The pictures drawn as `counters` cards: 0035's four, the tape pictures of decision 0036, the fraction pictures of 0037
+ * and the clock and the coins of 0040.
+ */
 export type CountersPicture = TenFramePicture | PartWholePicture | EqualGroupsPicture | SharePicture | CompareBarsPicture | UnitBarsPicture | RatioTablePicture
-  | FractionPartsPicture | FractionStripsPicture | HundredGridPicture;
+  | FractionPartsPicture | FractionStripsPicture | HundredGridPicture | ClockPicture | CoinsPicture;
 
 /** The picture's width: every card of the four is as wide, whatever its counts. */
 export const COUNTERS_WIDTH = 560;
@@ -266,7 +272,7 @@ export function planShare(picture: Pick<SharePicture, "total" | "groups" | "per"
   };
 }
 
-export type CountersPlan = TenFramePlan | PartWholePlan | EqualGroupsPlan | SharePlan | TapePlan | FractionPartsPlan | FractionStripsPlan | HundredGridPlan;
+export type CountersPlan = TenFramePlan | PartWholePlan | EqualGroupsPlan | SharePlan | TapePlan | FractionPartsPlan | FractionStripsPlan | HundredGridPlan | ClockPlan | CoinsPlan;
 
 /** The plan of any of the pictures drawn as `counters` cards. */
 export function planCounters(picture: CountersPicture): CountersPlan {
@@ -281,5 +287,7 @@ export function planCounters(picture: CountersPicture): CountersPlan {
     case "fraction_parts": return planFractionParts(picture);
     case "fraction_strips": return planFractionStrips(picture);
     case "hundred_grid": return planHundredGrid(picture);
+    case "clock": return planClock(picture);
+    case "coins": return planCoins(picture);
   }
 }

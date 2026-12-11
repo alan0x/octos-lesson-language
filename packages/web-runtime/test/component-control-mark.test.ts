@@ -235,6 +235,22 @@ const STATES: Record<string, Array<{ condition: string; args: JsonObject }>> = {
     { condition: "one line", args: { values: [{ value: 0.75, unit: "1/4" }] } },
     { condition: "three lines", args: { values: [{ value: 0.5, unit: "1/2" }], lines: [{ parts: 2 }, { parts: 4 }, { parts: 8 }] } },
   ],
+  "math/clock": [
+    { condition: "read", args: { question: "read", time: 225 } },
+    { condition: "set, answer kept back", args: { question: "set", time: 225, hands: 0, reveal: false } },
+    { condition: "angle", args: { question: "angle", time: 195 } },
+    { condition: "turn, answer kept back", args: { question: "turn", time: 0, duration: 20, hand: "minute", reveal: false } },
+  ],
+  "math/time_line": [
+    { condition: "end asked", args: { unknown: "end", start: 165, duration: 35 } },
+    { condition: "start asked", args: { unknown: "start", end: 200, duration: 95 } },
+    { condition: "duration across midnight", args: { unknown: "duration", start: 1410, end: 1515, end_day: "next" } },
+  ],
+  "math/coins": [
+    { condition: "total", args: { question: "total", currency: "USD", coins: [{ value: 25, count: 3 }, { value: 10, count: 12 }] } },
+    { condition: "make", args: { question: "make", currency: "GBP", amount: 65, coins: [{ value: 50, count: 0 }, { value: 10, count: 1 }, { value: 5, count: 0 }] } },
+    { condition: "exchange", args: { question: "exchange", currency: "CNY", coin: 100, into: 10, reveal: false } },
+  ],
 };
 
 /** Values to try for a target: the control's own ends, steps near them and its middle, or the type's values. */
@@ -335,7 +351,7 @@ test("coverage: every address a card task can target has a control in sight that
     console.log(["| Component | Address | Admitted when (lesson states; second-task openings) | Openings checked | Control found |", "| --- | --- | --- | --- | --- |",
       ...sorted.map((cell) => `| ${cell.component} | \`${cell.address}\` | ${conditions(cell)} | ${cell.checked} | ${cell.checked === 0 ? "n/a" : cell.found ? "yes" : `NO: ${cell.misses.slice(0, 3).join("; ")}`} |`)].join("\n"));
   }
-  assert.equal(new Set(table.map((cell) => cell.component)).size, 20);
+  assert.equal(new Set(table.map((cell) => cell.component)).size, 23);
   assert.deepEqual(table.filter((cell) => !cell.found).map((cell) => `${cell.component} ${cell.address}: ${cell.misses.slice(0, 3).join("; ")}`), []);
   // Every adjustable parameter is a target somewhere: the sweep reaches them all. A hundred grid's `unit` is the lesson's
   // to switch and has no control (decision 0037 amendment 1), so no card task can target it; so is the points line's

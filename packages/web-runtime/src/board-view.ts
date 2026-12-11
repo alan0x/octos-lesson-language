@@ -27,7 +27,20 @@ function tapeCardTag(content: unknown): string | undefined {
   if (picture.picture === "fraction_parts") return "fractions";
   if (picture.picture === "fraction_strips") return "fraction strips";
   if (picture.picture === "hundred_grid") return "hundred grid";
+  // The clock and coins pictures (decision 0040 §11).
+  if (picture.picture === "clock") return "clock";
+  if (picture.picture === "coins") return "coins";
   return undefined;
+}
+
+/**
+ * A number line card's corner word: a time line (one with a time view, decision 0040 §11) is tagged "time line" (owner,
+ * 2026-12-11), as the clock and coins cards are; every other number line keeps its kind. Only the tag changes: the
+ * card's `data-kind` stays number_line, which panning and input routing read.
+ */
+function numberLineCardTag(view: unknown): string | undefined {
+  const time = (view as { time?: unknown } | undefined)?.time;
+  return time && typeof time === "object" ? "time line" : undefined;
 }
 import { renderPlaceValueTimesTen, updatePlaceValueTimesTen, type PlaceValueTimesTenViewContext } from "../../plugin-math/src/place-value-times-ten-view.js";
 import { renderPlaceValueCompare, updatePlaceValueCompare, type PlaceValueCompareViewContext } from "../../plugin-math/src/place-value-compare-view.js";
@@ -3663,7 +3676,7 @@ export class InfiniteBoardView {
       if (layout.blocks?.[node.id] || (node.placement?.relation === "continues" && layout.blocks && !layout.blocks[node.id])) element.classList.add("continued");
       element.dataset.kind = kind;
       // The corner tag names a tape picture drawn on a counters card by what it is (decision 0036), not "counters".
-      const tag = kind === "counters" ? tapeCardTag(node.content) : undefined;
+      const tag = kind === "counters" ? tapeCardTag(node.content) : kind === "number_line" ? numberLineCardTag(node.number_line_view) : undefined;
       if (tag) element.dataset.tag = tag;
       else delete element.dataset.tag;
       element.dataset.plotViewScope = board.board_id;

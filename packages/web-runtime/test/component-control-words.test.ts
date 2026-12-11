@@ -22,7 +22,9 @@ function signatureWords(definition: ComponentDefinition): { source: string; row:
       // A row with a label of its own is named by the lesson's text; one without, by its place; a row whose every
       // adjustable field has words of its own (a fraction strip's numerator and denominator, decision 0037 §9), by those.
       const byField = parameter.rows.fields.filter((field) => field.access === "adjustable").every((field) => labels[`${parameter.name}.*@${field.name}`]);
-      if (!byField && (parameter.rows.fields.some((field) => field.name === "label" && !field.required)
+      // A row every row of which `rowLabel` names by a variant (a coin by its value, decision 0040 §14) has no place words.
+      const byVariant = definition.rowLabel !== undefined && labels[`${parameter.name}.*`] === undefined && Object.keys(labels).some((key) => key.startsWith(`${parameter.name}.*@`));
+      if (!byField && !byVariant && (parameter.rows.fields.some((field) => field.name === "label" && !field.required)
         || !parameter.rows.fields.some((field) => field.name === "label"))) words.push({ source: labels[`${parameter.name}.*`] ?? "第 {n} 个数", row: true });
       for (const [key, source] of Object.entries(labels)) if (key.startsWith(`${parameter.name}.*@`)) words.push({ source, row: true });
     } else if (parameter.access === "adjustable") {
@@ -91,6 +93,17 @@ const CALLS: Record<string, JsonObject[]> = {
   "math/number_line_names": [
     { values: [{ value: 0.75, unit: "1/8" }], lines: rows(3, (index) => ({ parts: [2, 4, 8][index]! })), as_lowest: true, as_decimal: true, as_percent: true },
     { values: rows(3, (index) => ({ value: (index + 1) / 4, unit: "1/4", ...(index === 2 ? { label: "c" } : {}) })) },
+  ],
+  // Clocks, time lines and coins (decision 0040): held values, as a call's times and amounts are once read (minutes, smallest units).
+  "math/clock": [{ question: "read", time: 225 }, { question: "set", time: 225, hands: 0, display: "words", format: "24" }],
+  "math/time_line": [
+    { unknown: "end", start: 165, duration: 35 }, { unknown: "start", end: 200, duration: 95, route: "direct" },
+    { unknown: "duration", start: 1410, end: 1515, end_day: "next" },
+  ],
+  "math/coins": [
+    { question: "total", currency: "USD", coins: [{ value: 25, count: 3 }, { value: 10, count: 2 }] },
+    { question: "make", currency: "CNY", amount: 125, coins: [{ value: 100, count: 0 }, { value: 10, count: 0 }, { value: 5, count: 0 }] },
+    { question: "exchange", currency: "GBP", coin: 100, into: 10 },
   ],
 };
 

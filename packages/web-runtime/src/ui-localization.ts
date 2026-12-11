@@ -76,6 +76,22 @@ const EN: Readonly<Record<string, string>> = {
   // The number line family (decision 0039 §14): the controls, and the word before what is left in a division.
   "起点": "Start", "终点": "End", "每一步": "Steps", "第 {n} 步": "Step {n}", "每次跳多少": "Jump size", "跳几次": "Jumps",
   "这些数": "Numbers", "这几条线": "Lines", "第 {n} 条线：分几份": "Line {n}: parts", "余": "r",
+  // Clocks, time lines and coins (decision 0040 §14): the controls, a coin row named by its coin, a time line's day marks
+  // (after the time: Chinese brackets, an English space) and the names of its noon and midnight ticks.
+  "时间": "Time", "指针": "Hands", "开始": "Start", "结束": "End", "经过时间": "Time taken", "钱": "Coins", "换开": "Trade",
+  "{label}元": "{label} yuan", "{label}角": "{label} jiao", "{label}分": "{label} fen",
+  "（第二天）": " (next day)", "（前一天）": " (day before)", "中午": "noon", "午夜": "midnight",
+  // The clock's and the coins' pictures (decision 0040 §12): their names, the halves, a.m. and p.m., a time in words
+  // (the English takes the words of the hours and minutes the picture gives), the lines under them, the buttons, and
+  // Chinese money by the parts it has.
+  "夹角 {degrees}": "angle {degrees}", "转了 {degrees}": "turned {degrees}", "找回 {paid} − {price} = {change}": "change {paid} − {price} = {change}", "钟面": "Clock", "钱币": "Coins and notes", "过": "past", "差": "to", "上午{time}": "{time} am", "下午{time}": "{time} pm", "中午{time}": "{time} pm", "午夜{time}": "{time} am", "凌晨0:{mm}": "12:{mm} am", "凌晨{time}": "{time} am",
+  "{h}小时{m}分钟": "{h} h {m} min", "{h}小时": "{h} h", "{m}分钟": "{m} min",
+  "{h}时": "{hw} o'clock", "{h}时15分": "quarter past {hw}", "{h}时30分": "half past {hw}", "{h}时45分": "quarter to {nw}",
+  "{h}时{m}分": "{mw} past {hw}", "{h}时{mm}分": "{rw} to {nw}",
+  "一共 {amount}": "Total {amount}", "凑出 {built}，要凑 {target}": "Made {built} of {target}",
+  "加一个 {coin}": "Add one {coin}", "拿走一个 {coin}": "Take away one {coin}", "换开 {coin}": "Trade {coin}", "× {n}": "× {n}",
+  "{y}元": "{y} yuan", "{j}角": "{j} jiao", "{f}分": "{f} fen", "{y}元{j}角": "{y} yuan {j} jiao", "{y}元{f}分": "{y} yuan {f} fen",
+  "{j}角{f}分": "{j} jiao {f} fen", "{y}元{j}角{f}分": "{y} yuan {j} jiao {f} fen",
 };
 
 /** 1st, 2nd, 3rd, 4th … 11th, 12th, 13th, 21st. */

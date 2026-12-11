@@ -28,6 +28,30 @@ export interface ComponentCardWords {
   /** A drawn line's legend row, its name and its equation in the language's own brackets (default 「{name}（{equation}）」). */
   lineLabel?: string;  /** The word before what is left in a number line's division (14 ÷ 3 = 4 余 2; default 「余」). */
   remainder?: string;
+  /** A time line's marks for a time on the next day or the day before (decision 0040 §4; default 「（第二天）」「（前一天）」). */
+  nextDay?: string;
+  dayBefore?: string;
+  /** A time line's names for its noon and midnight ticks (default 「中午」「午夜」). */
+  noon?: string;
+  midnight?: string;
+  /** A time written with a.m. or p.m., its {time} the clock time (decision 0040 §12; default 「上午{time}」「下午{time}」). */
+  am?: string;
+  pm?: string;
+  /**
+   * 12:00 at noon and at midnight written with a.m. or p.m. (owner, 2026-12-10: never 下午12:00; default 「中午{time}」
+   * 「午夜{time}」; English keeps 12:00 pm and 12:00 am).
+   */
+  noonTime?: string;
+  midnightTime?: string;
+  /**
+   * 12:01 to 12:59 am (owner, 2026-12-11): 凌晨0:30, its {mm} the minutes (English 12:30 am). 12:01 to 12:59 pm is
+   * written with `noonTime`: 中午12:30.
+   */
+  earlyTime?: string;
+  /** A time line's time taken, its {h} and {m} the hours and minutes (default 「{h}小时{m}分钟」「{h}小时」「{m}分钟」). */
+  hoursMinutes?: string;
+  hours?: string;
+  minutes?: string;
 }
 
 /** The source texts of a component plot's words; the runtime localizes them (`ui`). */
@@ -38,7 +62,51 @@ export const COMPONENT_PLOT_WORDS = {
   noFitFewPoints: "没有最佳拟合线：少于两个点",
   lineLabel: "{name}（{equation}）",
   remainder: "余",
+  nextDay: "（第二天）",
+  dayBefore: "（前一天）",
+  noon: "中午",
+  midnight: "午夜",
+  am: "上午{time}",
+  pm: "下午{time}",
+  noonTime: "中午{time}",
+  midnightTime: "午夜{time}",
+  earlyTime: "凌晨0:{mm}",
+  hoursMinutes: "{h}小时{m}分钟",
+  hours: "{h}小时",
+  minutes: "{m}分钟",
 } as const;
+
+/**
+ * A time line's time taken (35 min, 1 h 45 min, 13 h, as the plugin writes it) in the board's words: 35分钟, 1小时45分钟
+ * (the browser check, 2026-12-10: a Chinese lesson wrote "+45 min"). Only a time line's texts are passed here.
+ */
+export function withDurationWords(text: string, words: Pick<ComponentCardWords, "hoursMinutes" | "hours" | "minutes">): string {
+  const say = (template: string | undefined, fallback: string, h: string, m: string) => (template ?? fallback).replace("{h}", h).replace("{m}", m);
+  return text
+    .replace(/(\d+) h (\d+) min\b/gu, (_all, h: string, m: string) => say(words.hoursMinutes, COMPONENT_PLOT_WORDS.hoursMinutes, h, m))
+    .replace(/(\d+) h\b/gu, (_all, h: string) => say(words.hours, COMPONENT_PLOT_WORDS.hours, h, ""))
+    .replace(/(\d+) min\b/gu, (_all, m: string) => say(words.minutes, COMPONENT_PLOT_WORDS.minutes, "", m));
+}
+
+/**
+ * A clock's and a time line's marks (decision 0040 §4, §12) in the board's words: a time's `{am}` and `{pm}` (3:45 pm,
+ * 下午3:45) and a time line's `{next_day}` and `{day_before}`.
+ */
+export function withTimeWords(text: string, words: Pick<ComponentCardWords, "nextDay" | "dayBefore" | "am" | "pm" | "noonTime" | "midnightTime" | "earlyTime">): string {
+  return text
+    .replace(/(\d{1,2}:\d{2}) \{(am|pm)\}/gu, (_match, time: string, period: string) => periodTemplate(time, period === "pm", words).replace("{time}", time).replace("{mm}", time.slice(-2)))
+    .replace(/ ?\{next_day\}/gu, () => words.nextDay ?? COMPONENT_PLOT_WORDS.nextDay).replace(/ ?\{day_before\}/gu, () => words.dayBefore ?? COMPONENT_PLOT_WORDS.dayBefore);
+}
+
+/**
+ * The template a 12-hour time with a.m. or p.m. is written in ({time} the clock time, {mm} its minutes): noon and
+ * midnight (12:00) have their own; so has the hour after each, 12:01 to 12:59 (中午12:30, 凌晨0:30; owner, 2026-12-11).
+ */
+export function periodTemplate(time: string, pm: boolean, words: Pick<ComponentCardWords, "am" | "pm" | "noonTime" | "midnightTime" | "earlyTime">): string {
+  if (time === "12:00") return pm ? words.noonTime ?? COMPONENT_PLOT_WORDS.noonTime : words.midnightTime ?? COMPONENT_PLOT_WORDS.midnightTime;
+  if (time.startsWith("12:")) return pm ? words.noonTime ?? COMPONENT_PLOT_WORDS.noonTime : words.earlyTime ?? COMPONENT_PLOT_WORDS.earlyTime;
+  return pm ? words.pm ?? COMPONENT_PLOT_WORDS.pm : words.am ?? COMPONENT_PLOT_WORDS.am;
+}
 
 /**
  * One line across a component's plot (Phase 2B-1): a place of its own in the legend and a style of its own, whether
@@ -107,10 +175,27 @@ type ComponentPresenter = (card: ComponentCardState, words: ComponentCardWords) 
 
 /** A number line family card: its line, its words row (always there, a no-break space when empty, so the card keeps one height) and its own drawing. */
 function numberLineFamily(card: ComponentCardState, words: ComponentCardWords): ReturnType<ComponentPresenter> {
-  const row = typeof card.derived.caption === "string" && card.derived.caption.trim() ? card.derived.caption.replace("{remainder}", () => words.remainder ?? COMPONENT_PLOT_WORDS.remainder) : " ";
+  let row = typeof card.derived.caption === "string" && card.derived.caption.trim() ? withTimeWords(card.derived.caption.replace("{remainder}", () => words.remainder ?? COMPONENT_PLOT_WORDS.remainder), words) : " ";
+  const view = card.derived.view ? structuredClone(card.derived.view) as Record<string, unknown> : undefined;
+  const line = structuredClone(card.derived.line as Record<string, unknown>);
+  // A time line's ticks (decision 0040 §11 (a)): the day marks and the names of noon and midnight, in the board's words.
+  if (view?.time && typeof view.time === "object") {
+    view.time = { ...view.time as Record<string, unknown>, words: {
+      next_day: words.nextDay ?? COMPONENT_PLOT_WORDS.nextDay, day_before: words.dayBefore ?? COMPONENT_PLOT_WORDS.dayBefore,
+      noon: words.noon ?? COMPONENT_PLOT_WORDS.noon, midnight: words.midnight ?? COMPONENT_PLOT_WORDS.midnight,
+      am: words.am ?? COMPONENT_PLOT_WORDS.am, pm: words.pm ?? COMPONENT_PLOT_WORDS.pm,
+      noon_time: words.noonTime ?? COMPONENT_PLOT_WORDS.noonTime, midnight_time: words.midnightTime ?? COMPONENT_PLOT_WORDS.midnightTime,
+      early_time: words.earlyTime ?? COMPONENT_PLOT_WORDS.earlyTime,
+    } };
+    // A time named by its point (between two ticks) in the board's words too.
+    if (Array.isArray(line.points)) line.points = (line.points as Array<Record<string, unknown>>).map((point) => (typeof point.label === "string" ? { ...point, label: withTimeWords(point.label, words) } : point));
+    // The time taken, on the jumps and in the sentence, in the board's words.
+    if (Array.isArray(line.jumps)) line.jumps = (line.jumps as Array<Record<string, unknown>>).map((jump) => (typeof jump.label === "string" ? { ...jump, label: withDurationWords(jump.label, words) } : jump));
+    row = withDurationWords(row, words);
+  }
   return {
-    kind: "number_line", content: { ...structuredClone(card.derived.line as Record<string, unknown>), caption: row },
-    extra: card.derived.view ? { number_line_view: structuredClone(card.derived.view) } : {},
+    kind: "number_line", content: { ...line, caption: row },
+    extra: view ? { number_line_view: view } : {},
   };
 }
 
@@ -151,6 +236,11 @@ const PRESENTERS: Readonly<Record<string, ComponentPresenter>> = {
   "math/number_line_skips@1": numberLineFamily,
   "math/number_line_points@1": numberLineFamily,
   "math/number_line_names@1": numberLineFamily,
+  // Clocks, time lines and coins (decision 0040 §11): the clock and the coins as `counters` pictures; the time line as a
+  // number line, its time labels on the node (a component field), never in the content.
+  "math/clock@1": (card) => ({ kind: "counters", content: structuredClone(card.derived) }),
+  "math/coins@1": (card) => ({ kind: "counters", content: structuredClone(card.derived) }),
+  "math/time_line@1": numberLineFamily,
 };
 
 /** A component card as the kind its picture is drawn as, or the node itself. */
@@ -202,6 +292,8 @@ export interface ComponentControlModel {
   disabled: boolean;
   /** No control now (a one-bound form's b): kept, so a host's controls keep their places. */
   hidden: boolean;
+  /** The component's own writing of the value beside the slider (decision 0040 §13), a source text; else the number. */
+  valueText?: string;
 }
 
 /** The bar chart's rows section name; each component names its own (`componentRowsSectionLabel`). */
@@ -274,6 +366,8 @@ export function componentControlModels(board: SemanticBoardState | null, options
       // As the card shows it: set, else its default, else the body's rule for an unset one (a chart's `shown`: all).
       const value = componentParameterValue(card, address.path, options.components);
       const fallback = type === "boolean" ? false : type === "choice" ? "" : 0;
+      // The component's own writing of the value (decision 0040 §13: a clock's 3:45, ? for a hidden answer).
+      const valueText = definition.valueText?.(card.args, card.frame, address, value ?? fallback);
       return {
         key: `${node.id}|${address.path}`, nodeId: node.id, path: address.path, component: card.component, type,
         label: labelOf(definition, card, address),
@@ -285,6 +379,7 @@ export function componentControlModels(board: SemanticBoardState | null, options
         ...(address.row ? { sectionLabel: componentRowsSectionLabel(definition, address.parameter.name) } : {}),
         disabled: locked,
         hidden: limits === undefined,
+        ...(valueText !== undefined ? { valueText } : {}),
       };
     });
   });
@@ -532,7 +627,12 @@ export class ComponentControlsView {
       input.step = String(model.step ?? 1);
       // A value the learner is dragging is the input's own; set it only when it differs.
       if (Number(input.value) !== model.value) input.value = String(model.value);
-      if (output) output.textContent = String(Number(Number(model.value).toPrecision(10)));
+      // A component that writes its own value (decision 0040 §13) is shown so, its day marks in the host's words.
+      const text = model.valueText !== undefined
+        ? withDurationWords(withTimeWords(model.valueText, { nextDay: this.words(COMPONENT_PLOT_WORDS.nextDay), dayBefore: this.words(COMPONENT_PLOT_WORDS.dayBefore), am: this.words(COMPONENT_PLOT_WORDS.am), pm: this.words(COMPONENT_PLOT_WORDS.pm), noonTime: this.words(COMPONENT_PLOT_WORDS.noonTime), midnightTime: this.words(COMPONENT_PLOT_WORDS.midnightTime), earlyTime: this.words(COMPONENT_PLOT_WORDS.earlyTime) }),
+          { hoursMinutes: this.words(COMPONENT_PLOT_WORDS.hoursMinutes), hours: this.words(COMPONENT_PLOT_WORDS.hours), minutes: this.words(COMPONENT_PLOT_WORDS.minutes) })
+        : String(Number(Number(model.value).toPrecision(10)));
+      if (output && output.textContent !== text) output.textContent = text;
     }
   }
 }

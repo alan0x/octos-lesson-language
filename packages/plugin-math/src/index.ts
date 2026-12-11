@@ -75,6 +75,13 @@ export const MATH_COMPONENT_LINES: Readonly<Record<string, string>> = {
   number_line_skips: "A number line with equal jumps from a start: skip counting, repeated addition and multiplication, division as how many jumps fit, and counting on in equal fraction or decimal steps.",
   number_line_points: "Several numbers as points on a line: placing, comparing and ordering whole numbers, fractions, decimals or negatives, the gaps between them or distance from zero, and a closer look between two ticks.",
   number_line_names: "One point on a number line with several names: equivalent fractions on lines cut into different parts, a fraction as a decimal or percent, and improper fractions as mixed numbers.",
+  // Clocks, time lines and coins (decision 0040 §10), verbatim: asked after every earlier line. No line names making
+  // change (a number line's counting up) or turns and angles (the figure).
+  clock: "An analogue clock with hour and minute hands, and the time as digits or words: reading and setting times to the hour, half hour, five minutes or minute, a.m. and p.m., and 12- or 24-hour time.",
+  // math/time_line@1's line, named clock_duration (owner, 2026-12-11): under the name time_line Jev reached
+  // history-year questions with every wording tried; under clock_duration this wording clears them (the name test).
+  clock_duration: "A day's clock times in hours and minutes: a start, a wait (55 min, 1 h 10 min) and an end, jumping to the next hour then the minutes, across noon or midnight; clock times only, not years.",
+  coins: "Coins and notes of one currency (US, Chinese or British money): counting a set, making an amount, trading a coin for smaller ones, and writing an amount both in cents and in dollars.",
 };
 
 /** A lesson number driving a recipe, as the caller's OLL expression. */
@@ -426,6 +433,12 @@ export * from "./hundred-grid-component.js";
 export { NUMBER_LINE_COMPONENTS_PLUGIN_VERSION, NUMBER_LINE_UNITS } from "./number-line-common.js";
 export * from "./number-line-steps-component.js";
 export * from "./number-line-skips-component.js";
+export * from "./time-common.js";
+export * from "./clock-component.js";
+export * from "./time-line-component.js";
+export * from "./coins-component.js";
+export * from "./time-coins-plan.js";
+export { TIME_COINS_WORDS, timeWordsSource } from "./time-coins-view.js";
 export * from "./number-line-points-component.js";
 export * from "./number-line-names-component.js";
 export * from "./fraction-plan.js";

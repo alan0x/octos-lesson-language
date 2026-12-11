@@ -18,6 +18,11 @@ export interface ComponentParameterAllowed {
   max_length?: number;
   min_rows?: number;
   max_rows?: number;
+  /**
+   * Type `integer`: the only values it takes (decision 0040 §17: a coin's value is one of the real coins' and notes'
+   * values, owner 2026-12-10). No earlier component uses it, so their signatures and schemas are unchanged.
+   */
+  values?: readonly number[];
 }
 
 /** One parameter of a component's signature (decision 0032 §1). */
@@ -201,4 +206,10 @@ export interface ComponentDefinition {
    * so setting it to what it already is converts nothing. Components that do not read it are unchanged.
    */
   dependents?(args: JsonObject, changed: string | undefined, previous?: JsonObject): { args: JsonObject; records: SettleRecord[] };
+  /**
+   * What a control writes beside its slider for a value (decision 0040 §13): a clock's 3:45, and "?" while the value is
+   * the hidden answer. A source text: `{next_day}` and `{day_before}` are the runtime's words. Undefined (or a component
+   * without it): the number, as before.
+   */
+  valueText?(args: JsonObject, frame: JsonObject, address: ParameterAddress, value: unknown): string | undefined;
 }

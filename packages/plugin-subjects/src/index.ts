@@ -150,6 +150,10 @@ export const COMPONENT_IDS = [
   "number_line_skips",
   "number_line_points",
   "number_line_names",
+  // Clocks, time lines and coins (decision 0040 §10): after every earlier line.
+  "clock",
+  "clock_duration",
+  "coins",
 ] as const;
 
 const PLUGIN_COMPONENT_LINES: Readonly<Record<string, string>> = {

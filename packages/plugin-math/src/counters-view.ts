@@ -15,10 +15,13 @@ import type { CompareBarsPlan, PartWholeBarPlan, RatioLinePlan, RatioTablePlan, 
 import { drawCompareBars, drawRatioLine, drawRatioTable, drawUnitBars, TAPE_WORDS } from "./tape-view.js";
 import type { FractionPartsPlan, FractionStripsPlan, HundredGridPlan } from "./fraction-plan.js";
 import { drawFractionParts, drawFractionStrips, drawHundredGrid, FRACTION_WORDS } from "./fraction-view.js";
+import type { ClockPlan, CoinsPlan } from "./time-coins-plan.js";
+import { drawClock, drawCoins, TIME_COINS_WORDS } from "./time-coins-view.js";
 
 export type { CountersViewContext } from "./counters-svg.js";
 export { TAPE_WORDS } from "./tape-view.js";
 export { FRACTION_WORDS } from "./fraction-view.js";
+export { TIME_COINS_WORDS } from "./time-coins-view.js";
 import type { EqualGroupsPicture } from "./equal-groups-component.js";
 import type { PartWholePicture, PartWholeTerm } from "./part-whole-component.js";
 import type { SharePicture } from "./share-component.js";
@@ -208,6 +211,7 @@ const NAMES: Record<CountersPicture["picture"], string> = {
   ten_frame: COUNTERS_WORDS.tenFrame, part_whole: COUNTERS_WORDS.partWhole, equal_groups: COUNTERS_WORDS.equalGroups, share: COUNTERS_WORDS.share,
   compare_bars: TAPE_WORDS.compareBars, unit_bars: TAPE_WORDS.unitBars, ratio_table: TAPE_WORDS.ratioTable,
   fraction_parts: FRACTION_WORDS.fractionParts, fraction_strips: FRACTION_WORDS.fractionStrips, hundred_grid: FRACTION_WORDS.hundredGrid,
+  clock: TIME_COINS_WORDS.clock, coins: TIME_COINS_WORDS.coins,
 };
 
 /**
@@ -237,6 +241,8 @@ export function renderCounters(parent: HTMLElement, content: Record<string, unkn
   else if (picture.picture === "fraction_parts") drawFractionParts(svg, picture, plan as FractionPartsPlan);
   else if (picture.picture === "fraction_strips") drawFractionStrips(svg, picture, plan as FractionStripsPlan);
   else if (picture.picture === "hundred_grid") drawHundredGrid(svg, picture, plan as HundredGridPlan);
+  else if (picture.picture === "clock") drawClock(svg, picture, plan as ClockPlan, context);
+  else if (picture.picture === "coins") drawCoins(svg, picture, plan as CoinsPlan, context);
   else if (picture.layout === "double_number_line") drawRatioLine(svg, picture, plan as RatioLinePlan);
   else drawRatioTable(svg, picture, plan as RatioTablePlan);
   parent.append(svg);
