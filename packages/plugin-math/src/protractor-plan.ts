@@ -10,8 +10,24 @@ import type { Box } from "./counters-plan.js";
 const WIDTH = 560;
 const TEXT_ROW = 40;
 const TOP = 10;
-/** The protractor's rim. */
-export const PROTRACTOR_RADIUS = 206;
+/**
+ * The protractor's rim. Large enough that both rings' upright numbers, every 10°, stand clear of each other (the browser
+ * check, 2026-12-11: at 206 the inner ring's three-digit numbers and the base line's 0 and 10 touched).
+ */
+export const PROTRACTOR_RADIUS = 232;
+/**
+ * Each ring's numbers: how far inside the rim, and their size. The inner ring's are smaller, as on a printed protractor;
+ * the rings are far enough apart that on a full circle two three-digit numbers in one direction stand apart.
+ */
+export const RING_NUMBERS: Record<ProtractorRing, { inset: number; size: number }> = {
+  outer: { inset: 30, size: 14 },
+  inner: { inset: 64, size: 12 },
+};
+/** A number's box, as the browser draws the card's digits: 0.67 em wide a digit (bold), 1.23 em tall. */
+export const RING_DIGIT_WIDTH = 0.67;
+export const RING_TEXT_HEIGHT = 1.23;
+/** How far a number on the base line (0, 180) stands clear of it. */
+const BASE_CLEAR = 2;
 /** How far an arm reaches past the rim, so its end is seen beyond the numbers. */
 const ARM_PAST = 30;
 
@@ -69,6 +85,24 @@ export function onProtractor(plan: Pick<ProtractorPlan, "center">, direction: nu
 export function ringDirection(ring: ProtractorRing, value: number, flipped: boolean): number {
   const upright = ring === "inner" ? value : 180 - value;
   return flipped ? -upright : upright;
+}
+
+/**
+ * Where each of a ring's numbers stands, every 10° (§5): on its direction, its distance inside the rim; a number on the
+ * base line (0, 180) is lifted clear of it, to the protractor's side, as on a printed protractor, so no arm lies on it.
+ */
+export function ringNumberPlaces(plan: Pick<ProtractorPlan, "center" | "radius">, picture: Pick<ProtractorPicture, "full_circle" | "flipped">, ring: ProtractorRing): Array<{ value: number; x: number; y: number; size: number }> {
+  const { inset, size } = RING_NUMBERS[ring];
+  const last = picture.full_circle ? 350 : 180;
+  const places: Array<{ value: number; x: number; y: number; size: number }> = [];
+  for (let value = 0; value <= last; value += 10) {
+    const direction = ringDirection(ring, value, picture.flipped);
+    const point = onProtractor(plan, direction, plan.radius - inset);
+    const onBase = Math.abs(Math.sin((direction * Math.PI) / 180)) < 1e-9;
+    const lift = onBase ? (picture.flipped ? 1 : -1) * ((size * RING_TEXT_HEIGHT) / 2 + BASE_CLEAR) : 0;
+    places.push({ value, x: point.x, y: point.y + lift, size });
+  }
+  return places;
 }
 
 /**

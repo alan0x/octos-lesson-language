@@ -5,7 +5,7 @@
  */
 import { element, round, textAt, words, type CountersViewContext, type Text } from "./counters-svg.js";
 import { degreeText, type AngleKind, type ProtractorPicture, type ProtractorRing } from "./protractor-component.js";
-import { armDirection, onProtractor, ringDirection, type ProtractorPlan } from "./protractor-plan.js";
+import { armDirection, onProtractor, ringNumberPlaces, type ProtractorPlan } from "./protractor-plan.js";
 
 /** The protractor's own words, as source texts the runtime localizes. */
 export const PROTRACTOR_WORDS = {
@@ -61,18 +61,10 @@ function arm(svg: SVGSVGElement, plan: ProtractorPlan, direction: number, classN
   svg.append(element("line", { x1: plan.center.x, y1: plan.center.y, x2: tip.x, y2: tip.y }, className));
 }
 
-/** One ring's numbers, every 10°: the ring that reads the angle stands out. */
+/** One ring's numbers, every 10°, where the plan stands them: the ring that reads the angle stands out. */
 function ringNumbers(svg: SVGSVGElement, plan: ProtractorPlan, picture: ProtractorPicture, ring: ProtractorRing): void {
-  const distance = ring === "outer" ? plan.radius - 30 : plan.radius - 56;
-  const last = picture.full_circle ? 350 : 180;
-  for (let value = 0; value <= last; value += 10) {
-    // A number on the base line (0, 180) sits a little inside the body, as on a printed protractor, clear of the arms.
-    const direction = ringDirection(ring, value, picture.flipped);
-    const onBase = Math.abs(Math.sin((direction * Math.PI) / 180)) < 1e-9;
-    const inward = picture.flipped ? -1 : 1;
-    const nudged = onBase ? direction + (Math.cos((direction * Math.PI) / 180) > 0 ? 5 : -5) * inward : direction;
-    const point = onProtractor(plan, nudged, distance);
-    textAt(svg, point.x, point.y, ring === "outer" ? 14 : 13, `protractor-number protractor-number-${ring}${ring === picture.ring ? " protractor-number-read" : ""}`).textContent = String(value);
+  for (const { value, x, y, size } of ringNumberPlaces(plan, picture, ring)) {
+    textAt(svg, x, y, size, `protractor-number protractor-number-${ring}${ring === picture.ring ? " protractor-number-read" : ""}`).textContent = String(value);
   }
 }
 

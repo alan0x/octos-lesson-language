@@ -12,6 +12,8 @@ import {
   PROTRACTOR_COMPONENT, PROTRACTOR_WORDS, angleKind, armDirection, degreeText, inTurn, kindWords, planCounters, protractorReadout, renderCounters,
   ringReading, type CountersPicture, type ProtractorPicture,
 } from "../src/index.js";
+import { RING_DIGIT_WIDTH, RING_TEXT_HEIGHT, ringNumberPlaces, type ProtractorPlan } from "../src/protractor-plan.js";
+import type { ProtractorRing } from "../src/protractor-component.js";
 
 const ID = "math/protractor@1";
 const failing = (path: string, message: string): never => { throw new Error(`${path}: ${message}`); };
@@ -279,4 +281,31 @@ test("the signature: every text has a length; the program's fields are the progr
   }
   assert.deepEqual(PROTRACTOR_COMPONENT.signature.filter((parameter) => parameter.program).map((parameter) => parameter.name), ["angle_written", "arm_written", "mark_note"]);
   assert.deepEqual(PROTRACTOR_COMPONENT.signature.filter((parameter) => parameter.access === "adjustable").map((parameter) => parameter.name), ["angle", "arm", "reveal"]);
+});
+
+test("the rings' numbers stand clear of each other and of the base line, in every picture the card draws (browser check, 2026-12-11)", () => {
+  const box = ({ value, x, y, size }: { value: number; x: number; y: number; size: number }) => {
+    const width = RING_DIGIT_WIDTH * size * String(value).length, height = RING_TEXT_HEIGHT * size;
+    return { value, left: x - width / 2, right: x + width / 2, top: y - height / 2, bottom: y + height / 2 };
+  };
+  const gap = (a: ReturnType<typeof box>, b: ReturnType<typeof box>) => Math.max(a.left - b.right, b.left - a.right, a.top - b.bottom, b.top - a.bottom);
+  let pictures = 0;
+  for (const full_circle of [false, true]) for (const flipped of full_circle ? [false] : [false, true]) for (const first_arm of ["right", "left"] as const) for (const scale of ["both", "one"] as const) {
+    const picture = pictureOf(call({ question: "measure", angle: flipped ? "250" : "35", first_arm, scale, full_circle }));
+    assert.equal(picture.flipped, flipped);
+    const plan = planCounters(picture as unknown as CountersPicture) as ProtractorPlan;
+    const rings: ProtractorRing[] = scale === "both" ? ["outer", "inner"] : [picture.ring];
+    const boxes = rings.flatMap((ring) => ringNumberPlaces(plan, picture, ring).map((place) => ({ ring, ...box(place) })));
+    for (let i = 0; i < boxes.length; i += 1) for (let j = i + 1; j < boxes.length; j += 1) {
+      assert.ok(gap(boxes[i], boxes[j]) >= 1, `${JSON.stringify({ full_circle, flipped, first_arm, scale })}: ${boxes[i].ring} ${boxes[i].value} and ${boxes[j].ring} ${boxes[j].value} ${gap(boxes[i], boxes[j]).toFixed(2)}`);
+    }
+    // A half protractor's numbers stay on its side of the base line, clear of the arms lying on it.
+    if (!full_circle) for (const each of boxes) assert.ok(flipped ? each.top >= plan.center.y + 1 : each.bottom <= plan.center.y - 1, `${each.ring} ${each.value}`);
+    // The base line's numbers on a full circle are lifted above it, clear of an arm along it.
+    else for (const each of boxes.filter((b) => b.value % 180 === 0 && Math.abs(b.top + b.bottom - 2 * plan.center.y) < 40)) assert.ok(each.bottom <= plan.center.y - 1, `${each.ring} ${each.value}`);
+    // Every number inside the picture.
+    for (const each of boxes) assert.ok(each.left >= 0 && each.right <= plan.width && each.top >= 0 && each.bottom <= plan.height, `${each.ring} ${each.value}`);
+    pictures += 1;
+  }
+  assert.equal(pictures, 12);
 });
