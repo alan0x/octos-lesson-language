@@ -460,6 +460,10 @@ export { PROTRACTOR_WORDS, kindWords, protractorReadout } from "./protractor-vie
 export * from "./fraction-product-component.js";
 export * from "./fraction-product-plan.js";
 export { FRACTION_PRODUCT_WORDS, FRACTION_PRODUCT_BAR_CUT_MIN } from "./fraction-product-view.js";
+// Algebra and area (decision 0042): the balance.
+export * from "./balance-component.js";
+export * from "./balance-plan.js";
+export { BALANCE_WORDS, balanceAnswer } from "./balance-view.js";
 export * from "./number-line-points-component.js";
 export * from "./number-line-names-component.js";
 export * from "./fraction-plan.js";

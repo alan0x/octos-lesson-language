@@ -27,6 +27,8 @@ import type { ScalePicture } from "./scale-reading-component.js";
 import { planScale, type ScalePlan } from "./scale-plan.js";
 import type { FractionProductPicture } from "./fraction-product-component.js";
 import { planFractionProduct, type FractionProductPlan } from "./fraction-product-plan.js";
+import type { BalancePicture } from "./balance-component.js";
+import { planBalance, type BalancePlan } from "./balance-plan.js";
 
 /**
  * The pictures drawn as `counters` cards: 0035's four, the tape pictures of decision 0036, the fraction pictures of 0037
@@ -38,6 +40,7 @@ export type CountersPicture = TenFramePicture | PartWholePicture | EqualGroupsPi
   | RulerPicture | ScalePicture | ProtractorPicture
   // Algebra and area (decision 0042).
   | FractionProductPicture;
+  | BalancePicture;
 
 /** The picture's width: every card of the four is as wide, whatever its counts. */
 export const COUNTERS_WIDTH = 560;
@@ -287,6 +290,7 @@ export function planShare(picture: Pick<SharePicture, "total" | "groups" | "per"
 export type CountersPlan = TenFramePlan | PartWholePlan | EqualGroupsPlan | SharePlan | TapePlan | FractionPartsPlan | FractionStripsPlan | HundredGridPlan | ClockPlan | CoinsPlan
   | RulerPlan | ScalePlan | ProtractorPlan
   | FractionProductPlan;
+  | BalancePlan;
 
 /** The plan of any of the pictures drawn as `counters` cards. */
 export function planCounters(picture: CountersPicture): CountersPlan {
@@ -307,5 +311,6 @@ export function planCounters(picture: CountersPicture): CountersPlan {
     case "scale": return planScale(picture);
     case "protractor": return planProtractor(picture);
     case "fraction_product": return planFractionProduct(picture);
+    case "balance": return planBalance(picture);
   }
 }

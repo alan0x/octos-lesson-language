@@ -25,6 +25,8 @@ import type { ScalePlan } from "./scale-plan.js";
 import { drawScale, SCALE_WORDS } from "./scale-view.js";
 import type { FractionProductPlan } from "./fraction-product-plan.js";
 import { drawFractionProduct, FRACTION_PRODUCT_WORDS } from "./fraction-product-view.js";
+import type { BalancePlan } from "./balance-plan.js";
+import { drawBalance, BALANCE_WORDS } from "./balance-view.js";
 
 export type { CountersViewContext } from "./counters-svg.js";
 export { TAPE_WORDS } from "./tape-view.js";
@@ -225,6 +227,7 @@ const NAMES: Record<CountersPicture["picture"], string> = {
   scale: SCALE_WORDS.jug,
   protractor: PROTRACTOR_WORDS.protractor,
   fraction_product: FRACTION_PRODUCT_WORDS.name,
+  balance: BALANCE_WORDS.balance,
 };
 
 /**
@@ -262,6 +265,7 @@ export function renderCounters(parent: HTMLElement, content: Record<string, unkn
   else if (picture.picture === "scale") drawScale(svg, picture, plan as ScalePlan, context);
   else if (picture.picture === "protractor") drawProtractor(svg, picture, plan as ProtractorPlan, context);
   else if (picture.picture === "fraction_product") drawFractionProduct(svg, picture, plan as FractionProductPlan, context);
+  else if (picture.picture === "balance") drawBalance(svg, picture, plan as BalancePlan, context);
   else if (picture.layout === "double_number_line") drawRatioLine(svg, picture, plan as RatioLinePlan);
   else drawRatioTable(svg, picture, plan as RatioTablePlan);
   parent.append(svg);

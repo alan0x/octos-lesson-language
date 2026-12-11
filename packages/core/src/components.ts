@@ -33,6 +33,7 @@ import { COINS_COMPONENT } from "../../plugin-math/src/coins-component.js";
 import { RULER_COMPONENT } from "../../plugin-math/src/ruler-component.js";
 import { PROTRACTOR_COMPONENT } from "../../plugin-math/src/protractor-component.js";
 import { FRACTION_PRODUCT_COMPONENT } from "../../plugin-math/src/fraction-product-component.js";
+import { BALANCE_COMPONENT } from "../../plugin-math/src/balance-component.js";
 
 export type { ComponentDefinition, ComponentFact, ComponentParameter, ParameterAddress, ParameterLimits, SettleRecord } from "./component-types.js";
 export { requiredWhenText, requiredWhenValues } from "./component-types.js";
@@ -61,6 +62,7 @@ export const FIRST_PARTY_COMPONENTS: readonly ComponentDefinition[] = Object.fre
   PROTRACTOR_COMPONENT,
   // Algebra and area (decision 0042): after every earlier component.
   FRACTION_PRODUCT_COMPONENT,
+  BALANCE_COMPONENT,
 ]);
 
 const ROW_NAME = /^[a-z][a-z0-9_]{0,15}$/;

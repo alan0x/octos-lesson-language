@@ -693,6 +693,35 @@
 .fraction-product-square { fill: none; stroke: #1d2433; stroke-width: 2.5; }
 .fraction-product-piece { fill: none; stroke: #c0463c; stroke-width: 3.5; }
 .fraction-product-words { fill: #1d2433; font-weight: 600; font-variant-numeric: tabular-nums; }
+/* The balance (decision 0042 §12): the stand and the tilting beam, the trays, framed groups, boxes with their letter,
+   unit weights (those added to settle a minus number a shade darker), numbered weights, empty places where things were
+   taken off, the buttons' row and the answer. */
+.balance-stand { fill: #8a6d2b; }
+.balance-beam { stroke: #5a4520; stroke-width: 7; stroke-linecap: round; }
+.balance-pivot { fill: #1d2433; }
+.balance-post { stroke: #5a4520; stroke-width: 4; }
+.balance-tray { fill: #c9a75a; stroke: #5a4520; stroke-width: 1.5; }
+.balance-frame { fill: rgba(47, 95, 168, 0.06); stroke: #2f5fa8; stroke-width: 1.5; }
+.balance-frame-gone { fill: none; stroke-dasharray: 5 4; opacity: 0.6; }
+.balance-box { fill: #f3c08a; stroke: #1d2433; stroke-width: 1.5; }
+.balance-box-letter { fill: #1d2433; font-weight: 700; pointer-events: none; }
+.balance-cube { fill: #9cc3ea; stroke: #1d2433; stroke-width: 1.2; }
+.balance-cube-added { fill: #5d8fca; }
+.balance-empty { fill: none; stroke: #9aa3a0; stroke-width: 1.2; stroke-dasharray: 3 3; }
+.balance-pile { fill: #1d2433; font-weight: 700; font-variant-numeric: tabular-nums; }
+.balance-weight-body { fill: #b9c2c9; stroke: #1d2433; stroke-width: 1.5; }
+.balance-handle { fill: none; stroke: #1d2433; stroke-width: 2; }
+.balance-weight-result .balance-weight-body { fill: #c8e6c9; }
+.balance-weight-gone { opacity: 0.35; }
+.balance-weight-gone .balance-weight-body { fill: none; stroke-dasharray: 4 3; }
+.balance-weight-number, .balance-weight-label { fill: #1d2433; font-weight: 700; font-variant-numeric: tabular-nums; pointer-events: none; }
+.balance-weight-label { font-weight: 600; }
+.balance-legend { fill: #4f5b57; font-weight: 600; }
+.balance-tap-body { fill: #fff; stroke: #2f5fa8; stroke-width: 2.5; }
+.balance-tap-label { fill: #2f5fa8; font-weight: 700; pointer-events: none; }
+.balance-tap-off { opacity: 0.45; }
+.counters-live .balance-tap { cursor: pointer; }
+.balance-answer { fill: #1d2433; font-weight: 700; font-variant-numeric: tabular-nums; }
 .coin-coin .coin-body { fill: #ecd9a0; stroke: #8a6d1f; stroke-width: 2; }
 .coin-note .coin-body { fill: #d6ead3; stroke: #4b7a4a; stroke-width: 2; }
 .coin-label { fill: #3a2e10; font-weight: 700; font-variant-numeric: tabular-nums; pointer-events: none; }

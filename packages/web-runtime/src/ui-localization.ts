@@ -115,6 +115,12 @@ const EN: Readonly<Record<string, string>> = {
   // under its line.
   "涂色行数": "Rows shaded", "加深份数": "Parts darkened", "分数乘分数": "Fraction × fraction",
   "重叠 {count} 格，每格 {cell}": "Overlap: {count} cells of {cell}", "一份是整体的 {piece}": "One part is {piece} of the whole",
+  // The balance (decision 0042 §13, §15): its controls (named by the letter), its name, the answer's row and the buttons.
+  "x 的值": "Value of x", "y 的值": "Value of y", "n 的值": "Value of n", "a 的值": "Value of a", "□ 的值": "Value of □", "? 的值": "Value of ?",
+  "两边减去 x": "x off both pans", "两边减去 y": "y off both pans", "两边减去 n": "n off both pans", "两边减去 a": "a off both pans", "两边减去 □": "□ off both pans", "两边减去 ?": "? off both pans", "两边减去": "Off both pans", "两边同除": "Divide both",
+  "天平": "Balance", "一样重": "Level", "左边重": "Left is heavier", "右边重": "Right is heavier",
+  "没有解": "No solution", "任何数都对": "Every value works", "{solution}（小于 0，天平不会平）": "{solution} (below 0: never level)",
+  "{letter}：{label}": "{letter}: {label}", "两边减1": "−1 both", "两边减{letter}": "−{letter} both", "两边÷{n}": "÷{n} both",
 };
 
 /** 1st, 2nd, 3rd, 4th … 11th, 12th, 13th, 21st. */

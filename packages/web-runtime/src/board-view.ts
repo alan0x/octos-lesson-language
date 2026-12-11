@@ -36,6 +36,7 @@ export function tapeCardTag(content: unknown): string | undefined {
   if (picture.picture === "protractor") return "protractor";
   // Algebra and area (decision 0042 §12).
   if (picture.picture === "fraction_product") return "fraction × fraction";
+  if (picture.picture === "balance") return "balance";
   return undefined;
 }
 

@@ -123,6 +123,17 @@ const CALLS: Record<string, JsonObject[]> = {
     { question: "product", first_numerator: 2, first_denominator: 3, second_numerator: 3, second_denominator: 4, view: "bar" },
     { question: "share", first_numerator: 1, first_denominator: 3, parts: 4 },
   ],
+  // The balance (decision 0042 §15): its controls named by the letter, each letter once, and missing's □ with no letter.
+  "math/balance": [
+    { question: "missing", left_units: 7, right_boxes: 1, right_units: 2 },
+    { question: "solve", left_boxes: 2, left_units: 3, right_units: 8 },
+    { question: "solve", left_boxes: 2, left_units: 3, right_units: 8, letter: "x" },
+    { question: "solve", left_boxes: 2, left_units: 3, right_units: 8, letter: "y" },
+    { question: "solve", left_boxes: 2, left_units: 3, right_units: 8, letter: "n" },
+    { question: "solve", left_boxes: 2, left_units: 3, right_units: 8, letter: "a" },
+    { question: "solve", left_boxes: 2, left_units: 3, right_units: 8, letter: "□" },
+    { question: "solve", left_boxes: 2, left_units: 3, right_units: 8, letter: "?" },
+  ],
 };
 
 function boardOf(card: ComponentCardState): SemanticBoardState {

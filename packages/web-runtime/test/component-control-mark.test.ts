@@ -272,6 +272,13 @@ const STATES: Record<string, Array<{ condition: string; args: JsonObject }>> = {
     { condition: "mixed numbers", args: { question: "product", first_whole: 1, first_numerator: 1, first_denominator: 2, second_whole: 2, second_numerator: 1, second_denominator: 3 } },
     { condition: "share on a bar", args: { question: "share", first_numerator: 2, first_denominator: 3, parts: 2, view: "bar" } },
   ],
+  // The balance (decision 0042 §6): boxes on both pans, a division legal at the call (by the boxes' count and by groups).
+  "math/balance": [
+    { condition: "solve with boxes on both pans", args: { question: "solve", left_boxes: 1, left_units: 7, right_boxes: 3, right_units: 1 } },
+    { condition: "solve, divide by the boxes", args: { question: "solve", left_boxes: 3, right_units: 20, reveal: false } },
+    { condition: "solve, divide the groups", args: { question: "solve", left_groups: 3, left_boxes: 1, left_units: 2, right_units: 21 } },
+    { condition: "missing", args: { question: "missing", left_units: 7, right_boxes: 1, right_units: 2 } },
+  ],
 };
 
 /** Values to try for a target: the control's own ends, steps near them and its middle, or the type's values. */
@@ -372,7 +379,7 @@ test("coverage: every address a card task can target has a control in sight that
     console.log(["| Component | Address | Admitted when (lesson states; second-task openings) | Openings checked | Control found |", "| --- | --- | --- | --- | --- |",
       ...sorted.map((cell) => `| ${cell.component} | \`${cell.address}\` | ${conditions(cell)} | ${cell.checked} | ${cell.checked === 0 ? "n/a" : cell.found ? "yes" : `NO: ${cell.misses.slice(0, 3).join("; ")}`} |`)].join("\n"));
   }
-  assert.equal(new Set(table.map((cell) => cell.component)).size, 27);
+  assert.equal(new Set(table.map((cell) => cell.component)).size, 28);
   assert.deepEqual(table.filter((cell) => !cell.found).map((cell) => `${cell.component} ${cell.address}: ${cell.misses.slice(0, 3).join("; ")}`), []);
   // Every adjustable parameter is a target somewhere: the sweep reaches them all. A hundred grid's `unit` is the lesson's
   // to switch and has no control (decision 0037 amendment 1), so no card task can target it; so is the points line's
