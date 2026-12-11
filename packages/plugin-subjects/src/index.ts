@@ -154,6 +154,10 @@ export const COMPONENT_IDS = [
   "clock",
   "clock_duration",
   "coins",
+  // Measuring tools (decision 0041 §10): after every earlier line.
+  "ruler",
+  "scale_reading",
+  "protractor",
 ] as const;
 
 const PLUGIN_COMPONENT_LINES: Readonly<Record<string, string>> = {

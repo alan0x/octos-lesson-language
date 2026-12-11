@@ -33,7 +33,9 @@ export const MATH_PLUGIN_MANIFEST = {
   // `math/number_line_steps@1`, `math/number_line_skips@1`, `math/number_line_points@1` and `math/number_line_names@1`
   // (decision 0039); their lessons require player 0.26.0. 0.23.0: clocks, time lines and coins, the components
   // `math/clock@1`, `math/time_line@1` and `math/coins@1` (decision 0040); their lessons require player 0.26.0.
-  version: "0.23.0",
+  // 0.24.0: measuring tools, the components `math/ruler@1`, `math/scale_reading@1` and `math/protractor@1` (decision
+  // 0041); their lessons require player 0.26.0.
+  version: "0.24.0",
   // Every subject plugin depends on the shared tools (decision 0012).
   depends: { shared: "0.4.0" },
   ollCore: ">=0.10.0",

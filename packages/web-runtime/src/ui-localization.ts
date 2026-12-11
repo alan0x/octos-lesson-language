@@ -92,6 +92,25 @@ const EN: Readonly<Record<string, string>> = {
   "加一个 {coin}": "Add one {coin}", "拿走一个 {coin}": "Take away one {coin}", "换开 {coin}": "Trade {coin}", "× {n}": "× {n}",
   "{y}元": "{y} yuan", "{j}角": "{j} jiao", "{f}分": "{f} fen", "{y}元{j}角": "{y} yuan {j} jiao", "{y}元{f}分": "{y} yuan {f} fen",
   "{j}角{f}分": "{j} jiao {f} fen", "{y}元{j}角{f}分": "{y} yuan {j} jiao {f} fen",
+  // Measuring tools (decision 0041 §12, §14): each unit's name after a number (the English mark), and the ruler's
+  // picture, answer row and controls.
+  "厘米": "cm", "毫米": "mm", "英寸": "in", "毫升": "ml", "升": "L", "杯": "cup", "液量盎司": "fl oz", "克": "g", "千克": "kg", "磅": "lb", "盎司": "oz", "牛": "N",
+  "{n}{unit}": "{n} {unit}",
+  "尺子": "Ruler", "长度 {length}": "Length {length}", "长出 {difference}": "Longer by {difference}", "合起来 {joined}": "Together {joined}",
+  "位置": "Position", "位置 2": "Position 2",
+  // The protractor (decision 0041 §12, §14): its controls, its name, the line under it, the reflex line and the angle's kinds.
+  "角度": "Angle", "画的角": "Your angle", "量角器": "Protractor",
+  "{degrees}（{kind}）": "{degrees} ({kind})", "{name} = {degrees}（{kind}）": "{name} = {degrees} ({kind})", "{name} = ?": "{name} = ?",
+  "画一个 {degrees} 的角": "Draw an angle of {degrees}", "画 {name} = {degrees}": "Draw {name} = {degrees}", "360° − {smaller} = {degrees}": "360° − {smaller} = {degrees}",
+  "零角": "zero angle", "锐角": "acute", "直角": "right angle", "钝角": "obtuse", "平角": "straight angle", "优角": "reflex", "周角": "full turn",
+  // The measuring scale (decision 0041 §12, §14): its controls, the instruments' names, the line under it, and each
+  // unit after a number ({cups} is the English word's number).
+  "读数": "Reading", "之前": "Before", "之后": "After",
+  "量杯": "Measuring jug", "盘秤": "Dial scale", "温度计": "Thermometer", "刻度条": "Straight scale",
+  "读数 {amount}": "reading {amount}", "{before} → {after}：{change}": "{before} → {after}: {change}",
+  "多了 {amount}": "up {amount}", "少了 {amount}": "down {amount}",
+  "{n}毫升": "{n} ml", "{n}升": "{n} L", "{n}杯": "{n} {cups}", "{n}液量盎司": "{n} fl oz", "{n}克": "{n} g", "{n}千克": "{n} kg",
+  "{n}磅": "{n} lb", "{n}盎司": "{n} oz", "{n}°C": "{n} °C", "{n}°F": "{n} °F", "{n}牛": "{n} N",
 };
 
 /** 1st, 2nd, 3rd, 4th … 11th, 12th, 13th, 21st. */

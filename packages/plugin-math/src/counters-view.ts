@@ -17,11 +17,18 @@ import type { FractionPartsPlan, FractionStripsPlan, HundredGridPlan } from "./f
 import { drawFractionParts, drawFractionStrips, drawHundredGrid, FRACTION_WORDS } from "./fraction-view.js";
 import type { ClockPlan, CoinsPlan } from "./time-coins-plan.js";
 import { drawClock, drawCoins, TIME_COINS_WORDS } from "./time-coins-view.js";
+import { drawRuler, RULER_WORDS } from "./ruler-view.js";
+import type { RulerPlan } from "./ruler-plan.js";
+import type { ProtractorPlan } from "./protractor-plan.js";
+import { drawProtractor, PROTRACTOR_WORDS } from "./protractor-view.js";
+import type { ScalePlan } from "./scale-plan.js";
+import { drawScale, SCALE_WORDS } from "./scale-view.js";
 
 export type { CountersViewContext } from "./counters-svg.js";
 export { TAPE_WORDS } from "./tape-view.js";
 export { FRACTION_WORDS } from "./fraction-view.js";
 export { TIME_COINS_WORDS } from "./time-coins-view.js";
+export { SCALE_WORDS, SCALE_UNIT_WORDS } from "./scale-view.js";
 import type { EqualGroupsPicture } from "./equal-groups-component.js";
 import type { PartWholePicture, PartWholeTerm } from "./part-whole-component.js";
 import type { SharePicture } from "./share-component.js";
@@ -212,6 +219,9 @@ const NAMES: Record<CountersPicture["picture"], string> = {
   compare_bars: TAPE_WORDS.compareBars, unit_bars: TAPE_WORDS.unitBars, ratio_table: TAPE_WORDS.ratioTable,
   fraction_parts: FRACTION_WORDS.fractionParts, fraction_strips: FRACTION_WORDS.fractionStrips, hundred_grid: FRACTION_WORDS.hundredGrid,
   clock: TIME_COINS_WORDS.clock, coins: TIME_COINS_WORDS.coins,
+  ruler: RULER_WORDS.ruler,
+  scale: SCALE_WORDS.jug,
+  protractor: PROTRACTOR_WORDS.protractor,
 };
 
 /**
@@ -221,6 +231,8 @@ const NAMES: Record<CountersPicture["picture"], string> = {
 export function countersName(picture: CountersPicture): string {
   if (picture.picture === "ten_frame" && picture.frame_size === 5) return COUNTERS_WORDS.fiveFrame;
   if (picture.picture === "ratio_table" && picture.layout === "double_number_line") return TAPE_WORDS.doubleNumberLine;
+  // A scale is named by its instrument (decision 0041 §4).
+  if (picture.picture === "scale") return SCALE_WORDS[picture.instrument];
   return NAMES[picture.picture];
 }
 
@@ -243,6 +255,9 @@ export function renderCounters(parent: HTMLElement, content: Record<string, unkn
   else if (picture.picture === "hundred_grid") drawHundredGrid(svg, picture, plan as HundredGridPlan);
   else if (picture.picture === "clock") drawClock(svg, picture, plan as ClockPlan, context);
   else if (picture.picture === "coins") drawCoins(svg, picture, plan as CoinsPlan, context);
+  else if (picture.picture === "ruler") drawRuler(svg, picture, plan as RulerPlan, context);
+  else if (picture.picture === "scale") drawScale(svg, picture, plan as ScalePlan, context);
+  else if (picture.picture === "protractor") drawProtractor(svg, picture, plan as ProtractorPlan, context);
   else if (picture.layout === "double_number_line") drawRatioLine(svg, picture, plan as RatioLinePlan);
   else drawRatioTable(svg, picture, plan as RatioTablePlan);
   parent.append(svg);

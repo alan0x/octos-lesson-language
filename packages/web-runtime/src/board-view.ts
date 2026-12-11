@@ -30,6 +30,10 @@ function tapeCardTag(content: unknown): string | undefined {
   // The clock and coins pictures (decision 0040 §11).
   if (picture.picture === "clock") return "clock";
   if (picture.picture === "coins") return "coins";
+  // The measuring pictures (decision 0041 §11).
+  if (picture.picture === "ruler") return "ruler";
+  if (picture.picture === "scale") return "scale";
+  if (picture.picture === "protractor") return "protractor";
   return undefined;
 }
 
