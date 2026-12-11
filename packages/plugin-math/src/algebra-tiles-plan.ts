@@ -24,6 +24,8 @@ export interface AlgebraTilesPlan {
   tray: Box;
   /** The pixels a unit is on this card (a unit tile's side). */
   unit: number;
+  /** The most tiles of one kind drawn one by one on this card before a pile (`planTray`). */
+  drawnMost: number;
   /** The step's zones: each one's caption row (two expressions) and its tiles' corner and places. */
   zones: Array<{ role: string; caption?: Box; at: { x: number; y: number }; height: number; groups: PlacedGroup[] }>;
   result: Box;
@@ -33,7 +35,7 @@ export interface AlgebraTilesPlan {
 
 export function planAlgebraTiles(picture: Pick<AlgebraTilesPicture, "steps" | "step" | "x" | "result">): AlgebraTilesPlan {
   const inner = WIDTH - 2 * PAD - 2 * INSET;
-  const { unit, height } = planTray(picture.steps, inner);
+  const { unit, height, drawnMost } = planTray(picture.steps, inner);
   const name = { x: 0, y: 4, width: WIDTH, height: NAME_ROW };
   const tray = { x: PAD, y: name.y + name.height + 2, width: WIDTH - 2 * PAD, height: height + 2 * INSET };
   const zones: AlgebraTilesPlan["zones"] = [];
@@ -42,7 +44,7 @@ export function planAlgebraTiles(picture: Pick<AlgebraTilesPicture, "steps" | "s
     if (index) y += ZONE_GAP;
     const caption = zone.role === "all" ? undefined : { x: tray.x + INSET, y, width: inner, height: ZONE_CAPTION };
     if (caption) y += ZONE_CAPTION;
-    const flow = flowTiles(zone.groups, inner, unit, picture.x);
+    const flow = flowTiles(zone.groups, inner, unit, picture.x, drawnMost);
     const used = Math.max(unit, flow.height);
     zones.push({ role: zone.role, ...(caption ? { caption } : {}), at: { x: tray.x + INSET, y }, height: used, groups: flow.groups });
     y += used;
@@ -50,5 +52,5 @@ export function planAlgebraTiles(picture: Pick<AlgebraTilesPicture, "steps" | "s
   const result = { x: 0, y: tray.y + tray.height + 8, width: WIDTH, height: RESULT_ROW };
   const line = `${picture.result.lhs} = ${picture.result.rhs}`;
   const resultFont = Math.max(12, Math.min(20, 20 * (WIDTH - 2 * PAD) / Math.max(1, textWidth(line, 20))));
-  return { picture: "algebra_tiles", width: WIDTH, height: result.y + result.height + 4, name, tray, unit, zones, result, resultFont };
+  return { picture: "algebra_tiles", width: WIDTH, height: result.y + result.height + 4, name, tray, unit, drawnMost, zones, result, resultFont };
 }

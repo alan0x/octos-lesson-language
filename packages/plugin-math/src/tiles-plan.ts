@@ -82,7 +82,7 @@ export const ZONE_GAP = 10;
  * One zone's groups flowing left to right in `width`, wrapping to a new line (a group wider than the line wraps within
  * itself), at `unit` pixels a unit and x this long: each tile's box (from the zone's top left) and the height used.
  */
-export function flowTiles(groups: readonly TileGroup[], width: number, unit: number, x: number): { groups: PlacedGroup[]; height: number } {
+export function flowTiles(groups: readonly TileGroup[], width: number, unit: number, x: number, drawnMost = TILES_DRAWN): { groups: PlacedGroup[]; height: number } {
   const placed: PlacedGroup[] = [];
   let cursor = 0, lineTop = 0, lineHeight = 0, first = true;
   const newLine = () => { lineTop += lineHeight + LINE_GAP; cursor = 0; lineHeight = 0; first = true; };
@@ -90,7 +90,7 @@ export function flowTiles(groups: readonly TileGroup[], width: number, unit: num
     if (group.count <= 0) continue;
     const size = tileSize(group.kind, x);
     const w = size.width * unit, h = size.height * unit;
-    const pile = group.count > TILES_DRAWN;
+    const pile = group.count > drawnMost;
     const drawn = pile ? 1 : group.count;
     const tiles: PlacedTile[] = [];
     // A group starts on a new line when its first tile (and a pile's "× n") does not fit after the last group.
@@ -116,26 +116,36 @@ export function flowTiles(groups: readonly TileGroup[], width: number, unit: num
 }
 
 /** A step's zones stacked, each with its caption row when it has one: the height they take. */
-export function zonesHeight(zones: readonly TileZone[], width: number, unit: number, x: number): number {
-  return zones.reduce((total, zone, index) => total + (index ? ZONE_GAP : 0) + (zone.role === "all" ? 0 : ZONE_CAPTION) + Math.max(unit, flowTiles(zone.groups, width, unit, x).height), 0);
+export function zonesHeight(zones: readonly TileZone[], width: number, unit: number, x: number, drawnMost = TILES_DRAWN): number {
+  return zones.reduce((total, zone, index) => total + (index ? ZONE_GAP : 0) + (zone.role === "all" ? 0 : ZONE_CAPTION) + Math.max(unit, flowTiles(zone.groups, width, unit, x, drawnMost).height), 0);
 }
 
-/** The pixels a unit may be on a tray, largest first: the largest at which every step fits `most`, else the smallest. */
-export const TRAY_UNITS: readonly number[] = Object.freeze([30, 26, 22, 20, 18, 16, 14, 12]);
+/**
+ * The pixels a unit may be on a tray, largest first. The least, 20, is the smallest at which every tile's label fits on
+ * it (a unit tile's "−1" at the label's least font, `tiles-view.ts`): at 1366 wide the board draws it about 15 px. Below
+ * it (12 was the least before Learn's browser check, 2026-12-11) the labels spilled out of the tiles.
+ */
+export const TRAY_UNITS: readonly number[] = Object.freeze([30, 26, 22, 20]);
+/**
+ * How many tiles of one kind a tray draws one by one before it piles them (one tile and "× n", §5), most first: twelve
+ * while the tray fits at a legible unit, fewer when it does not.
+ */
+export const TRAY_DRAWN: readonly number[] = Object.freeze([TILES_DRAWN, 10, 8, 6, 4, 2, 1]);
 
 /**
  * The tray (§5, §7): planned from every step's tiles at every length of x the slider reaches, so neither the step nor x
- * ever changes its size. The unit is the largest of `TRAY_UNITS` at which the tallest step fits `most`, and the tray is
- * as tall as that step.
+ * ever changes its size. The most tiles drawn one by one is the largest of `TRAY_DRAWN`, and the unit the largest of
+ * `TRAY_UNITS`, at which the tallest step fits `most`; the tray is as tall as that step. When none fits (every kind
+ * piled at x 5, in both expressions), the least unit and one tile a kind, and the tray is taller.
  */
-export function planTray(steps: ReadonlyArray<readonly TileZone[]>, width: number, xs: readonly number[] = TILE_X_VALUES, most = 380): { unit: number; height: number } {
-  const tallest = (unit: number) => Math.max(unit, ...steps.flatMap((zones) => xs.map((x) => zonesHeight(zones, width, unit, x))));
-  for (const unit of TRAY_UNITS) {
-    const height = tallest(unit);
-    if (height <= most) return { unit, height };
+export function planTray(steps: ReadonlyArray<readonly TileZone[]>, width: number, xs: readonly number[] = TILE_X_VALUES, most = 380): { unit: number; height: number; drawnMost: number } {
+  const tallest = (unit: number, drawnMost: number) => Math.max(unit, ...steps.flatMap((zones) => xs.map((x) => zonesHeight(zones, width, unit, x, drawnMost))));
+  for (const drawnMost of TRAY_DRAWN) for (const unit of TRAY_UNITS) {
+    const height = tallest(unit, drawnMost);
+    if (height <= most) return { unit, height, drawnMost };
   }
-  const unit = TRAY_UNITS[TRAY_UNITS.length - 1]!;
-  return { unit, height: tallest(unit) };
+  const unit = TRAY_UNITS[TRAY_UNITS.length - 1]!, drawnMost = TRAY_DRAWN[TRAY_DRAWN.length - 1]!;
+  return { unit, height: tallest(unit, drawnMost), drawnMost };
 }
 
 /**

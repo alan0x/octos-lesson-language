@@ -196,9 +196,32 @@ test("card sizes over the table: the largest and smallest, and the smallest tile
   const cards = Object.values(TABLE).map((row) => call(row.args));
   const plans = cards.map((card) => planOf(card));
   for (const plan of plans) assert.equal(plan.width, 560);
-  assert.ok(Math.min(...plans.map((plan) => plan.unit)) >= 12);
+  assert.ok(Math.min(...plans.map((plan) => plan.unit)) >= 20);
   // Twenty of one kind at the longest x (§ checks): every kind past twelve, as a pile.
   const most = call({ question: "subtract", first: rows([20, 2], [20, 1], [20], [20, 1, 1], [20, 0, 2], [20, 0, 1]), second: rows([-20, 2], [-20, 1], [-20], [-20, 1, 1], [-20, 0, 2], [-20, 0, 1]) });
   assert.ok(sweep(most, "every kind twenty") > 0);
-  assert.ok(planOf(most).unit >= 12);
+  assert.ok(planOf(most).unit >= 20);
+});
+
+// Learn's browser check (2026-12-11): twelve of each kind, drawn one by one at x 5, made the unit 12 and the labels spilled
+// out of the tiles. The unit is at least 20 and every tile's label fits on it (the view's least font, 9), at every step
+// and length of x; a card that would not fit piles earlier than twelve.
+test("every tile's label fits on its tile: twelve of each kind piles earlier at a legible unit", () => {
+  const labelFits = (card: ComponentCardState, at: string) => {
+    for (let step = 0; step <= pictureOf(card).last; step += 1) for (const x of TILE_X_VALUES) {
+      const plan = planOf(applyLearnerSet(ALGEBRA_TILES_COMPONENT, applyLearnerSet(ALGEBRA_TILES_COMPONENT, card, "step", step, failing), "x", x, failing));
+      assert.ok(plan.unit >= 20, `${at}: unit ${plan.unit}`);
+      for (const zone of plan.zones) for (const group of zone.groups) for (const tile of group.tiles) {
+        const label = tileLabel(tile.kind, tile.sign);
+        assert.ok(9 * (label.length * 0.62 + 0.4) <= tile.width + 0.01, `${at}: step ${step}, x ${x}: ${label} fits a tile ${tile.width} wide`);
+      }
+    }
+  };
+  const twelve = call({ question: "add", first: rows([12, 2], [12, 1], [12]), second: rows([-12, 2], [-12, 1], [-12]) });
+  labelFits(twelve, "twelve of each");
+  assert.ok(sweep(twelve, "twelve of each") > 0);
+  assert.ok(planOf(twelve).drawnMost < TILES_DRAWN, `piles earlier: ${planOf(twelve).drawnMost}`);
+  for (const row of Object.values(TABLE)) labelFits(call(row.args), "table");
+  // A small card keeps twelve drawn one by one.
+  assert.equal(planOf(call({ question: "collect", first: rows([12], [-3, 1]) })).drawnMost, TILES_DRAWN);
 });
