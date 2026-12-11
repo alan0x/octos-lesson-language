@@ -94,10 +94,12 @@ test("the Jev component question is the 2026-11-28 probe's question plus the fig
   // own before hosts take it. This one names math/time_line@1's line clock_duration, worded "A day's clock times …"
   // (owner, 2026-12-11, after the name test); re-measured by the confirming Jev check before hosts take it: 9802
   // characters (sha256 9d0632d0…9e5f). This one adds the measuring tools' lines after every other (decision 0041 §10);
-  // measured by the Jev check before hosts take it (paid, the owner's go-ahead first).
+  // measured by the Jev check (10401 characters, sha256 c4f7b178…4a34). This one rewords the three after that check
+  // (decision 0041 §19, owner 2026-12-11: the scale line drew pan-balance questions); re-measured by the confirming
+  // Jev check before hosts take it (paid, the owner's go-ahead given).
   const json = JSON.stringify(question);
-  assert.equal(json.length, 10401);
-  assert.equal(createHash("sha256").update(json).digest("hex"), "c4f7b1784c62289303caabb2178683014753a91403c8f6642f02744730a64a34");
+  assert.equal(json.length, 10433);
+  assert.equal(createHash("sha256").update(json).digest("hex"), "0c0aadaed7c02f1fc3019a288d6b3381a86daf6a7e99fc5a39c31f42ad2e3705");
 });
 
 test("the component question is the same for every lesson language: the lines stay English", () => {

@@ -1,6 +1,6 @@
 # 0041：尺子、刻度和量角器作为组件
 
-状态：Proposed（草稿；负责人 2026-12-11 让先按建议 (a) 建造和免费检查，和 2B-6a 一样；看过截图后，负责人 2026-12-11 接受下面十一项都照建造的做，见第 18 条）。产品负责人 2026-12-10 批准第 2B-6 阶段设计的七项建议，都选 a；本决定是第二波 2B-6b。原来待负责人定的十一项（负责人 2026-12-11 都接受，照建造的做）：
+状态：Proposed（草稿；负责人 2026-12-11 让先按建议 (a) 建造和免费检查，和 2B-6a 一样；看过截图后，负责人 2026-12-11 接受下面十一项都照建造的做，见第 18 条；第一次 Jev 检查以后改写给 Jev 的三行，见第 19 条）。产品负责人 2026-12-10 批准第 2B-6 阶段设计的七项建议，都选 a；本决定是第二波 2B-6b。原来待负责人定的十一项（负责人 2026-12-11 都接受，照建造的做）：
 1. 第 0 条第 4 点：刻度的仪器和单位合成一个选项 `scale`；
 2. 第 0 条第 5 点：尺子的单位和最小刻度合成一个选项 `ruler`；
 3. 第 0 条第 3 点：尺子的开始和结束是题目的事实（隐藏），学生的「位置」滑杆改的是程序的一个移动量 `shift`；
@@ -247,11 +247,11 @@
 
 ### 10. 给 Jev 的说明
 
-三行加在所有行的后面，前面每一行的位置都不变。每行最多 200 个字，不写数字，不写故事里的词（Coach 的检查；0040 第 10 条钱币一行的写法）。字数在建造时数。
+三行加在所有行的后面，前面每一行的位置都不变。下面是第 19 条改过的写法（第一次 Jev 检查以后）。每行最多 200 个字，不写数字，不写故事里的词（Coach 的检查；0040 第 10 条钱币一行的写法）。字数在建造时数。
 
-- `ruler`：A ruler in centimeters or inches with one or two objects laid along it: measuring a length from any starting mark, how much longer one is, two lengths joined, and reading between marks.
-- `scale_reading`：A measuring jug, dial scale, thermometer or straight scale with marked intervals: reading a level or a pointer between marks, and the change between two readings, in metric or US units.
-- `protractor`：A protractor with inner and outer scales on an angle's two arms: measuring or drawing an angle, reading the scale that starts on the first arm, and reflex angles past a straight line.
+- `ruler`：A ruler in cm or inches with one or two objects laid along it at given marks: a length from any starting mark, the difference of two measured lengths, two lengths joined, and reading between marks.
+- `scale_reading`：A measuring jug, a dial with a pointer, a thermometer or a straight strip of numbered marks: reading the number shown between marks, and the change between two readings, in metric or US units.
+- `protractor`：A protractor with inner and outer scales laid on an angle's two arms: measuring an angle with it or drawing one of given degrees, reading the scale that starts on the first arm, and reflex angles.
 - Jev 检查的边界题（建造后，付费前先问负责人）：
   - 图形里的角和它们的度数、直角记号（应选 `figure`）；
   - 数轴上的温度（应选 `number_line_points`）；
@@ -383,6 +383,18 @@
 4. 1366 的量角器卡片大小、−6 到 6 的温度计、边盖过它读的数：都接受，照现在的画。
 5. 刻度的 `interval` 写成负数时不拒绝，和写 0 一样处理：程序定刻度，记一条记录（「the interval does not fit the scale」）。`interval` 允许 −100,000 到 100,000，core 读进来，刻度自己处理。所以第 8 条剩下的拒绝仍是三种：数读不出、超出允许的值、标签太长。
 6. Coach #258 探针里练习题自己给出答案（「9:20 写 20」）：打字的答案仍只收数；钟面的练习用钟面的指针（拨到那个时间）。以后在 Coach 钟面的说明里加一行，不挡 2B-6b。
+
+### 19. 第一次 Jev 检查以后改写三行（负责人 2026-12-11）
+
+第一次 Jev 检查（230 次，规则先锁好）：规则 1、2、3、6 通过，4 和 5 没通过。两道天平题（哪个重）第一个给的是 `scale_reading`，改动前是只写板书；直接比较长短的一题第二个给了 `ruler`；三角形内角的一题 `protractor` 得 0.17 和 0.20（没给出，因为 `figure` 领先，一节课只给一种协议）。卡片都画不了这些题：刻度要一个读数，尺子要开始和结束的刻度，题目里都没有。哪些词把题拉过来没证明；猜是 scale（天平叫 balance scale）和「how much longer one is」（和 `compare_bars` 的说法一样）。
+
+负责人选 A：三行改写，去掉猜的词，写出每张卡片要题目给的数；改写后先做免费检查，再做一次确认的 Jev 检查（198 次，规则先锁好，加四道改写后才写的新题：两道天平、两道直接比较）。改写前的三行：
+
+- `ruler`：A ruler in centimeters or inches with one or two objects laid along it: measuring a length from any starting mark, how much longer one is, two lengths joined, and reading between marks.
+- `scale_reading`：A measuring jug, dial scale, thermometer or straight scale with marked intervals: reading a level or a pointer between marks, and the change between two readings, in metric or US units.
+- `protractor`：A protractor with inner and outer scales on an angle's two arms: measuring or drawing an angle, reading the scale that starts on the first arm, and reflex angles past a straight line.
+
+schema 探针（9 次模型调用）8 次照锁好的规则通过。S8（「A reflex angle measures 250°. Show it」）写了 `draw`，没照锁好的规则通过；负责人裁定它是对的：题目给了角，正是 `question` 里 `draw` 的意思，卡片画对了 250°。
 
 ## 不做
 

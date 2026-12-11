@@ -82,10 +82,12 @@ export const MATH_COMPONENT_LINES: Readonly<Record<string, string>> = {
   // history-year questions with every wording tried; under clock_duration this wording clears them (the name test).
   clock_duration: "A day's clock times in hours and minutes: a start, a wait (55 min, 1 h 10 min) and an end, jumping to the next hour then the minutes, across noon or midnight; clock times only, not years.",
   coins: "Coins and notes of one currency (US, Chinese or British money): counting a set, making an amount, trading a coin for smaller ones, and writing an amount both in cents and in dollars.",
-  // Measuring tools (decision 0041 §10), verbatim: asked after every earlier line.
-  ruler: "A ruler in centimeters or inches with one or two objects laid along it: measuring a length from any starting mark, how much longer one is, two lengths joined, and reading between marks.",
-  scale_reading: "A measuring jug, dial scale, thermometer or straight scale with marked intervals: reading a level or a pointer between marks, and the change between two readings, in metric or US units.",
-  protractor: "A protractor with inner and outer scales on an angle's two arms: measuring or drawing an angle, reading the scale that starts on the first arm, and reflex angles past a straight line.",
+  // Measuring tools (decision 0041 §10 and §19), verbatim: asked after every earlier line. Reworded after the first Jev
+  // check (owner, 2026-12-11): the scale line drew pan-balance questions; the rewording drops "scale" and "how much longer
+  // one is" and names the numbers each card is drawn from.
+  ruler: "A ruler in cm or inches with one or two objects laid along it at given marks: a length from any starting mark, the difference of two measured lengths, two lengths joined, and reading between marks.",
+  scale_reading: "A measuring jug, a dial with a pointer, a thermometer or a straight strip of numbered marks: reading the number shown between marks, and the change between two readings, in metric or US units.",
+  protractor: "A protractor with inner and outer scales laid on an angle's two arms: measuring an angle with it or drawing one of given degrees, reading the scale that starts on the first arm, and reflex angles.",
 };
 
 /** A lesson number driving a recipe, as the caller's OLL expression. */
