@@ -90,6 +90,7 @@ function checkValue(parameter: ComponentParameter, value: unknown, path: string,
       if (parameter.type === "integer" && !Number.isInteger(value)) fail(path, `'${parameter.name}' is a whole number`);
       if (allowed.min !== undefined && value < allowed.min) fail(path, `'${parameter.name}' is at least ${allowed.min}`);
       if (allowed.max !== undefined && value > allowed.max) fail(path, `'${parameter.name}' is at most ${allowed.max}`);
+      if (allowed.values !== undefined && !allowed.values.includes(value as number)) fail(path, `'${parameter.name}' is one of ${allowed.values.join(", ")}`);
       return;
     }
     case "exact":

@@ -1,7 +1,7 @@
 /**
  * The clock and the coins (decision 0040 §11, §12) as SVG, drawn on `counters` cards from a component card's derived
  * picture and its plan. Words are source texts the runtime localizes (`localize`), so they follow the board's language:
- * a time in words (quarter to four, 差一刻4点), a.m. and p.m. (上午, 下午), Chinese money (5角, 5 jiao). A live coins card
+ * a time in words (quarter to four, 3时45分), a.m. and p.m. (上午, 下午; 中午 and 午夜 at 12:00), Chinese money (5角, 5 jiao). A live coins card
  * marks each column's + and − for a tap (`data-oll-tap`: `add` or `remove`, with the row's place) and, on a trade, the
  * coin (`trade`); the board sends the tap to the card's component.
  */
@@ -19,12 +19,16 @@ export const TIME_COINS_WORDS = {
   to: "差",
   am: "上午{time}",
   pm: "下午{time}",
-  oclock: "{h}点整",
-  quarterPast: "{h}点一刻",
-  halfPast: "{h}点半",
-  quarterTo: "差一刻{n}点",
-  minutesPast: "{h}点{m}分",
-  minutesTo: "差{r}分{n}点",
+  noonTime: "中午{time}",
+  midnightTime: "午夜{time}",
+  // The Chinese forms are the school form 几时几分 (owner, 2026-12-10), as the facts write it; each has its own source
+  // text so the English one is its own (quarter past three, twenty to four). {mm} is the minutes as {m} is.
+  oclock: "{h}时",
+  quarterPast: "{h}时15分",
+  halfPast: "{h}时30分",
+  quarterTo: "{h}时45分",
+  minutesPast: "{h}时{m}分",
+  minutesTo: "{h}时{mm}分",
   total: "一共 {amount}",
   made: "凑出 {built}，要凑 {target}",
   add: "加一个 {coin}",
@@ -41,18 +45,21 @@ const TENS = ["", "", "twenty"];
 const minuteName = (m: number) => MINUTE_NAMES[m] ?? `${m < 20 ? NUMBER_NAMES[m] : `${TENS[Math.floor(m / 10)]}${m % 10 ? `-${NUMBER_NAMES[m % 10]}` : ""}`} minute${m === 1 ? "" : "s"}`;
 
 /**
- * A time in words as a source text and its values (§12): the Chinese source writes digits (3点10分, 差一刻4点), the
+ * A time in words as a source text and its values (§12): the Chinese source writes digits (3时10分, 3时45分), the
  * English text the words (ten past three, quarter to four). Both forms' values are given; each text takes its own.
  */
 export function timeWordsSource(minutes: number): { source: string; values: Record<string, string | number> } {
   const clock = ((minutes % 1440) + 1440) % 1440;
   const hour = Math.floor(clock / 60), m = clock % 60;
   const h = hour % 12 || 12, n = (hour + 1) % 12 || 12;
-  const values = { h, n, m, r: 60 - m, hw: HOUR_NAMES[h % 12]!, nw: HOUR_NAMES[n % 12]!, mw: minuteName(m), rw: minuteName(60 - m) };
+  const values = { h, n, m, mm: m, r: 60 - m, hw: HOUR_NAMES[h % 12]!, nw: HOUR_NAMES[n % 12]!, mw: minuteName(m), rw: minuteName(60 - m) };
   const source = m === 0 ? TIME_COINS_WORDS.oclock : m === 15 ? TIME_COINS_WORDS.quarterPast : m === 30 ? TIME_COINS_WORDS.halfPast
     : m === 45 ? TIME_COINS_WORDS.quarterTo : m < 30 ? TIME_COINS_WORDS.minutesPast : TIME_COINS_WORDS.minutesTo;
   return { source, values };
 }
+
+/** How far past the rim the half words (过, 差; past, to) are centred: 30 until 2026-12-10, nudged 12 outward. */
+export const HALF_WORD_OUT = 42;
 
 const ROMAN = ["XII", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI"];
 
@@ -70,8 +77,9 @@ export function drawClock(svg: SVGSVGElement, picture: ClockPicture, plan: Clock
   }
   svg.append(element("circle", { cx: center.x, cy: center.y, r: radius }, "clock-face"));
   if (picture.halves) {
-    const past = textAt(svg, center.x + radius + 30, center.y, 15, "clock-half-word");
-    const to = textAt(svg, center.x - radius - 30, center.y, 15, "clock-half-word");
+    // HALF_WORD_OUT past the rim, clear of the 15 and the 45 the minute numbers write there (owner, 2026-12-10).
+    const past = textAt(svg, center.x + radius + HALF_WORD_OUT, center.y, 15, "clock-half-word");
+    const to = textAt(svg, center.x - radius - HALF_WORD_OUT, center.y, 15, "clock-half-word");
     words(context, past, (text) => { past.textContent = text(TIME_COINS_WORDS.past); });
     words(context, to, (text) => { to.textContent = text(TIME_COINS_WORDS.to); });
   }
@@ -103,11 +111,13 @@ export function drawClock(svg: SVGSVGElement, picture: ClockPicture, plan: Clock
   const line = textAt(svg, plan.width / 2, plan.readout.y + plan.readout.height / 2, 24, "clock-readout");
   words(context, line, (text: Text) => {
     if (readout.hidden) { line.textContent = "?"; return; }
-    const pm = Math.floor((((readout.minutes % 1440) + 1440) % 1440) / 720) === 1;
+    const clock = ((readout.minutes % 1440) + 1440) % 1440, pm = clock >= 720;
     let body: string;
     if (readout.kind === "words") { const time = timeWordsSource(readout.minutes); body = text(time.source, time.values); }
     else body = writeTime(readout.minutes, readout.format, false);
-    line.textContent = readout.period ? text(pm ? TIME_COINS_WORDS.pm : TIME_COINS_WORDS.am, { time: body }) : body;
+    // 12:00 at noon and midnight: 中午, 午夜 (English 12:00 pm, 12:00 am; owner, 2026-12-10).
+    const period = clock === 720 ? TIME_COINS_WORDS.noonTime : clock === 0 ? TIME_COINS_WORDS.midnightTime : pm ? TIME_COINS_WORDS.pm : TIME_COINS_WORDS.am;
+    line.textContent = readout.period ? text(period, { time: body }) : body;
   });
 }
 

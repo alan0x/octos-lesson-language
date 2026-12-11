@@ -27,6 +27,9 @@ function tapeCardTag(content: unknown): string | undefined {
   if (picture.picture === "fraction_parts") return "fractions";
   if (picture.picture === "fraction_strips") return "fraction strips";
   if (picture.picture === "hundred_grid") return "hundred grid";
+  // The clock and coins pictures (decision 0040 §11).
+  if (picture.picture === "clock") return "clock";
+  if (picture.picture === "coins") return "coins";
   return undefined;
 }
 import { renderPlaceValueTimesTen, updatePlaceValueTimesTen, type PlaceValueTimesTenViewContext } from "../../plugin-math/src/place-value-times-ten-view.js";

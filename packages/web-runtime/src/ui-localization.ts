@@ -84,10 +84,10 @@ const EN: Readonly<Record<string, string>> = {
   // The clock's and the coins' pictures (decision 0040 §12): their names, the halves, a.m. and p.m., a time in words
   // (the English takes the words of the hours and minutes the picture gives), the lines under them, the buttons, and
   // Chinese money by the parts it has.
-  "钟面": "Clock", "钱币": "Coins and notes", "过": "past", "差": "to", "上午{time}": "{time} am", "下午{time}": "{time} pm",
+  "钟面": "Clock", "钱币": "Coins and notes", "过": "past", "差": "to", "上午{time}": "{time} am", "下午{time}": "{time} pm", "中午{time}": "{time} pm", "午夜{time}": "{time} am",
   "{h}小时{m}分钟": "{h} h {m} min", "{h}小时": "{h} h", "{m}分钟": "{m} min",
-  "{h}点整": "{hw} o'clock", "{h}点一刻": "quarter past {hw}", "{h}点半": "half past {hw}", "差一刻{n}点": "quarter to {nw}",
-  "{h}点{m}分": "{mw} past {hw}", "差{r}分{n}点": "{rw} to {nw}",
+  "{h}时": "{hw} o'clock", "{h}时15分": "quarter past {hw}", "{h}时30分": "half past {hw}", "{h}时45分": "quarter to {nw}",
+  "{h}时{m}分": "{mw} past {hw}", "{h}时{mm}分": "{rw} to {nw}",
   "一共 {amount}": "Total {amount}", "凑出 {built}，要凑 {target}": "Made {built} of {target}",
   "加一个 {coin}": "Add one {coin}", "拿走一个 {coin}": "Take away one {coin}", "换开 {coin}": "Trade {coin}", "× {n}": "× {n}",
   "{y}元": "{y} yuan", "{j}角": "{j} jiao", "{f}分": "{f} fen", "{y}元{j}角": "{y} yuan {j} jiao", "{y}元{f}分": "{y} yuan {f} fen",

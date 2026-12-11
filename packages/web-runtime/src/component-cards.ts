@@ -37,6 +37,12 @@ export interface ComponentCardWords {
   /** A time written with a.m. or p.m., its {time} the clock time (decision 0040 §12; default 「上午{time}」「下午{time}」). */
   am?: string;
   pm?: string;
+  /**
+   * 12:00 at noon and at midnight written with a.m. or p.m. (owner, 2026-12-10: never 下午12:00; default 「中午{time}」
+   * 「午夜{time}」; English keeps 12:00 pm and 12:00 am).
+   */
+  noonTime?: string;
+  midnightTime?: string;
   /** A time line's time taken, its {h} and {m} the hours and minutes (default 「{h}小时{m}分钟」「{h}小时」「{m}分钟」). */
   hoursMinutes?: string;
   hours?: string;
@@ -57,6 +63,8 @@ export const COMPONENT_PLOT_WORDS = {
   midnight: "午夜",
   am: "上午{time}",
   pm: "下午{time}",
+  noonTime: "中午{time}",
+  midnightTime: "午夜{time}",
   hoursMinutes: "{h}小时{m}分钟",
   hours: "{h}小时",
   minutes: "{m}分钟",
@@ -78,10 +86,16 @@ export function withDurationWords(text: string, words: Pick<ComponentCardWords, 
  * A clock's and a time line's marks (decision 0040 §4, §12) in the board's words: a time's `{am}` and `{pm}` (3:45 pm,
  * 下午3:45) and a time line's `{next_day}` and `{day_before}`.
  */
-export function withTimeWords(text: string, words: Pick<ComponentCardWords, "nextDay" | "dayBefore" | "am" | "pm">): string {
+export function withTimeWords(text: string, words: Pick<ComponentCardWords, "nextDay" | "dayBefore" | "am" | "pm" | "noonTime" | "midnightTime">): string {
   return text
-    .replace(/(\d{1,2}:\d{2}) \{(am|pm)\}/gu, (_match, time: string, period: string) => (period === "am" ? words.am ?? COMPONENT_PLOT_WORDS.am : words.pm ?? COMPONENT_PLOT_WORDS.pm).replace("{time}", time))
+    .replace(/(\d{1,2}:\d{2}) \{(am|pm)\}/gu, (_match, time: string, period: string) => periodTemplate(time, period === "pm", words).replace("{time}", time))
     .replace(/ ?\{next_day\}/gu, () => words.nextDay ?? COMPONENT_PLOT_WORDS.nextDay).replace(/ ?\{day_before\}/gu, () => words.dayBefore ?? COMPONENT_PLOT_WORDS.dayBefore);
+}
+
+/** The template a 12-hour time with a.m. or p.m. is written in: noon and midnight (12:00) have their own. */
+export function periodTemplate(time: string, pm: boolean, words: Pick<ComponentCardWords, "am" | "pm" | "noonTime" | "midnightTime">): string {
+  if (time === "12:00") return pm ? words.noonTime ?? COMPONENT_PLOT_WORDS.noonTime : words.midnightTime ?? COMPONENT_PLOT_WORDS.midnightTime;
+  return pm ? words.pm ?? COMPONENT_PLOT_WORDS.pm : words.am ?? COMPONENT_PLOT_WORDS.am;
 }
 
 /**
@@ -160,6 +174,7 @@ function numberLineFamily(card: ComponentCardState, words: ComponentCardWords): 
       next_day: words.nextDay ?? COMPONENT_PLOT_WORDS.nextDay, day_before: words.dayBefore ?? COMPONENT_PLOT_WORDS.dayBefore,
       noon: words.noon ?? COMPONENT_PLOT_WORDS.noon, midnight: words.midnight ?? COMPONENT_PLOT_WORDS.midnight,
       am: words.am ?? COMPONENT_PLOT_WORDS.am, pm: words.pm ?? COMPONENT_PLOT_WORDS.pm,
+      noon_time: words.noonTime ?? COMPONENT_PLOT_WORDS.noonTime, midnight_time: words.midnightTime ?? COMPONENT_PLOT_WORDS.midnightTime,
     } };
     // A time named by its point (between two ticks) in the board's words too.
     if (Array.isArray(line.points)) line.points = (line.points as Array<Record<string, unknown>>).map((point) => (typeof point.label === "string" ? { ...point, label: withTimeWords(point.label, words) } : point));
@@ -603,7 +618,7 @@ export class ComponentControlsView {
       if (Number(input.value) !== model.value) input.value = String(model.value);
       // A component that writes its own value (decision 0040 §13) is shown so, its day marks in the host's words.
       const text = model.valueText !== undefined
-        ? withDurationWords(withTimeWords(model.valueText, { nextDay: this.words(COMPONENT_PLOT_WORDS.nextDay), dayBefore: this.words(COMPONENT_PLOT_WORDS.dayBefore), am: this.words(COMPONENT_PLOT_WORDS.am), pm: this.words(COMPONENT_PLOT_WORDS.pm) }),
+        ? withDurationWords(withTimeWords(model.valueText, { nextDay: this.words(COMPONENT_PLOT_WORDS.nextDay), dayBefore: this.words(COMPONENT_PLOT_WORDS.dayBefore), am: this.words(COMPONENT_PLOT_WORDS.am), pm: this.words(COMPONENT_PLOT_WORDS.pm), noonTime: this.words(COMPONENT_PLOT_WORDS.noonTime), midnightTime: this.words(COMPONENT_PLOT_WORDS.midnightTime) }),
           { hoursMinutes: this.words(COMPONENT_PLOT_WORDS.hoursMinutes), hours: this.words(COMPONENT_PLOT_WORDS.hours), minutes: this.words(COMPONENT_PLOT_WORDS.minutes) })
         : String(Number(Number(model.value).toPrecision(10)));
       if (output && output.textContent !== text) output.textContent = text;

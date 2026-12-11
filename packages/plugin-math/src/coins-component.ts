@@ -36,6 +36,12 @@ export const DENOMINATIONS: Readonly<Record<Currency, readonly Denomination[]>> 
 });
 
 const valuesOf = (currency: Currency) => DENOMINATIONS[currency].map((each) => each.value);
+/**
+ * Every value a coin or note has in one of the three currencies (14), the only values a coin's value takes (owner,
+ * 2026-12-10, option (a)): the schema then never lets the model write one that is no coin. A value of another currency
+ * (25 in CNY) is still the component's to refuse, by name.
+ */
+export const COIN_VALUES: readonly number[] = Object.freeze([...new Set(Object.values(DENOMINATIONS).flatMap((list) => list.map((each) => each.value)))].sort((a, b) => a - b));
 
 const SIGNATURE: readonly ComponentParameter[] = [
   { name: "question", meaning: "what the question asks: total (how much the coins make), make (an amount made from the coins given) or exchange (one coin or note traded for smaller ones)", type: "choice", required: true, allowed: { choices: QUESTIONS }, access: "hidden" },
@@ -44,13 +50,13 @@ const SIGNATURE: readonly ComponentParameter[] = [
     name: "coins", meaning: "the coins and notes, one row for each kind: its value in the smallest unit (25 for 25¢, 50 for 5角, 100 for £1) and how many. For make, the kinds the learner makes the amount from (count 0 to start)", type: "rows", required: false, allowed: { min_rows: 1, max_rows: COINS_LIMITS.rows }, access: "hidden",
     required_when: { parameter: "question", in: ["total", "make"] },
     rows: { fields: [
-      { name: "value", meaning: "the coin's or note's value in the smallest unit", type: "integer", required: true, allowed: { min: 1, max: 10_000 }, access: "hidden" },
+      { name: "value", meaning: "the coin's or note's value in the smallest unit", type: "integer", required: true, allowed: { min: 1, max: 10_000, values: COIN_VALUES }, access: "hidden" },
       { name: "count", meaning: "how many", type: "integer", required: true, allowed: { min: 0, max: COINS_LIMITS.count }, access: "adjustable" },
     ] },
   },
   { name: "amount", meaning: "the amount to make, in the smallest unit (65 for 65¢, 125 for $1.25)", type: "integer", required: false, allowed: { min: 1, max: COINS_LIMITS.amount }, access: "hidden", required_when: { parameter: "question", equals: "make" } },
-  { name: "coin", meaning: "the coin or note traded, its value in the smallest unit", type: "integer", required: false, allowed: { min: 1, max: 10_000 }, access: "hidden", required_when: { parameter: "question", equals: "exchange" } },
-  { name: "into", meaning: "the smaller coin it is traded into, its value in the smallest unit (1元 into 1角: coin 100, into 10)", type: "integer", required: false, allowed: { min: 1, max: 10_000 }, access: "hidden", required_when: { parameter: "question", equals: "exchange" } },
+  { name: "coin", meaning: "the coin or note traded, its value in the smallest unit", type: "integer", required: false, allowed: { min: 1, max: 10_000, values: COIN_VALUES }, access: "hidden", required_when: { parameter: "question", equals: "exchange" } },
+  { name: "into", meaning: "the smaller coin it is traded into, its value in the smallest unit (1元 into 1角: coin 100, into 10)", type: "integer", required: false, allowed: { min: 1, max: 10_000, values: COIN_VALUES }, access: "hidden", required_when: { parameter: "question", equals: "exchange" } },
   { name: "reveal", meaning: "the answer shown: the total (total), or the coins after the trade (exchange); off, the total is ? and the coin is not yet traded. For make, the amount the learner has put out is always written", type: "boolean", required: false, default: true, access: "adjustable" },
   { name: "title", meaning: "the picture's title", type: "text", required: false, allowed: { max_length: 120 }, access: "hidden" },
 ];

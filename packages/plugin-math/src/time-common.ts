@@ -159,7 +159,7 @@ export function timeWords(minutes: number, language: "en" | "zh", period: boolea
   const hours = Math.floor(clock / 60), mins = clock % 60;
   const twelve = (hour: number) => (hour % 12 === 0 ? 12 : hour % 12);
   if (language === "zh") {
-    const prefix = period ? (hours < 12 ? "上午" : "下午") : "";
+    const prefix = !period ? "" : clock === 720 ? "中午" : clock === 0 ? "午夜" : hours < 12 ? "上午" : "下午";
     return `${prefix}${twelve(hours)}时${mins ? `${mins}分` : ""}`;
   }
   const suffix = period ? (hours < 12 ? " am" : " pm") : "";

@@ -18,6 +18,11 @@ export interface ComponentParameterAllowed {
   max_length?: number;
   min_rows?: number;
   max_rows?: number;
+  /**
+   * Type `integer`: the only values it takes (decision 0040 §17: a coin's value is one of the real coins' and notes'
+   * values, owner 2026-12-10). No earlier component uses it, so their signatures and schemas are unchanged.
+   */
+  values?: readonly number[];
 }
 
 /** One parameter of a component's signature (decision 0032 §1). */
