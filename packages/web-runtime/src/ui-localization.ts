@@ -98,6 +98,11 @@ const EN: Readonly<Record<string, string>> = {
   "{n} {unit}": "{n} {unit}",
   "尺子": "Ruler", "长度 {length}": "Length {length}", "长 {difference}": "Longer by {difference}", "合起来 {joined}": "Together {joined}",
   "位置": "Position", "位置 2": "Position 2",
+  // The protractor (decision 0041 §12, §14): its controls, its name, the line under it, the reflex line and the angle's kinds.
+  "角度": "Angle", "画的角": "Your angle", "量角器": "Protractor",
+  "{degrees}（{kind}）": "{degrees} ({kind})", "{name} = {degrees}（{kind}）": "{name} = {degrees} ({kind})", "{name} = ?": "{name} = ?",
+  "画一个 {degrees} 的角": "Draw an angle of {degrees}", "画 {name} = {degrees}": "Draw {name} = {degrees}", "360° − {smaller} = {degrees}": "360° − {smaller} = {degrees}",
+  "零角": "zero angle", "锐角": "acute", "直角": "right angle", "钝角": "obtuse", "平角": "straight angle", "优角": "reflex", "周角": "full turn",
 };
 
 /** 1st, 2nd, 3rd, 4th … 11th, 12th, 13th, 21st. */

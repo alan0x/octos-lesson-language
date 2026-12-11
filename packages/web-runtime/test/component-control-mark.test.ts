@@ -255,6 +255,12 @@ const STATES: Record<string, Array<{ condition: string; args: JsonObject }>> = {
     { condition: "length, broken", args: { question: "length", ruler: "cm", start: 3, end: 10.5, broken: true } },
     { condition: "joined, answer kept back", args: { question: "joined", ruler: "in_4", start: 0, end: 4.25, second_start: 1, second_end: 3.5, reveal: false } },
   ],
+  // Measuring tools (decision 0041): held values, as a call's degrees are once read.
+  "math/protractor": [
+    { condition: "measure, answer kept back", args: { question: "measure", angle: 35, reveal: false } },
+    { condition: "measure past a half turn", args: { question: "measure", angle: 250, first_arm: "left" } },
+    { condition: "draw", args: { question: "draw", angle: 120, arm: 0 } },
+  ],
 };
 
 /** Values to try for a target: the control's own ends, steps near them and its middle, or the type's values. */
@@ -355,7 +361,7 @@ test("coverage: every address a card task can target has a control in sight that
     console.log(["| Component | Address | Admitted when (lesson states; second-task openings) | Openings checked | Control found |", "| --- | --- | --- | --- | --- |",
       ...sorted.map((cell) => `| ${cell.component} | \`${cell.address}\` | ${conditions(cell)} | ${cell.checked} | ${cell.checked === 0 ? "n/a" : cell.found ? "yes" : `NO: ${cell.misses.slice(0, 3).join("; ")}`} |`)].join("\n"));
   }
-  assert.equal(new Set(table.map((cell) => cell.component)).size, 24);
+  assert.equal(new Set(table.map((cell) => cell.component)).size, 25);
   assert.deepEqual(table.filter((cell) => !cell.found).map((cell) => `${cell.component} ${cell.address}: ${cell.misses.slice(0, 3).join("; ")}`), []);
   // Every adjustable parameter is a target somewhere: the sweep reaches them all. A hundred grid's `unit` is the lesson's
   // to switch and has no control (decision 0037 amendment 1), so no card task can target it; so is the points line's

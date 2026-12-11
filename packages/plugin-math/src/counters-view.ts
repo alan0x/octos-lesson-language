@@ -19,6 +19,8 @@ import type { ClockPlan, CoinsPlan } from "./time-coins-plan.js";
 import { drawClock, drawCoins, TIME_COINS_WORDS } from "./time-coins-view.js";
 import { drawRuler, RULER_WORDS } from "./ruler-view.js";
 import type { RulerPlan } from "./ruler-plan.js";
+import type { ProtractorPlan } from "./protractor-plan.js";
+import { drawProtractor, PROTRACTOR_WORDS } from "./protractor-view.js";
 
 export type { CountersViewContext } from "./counters-svg.js";
 export { TAPE_WORDS } from "./tape-view.js";
@@ -215,6 +217,7 @@ const NAMES: Record<CountersPicture["picture"], string> = {
   fraction_parts: FRACTION_WORDS.fractionParts, fraction_strips: FRACTION_WORDS.fractionStrips, hundred_grid: FRACTION_WORDS.hundredGrid,
   clock: TIME_COINS_WORDS.clock, coins: TIME_COINS_WORDS.coins,
   ruler: RULER_WORDS.ruler,
+  protractor: PROTRACTOR_WORDS.protractor,
 };
 
 /**
@@ -247,6 +250,7 @@ export function renderCounters(parent: HTMLElement, content: Record<string, unkn
   else if (picture.picture === "clock") drawClock(svg, picture, plan as ClockPlan, context);
   else if (picture.picture === "coins") drawCoins(svg, picture, plan as CoinsPlan, context);
   else if (picture.picture === "ruler") drawRuler(svg, picture, plan as RulerPlan, context);
+  else if (picture.picture === "protractor") drawProtractor(svg, picture, plan as ProtractorPlan, context);
   else if (picture.layout === "double_number_line") drawRatioLine(svg, picture, plan as RatioLinePlan);
   else drawRatioTable(svg, picture, plan as RatioTablePlan);
   parent.append(svg);

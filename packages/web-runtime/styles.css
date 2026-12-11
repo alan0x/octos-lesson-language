@@ -666,6 +666,21 @@
 .ruler-drop { stroke: #2f5fa8; stroke-width: 1.5; stroke-dasharray: 4 3; }
 .ruler-object-label, .ruler-object-name { fill: #1d2433; font-weight: 600; }
 .ruler-answer { fill: #1d2433; font-weight: 700; font-variant-numeric: tabular-nums; }
+/* The protractor (decision 0041 §11): the body, its degree marks and two rings of numbers (the one read stands out),
+   the arms, the angle's wedge, the smaller angle a half protractor measures past 180°, and the lines under it. */
+.protractor-body { fill: rgba(230, 240, 251, 0.75); stroke: #1d2433; stroke-width: 2.5; }
+.protractor-mark { stroke: #1d2433; stroke-width: 1; }
+.protractor-mark-ten { stroke-width: 2; }
+.protractor-number { fill: #4f5b57; font-weight: 600; font-variant-numeric: tabular-nums; }
+.protractor-number-read { fill: #2f5fa8; font-weight: 700; }
+.protractor-arm { stroke: #1d2433; stroke-width: 4; stroke-linecap: round; }
+.protractor-arm-second { stroke: #2f5fa8; }
+.protractor-answer { stroke: #c0463c; stroke-dasharray: 9 7; opacity: 0.85; }
+.protractor-angle { fill: rgba(192, 70, 60, 0.18); stroke: #c0463c; stroke-width: 2; }
+.protractor-smaller { fill: none; stroke: #c0463c; stroke-width: 2; stroke-dasharray: 5 5; }
+.protractor-vertex { fill: #1d2433; }
+.protractor-readout { fill: #1d2433; font-weight: 700; font-variant-numeric: tabular-nums; }
+.protractor-reflex { fill: #c0463c; font-weight: 700; font-variant-numeric: tabular-nums; }
 .coin-coin .coin-body { fill: #ecd9a0; stroke: #8a6d1f; stroke-width: 2; }
 .coin-note .coin-body { fill: #d6ead3; stroke: #4b7a4a; stroke-width: 2; }
 .coin-label { fill: #3a2e10; font-weight: 700; font-variant-numeric: tabular-nums; pointer-events: none; }

@@ -30,6 +30,7 @@ import { CLOCK_COMPONENT } from "../../plugin-math/src/clock-component.js";
 import { TIME_LINE_COMPONENT } from "../../plugin-math/src/time-line-component.js";
 import { COINS_COMPONENT } from "../../plugin-math/src/coins-component.js";
 import { RULER_COMPONENT } from "../../plugin-math/src/ruler-component.js";
+import { PROTRACTOR_COMPONENT } from "../../plugin-math/src/protractor-component.js";
 
 export type { ComponentDefinition, ComponentFact, ComponentParameter, ParameterAddress, ParameterLimits, SettleRecord } from "./component-types.js";
 export { requiredWhenText, requiredWhenValues } from "./component-types.js";
@@ -54,6 +55,7 @@ export const FIRST_PARTY_COMPONENTS: readonly ComponentDefinition[] = Object.fre
   CLOCK_COMPONENT, TIME_LINE_COMPONENT, COINS_COMPONENT,
   // Measuring tools (decision 0041): after every earlier component.
   RULER_COMPONENT,
+  PROTRACTOR_COMPONENT,
 ]);
 
 const ROW_NAME = /^[a-z][a-z0-9_]{0,15}$/;

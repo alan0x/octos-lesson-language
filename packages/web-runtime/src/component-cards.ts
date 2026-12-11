@@ -252,6 +252,8 @@ const PRESENTERS: Readonly<Record<string, ComponentPresenter>> = {
   "math/time_line@1": numberLineFamily,
   // Measuring tools (decision 0041 §11): `counters` pictures.
   "math/ruler@1": (card) => ({ kind: "counters", content: structuredClone(card.derived) }),
+  // Measuring tools (decision 0041 §11): the protractor as a `counters` picture.
+  "math/protractor@1": (card) => ({ kind: "counters", content: structuredClone(card.derived) }),
 };
 
 /** A component card as the kind its picture is drawn as, or the node itself. */
