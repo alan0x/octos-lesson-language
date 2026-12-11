@@ -87,12 +87,17 @@ export interface ParameterAddress {
   row?: { name: string; field: ComponentParameter };
 }
 
-/** What a control may set a parameter to now (decision 0032 §5), from the card's current arguments and frame. */
-export type ParameterLimits =
+/**
+ * What a control may set a parameter to now (decision 0032 §5), from the card's current arguments and frame.
+ * `disabled`: the control is shown but cannot be used now (greyed, never hidden), so a card whose controls are fixed
+ * for the lesson keeps its size; left out, the control is usable.
+ */
+export type ParameterLimits = (
   | { type: "number"; min: number; max: number; step: number; written?: { min: string; max: string; step: string } }
   | { type: "integer"; min: number; max: number }
   | { type: "boolean" }
-  | { type: "choice"; choices: readonly string[] };
+  | { type: "choice"; choices: readonly string[] }
+) & { disabled?: boolean };
 
 /** A harmless change of bounds or layout `settle` made, recorded (spec D2): never a question fact. */
 export interface SettleRecord {
