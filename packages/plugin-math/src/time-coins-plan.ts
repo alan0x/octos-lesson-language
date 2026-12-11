@@ -143,14 +143,29 @@ const CHANGE_COLUMN_MIN = 70;
 export const CHANGE_MOST_OF_ONE = 4;
 const CHANGE_HEIGHT = 2 * (56 + 6);
 
-/** A change column: its places side by side in two rows and the amount it makes under them; no buttons. */
-function changeColumn(x: number, top: number, width: number): CoinsColumnPlan {
-  const places = spread(x, top, width, CHANGE_MOST_OF_ONE, CHANGE_HEIGHT);
+/**
+ * `count` places side by side in a change column's room, as large as they fit, each row centred in the column: one coin
+ * is drawn large in the middle, three as two over one.
+ */
+export function changePlaces(x: number, top: number, width: number, count: number): Box[] {
+  const places = spread(x, top, width, Math.max(1, Math.min(count, CHANGE_MOST_OF_ONE)), CHANGE_HEIGHT);
+  const rows = new Map<number, Box[]>();
+  for (const place of places) rows.set(place.y, [...(rows.get(place.y) ?? []), place]);
+  return [...rows.values()].flatMap((row) => {
+    const left = Math.min(...row.map((place) => place.x)), right = Math.max(...row.map((place) => place.x + place.width));
+    const shift = x + (width - (right - left)) / 2 - left;
+    return row.map((place) => ({ ...place, x: place.x + shift }));
+  });
+}
+
+/** A change column: its places side by side and the amount it makes under them; no buttons. */
+function changeColumn(x: number, top: number, width: number, count: number): CoinsColumnPlan {
+  const places = changePlaces(x, top, width, count);
   const amount = { x, y: top + CHANGE_HEIGHT + 4, width, height: 24 };
   return { box: { x, y: top, width, height: amount.y + amount.height - top }, pieces: places, spread: places, stack: { x, y: top + CHANGE_HEIGHT - 22, width, height: 22 }, amount };
 }
 
-export function planCoins(picture: Pick<CoinsPicture, "question" | "room" | "exchange">): CoinsPlan {
+export function planCoins(picture: Pick<CoinsPicture, "question" | "room" | "exchange"> & { columns?: ReadonlyArray<{ count: number }> }): CoinsPlan {
   const top = 10;
   if (picture.question === "change") {
     // The change's columns in a kept room, largest coin first; the sentence under them.
@@ -158,7 +173,8 @@ export function planCoins(picture: Pick<CoinsPicture, "question" | "room" | "exc
     const cardWidth = Math.max(WIDTH, room * CHANGE_COLUMN_MIN + 24);
     const width = Math.max(CHANGE_COLUMN_MIN, Math.min(COLUMN_MAX, (cardWidth - 24) / room));
     const left = (cardWidth - width * room) / 2;
-    const columns = Array.from({ length: room }, (_, at) => changeColumn(left + at * width, top + 4, width));
+    // Each column's places for the coins it holds once the change is given; the column's box is the same whatever they are.
+    const columns = Array.from({ length: room }, (_, at) => changeColumn(left + at * width, top + 4, width, picture.columns?.[at]?.count ?? CHANGE_MOST_OF_ONE));
     const area = { x: left, y: top, width: width * room, height: columns[0]!.box.height + 8 };
     const total = { x: 0, y: area.y + area.height + 10, width: cardWidth, height: TEXT_ROW };
     return { picture: "coins", width: cardWidth, height: total.y + total.height + 6, columns, change: { area }, total };

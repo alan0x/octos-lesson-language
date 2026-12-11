@@ -258,20 +258,30 @@ test("the coins' change (owner, 2026-12-11): the change and its fewest coins, th
       for (const value of new Set(pieces)) ofOne = Math.max(ofOne, pieces.filter((each) => each === value).length);
     }
     assert.ok(ofOne <= CHANGE_MOST_OF_ONE, `${currency}: ${ofOne} of one coin`);
-    const plan = planCoins({ question: "change", room: most });
-    assert.equal(plan.columns.length, most);
-    assert.ok(plan.width <= 900, `${currency}: ${most} kinds in ${plan.width}`);
+    for (const count of [1, 2, 3, 4]) for (const room of [1, 2, most]) {
+    const plan = planCoins({ question: "change", room, columns: Array.from({ length: room }, () => ({ count })) });
+    assert.equal(plan.columns.length, room);
+    assert.ok(plan.width <= 900, `${currency}: ${room} kinds in ${plan.width}`);
+    // The card's size is the room's, whatever the counts.
+    assert.deepEqual([plan.width, plan.height], [planCoins({ question: "change", room }).width, planCoins({ question: "change", room }).height]);
     const area = plan.change!.area;
     for (const column of plan.columns) {
       assert.ok(column.box.x >= 0 && column.box.x + column.box.width <= plan.width);
-      // The places lie side by side, none on another, inside the area (each piece's drawn square: its place less 14).
+      // The places lie side by side, none on another, inside the area (each piece's drawn square: its place less 14),
+      // each row centred in the column.
       const drawn = column.spread!.map((place) => ({ x: place.x + 7, y: place.y, size: place.height }));
-      assert.equal(drawn.length, CHANGE_MOST_OF_ONE);
+      assert.equal(drawn.length, count);
+      for (const row of new Set(drawn.map((each) => each.y))) {
+        const inRow = drawn.filter((each) => each.y === row);
+        const middle = (Math.min(...inRow.map((each) => each.x)) + Math.max(...inRow.map((each) => each.x + each.size))) / 2;
+        assert.ok(Math.abs(middle - (column.box.x + column.box.width / 2)) < 0.5, `${currency} ${count} in ${room}: a row is off the column's middle`);
+      }
       for (const each of drawn) assert.ok(each.size >= 24 && each.x >= area.x - 0.5 && each.x + each.size <= area.x + area.width + 0.5 && each.y + each.size <= area.y + area.height + 0.5, `${currency}: a piece leaves the area`);
       for (let i = 0; i < drawn.length; i += 1) for (let j = i + 1; j < drawn.length; j += 1) {
         const p = drawn[i]!, q = drawn[j]!;
         assert.ok(p.x + p.size <= q.x + 0.5 || q.x + q.size <= p.x + 0.5 || p.y + p.size <= q.y + 0.5 || q.y + q.size <= p.y + 0.5, `${currency}: places ${i} and ${j} overlap`);
       }
+    }
     }
   }
 });
