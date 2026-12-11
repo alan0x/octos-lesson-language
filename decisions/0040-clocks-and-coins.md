@@ -233,7 +233,7 @@
 三行加在所有行的后面，前面每一行的位置都不变（每行最多 200 个字，建造时数）：
 
 - `clock`：An analogue clock with hour and minute hands, and the time as digits or words: reading and setting times to the hour, half hour, five minutes or minute, a.m. and p.m., and 12- or 24-hour time.
-- `time_line`：Elapsed time on the clock in hours and minutes: from a start time to an end time, jumping to the next hour and then the minutes; finding the time taken, the start or the end, across noon or midnight.（负责人 2026-12-11 定改写，不再说 time line；原来是 "A time line from a start time to an end time, jumping to the next hour and then the minutes: elapsed time, finding a start or end time, and times that cross noon or midnight."。Jev 的问题从 9,784 个字变成 9,809 个字，sha256 8a7c434c…493a。）
+- `clock_duration`（`math/time_line@1` 的一行，组件的 id 和右上角的 TIME LINE 不变）：A day's clock times in hours and minutes: a start, a wait (55 min, 1 h 10 min) and an end, jumping to the next hour then the minutes, across noon or midnight; clock times only, not years.（负责人 2026-12-11 定：名字从 `time_line` 改成 `clock_duration`，Jev 和课的请求都用这个名字。改写过两次：先是 "Elapsed time on the clock …"（复查时历史年代题仍到 0.15–0.33），再试了三种写法（最好的就是这一句，8 个历史年代回答里 6 个低于 0.12）；用名字 `clock_duration` 时同一句全部 ≤ 0.01，时间轴题都排第一。所以是名字 `time_line` 把历史年代题拉过来。Jev 的问题 9,802 个字，sha256 9d0632d0…9e5f。）
 - `coins`：Coins and notes of one currency (US, Chinese or British money): counting a set, making an amount, trading a coin for smaller ones, and writing an amount both in cents and in dollars.
 - 说明里不写「找零」（change）和角度（turn、angle）。Jev 检查的边界题：找零（应先选 `number_line_steps`），钱在位值里（应先选位值卡），钟面上的转角和度数（应选 `figure`），时间轴上的历史年代（都不选），数轴上的分数和小数（应选数轴一族）。
 - **Jev 检查的结果（2026-12-11，`cross/jev-components/clocks-coins-2026-12-10`）**：边界题里找零、钟面的角和历史年代三组没通过（`coins`、`clock`、`time_line` 排在第一），交负责人定。**这一条原来写错了一处**：钟面的角，改动前的 Jev 一次也没有先选 `figure`，8 个回答都先选 `circle_and_arc`；「应选 `figure`」是我的预期，没有核对过。
@@ -349,6 +349,7 @@
 32. **美元找零只用常用的**（第 5 条）：不用 50¢ 和 $2。`total`、`make`、`exchange` 的面值不变。
 33. 负责人确认：扇形在度数写「?」时照画；「凌晨0时30分」；`clock`、`coins` 的 Jev 两行不改。
 34. **经过时间的文字写法**（第 2 条）：免费检查时发现 half an hour、a quarter of an hour、3刻钟、一小时 被拒绝（时间轴也一样）。现在都读得懂：英文的半小时、一刻钟、三刻钟、一小时、一个半小时，中文的 1 到 3 刻钟、一到十二小时（一小时、两个小时）。只写一个数（20）仍按名字拒绝：它没有单位，和时间轴一样。这只多读几种写法，原来读得懂的值不变。
+35. **时间轴的 Jev 名字**（第 10 条，负责人 2026-12-11）：`clock_duration`，一行也换成上面那一句。只改名字和那一行：组件 id `math/time_line@1`、卡片右上角 TIME LINE、`data-kind` 都不变。
 
 ## 不做
 

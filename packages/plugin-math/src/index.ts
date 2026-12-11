@@ -78,8 +78,9 @@ export const MATH_COMPONENT_LINES: Readonly<Record<string, string>> = {
   // Clocks, time lines and coins (decision 0040 §10), verbatim: asked after every earlier line. No line names making
   // change (a number line's counting up) or turns and angles (the figure).
   clock: "An analogue clock with hour and minute hands, and the time as digits or words: reading and setting times to the hour, half hour, five minutes or minute, a.m. and p.m., and 12- or 24-hour time.",
-  // Reworded so it does not say "time line" (owner, 2026-12-11): Jev led history-year questions with the old line.
-  time_line: "Elapsed time on the clock in hours and minutes: from a start time to an end time, jumping to the next hour and then the minutes; finding the time taken, the start or the end, across noon or midnight.",
+  // math/time_line@1's line, named clock_duration (owner, 2026-12-11): under the name time_line Jev reached
+  // history-year questions with every wording tried; under clock_duration this wording clears them (the name test).
+  clock_duration: "A day's clock times in hours and minutes: a start, a wait (55 min, 1 h 10 min) and an end, jumping to the next hour then the minutes, across noon or midnight; clock times only, not years.",
   coins: "Coins and notes of one currency (US, Chinese or British money): counting a set, making an amount, trading a coin for smaller ones, and writing an amount both in cents and in dollars.",
 };
 

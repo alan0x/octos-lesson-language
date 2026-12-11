@@ -152,7 +152,7 @@ export const COMPONENT_IDS = [
   "number_line_names",
   // Clocks, time lines and coins (decision 0040 §10): after every earlier line.
   "clock",
-  "time_line",
+  "clock_duration",
   "coins",
 ] as const;
 
