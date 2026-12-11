@@ -21,9 +21,10 @@ type Question = typeof QUESTIONS[number];
 
 /**
  * The most of one coin a card holds, the most kinds of coin, the largest amount to make, and the largest price or amount
- * paid (100 dollars, 元 or pounds: the change from it needs at most 12 kinds of coin and note, so it always draws).
+ * paid (as `make`'s amount, owner 2026-12-11: a change needs at most one column per kind of coin and note, 12, and a
+ * column past four pieces is drawn as one and "× n", so it always draws).
  */
-export const COINS_LIMITS = Object.freeze({ count: 50, rows: 8, amount: 100_000, paid: 10_000 });
+export const COINS_LIMITS = Object.freeze({ count: 50, rows: 8, amount: 100_000, paid: 100_000 });
 
 /**
  * Each currency's coins and notes in its smallest unit (decision 0040 table 5.1; sources: the US Mint and the Federal
@@ -40,6 +41,11 @@ export const DENOMINATIONS: Readonly<Record<Currency, readonly Denomination[]>> 
 });
 
 const valuesOf = (currency: Currency) => DENOMINATIONS[currency].map((each) => each.value);
+/**
+ * The coins and notes change is given in (owner, 2026-12-11): the everyday ones. US change has no half-dollar (50¢) and
+ * no $2 note; Chinese and British change uses every coin and note of table 5.1.
+ */
+export const changeValues = (currency: Currency) => valuesOf(currency).filter((value) => currency !== "USD" || (value !== 50 && value !== 200));
 /**
  * Every value a coin or note has in one of the three currencies (14), the only values a coin's value takes (owner,
  * 2026-12-10, option (a)): the schema then never lets the model write one that is no coin. A value of another currency
@@ -148,7 +154,7 @@ export function fewest(amount: number, values: readonly number[]): number[] | un
 export function change(price: number, paid: number, currency: Currency): { amount: number; pieces: number[]; short: number } {
   if (paid < price) return { amount: 0, pieces: [], short: price - paid };
   const amount = paid - price;
-  return { amount, pieces: amount ? fewest(amount, valuesOf(currency)) ?? [] : [], short: 0 };
+  return { amount, pieces: amount ? fewest(amount, changeValues(currency)) ?? [] : [], short: 0 };
 }
 
 /** Counting up from the price to the amount paid with the change's coins, smallest first: 72¢ → 73¢ … → 75¢ → $1. */

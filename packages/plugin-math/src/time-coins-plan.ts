@@ -32,12 +32,12 @@ export interface ClockPlan {
   arc?: number;
 }
 
-export function planClock(picture: Pick<ClockPicture, "five_minutes"> & { angle?: unknown }): ClockPlan {
+export function planClock(picture: Pick<ClockPicture, "five_minutes"> & { angle?: unknown; turn?: unknown }): ClockPlan {
   const top = 8;
   const center = { x: WIDTH / 2, y: top + CLOCK_FACE / 2 };
   const radius = picture.five_minutes ? CLOCK_FACE / 2 - 26 : CLOCK_FACE / 2 - 6;
   const readout = { x: 0, y: top + CLOCK_FACE + 8, width: WIDTH, height: TEXT_ROW + 4 };
-  const angle = picture.angle ? { x: 0, y: readout.y + readout.height, width: WIDTH, height: TEXT_ROW } : undefined;
+  const angle = picture.angle || picture.turn ? { x: 0, y: readout.y + readout.height, width: WIDTH, height: TEXT_ROW } : undefined;
   const bottom = angle ?? readout;
   return {
     picture: "clock", width: WIDTH, height: bottom.y + bottom.height + 6,
@@ -137,8 +137,8 @@ function column(x: number, top: number, width: number, buttons: boolean): CoinsC
 /** A change column's narrowest: no buttons, so a coin and its amount (12 kinds fit in 900). */
 const CHANGE_COLUMN_MIN = 70;
 /**
- * The most of one coin or note a change in the fewest pieces holds (4: 4¢, 4 × 1角, 4 × 1元; the test checks every
- * amount to 100 in each currency), laid side by side so the learner counts them.
+ * Up to four of one coin or note are laid side by side so the learner counts them (4¢, 4 × 1角, 4 × 1元: every change
+ * below 100 dollars, 元 or pounds); a column of more (9 × $100) is drawn as one piece and "× n" (owner, 2026-12-11).
  */
 export const CHANGE_MOST_OF_ONE = 4;
 const CHANGE_HEIGHT = 2 * (56 + 6);
@@ -158,11 +158,16 @@ export function changePlaces(x: number, top: number, width: number, count: numbe
   });
 }
 
-/** A change column: its places side by side and the amount it makes under them; no buttons. */
+/**
+ * A change column: its places side by side (one place and "× n" under it past four) and the amount it makes under
+ * them; no buttons.
+ */
 function changeColumn(x: number, top: number, width: number, count: number): CoinsColumnPlan {
-  const places = changePlaces(x, top, width, count);
+  const stacked = count > CHANGE_MOST_OF_ONE;
+  const places = changePlaces(x, top, width, stacked ? 1 : count);
   const amount = { x, y: top + CHANGE_HEIGHT + 4, width, height: 24 };
-  return { box: { x, y: top, width, height: amount.y + amount.height - top }, pieces: places, spread: places, stack: { x, y: top + CHANGE_HEIGHT - 22, width, height: 22 }, amount };
+  const below = places[0]!.y + places[0]!.height + 6;
+  return { box: { x, y: top, width, height: amount.y + amount.height - top }, pieces: places, spread: places, stack: { x, y: below, width, height: 22 }, amount };
 }
 
 export function planCoins(picture: Pick<CoinsPicture, "question" | "room" | "exchange"> & { columns?: ReadonlyArray<{ count: number }> }): CoinsPlan {

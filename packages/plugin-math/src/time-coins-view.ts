@@ -8,7 +8,7 @@
 import { element, round, textAt, words, type CountersViewContext, type Text } from "./counters-svg.js";
 import { degreesText, type ClockPicture } from "./clock-component.js";
 import type { CoinsPicture, MoneyWords } from "./coins-component.js";
-import { COINS_DRAWN, onFace, pieceSize, type ClockPlan, type CoinsPlan, type CoinsColumnPlan } from "./time-coins-plan.js";
+import { CHANGE_MOST_OF_ONE, COINS_DRAWN, onFace, pieceSize, type ClockPlan, type CoinsPlan, type CoinsColumnPlan } from "./time-coins-plan.js";
 import { writeTime } from "./time-common.js";
 
 /** The clock's and the coins' own words, as source texts the runtime localizes. */
@@ -35,6 +35,9 @@ export const TIME_COINS_WORDS = {
   minutesTo: "{h}时{mm}分",
   // The angle between the hands (owner, 2026-12-11): its degrees under the time, ? while they are the hidden answer.
   angle: "夹角 {degrees}",
+  // How far a hand turns (owner, 2026-12-11): its degrees, and the time taken on the line above.
+  turned: "转了 {degrees}",
+  hoursMinutes: "{h}小时{m}分钟", hours: "{h}小时", minutes: "{m}分钟",
   total: "一共 {amount}",
   made: "凑出 {built}，要凑 {target}",
   add: "加一个 {coin}",
@@ -121,9 +124,26 @@ export function drawClock(svg: SVGSVGElement, picture: ClockPicture, plan: Clock
     const start = onFace(plan, from, plan.arc), end = onFace(plan, from + degrees, plan.arc);
     svg.append(element("path", { d: `M${round(center.x)} ${round(center.y)}L${round(start.x)} ${round(start.y)}A${plan.arc} ${plan.arc} 0 0 1 ${round(end.x)} ${round(end.y)}Z` }, "clock-angle"));
   }
+  // A turn: the sweep from where the hand started, clockwise, and the hand's start dashed. Past a full turn, a ring.
+  if (picture.turn && plan.arc) {
+    const { from, degrees } = picture.turn;
+    const rest = degrees % 360;
+    if (degrees >= 360) svg.append(element("circle", { cx: center.x, cy: center.y, r: plan.arc }, "clock-angle clock-turn-full"));
+    if (rest > 0) {
+      const start = onFace(plan, from, plan.arc), end = onFace(plan, from + rest, plan.arc);
+      svg.append(element("path", { d: `M${round(center.x)} ${round(center.y)}L${round(start.x)} ${round(start.y)}A${plan.arc} ${plan.arc} 0 ${rest > 180 ? 1 : 0} 1 ${round(end.x)} ${round(end.y)}Z` }, "clock-angle"));
+    }
+    const length = picture.turn.hand === "hour" ? radius * 0.5 : radius * 0.8;
+    hand(svg, plan, from, length, `clock-hand ${picture.turn.hand === "hour" ? "clock-hour" : "clock-minute"} clock-turn-start`);
+  }
   hand(svg, plan, picture.hands.hour, radius * 0.5, "clock-hand clock-hour");
   hand(svg, plan, picture.hands.minute, radius * 0.8, "clock-hand clock-minute");
   svg.append(element("circle", { cx: center.x, cy: center.y, r: 6 }, "clock-pin"));
+  if (picture.turn && plan.angle) {
+    const { turn } = picture;
+    const degrees = textAt(svg, plan.width / 2, plan.angle.y + plan.angle.height / 2, 22, "clock-angle-text");
+    words(context, degrees, (text: Text) => { degrees.textContent = text(TIME_COINS_WORDS.turned, { degrees: turn.hidden ? "?" : degreesText(turn.degrees) }); });
+  }
   if (picture.angle && plan.angle) {
     const { angle } = picture;
     const degrees = textAt(svg, plan.width / 2, plan.angle.y + plan.angle.height / 2, 22, "clock-angle-text");
@@ -135,6 +155,12 @@ export function drawClock(svg: SVGSVGElement, picture: ClockPicture, plan: Clock
   const line = textAt(svg, plan.width / 2, plan.readout.y + plan.readout.height / 2, 24, "clock-readout");
   words(context, line, (text: Text) => {
     if (readout.hidden) { line.textContent = "?"; return; }
+    // A turn's time taken, in the board's words (20分钟, 20 min).
+    if (readout.duration !== undefined) {
+      const h = Math.floor(readout.duration / 60), m = readout.duration % 60;
+      line.textContent = h && m ? text(TIME_COINS_WORDS.hoursMinutes, { h, m }) : h ? text(TIME_COINS_WORDS.hours, { h }) : text(TIME_COINS_WORDS.minutes, { m });
+      return;
+    }
     const clock = ((readout.minutes % 1440) + 1440) % 1440, pm = clock >= 720;
     let body: string;
     // The hour after midnight (0:01 to 0:59) is 凌晨0:30 and 凌晨0时30分 (owner, 2026-12-11).
@@ -223,7 +249,12 @@ export function drawCoins(svg: SVGSVGElement, picture: CoinsPicture, plan: Coins
     picture.columns.forEach((column, at) => {
       const place = plan.columns[at];
       if (!place) return;
-      pile(svg, place, column.kind, column.value, column.words, column.count, context);
+      // Up to four side by side; past four, one piece and "× n" (owner, 2026-12-11).
+      if (column.count > CHANGE_MOST_OF_ONE) {
+        piece(svg, column.kind, place.pieces[0]!, place.pieces[0]!.width, column.words, context, column.value);
+        const many = textAt(svg, place.box.x + place.box.width / 2, place.stack.y + place.stack.height / 2, 15, "coin-stack");
+        words(context, many, (text) => { many.textContent = text(TIME_COINS_WORDS.times, { n: column.count }); });
+      } else pile(svg, place, column.kind, column.value, column.words, column.count, context);
       const amount = textAt(svg, place.box.x + place.box.width / 2, place.amount.y + place.amount.height / 2, 15, "coin-amount");
       words(context, amount, (text) => { amount.textContent = column.amount ? say(text, column.amount) : ""; });
     });

@@ -226,6 +226,41 @@ test("the clock's angle (owner, 2026-12-11): every minute's angle between the ha
   assert.deepEqual([uiText("zh-CN", TIME_COINS_WORDS.angle, { degrees: "90°" }), uiText("en-US", TIME_COINS_WORDS.angle, { degrees: "90°" })], ["夹角 90°", "angle 90°"]);
 });
 
+test("the clock's turn (owner, 2026-12-11): how far a hand turns, its sweep from where it started, ? while hidden, the time taken on the line", async () => {
+  const { handTurn } = await import("../../plugin-math/src/clock-component.js");
+  const { componentCardFacts } = await import("../../core/src/index.js");
+  const { planClock } = await import("../../plugin-math/src/time-coins-plan.js");
+  // 6° a minute for the minute hand, half a degree for the hour hand, for every time taken up to a day.
+  for (let minutes = 0; minutes <= 1440; minutes += 1) {
+    assert.equal(handTurn(0, minutes, "minute").degrees, minutes * 6);
+    assert.equal(handTurn(0, minutes, "hour").degrees, minutes / 2);
+  }
+  assert.deepEqual(handTurn(185, 20, "minute"), { from: 30, degrees: 120 });
+  // AN-03 and AN-04 of the Jev check: 20 minutes is 120°; from 12 to 3 is 15 minutes, 90°.
+  const call = { component: "math/clock@1", args: { question: "turn", time: "12:00", duration: "20 min", hand: "minute", reveal: false }, kind: "counters" };
+  const session = played("turn", call);
+  const picture = presented(session).content as unknown as { turn: { hand: string; from: number; degrees: number; hidden: boolean }; readout: { duration: number }; hands: { minute: number } };
+  assert.deepEqual([picture.turn.hand, picture.turn.from, picture.turn.degrees, picture.turn.hidden, picture.readout.duration, picture.hands.minute], ["minute", 0, 120, true, 20, 120]);
+  const facts = Object.fromEntries(componentCardFacts(cardOf(session)).map((fact) => [fact.name, fact.text]));
+  assert.deepEqual([facts.turn, facts.minute_turn, facts.hour_turn, facts.duration, facts.end], ["120°", "120°", "10°", "20 min", "12:20"]);
+  const quarter = played("turn-zh", { ...call, args: { question: "turn", time: "12:00", duration: "15分钟", hand: "minute" } });
+  assert.equal(componentCardFacts(cardOf(quarter)).find((fact) => fact.name === "turn")!.text, "90°");
+  const hour = played("turn-hour", { ...call, args: { question: "turn", time: "3:00", duration: "2 h", hand: "hour" } });
+  assert.equal(componentCardFacts(cardOf(hour)).find((fact) => fact.name === "turn")!.text, "60°");
+  const day = played("turn-day", { ...call, args: { question: "turn", time: "0:00", duration: "1 h 30 min", hand: "minute" } });
+  assert.match(String(componentCardFacts(cardOf(day)).find((fact) => fact.name === "turn")!.meaning), /1 full turn and 180°/u);
+  // The sliders: the time taken writes 20 min; the time writes a time, never ?.
+  const models = componentControlModels(session.projection.board);
+  assert.equal(models.find((model) => model.path === "duration")!.valueText, "20 min");
+  assert.equal(models.find((model) => model.path === "time")!.valueText, "12:00");
+  // One size whether the degrees are written or ?, and the same as an angle card's.
+  assert.equal(sizeOf(session), sizeOf(played("turn-shown", { ...call, args: { ...call.args, reveal: true } })));
+  assert.deepEqual(planClock({ five_minutes: false, turn: {} }), planClock({ five_minutes: false, angle: {} }));
+  assert.deepEqual([uiText("zh-CN", TIME_COINS_WORDS.turned, { degrees: "120°" }), uiText("en-US", TIME_COINS_WORDS.turned, { degrees: "120°" })], ["转了 120°", "turned 120°"]);
+  // A turn past a day is refused by name, as a time line's.
+  assert.throws(() => played("turn-long", { ...call, args: { ...call.args, duration: "25 h" } }));
+});
+
 test("the coins' change (owner, 2026-12-11): the change and its fewest coins, the count up, a short payment settled, one size before and after", async () => {
   const { change, countUp } = await import("../../plugin-math/src/coins-component.js");
   const { componentCardFacts } = await import("../../core/src/index.js");
@@ -248,10 +283,23 @@ test("the coins' change (owner, 2026-12-11): the change and its fewest coins, th
   assert.match(String(componentCardFacts(cardOf(short)).find((fact) => fact.name === "change")!.text), /22¢ less than the price/u);
   assert.equal(picture(short).change!.short, true);
   // Every price and amount paid up to the limit draws: the most kinds any change needs fits the card's columns.
-  const { DENOMINATIONS, fewest } = await import("../../plugin-math/src/coins-component.js");
+  const { changeValues, fewest } = await import("../../plugin-math/src/coins-component.js");
+  // Everyday US change (owner, 2026-12-11): no half-dollar, no $2 note.
+  assert.deepEqual([change(25, 100, "USD").pieces, change(100, 500, "USD").pieces], [[25, 25, 25], [100, 100, 100, 100]]);
+  assert.deepEqual(changeValues("USD"), [1, 5, 10, 25, 100, 500, 1000, 2000, 5000, 10000]);
+  // Up to 100,000 (owner, 2026-12-11): a column past four is one piece and × n, inside its room.
+  const big = change(1, 100_000, "CNY");
+  assert.deepEqual([big.amount, big.pieces.filter((each) => each === 10_000).length], [99_999, 9]);
+  const bigSession = played("change-big", { ...call, args: { question: "change", currency: "CNY", price: 1, paid: 100_000 } });
+  assert.equal(componentCardFacts(cardOf(bigSession)).find((fact) => fact.name === "change")!.text, "999元9角9分 = 999.99元");
+  const bigPlan = planCoins(picture(bigSession));
+  const stacked = bigPlan.columns[0]!;
+  assert.equal(stacked.spread!.length, 1);
+  assert.ok(stacked.stack.y >= stacked.spread![0]!.y + stacked.spread![0]!.height && stacked.stack.y + stacked.stack.height <= stacked.amount.y, "× n sits under its piece, above the amount");
   for (const currency of ["USD", "CNY", "GBP"] as const) {
-    const values = DENOMINATIONS[currency].map((each) => each.value);
+    const values = changeValues(currency);
     let most = 0, ofOne = 0;
+    // Below 100 (dollars, 元, pounds) no column holds more than four, so every piece is laid out to count.
     for (let amount = 1; amount < 10_000; amount += 1) {
       const pieces = fewest(amount, values)!;
       most = Math.max(most, new Set(pieces).size);

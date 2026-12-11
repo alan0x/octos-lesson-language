@@ -84,7 +84,7 @@ const EN: Readonly<Record<string, string>> = {
   // The clock's and the coins' pictures (decision 0040 §12): their names, the halves, a.m. and p.m., a time in words
   // (the English takes the words of the hours and minutes the picture gives), the lines under them, the buttons, and
   // Chinese money by the parts it has.
-  "夹角 {degrees}": "angle {degrees}", "找回 {paid} − {price} = {change}": "change {paid} − {price} = {change}", "钟面": "Clock", "钱币": "Coins and notes", "过": "past", "差": "to", "上午{time}": "{time} am", "下午{time}": "{time} pm", "中午{time}": "{time} pm", "午夜{time}": "{time} am", "凌晨0:{mm}": "12:{mm} am", "凌晨{time}": "{time} am",
+  "夹角 {degrees}": "angle {degrees}", "转了 {degrees}": "turned {degrees}", "找回 {paid} − {price} = {change}": "change {paid} − {price} = {change}", "钟面": "Clock", "钱币": "Coins and notes", "过": "past", "差": "to", "上午{time}": "{time} am", "下午{time}": "{time} pm", "中午{time}": "{time} pm", "午夜{time}": "{time} am", "凌晨0:{mm}": "12:{mm} am", "凌晨{time}": "{time} am",
   "{h}小时{m}分钟": "{h} h {m} min", "{h}小时": "{h} h", "{m}分钟": "{m} min",
   "{h}时": "{hw} o'clock", "{h}时15分": "quarter past {hw}", "{h}时30分": "half past {hw}", "{h}时45分": "quarter to {nw}",
   "{h}时{m}分": "{mw} past {hw}", "{h}时{mm}分": "{rw} to {nw}",

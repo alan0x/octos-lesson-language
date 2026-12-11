@@ -238,6 +238,8 @@ const STATES: Record<string, Array<{ condition: string; args: JsonObject }>> = {
   "math/clock": [
     { condition: "read", args: { question: "read", time: 225 } },
     { condition: "set, answer kept back", args: { question: "set", time: 225, hands: 0, reveal: false } },
+    { condition: "angle", args: { question: "angle", time: 195 } },
+    { condition: "turn, answer kept back", args: { question: "turn", time: 0, duration: 20, hand: "minute", reveal: false } },
   ],
   "math/time_line": [
     { condition: "end asked", args: { unknown: "end", start: 165, duration: 35 } },

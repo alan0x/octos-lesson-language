@@ -650,6 +650,8 @@
 .clock-answer { stroke: #c0463c; stroke-dasharray: 8 7; opacity: 0.8; }
 .clock-pin { fill: #1d2433; }
 .clock-angle { fill: rgba(192, 70, 60, 0.18); stroke: #c0463c; stroke-width: 2; }
+.clock-turn-full { fill: none; stroke-dasharray: 6 5; }
+.clock-turn-start { stroke: #c0463c; stroke-dasharray: 8 7; opacity: 0.7; }
 .clock-angle-text { fill: #c0463c; font-weight: 700; font-variant-numeric: tabular-nums; }
 .clock-readout { fill: #1d2433; font-weight: 700; font-variant-numeric: tabular-nums; }
 .coin-coin .coin-body { fill: #ecd9a0; stroke: #8a6d1f; stroke-width: 2; }
