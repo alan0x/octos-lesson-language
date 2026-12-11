@@ -156,7 +156,8 @@ export function areaModelOf(args: JsonObject): AreaModel {
       question, style, numbers: allConstant([...first, ...second]), columns, rows, cells: cellsOf(columns, rows), unsplit: false, view: "grid", product, notes,
       total: { kind: "equals", lhs: productText([asWritten(first), asWritten(second)], style), rhs: expressionText(product, style) },
     };
-    const two = twoWhole(columns);
+    // Split only for a first factor the lesson wrote as two positive whole parts (§3): never for parts made by place value.
+    const two = first.length === 2 ? twoWhole(columns) : undefined;
     if (two) model.split = { axis: "columns", total: two[0] + two[1], first: two[0] };
   } else if (question === "side") {
     const side = termsOf(args, "first"), area = termsOf(args, "area");
@@ -192,7 +193,7 @@ export function areaModelOf(args: JsonObject): AreaModel {
         total: remainder ? { kind: "remainder", lhs, rhs, remainder: expressionText(remainder, style) } : { kind: "equals", lhs, rhs },
       };
     }
-    const two = twoWhole(rows);
+    const two = side.length === 2 ? twoWhole(rows) : undefined;
     if (two && !model.unsplit) model.split = { axis: "rows", total: two[0] + two[1], first: two[0] };
   } else {
     const area = termsOf(args, "area");

@@ -319,6 +319,9 @@ test("the Split slider (§3): only for two positive whole parts; the product sta
     { question: "product", first: rows(["5"], ["-2"]), second: rows(["3"]) },
     { question: "product", first: rows(["1"], ["1"]), second: rows(["3"]) },
     { question: "factor", area: rows(["24"], ["36"]) },
+    // 47 split by place value is 40 + 7 drawn, but the lesson wrote one number: its place-value parts stay.
+    { question: "product", first: rows(["47"]), second: rows(["23"]), split: "place_value" },
+    { question: "side", first: rows(["13"]), area: rows(["1717"]), split: "place_value" },
   ]) assert.equal(parameterLimits(AREA_MODEL_COMPONENT, call(args), "first_split"), undefined, JSON.stringify(args));
   // The side given as two whole parts splits down the side, the quotient staying.
   const side = call({ question: "side", first: rows(["10"], ["3"]), area: rows(["1717"]) });

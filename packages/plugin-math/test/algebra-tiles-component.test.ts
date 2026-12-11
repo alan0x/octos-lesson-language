@@ -170,6 +170,7 @@ test("§9: x²y and xy² are refused with words naming the six tiles; a coeffici
   assert.throws(() => call({ question: "collect", first: [{ coefficient: 1.5 }] }), /'coefficient' is a whole number/u);
   assert.throws(() => call({ question: "add", first: rows([1]) }), /'second' is required when question is add or subtract/u);
   assert.ok(call({ question: "collect", first: [{ coefficient: 1, x: 1, y: 1 }] }));
+  assert.throws(() => call({ question: "collect", first: rows(...Array.from({ length: 9 }, (): [number] => [1])) }), /'first' has 1 to 8 rows/u);
 });
 
 test("settled: a term of 0 draws nothing (a record); a lesson's step past the last and an x between steps are settled", () => {

@@ -109,8 +109,8 @@ test("the area model is a counters card tagged area model, and its size never fo
     assert.equal(presented(session).kind, "counters", name);
     assert.equal(tapeCardTag(presented(session).content), "area model", name);
     const paths = componentControlModels(session.projection.board).filter((each) => !each.hidden).map((model) => model.path);
-    // Split wherever the first factor is drawn as two positive whole parts, as written or by place value (47 is 40 + 7).
-    assert.deepEqual(paths, [...(["split", "place value", "remainder", "side by place value"].includes(name) ? ["first_split"] : []), "cells", "reveal"], name);
+    // Split only where the lesson wrote the first factor as two positive whole parts (never place value's 40 + 7).
+    assert.deepEqual(paths, [...(name === "split" || name === "remainder" ? ["first_split"] : []), "cells", "reveal"], name);
     states += sweep(session, name);
   }
   assert.ok(states > 60, `${states} states`);
