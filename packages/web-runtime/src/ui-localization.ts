@@ -92,6 +92,12 @@ const EN: Readonly<Record<string, string>> = {
   "加一个 {coin}": "Add one {coin}", "拿走一个 {coin}": "Take away one {coin}", "换开 {coin}": "Trade {coin}", "× {n}": "× {n}",
   "{y}元": "{y} yuan", "{j}角": "{j} jiao", "{f}分": "{f} fen", "{y}元{j}角": "{y} yuan {j} jiao", "{y}元{f}分": "{y} yuan {f} fen",
   "{j}角{f}分": "{j} jiao {f} fen", "{y}元{j}角{f}分": "{y} yuan {j} jiao {f} fen",
+  // Measuring tools (decision 0041 §12, §14): each unit's name after a number (the English mark), and the ruler's
+  // picture, answer row and controls.
+  "厘米": "cm", "毫米": "mm", "英寸": "in", "毫升": "ml", "升": "L", "杯": "cup", "液量盎司": "fl oz", "克": "g", "千克": "kg", "磅": "lb", "盎司": "oz", "牛": "N",
+  "{n} {unit}": "{n} {unit}",
+  "尺子": "Ruler", "长度 {length}": "Length {length}", "长 {difference}": "Longer by {difference}", "合起来 {joined}": "Together {joined}",
+  "位置": "Position", "位置 2": "Position 2",
 };
 
 /** 1st, 2nd, 3rd, 4th … 11th, 12th, 13th, 21st. */

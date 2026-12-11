@@ -10,6 +10,7 @@ import {
 import { lineEquation, lineExpression } from "../../plugin-shared/src/data-chart-plot.js";
 import { studentInputMethod, type StudentInputMethod } from "./student-operations.js";
 import { uiText } from "./ui-localization.js";
+import { MEASURE_UNIT_SOURCES } from "../../plugin-math/src/measure-common.js";
 
 type BoardNode = SemanticBoardState["nodes"][string];
 
@@ -86,6 +87,14 @@ export function withDurationWords(text: string, words: Pick<ComponentCardWords, 
     .replace(/(\d+) h (\d+) min\b/gu, (_all, h: string, m: string) => say(words.hoursMinutes, COMPONENT_PLOT_WORDS.hoursMinutes, h, m))
     .replace(/(\d+) h\b/gu, (_all, h: string) => say(words.hours, COMPONENT_PLOT_WORDS.hours, h, ""))
     .replace(/(\d+) min\b/gu, (_all, m: string) => say(words.minutes, COMPONENT_PLOT_WORDS.minutes, "", m));
+}
+
+/**
+ * A measuring card's unit after a number (decision 0041 §12) in the board's words: a slider's 3 cm is 3 厘米 in Chinese.
+ * `word` writes a source text in the board's language.
+ */
+export function withUnitWords(text: string, word: (source: string) => string): string {
+  return text.replace(/(\d) (fl oz|cm|mm|in|ml|L|cup|kg|g|lb|oz|N)$/u, (_all, digit: string, mark: string) => `${digit} ${word(MEASURE_UNIT_SOURCES[mark] ?? mark)}`);
 }
 
 /**
@@ -241,6 +250,8 @@ const PRESENTERS: Readonly<Record<string, ComponentPresenter>> = {
   "math/clock@1": (card) => ({ kind: "counters", content: structuredClone(card.derived) }),
   "math/coins@1": (card) => ({ kind: "counters", content: structuredClone(card.derived) }),
   "math/time_line@1": numberLineFamily,
+  // Measuring tools (decision 0041 §11): `counters` pictures.
+  "math/ruler@1": (card) => ({ kind: "counters", content: structuredClone(card.derived) }),
 };
 
 /** A component card as the kind its picture is drawn as, or the node itself. */
@@ -629,8 +640,8 @@ export class ComponentControlsView {
       if (Number(input.value) !== model.value) input.value = String(model.value);
       // A component that writes its own value (decision 0040 §13) is shown so, its day marks in the host's words.
       const text = model.valueText !== undefined
-        ? withDurationWords(withTimeWords(model.valueText, { nextDay: this.words(COMPONENT_PLOT_WORDS.nextDay), dayBefore: this.words(COMPONENT_PLOT_WORDS.dayBefore), am: this.words(COMPONENT_PLOT_WORDS.am), pm: this.words(COMPONENT_PLOT_WORDS.pm), noonTime: this.words(COMPONENT_PLOT_WORDS.noonTime), midnightTime: this.words(COMPONENT_PLOT_WORDS.midnightTime), earlyTime: this.words(COMPONENT_PLOT_WORDS.earlyTime) }),
-          { hoursMinutes: this.words(COMPONENT_PLOT_WORDS.hoursMinutes), hours: this.words(COMPONENT_PLOT_WORDS.hours), minutes: this.words(COMPONENT_PLOT_WORDS.minutes) })
+        ? withUnitWords(withDurationWords(withTimeWords(model.valueText, { nextDay: this.words(COMPONENT_PLOT_WORDS.nextDay), dayBefore: this.words(COMPONENT_PLOT_WORDS.dayBefore), am: this.words(COMPONENT_PLOT_WORDS.am), pm: this.words(COMPONENT_PLOT_WORDS.pm), noonTime: this.words(COMPONENT_PLOT_WORDS.noonTime), midnightTime: this.words(COMPONENT_PLOT_WORDS.midnightTime), earlyTime: this.words(COMPONENT_PLOT_WORDS.earlyTime) }),
+          { hoursMinutes: this.words(COMPONENT_PLOT_WORDS.hoursMinutes), hours: this.words(COMPONENT_PLOT_WORDS.hours), minutes: this.words(COMPONENT_PLOT_WORDS.minutes) }), (source) => this.words(source))
         : String(Number(Number(model.value).toPrecision(10)));
       if (output && output.textContent !== text) output.textContent = text;
     }

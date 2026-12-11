@@ -654,6 +654,18 @@
 .clock-turn-start { stroke: #c0463c; stroke-dasharray: 8 7; opacity: 0.7; }
 .clock-angle-text { fill: #c0463c; font-weight: 700; font-variant-numeric: tabular-nums; }
 .clock-readout { fill: #1d2433; font-weight: 700; font-variant-numeric: tabular-nums; }
+/* The ruler (decision 0041 §11): a pale body, marks and numbers in ink, the objects as coloured bands with their ends dropped to the marks. */
+.ruler-body { fill: #fbf3da; stroke: #8a6d2b; stroke-width: 2; }
+.ruler-mark { stroke: #1d2433; stroke-width: 1.2; }
+.ruler-mark-0, .ruler-mark-1 { stroke-width: 2; }
+.ruler-number { fill: #1d2433; font-weight: 600; font-variant-numeric: tabular-nums; }
+.ruler-unit { fill: #4f5b57; font-weight: 600; }
+.ruler-object { stroke: #1d2433; stroke-width: 1.5; }
+.ruler-object-1 { fill: #9cc3ea; }
+.ruler-object-2 { fill: #f3c08a; }
+.ruler-drop { stroke: #2f5fa8; stroke-width: 1.5; stroke-dasharray: 4 3; }
+.ruler-object-label, .ruler-object-name { fill: #1d2433; font-weight: 600; }
+.ruler-answer { fill: #1d2433; font-weight: 700; font-variant-numeric: tabular-nums; }
 .coin-coin .coin-body { fill: #ecd9a0; stroke: #8a6d1f; stroke-width: 2; }
 .coin-note .coin-body { fill: #d6ead3; stroke: #4b7a4a; stroke-width: 2; }
 .coin-label { fill: #3a2e10; font-weight: 700; font-variant-numeric: tabular-nums; pointer-events: none; }
