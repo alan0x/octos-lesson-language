@@ -117,6 +117,17 @@ const CALLS: Record<string, JsonObject[]> = {
   ],
   // Measuring tools (decision 0041): held values, as a call's degrees are once read.
   "math/protractor": [{ question: "measure", angle: 35 }, { question: "draw", angle: 250, arm: 0, first_arm: "left" }],
+  // The balance (decision 0042 §15): its controls named by the letter, each letter once, and missing's □ with no letter.
+  "math/balance": [
+    { question: "missing", left_units: 7, right_boxes: 1, right_units: 2 },
+    { question: "solve", left_boxes: 2, left_units: 3, right_units: 8 },
+    { question: "solve", left_boxes: 2, left_units: 3, right_units: 8, letter: "x" },
+    { question: "solve", left_boxes: 2, left_units: 3, right_units: 8, letter: "y" },
+    { question: "solve", left_boxes: 2, left_units: 3, right_units: 8, letter: "n" },
+    { question: "solve", left_boxes: 2, left_units: 3, right_units: 8, letter: "a" },
+    { question: "solve", left_boxes: 2, left_units: 3, right_units: 8, letter: "□" },
+    { question: "solve", left_boxes: 2, left_units: 3, right_units: 8, letter: "?" },
+  ],
 };
 
 function boardOf(card: ComponentCardState): SemanticBoardState {
