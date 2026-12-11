@@ -13,7 +13,7 @@ import { fractionProductTermsLayout, fractionProductLineSize, type FractionProdu
 /** The fraction product's own words, as source texts the runtime localizes. */
 export const FRACTION_PRODUCT_WORDS = {
   name: "分数乘分数",
-  cells: "重叠 {count} 格，每格 {cell}",
+  cells: "重叠部分 {count} × {cell}",
   piece: "一份是整体的 {piece}",
 } as const;
 

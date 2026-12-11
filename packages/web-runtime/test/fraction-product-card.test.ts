@@ -122,8 +122,8 @@ test("its words in Chinese and English: the controls, the name and the words und
     assert.doesNotMatch(source, /[个枚张颗]/u, source);
   }
   assert.equal(countersName(pictureOf(squares) as unknown as CountersPicture), FRACTION_PRODUCT_WORDS.name);
-  assert.equal(uiText("en-US", FRACTION_PRODUCT_WORDS.cells, { count: 6, cell: "1/12" }), "Overlap: 6 cells of 1/12");
-  assert.equal(uiText("zh-CN", FRACTION_PRODUCT_WORDS.cells, { count: 6, cell: "1/12" }), "重叠 6 格，每格 1/12");
+  assert.equal(uiText("en-US", FRACTION_PRODUCT_WORDS.cells, { count: 6, cell: "1/12" }), "Overlap: 6 × 1/12");
+  assert.equal(uiText("zh-CN", FRACTION_PRODUCT_WORDS.cells, { count: 6, cell: "1/12" }), "重叠部分 6 × 1/12");
   assert.equal(uiText("en-US", FRACTION_PRODUCT_WORDS.piece, { piece: "1/12" }), "One part is 1/12 of the whole");
   assert.equal(uiText("zh-CN", FRACTION_PRODUCT_WORDS.piece, { piece: "?" }), "一份是整体的 ?");
   for (const source of Object.values(FRACTION_PRODUCT_WORDS) as string[]) assert.doesNotMatch(uiText("en-US", source, { count: 1, cell: "1/2", piece: "1/2" }), /[一-鿿]/u, source);

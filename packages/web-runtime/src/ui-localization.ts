@@ -122,7 +122,7 @@ const EN: Readonly<Record<string, string>> = {
   // The fraction product (decision 0042 §13, §15): its controls (涂色列数 and 写出答案 are above), its name and the words
   // under its line.
   "涂色行数": "Rows shaded", "加深份数": "Parts darkened", "分数乘分数": "Fraction × fraction",
-  "重叠 {count} 格，每格 {cell}": "Overlap: {count} cells of {cell}", "一份是整体的 {piece}": "One part is {piece} of the whole",
+  "重叠部分 {count} × {cell}": "Overlap: {count} × {cell}", "一份是整体的 {piece}": "One part is {piece} of the whole",
   // The balance (decision 0042 §13, §15): its controls (named by the letter), its name, the answer's row and the buttons.
   "x 的值": "Value of x", "y 的值": "Value of y", "n 的值": "Value of n", "a 的值": "Value of a", "□ 的值": "Value of □", "? 的值": "Value of ?",
   "两边减去 x": "x off both pans", "两边减去 y": "y off both pans", "两边减去 n": "n off both pans", "两边减去 a": "a off both pans", "两边减去 □": "□ off both pans", "两边减去 ?": "? off both pans", "两边减去": "Off both pans", "两边同除": "Divide both",
