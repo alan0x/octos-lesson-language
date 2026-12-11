@@ -128,6 +128,14 @@ test("§8: every row of the table, settled with a record or drawn as written", (
       assert.equal((card.frame as { mark: number }).mark, 20);
       assert.deepEqual(reasons(card), ["the interval does not fit the scale: the program's marks are drawn"]);
     }],
+    // A negative interval is settled as 0 is, never refused (owner, 2026-12-11).
+    ["a negative interval: the program's marks, as for 0", { scale: "jug_ml", reading: "250", interval: "-20" }, (card) => {
+      assert.equal((card.frame as { mark: number }).mark, 20);
+      assert.deepEqual(reasons(card), ["the interval does not fit the scale: the program's marks are drawn"]);
+    }],
+    ["a negative decimal interval with its unit: the program's marks", { scale: "dial_kg", reading: "1.5", interval: "-0.5 kg" }, (card) => {
+      assert.deepEqual(reasons(card), ["the interval does not fit the scale: the program's marks are drawn"]);
+    }],
     ["an interval past the range: the program's marks", { scale: "jug_ml", reading: "250", from: "0", to: "500", interval: "800" }, (card) => {
       assert.ok((card.frame as { mark: number }).mark < 500);
       assert.deepEqual(reasons(card), ["the interval does not fit the scale: the program's marks are drawn"]);

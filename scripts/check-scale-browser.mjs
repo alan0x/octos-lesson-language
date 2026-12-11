@@ -169,7 +169,7 @@ try {
         if (name === "cold") check(joined.includes("−5") || joined.includes("-5"), `${tag} cold: below 0: ${joined}`);
         if (name === "fever") check(state.title === "Body temperature", `${tag} fever: the title: ${state.title}`);
         if (tag === "en" && name === "jug") check(state.aria === "Measuring jug", `jug: named for screen readers: ${state.aria}`);
-        if (tag === "zh" && name === "straight") check(state.aria === "直的刻度", `straight: named for screen readers: ${state.aria}`);
+        if (tag === "zh" && name === "straight") check(state.aria === "刻度条", `straight: named for screen readers: ${state.aria}`);
 
         // The controls, in the board's language.
         const controls = await page.evaluate((locale) => window.controlsFor(locale), locale);

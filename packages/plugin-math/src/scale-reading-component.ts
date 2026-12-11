@@ -55,7 +55,7 @@ const SIGNATURE: readonly ComponentParameter[] = [
   { name: "second", meaning: "for change, the second (after) reading, as the question writes it", type: "exact", required: false, allowed: LIMIT, access: "adjustable", required_when: { parameter: "question", equals: "change" } },
   { name: "from", meaning: "where the scale starts, only when the question says so", type: "exact", required: false, allowed: LIMIT, access: "hidden" },
   { name: "to", meaning: "where the scale ends, only when the question says so", type: "exact", required: false, allowed: LIMIT, access: "hidden" },
-  { name: "interval", meaning: "how much one mark is, only when the question says so (each mark is 20 ml)", type: "exact", required: false, allowed: { min: 0, max: LIMIT.max }, access: "hidden" },
+  { name: "interval", meaning: "how much one mark is, only when the question says so (each mark is 20 ml)", type: "exact", required: false, allowed: { min: -LIMIT.max, max: LIMIT.max }, access: "hidden" },
   { name: "second_scale", meaning: "a second unit beside the first (ml beside fl oz, kg beside lb, °C beside °F)", type: "boolean", required: false, default: false, access: "hidden" },
   { name: "reveal", meaning: "the answer shown: reading writes the reading; change writes how much it went up or down. Off, it is ?", type: "boolean", required: false, default: true, access: "adjustable" },
   { name: "title", meaning: "the instrument's title", type: "text", required: false, allowed: { max_length: 120 }, access: "hidden" },

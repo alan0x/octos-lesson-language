@@ -96,7 +96,7 @@ const EN: Readonly<Record<string, string>> = {
   // picture, answer row and controls.
   "厘米": "cm", "毫米": "mm", "英寸": "in", "毫升": "ml", "升": "L", "杯": "cup", "液量盎司": "fl oz", "克": "g", "千克": "kg", "磅": "lb", "盎司": "oz", "牛": "N",
   "{n}{unit}": "{n} {unit}",
-  "尺子": "Ruler", "长度 {length}": "Length {length}", "长 {difference}": "Longer by {difference}", "合起来 {joined}": "Together {joined}",
+  "尺子": "Ruler", "长度 {length}": "Length {length}", "长出 {difference}": "Longer by {difference}", "合起来 {joined}": "Together {joined}",
   "位置": "Position", "位置 2": "Position 2",
   // The protractor (decision 0041 §12, §14): its controls, its name, the line under it, the reflex line and the angle's kinds.
   "角度": "Angle", "画的角": "Your angle", "量角器": "Protractor",
@@ -106,7 +106,7 @@ const EN: Readonly<Record<string, string>> = {
   // The measuring scale (decision 0041 §12, §14): its controls, the instruments' names, the line under it, and each
   // unit after a number ({cups} is the English word's number).
   "读数": "Reading", "之前": "Before", "之后": "After",
-  "量杯": "Measuring jug", "盘秤": "Dial scale", "温度计": "Thermometer", "直的刻度": "Straight scale",
+  "量杯": "Measuring jug", "盘秤": "Dial scale", "温度计": "Thermometer", "刻度条": "Straight scale",
   "读数 {amount}": "reading {amount}", "{before} → {after}：{change}": "{before} → {after}: {change}",
   "多了 {amount}": "up {amount}", "少了 {amount}": "down {amount}",
   "{n}毫升": "{n} ml", "{n}升": "{n} L", "{n}杯": "{n} {cups}", "{n}液量盎司": "{n} fl oz", "{n}克": "{n} g", "{n}千克": "{n} kg",

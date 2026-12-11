@@ -13,7 +13,7 @@ export const SCALE_WORDS = {
   jug: "量杯",
   dial: "盘秤",
   thermometer: "温度计",
-  straight: "直的刻度",
+  straight: "刻度条",
   reading: "读数 {amount}",
   change: "{before} → {after}：{change}",
   up: "多了 {amount}",

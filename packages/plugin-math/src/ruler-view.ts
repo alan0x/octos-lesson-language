@@ -13,7 +13,7 @@ export const RULER_WORDS = {
   cm: "厘米",
   in: "英寸",
   length: "长度 {length}",
-  difference: "长 {difference}",
+  difference: "长出 {difference}",
   joined: "合起来 {joined}",
   measure: "{n}{unit}",
 } as const;

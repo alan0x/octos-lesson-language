@@ -107,6 +107,6 @@ test("the sliders' values carry the unit in the board's words; a hidden reading 
 
 test("the picture is named by its instrument, in both languages", () => {
   const names = Object.entries(CALLS).map(([name, args]) => countersName(presented(played(`name-${name}`, args)).content as unknown as ScalePicture));
-  assert.deepEqual(names.map((source) => uiText("zh-CN", source)), ["量杯", "盘秤", "温度计", "直的刻度", "量杯"]);
+  assert.deepEqual(names.map((source) => uiText("zh-CN", source)), ["量杯", "盘秤", "温度计", "刻度条", "量杯"]);
   assert.deepEqual(names.map((source) => uiText("en-US", source)), ["Measuring jug", "Dial scale", "Thermometer", "Straight scale", "Measuring jug"]);
 });
