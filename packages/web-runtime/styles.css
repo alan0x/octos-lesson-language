@@ -681,6 +681,41 @@
 .protractor-vertex { fill: #1d2433; }
 .protractor-readout { fill: #1d2433; font-weight: 700; font-variant-numeric: tabular-nums; }
 .protractor-reflex { fill: #c0463c; font-weight: 700; font-variant-numeric: tabular-nums; }
+/* The area model (decision 0042 §3, §12): cells filled one at a time (an empty one only outlined), a negative part's
+   cells in the second colour, the parts' lines (the split line stands out), unit squares and their badges, the
+   remainder's column, and the line under the rectangle. */
+.area-cell-box { fill: #ffffff; stroke: #c9d2df; stroke-width: 1; }
+.area-filled .area-cell-box { fill: #e6f0fb; }
+.area-filled.area-negative .area-cell-box { fill: #fbe5e1; }
+.area-remainder.area-filled .area-cell-box { fill: #f3ecd8; }
+.area-cell-text { fill: #1d2433; font-weight: 600; font-variant-numeric: tabular-nums; }
+.area-negative .area-cell-text { fill: #a6372c; }
+.area-label { fill: #2f5fa8; font-weight: 700; font-variant-numeric: tabular-nums; }
+.area-label-negative { fill: #a6372c; }
+.area-remainder-label { fill: #8a6d1f; }
+.area-line { stroke: #1d2433; stroke-width: 2; }
+.area-split-line { stroke: #c0463c; stroke-width: 3; }
+.area-rect { fill: none; stroke: #1d2433; stroke-width: 2.5; }
+.area-unit { stroke: #9fb3cf; stroke-width: 1; }
+.area-badge { fill: rgba(255, 255, 255, 0.92); stroke: #9fb3cf; stroke-width: 1; }
+.area-remainder-unit { fill: #ecd9a0; stroke: #8a6d1f; stroke-width: 1; }
+.area-total { fill: #1d2433; font-weight: 700; font-variant-numeric: tabular-nums; }
+/* Algebra tiles (decision 0042 §5, §12): positive tiles in one colour, negative in a second, each labelled; a zero pair
+   put in is dashed, a tile taken away or a zero pair removed is only its outline; the tray, its captions and the line. */
+.tile-body { stroke-width: 1.5; }
+.tile-positive .tile-body { fill: #8fc1e8; stroke: #2f5fa8; }
+.tile-negative .tile-body { fill: #f0a29a; stroke: #a6372c; }
+.tile-label { fill: #1d2433; font-weight: 700; pointer-events: none; }
+.tile-added .tile-body { stroke-dasharray: 4 3; stroke-width: 2; }
+.tile-taken .tile-body, .tile-removed .tile-body { fill: none; stroke-dasharray: 4 3; }
+.tile-taken .tile-label, .tile-removed .tile-label { fill: #7b8494; }
+.tile-pile { fill: #1d2433; font-weight: 700; font-variant-numeric: tabular-nums; }
+.tile-pile.tile-taken, .tile-pile.tile-removed { fill: #7b8494; }
+.tiles-step { fill: #4f5b57; font-weight: 600; }
+.tiles-tray { fill: #f6f8fb; stroke: #c9d2df; stroke-width: 1.5; }
+.tiles-divider { stroke: #c9d2df; stroke-width: 1.5; stroke-dasharray: 6 5; }
+.tiles-caption { fill: #2f5fa8; font-weight: 700; }
+.tiles-result { fill: #1d2433; font-weight: 700; font-variant-numeric: tabular-nums; }
 .coin-coin .coin-body { fill: #ecd9a0; stroke: #8a6d1f; stroke-width: 2; }
 .coin-note .coin-body { fill: #d6ead3; stroke: #4b7a4a; stroke-width: 2; }
 .coin-label { fill: #3a2e10; font-weight: 700; font-variant-numeric: tabular-nums; pointer-events: none; }

@@ -4,8 +4,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  ZERO, bracketed, collect, commonFactor, decimalPlaces, divideExpressions, divideNumbers, expressionText, factorQuadratic, factorSum,
-  joinParts, multiply, numberText, placeValueParts, productText, radd, rational, rationalOfHeld, rdiv, rmul, sumText, termOf, termText,
+  ZERO, bracketed, collect, commonFactor, rationalPlaces, divideExpressions, divideNumbers, expressionText, factorQuadratic, factorSum,
+  joinParts, multiply, numberText, placeValueSplit, productText, radd, rational, rationalOfHeld, rdiv, rmul, sumText, termOf, termText,
   type Rational, type Term,
 } from "../src/algebra-terms.js";
 
@@ -91,16 +91,16 @@ test("truth table: place value (47 → 40 + 7; 2.65 → 2 + 0.6 + 0.05; 12,345 j
     [r(47), "40 + 7"], [r(53, 20), "2 + 0.6 + 0.05", { decimal: true }], [r(12345), "10,000 + 2,000 + 300 + 40 + 5"], [r(1717), "1,000 + 700 + 10 + 7"],
     [r(3, 2), "1 + 1/2"], [r(7, 3), "2 + 1/3"], [r(1, 2), "1/2"], [r(0), "0"], [r(-47), "−40 − 7"], [r(105), "100 + 5"], [r(2003, 1000), "2 + 0.003", { decimal: true }],
   ];
-  for (const [value, expected, style] of rows) assert.equal(sumText(placeValueParts(value).map((part) => [t(part)]), style), expected, expected);
-  const joined = joinParts(placeValueParts(r(12345)).map((part) => [t(part)]))!;
+  for (const [value, expected, style] of rows) assert.equal(sumText(placeValueSplit(value).map((part) => [t(part)]), style), expected, expected);
+  const joined = joinParts(placeValueSplit(r(12345)).map((part) => [t(part)]))!;
   assert.equal(joined.length, 4);
   assert.equal(sumText(joined), "10,000 + 2,000 + 300 + 45");
   assert.equal(joinParts([[t(40)], [t(7)]]), undefined, "two parts are not joined");
   // Unlike terms joined into the last part stay a sum.
   const algebra = joinParts([[t(1, 2)], [t(1, 1)], [t(1)], [t(1, 0, 1)], [t(2)]])!;
   assert.equal(sumText(algebra), "x² + x + 1 + (y + 2)");
-  assert.equal(decimalPlaces(r(1, 3)), undefined);
-  assert.equal(decimalPlaces(r(53, 20)), 2);
+  assert.equal(rationalPlaces(r(1, 3)), undefined);
+  assert.equal(rationalPlaces(r(53, 20)), 2);
 });
 
 test("truth table: division (1,717 ÷ 13 = 132 r 1; (x² + 5x + 6) ÷ (x + 2) = x + 3; remainders; two letters; 0)", () => {

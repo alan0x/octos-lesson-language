@@ -111,6 +111,14 @@ const EN: Readonly<Record<string, string>> = {
   "多了 {amount}": "up {amount}", "少了 {amount}": "down {amount}",
   "{n}毫升": "{n} ml", "{n}升": "{n} L", "{n}杯": "{n} {cups}", "{n}液量盎司": "{n} fl oz", "{n}克": "{n} g", "{n}千克": "{n} kg",
   "{n}磅": "{n} lb", "{n}盎司": "{n} oz", "{n}°C": "{n} °C", "{n}°F": "{n} °F", "{n}牛": "{n} N",
+  // Algebra and area (decision 0042 §13, §14, §15): the area model's and algebra tiles' controls, names, the line under
+  // the rectangle (余 is the remainder's word above), the tile steps (the Steps slider writes them) and the take-away caption.
+  "拆分": "Split", "填格子": "Cells", "步骤": "Steps", "x 的长度": "Length of x", "面积模型": "Area model", "代数块": "Algebra tiles",
+  "{lhs} = {rhs}": "{lhs} = {rhs}", "{lhs} = {rhs} 余 {remainder}": "{lhs} = {rhs} r {remainder}",
+  "{lhs}：在整数范围内不能分解": "{lhs}: does not factor over the integers", "{lhs}：没有大于 1 的公因数": "{lhs}: no common factor greater than 1",
+  "{lhs}：只有一项，不用分解": "{lhs}: one term, nothing to factor", "{lhs} ÷ 0：不能除以 0": "{lhs} ÷ 0: cannot divide by 0",
+  "散着": "Loose", "同类放在一起": "Like tiles together", "去掉零对": "Zero pairs removed", "两个式子": "Two expressions",
+  "放在一起": "Put together", "先加零对": "Zero pairs added", "拿走第二个式子": "Second taken away", "拿走 {expression}": "Take away {expression}",
 };
 
 /** 1st, 2nd, 3rd, 4th … 11th, 12th, 13th, 21st. */

@@ -456,6 +456,16 @@ export { SCALE_WORDS, SCALE_UNIT_WORDS, unitWords } from "./scale-view.js";
 export * from "./protractor-component.js";
 export * from "./protractor-plan.js";
 export { PROTRACTOR_WORDS, kindWords, protractorReadout } from "./protractor-view.js";
+// Algebra and area (decision 0042).
+export * from "./algebra-terms.js";
+export * from "./tiles-plan.js";
+export { TILES_WORDS } from "./tiles-view.js";
+export * from "./area-model-component.js";
+export * from "./area-model-plan.js";
+export { AREA_MODEL_WORDS } from "./area-model-view.js";
+export * from "./algebra-tiles-component.js";
+export * from "./algebra-tiles-plan.js";
+export { ALGEBRA_TILES_WORDS } from "./algebra-tiles-view.js";
 export * from "./number-line-points-component.js";
 export * from "./number-line-names-component.js";
 export * from "./fraction-plan.js";

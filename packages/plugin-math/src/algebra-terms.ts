@@ -109,7 +109,7 @@ export const sameExpression = (a: readonly Term[], b: readonly Term[]): boolean 
  * + 40 + 5; a zero digit gives no part. A fraction part with no short decimal stays one part (7/3 → 2 + 1/3). 0 is one
  * part, 0. A negative number's parts are all negative.
  */
-export function placeValueParts(value: Rational): Rational[] {
+export function placeValueSplit(value: Rational): Rational[] {
   const negative = value.n < 0n;
   const size = rabs(value);
   const whole = size.n / size.d;
@@ -121,7 +121,7 @@ export function placeValueParts(value: Rational): Rational[] {
     if (digit) parts.push(rational(digit * 10n ** BigInt(digits.length - 1 - at)));
   }
   if (!isZero(rest)) {
-    const places = decimalPlaces(rest);
+    const places = rationalPlaces(rest);
     if (places === undefined) parts.push(rest);
     else {
       const scaled = (rest.n * 10n ** BigInt(places)) / rest.d;
@@ -137,7 +137,7 @@ export function placeValueParts(value: Rational): Rational[] {
 }
 
 /** The decimal places that write a rational exactly, when it has a short decimal (at most 6); undefined otherwise. */
-export function decimalPlaces(value: Rational): number | undefined {
+export function rationalPlaces(value: Rational): number | undefined {
   let rest = value.d, twos = 0, fives = 0;
   while (rest % 2n === 0n) { rest /= 2n; twos += 1; }
   while (rest % 5n === 0n) { rest /= 5n; fives += 1; }
@@ -198,10 +198,10 @@ export function divideNumbers(area: Rational, side: Rational): { quotient: Ratio
   if (isInteger(area) && isInteger(side) && area.n >= 0n && side.n > 0n) {
     const q = area.n / side.n;
     const quotient = rational(q), remainder = rational(area.n - q * side.n);
-    return { quotient, remainder, strips: isZero(quotient) ? [] : placeValueParts(quotient) };
+    return { quotient, remainder, strips: isZero(quotient) ? [] : placeValueSplit(quotient) };
   }
   const quotient = rdiv(area, side);
-  return { quotient, remainder: ZERO, strips: isZero(quotient) ? [] : placeValueParts(quotient) };
+  return { quotient, remainder: ZERO, strips: isZero(quotient) ? [] : placeValueSplit(quotient) };
 }
 
 // --- Factoring ---
@@ -335,7 +335,7 @@ export function numberText(value: Rational, style: NumberStyle = {}): string {
   const minus = value.n < 0n ? "−" : "";
   const size = rabs(value);
   if (size.d === 1n) return `${minus}${groupDigits(size.n.toString())}`;
-  const places = style.decimal ? decimalPlaces(size) : undefined;
+  const places = style.decimal ? rationalPlaces(size) : undefined;
   if (places !== undefined) {
     const whole = size.n / size.d;
     const rest = ((size.n - whole * size.d) * 10n ** BigInt(places)) / size.d;
