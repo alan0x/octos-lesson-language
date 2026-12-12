@@ -665,12 +665,12 @@ test("B8: value is the box's trial weight; it changes no pan's contents (the min
   assert.deepEqual(present(tried), present(start), "value puts nothing on or off a pan");
   const meaning = (name: string) => BALANCE_COMPONENT.signature.find((parameter) => parameter.name === name)!.meaning;
   assert.match(meaning("value"), /not a step of the solution/u);
-  assert.match(meaning("divided"), /divided first, by their number, when both pans divide by it/u);
+  assert.match(meaning("divided"), /divided first, by their number, when each group holds one box/u);
   assert.match(meaning("taken_units"), /nothing is taken until divided is on/u);
 });
 
 // Groups that do not divide evenly (groupsDivide): the takes come first and the division last, as the meanings say.
-test("3(x + 2) = 20 and 3(2x + 1) = 21: take first, then divide by the boxes left; divided before the takes changes nothing", () => {
+test("3(x + 2) = 20 (units do not divide) and 3(2x + 1) = 21 (two boxes a group): take first, then divide by the boxes left; divided before the takes changes nothing", () => {
   const twenty = call({ question: "solve", left_boxes: 1, left_units: 2, left_groups: 3, right_boxes: 0, right_units: 20, right_groups: 1, letter: "x" });
   const early = lessonSet(twenty, "divided", true);
   assert.deepEqual(present(early), present(twenty), "no division holds before the takes");
@@ -681,6 +681,9 @@ test("3(x + 2) = 20 and 3(2x + 1) = 21: take first, then divide by the boxes lef
   assert.deepEqual(present(divided).map(([boxes]) => boxes), [1, 0]);
   assert.equal(pictureOf(divided).pans[1]!.result, "14/3", "x = 14/3");
   const sixBoxes = call({ question: "solve", left_boxes: 2, left_units: 1, left_groups: 3, right_boxes: 0, right_units: 21, right_groups: 1, letter: "x" });
+  const sixEarly = lessonSet(sixBoxes, "divided", true);
+  assert.deepEqual(present(sixEarly), present(sixBoxes), "two boxes a group: the groups are not divided first, though 21 and 3 divide by 3");
+  assert.equal(sixEarly.args.divided, false);
   const ones = lessonSet(sixBoxes, "taken_units", 3);
   assert.deepEqual(present(ones), [[6, 0], [0, 18]]);
   assert.deepEqual(present(lessonSet(ones, "divided", true)), [[1, 0], [0, 3]], "x = 3");
