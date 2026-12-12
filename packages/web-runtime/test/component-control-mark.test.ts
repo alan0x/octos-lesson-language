@@ -177,6 +177,9 @@ const rows = (count: number, row: (index: number) => JsonObject) => Array.from({
 const choices = (id: string, name: string) => FIRST_PARTY_COMPONENTS.find((definition) => definition.id === id)!.signature.find((parameter) => parameter.name === name)!.allowed!.choices!;
 
 /** The calls a lesson can leave a card in, one per value of every choice that changes which parameters apply. */
+/** The balance's six counts, required (owner 2026-12-12): a call that writes one keeps its own. */
+const BALANCE_COUNTS = { left_boxes: 0, left_units: 0, left_groups: 1, right_boxes: 0, right_units: 0, right_groups: 1 };
+
 const STATES: Record<string, Array<{ condition: string; args: JsonObject }>> = {
   "shared/bar_chart": [
     { condition: "some bars shown", args: { value_label: "Votes", rows: rows(3, (index) => ({ label: `b${index}`, value: 2 + index })), shown: 2 } },
@@ -284,10 +287,10 @@ const STATES: Record<string, Array<{ condition: string; args: JsonObject }>> = {
   ],
   // The balance (decision 0042 §6): boxes on both pans, a division legal at the call (by the boxes' count and by groups).
   "math/balance": [
-    { condition: "solve with boxes on both pans", args: { question: "solve", left_boxes: 1, left_units: 7, right_boxes: 3, right_units: 1 } },
-    { condition: "solve, divide by the boxes", args: { question: "solve", left_boxes: 3, right_units: 20, reveal: false } },
-    { condition: "solve, divide the groups", args: { question: "solve", left_groups: 3, left_boxes: 1, left_units: 2, right_units: 21 } },
-    { condition: "missing", args: { question: "missing", left_units: 7, right_boxes: 1, right_units: 2 } },
+    { condition: "solve with boxes on both pans", args: { ...BALANCE_COUNTS, question: "solve", left_boxes: 1, left_units: 7, right_boxes: 3, right_units: 1 } },
+    { condition: "solve, divide by the boxes", args: { ...BALANCE_COUNTS, question: "solve", left_boxes: 3, right_units: 20, reveal: false } },
+    { condition: "solve, divide the groups", args: { ...BALANCE_COUNTS, question: "solve", left_groups: 3, left_boxes: 1, left_units: 2, right_units: 21 } },
+    { condition: "missing", args: { ...BALANCE_COUNTS, question: "missing", left_units: 7, right_boxes: 1, right_units: 2 } },
   ],
 };
 

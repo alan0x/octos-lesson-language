@@ -47,8 +47,8 @@ export const BALANCE_ORDER = ["settle negative units", "divide the groups", "tak
 
 function panParameters(pan: BalanceSide): ComponentParameter[] {
   return [
-    { name: `${pan}_boxes`, meaning: `how many boxes (the unknown, all the same weight) on the ${pan} pan, in each group`, type: "integer", required: false, default: 0, allowed: { values: BOX_VALUES }, access: "hidden" },
-    { name: `${pan}_units`, meaning: `how many unit weights (each weighs 1) on the ${pan} pan, in each group; a subtraction in the equation is a minus number (x − 3: −3)`, type: "integer", required: false, default: 0, allowed: { min: -BALANCE_LIMITS.units, max: BALANCE_LIMITS.units }, access: "hidden" },
+    { name: `${pan}_boxes`, meaning: `how many boxes (the unknown, all the same weight) on the ${pan} pan, in each group; 0 when it holds none`, type: "integer", required: true, default: 0, allowed: { values: BOX_VALUES }, access: "hidden" },
+    { name: `${pan}_units`, meaning: `how many unit weights (each weighs 1) on the ${pan} pan, in each group; a subtraction in the equation is a minus number (x − 3: −3); 0 when it holds none`, type: "integer", required: true, default: 0, allowed: { min: -BALANCE_LIMITS.units, max: BALANCE_LIMITS.units }, access: "hidden" },
     {
       name: `${pan}_blocks`, meaning: `weights or things on the ${pan} pan with their own number, outside the groups: each its number as the question writes it (50, 2.5, 1/2) and, for a thing, its name; a thing whose weight the question does not give has no value`, type: "rows", required: false, allowed: { min_rows: 0, max_rows: BALANCE_LIMITS.blocks }, access: "hidden",
       rows: { fields: [
@@ -59,12 +59,15 @@ function panParameters(pan: BalanceSide): ComponentParameter[] {
         { name: "written_unit", meaning: "the program's: the unit the number is written on (1/2 on halves, 2.50 on hundredths)", type: "choice", required: false, default: "1", allowed: { choices: NUMBER_LINE_UNITS }, access: "hidden", program: true },
       ] },
     },
-    { name: `${pan}_groups`, meaning: `how many equal groups the ${pan} pan holds (3 for 3(x + 2)); the boxes and unit weights are those in each group`, type: "integer", required: false, default: 1, allowed: { values: GROUP_VALUES }, access: "hidden" },
+    { name: `${pan}_groups`, meaning: `how many equal groups the ${pan} pan holds (3 for 3(x + 2)); the boxes and unit weights are those in each group; 1 when it holds no equal groups`, type: "integer", required: true, default: 1, allowed: { values: GROUP_VALUES }, access: "hidden" },
   ];
 }
 
 const SIGNATURE: readonly ComponentParameter[] = [
-  { name: "question", meaning: "what the question asks: compare (whether the pans are level, or which is heavier: is the equation true), missing (one box on a pan, its value asked: 3 + 4 = □ + 2) or solve (an equation in one letter: its solution, by the same step on both pans)", type: "choice", required: true, allowed: { choices: QUESTIONS }, access: "hidden" },
+  { name: "question", meaning: "what the question asks: compare (whether the pans are level, or which is heavier: is the equation true), missing (one box on a pan, its value asked: 3 + 4 = □ + 2) or solve (an equation in one letter: its solution, by the same step on both pans)", type: "choice", required: true, allowed: { choices: QUESTIONS }, access: "hidden",
+    // Owner 2026-12-12 (after the 2B-7a schema probe): missing and solve have a box on at least one pan. Coach writes it
+    // as three schema branches that never overlap; core refuses a call that breaks it (never drawn as compare).
+    at_least_one: { values: ["missing", "solve"], parameters: ["left_boxes", "right_boxes"] } },
   ...panParameters("left"),
   ...panParameters("right"),
   { name: "letter", meaning: "the letter written on every box: x, y, n, a, □ or ?; when left out, □ for missing and x otherwise", type: "choice", required: false, allowed: { choices: BALANCE_LETTERS }, access: "hidden" },
@@ -160,12 +163,12 @@ const totalBoxes = (args: JsonObject) => panArgs(args, "left").groups * panArgs(
 const anyUnknown = (args: JsonObject) => SIDES.some((pan) => panArgs(args, pan).blocks.some((block) => !block.value));
 
 /**
- * The question as drawn (§9): `missing` or `solve` with no box on either pan is drawn as `compare` (recorded); a
+ * The question as drawn (§9): the question as written. A `missing` or `solve` with no box on either pan never reaches
+ * the card (core refuses it: the signature's `at_least_one`, owner 2026-12-12; it was drawn as `compare` before); a
  * `missing` with several boxes stays `missing`, its answer one box's value.
  */
 export function drawnQuestion(args: JsonObject): BalanceQuestion {
-  const question = questionOf(args);
-  return question !== "compare" && totalBoxes(args) === 0 ? "compare" : question;
+  return questionOf(args);
 }
 
 // --- Writing a pan, an equation, a step ---
@@ -590,7 +593,6 @@ function settle(args: JsonObject, previous: JsonObject | undefined, lesson?: Jso
     const added = (pan: BalanceSide) => valueOf(settled.blocks[pan].reduce((sum, block) => plus(sum, block.value!), whole(settled.units[pan])));
     note("negative", { field, from: { left_units: left.units, right_units: right.units, minus_blocks: [...left.blocks, ...right.blocks].filter(isMinus).length }, to: { left_added: added("left"), right_added: added("right") }, reason: `a pan holds no minus weight: ${settled.text} added to both pans (${settledText(own)})` });
   }
-  if (question !== "compare" && totalBoxes(own) === 0) note("no_box", { field: "question", from: { question }, to: { question: "compare" }, reason: "no box on either pan: drawn as compare" });
   if (question === "missing" && totalBoxes(own) > 1) note("several", { field: "question", from: { boxes: totalBoxes(own) }, to: { boxes: totalBoxes(own) }, reason: "more than one box: the answer is one box's value" });
   const unknown = anyUnknown(own);
   const heavier = typeof own.heavier === "string" ? own.heavier : undefined;

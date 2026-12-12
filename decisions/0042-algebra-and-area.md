@@ -1,6 +1,6 @@
 # 0042：面积模型、分数乘分数、代数块和天平作为组件
 
-状态：Proposed（草稿；负责人 2026-12-11 批准第 2B-7 阶段设计的七项建议，都选 a，让先建造第一波 2B-7a 并做免费检查，PR 都不合并，付费的每一步另外问）。负责人 2026-12-11 看过免费检查的报告后：下面 16 项都照建造的 (a) 定；两个旧组件只有一个值的滑杆不动；先做 schema 探针和 Jev 检查两步付费的（Learn #311 的 CI 通过后，先定好通过的规则），两个结果一起报告后再决定合并和后面的步骤。下面待负责人定的几项，先按建议 (a) 建造，和 0040、0041 一样：
+状态：Proposed（草稿；负责人 2026-12-11 批准第 2B-7 阶段设计的七项建议，都选 a，让先建造第一波 2B-7a 并做免费检查，PR 都不合并，付费的每一步另外问）。负责人 2026-12-11 看过免费检查的报告后：下面 16 项都照建造的 (a) 定；两个旧组件只有一个值的滑杆不动；先做 schema 探针和 Jev 检查两步付费的（Learn #311 的 CI 通过后，先定好通过的规则），两个结果一起报告后再决定合并和后面的步骤。负责人 2026-12-12 看过两步付费检查的结果后：三处都选 (a)，见第 18 条（空的文字当作没写；天平的六个数必写，`missing` 和 `solve` 至少一边有盒子；两行 Jev 说明改写）；先做免费的建造和检查，付费的下一步先给负责人看通过的规则。下面待负责人定的几项，先按建议 (a) 建造，和 0040、0041 一样：
 1. 第 9 条：天平上写了负数（`x − 3 = 5` 写成左边 −3）怎么处理；
 2. 第 6 条：没有数的轻重比较（K–2 的「哪个重」）用一个说出的事实 `heavier`，还是让模型写质量；
 3. 第 0 条第 2 点：式子的一项写成 `coefficient`、`x`、`y` 三个数（设计稿是「系数、字母、次数」）；
@@ -251,9 +251,12 @@
 | 天平：解是分数（2x + 3 和 8） | 处理 | 「两边÷2」把 5 个砝码分成两份，写 x = 5/2 |
 | 天平：带数的砝码有的写了数、有的没写 | 处理 | 没写数的照 `heavier` 定倾斜；`heavier` 也没写时画平、写「?」，事实写「不知道哪边重」，记一条记录 |
 | 天平：`heavier` 和写出的数对不上 | 处理 | 按数，记一条记录 |
-| 天平：`missing` 没有盒子，或不止一个盒子 | 处理 | 没有盒子时照 `compare` 画，记一条记录；几个盒子时照写的画，答案写一个盒子的值 |
+| 天平：`missing` 或 `solve` 两边都没有盒子 | 写不出；绕过 schema 时拒绝 | 第 18 条：schema 的三支（`compare`；左边 1–10 个盒子；左边 0 个、右边 1–10 个）；OLL 照签名的 `at_least_one` 拒绝，不再照 `compare` 画（负责人 2026-12-12） |
+| 天平：`missing` 不止一个盒子 | 处理 | 照写的画，答案写一个盒子的值 |
+| 天平：六个数（两边的盒子、单位砝码、组数）没写 | 写不出；绕过 schema 时拒绝 | 第 18 条：都必写（没有的写 0，不分组写 1） |
+| 任何组件：可选的文字写成空的或只有空格 | 处理 | 第 18 条：当作没写，记一条记录；卡片和事实和没写时一样 |
 
-- 还剩三种拒绝：数读不出、超出允许的值、代数块里没有块的项。前两种和 0041 一样；第三种是卡片真的画不出。
+- 还剩四种拒绝：数读不出、超出允许的值、代数块里没有块的项、天平的 `missing` 或 `solve` 没有盒子（第 18 条，schema 先挡住）。前两种和 0041 一样；后两种是卡片真的画不出（不编出没写的数学）。
 
 ### 10. 组件算出的数作为事实
 
@@ -394,6 +397,21 @@
 36. 数学插件的版本 0.25.0 在合并时改（三条线都要它）；七个按版本写的旧测试跟着改，`MEASURE_PLUGIN_VERSION` 的测试写死 0.24.0。`board-view.ts` 的 `tapeCardTag` 改成 export，卡片的测试读它。
 37. 记录的 550 张组件卡片（handoff 的课和 Learn 的检查页，8,363 个文件）在 main 90a4200 和这里画出的一样（参数、frame、画面、counters 的布局、事实），一张都不差，`fraction_parts` 的 12 张也一样（handoff `phase2b7/2b7a-checks/same-drawing.mjs`）。
 38. npm test 1321 / 1321（main 1256）。
+
+### 18. 两步付费检查之后的改动（负责人 2026-12-12，三处都选 a）
+
+付费的 schema 探针 12 次里 11 次过：S10（用天平解 3(x + 2) = 21）的回答把 `box_label`、`unit` 写成空的，OLL 拒绝；回答里两边只写了 `left_groups` 3，没有盒子和砝码。Jev 检查：TP（「用代数块」做乘法、分解）8 次都先给 `algebra_tiles`，它不能做乘法。
+
+1. **空的可选文字当作没写（core，所有组件）。** 可选的 `text`（顶层 41 个，在 27 个组件里；加上行里的 50 个，在 29 个组件里）写成空的或只有空格时，当作没写，记一条记录（`an empty optional text is read as left out`）：卡片、画面和事实和没写时一样，不拒绝，不多问模型。在 `required_when` 的检查之前做，所以别的支的空文字也不拒绝。必写的文字（或这一支必写的）、写成文字的数（`exact`）、别的类型和长度上限都不变。记录只为了看得见，程序自己处理。
+2. **天平的六个数必写，`missing` 和 `solve` 至少一边有盒子。**
+   - `left_boxes`、`left_units`、`left_groups`、`right_boxes`、`right_units`、`right_groups` 都必写：没有的写 0，不分组的一边写 1。名字不变。
+   - 签名加一条窄的规则 `at_least_one`（只在选项参数上，现在只有天平用）：`question` 是 `missing` 或 `solve` 时，`left_boxes` 或 `right_boxes` 至少是 1。Coach 把它写成三支互不重叠的 schema：`compare`（两边 0–10）；`missing`/`solve` 左边 1–10、右边 0–10；`missing`/`solve` 左边正好 0、右边 1–10。两边都有盒子的方程、只有右边有盒子的、解是 0 的、没有解的、任何数都对的、分数解、负的项、分组的、没有数的物品比较都照样能写。
+   - OLL 留着防守的检查：绕过 schema 的没有盒子的 `missing`/`solve` 拒绝（这时未知数没写，不能编），不再照 `compare` 画（原来第 9 条这一行的处理，负责人改）。
+3. **两行 Jev 说明改写**（第 11 条），让每行说自己的东西：
+   - `area_model`：A rectangle split by the parts of two factors, drawn as a grid, unit squares or algebra tiles: products and partial products of numbers or of terms in x and y, division strip by strip, factorising.（197 个字）
+   - `algebra_tiles`：Algebra tiles laid in rows for one or two expressions: x², x and unit tiles, negatives in a second colour; like terms collected, zero pairs removed, expressions added or subtracted.（181 个字）
+   - 面积模型的 `view` 的意思写成事实：grid (each cell its partial product written in it) or tiles (the rectangle laid with tiles: unit squares for whole numbers to 12; algebra tiles, the x², x, y and unit tiles, for terms in x and y)。默认还是 `grid`。
+   - 一个需要一个组件：代数块不加乘法和分解。
 
 ## 不做
 

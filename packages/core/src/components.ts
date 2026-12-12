@@ -133,7 +133,7 @@ function checkValue(parameter: ComponentParameter, value: unknown, path: string,
   }
 }
 
-function checkRows(parameter: ComponentParameter, value: unknown, path: string, fail: Fail): JsonObject[] {
+function checkRows(parameter: ComponentParameter, value: unknown, path: string, fail: Fail, omitted?: SettleRecord[]): JsonObject[] {
   const allowed = parameter.allowed ?? {};
   if (!Array.isArray(value)) fail(path, `'${parameter.name}' is a list of rows`);
   const min = allowed.min_rows ?? 1, max = allowed.max_rows ?? Infinity;
@@ -148,13 +148,18 @@ function checkRows(parameter: ComponentParameter, value: unknown, path: string, 
       given.add(row.name);
     }
   });
-  return value.map((row, index) => {
+  return value.map((written, index) => {
     const rowPath = `${path}/${index}`;
+    let row = written;
     if (!row || typeof row !== "object" || Array.isArray(row)) fail(rowPath, "A row is an object");
     for (const key of Object.keys(row)) {
       if (key !== "name" && !fields.some((field) => field.name === key)) fail(`${rowPath}/${key}`, `A row of '${parameter.name}' has no '${key}'`);
     }
     for (const field of fields) {
+      if (!field.required && isEmptyText(field, row[field.name])) {
+        omitted?.push(omission(`${parameter.name}[${index}].${field.name}`, row[field.name] as string));
+        row = withoutKey(row, field.name);
+      }
       if (row[field.name] === undefined) {
         if (field.required) fail(`${rowPath}/${field.name}`, `Each row of '${parameter.name}' has '${field.name}'`);
         continue;
@@ -166,8 +171,24 @@ function checkRows(parameter: ComponentParameter, value: unknown, path: string, 
       name = `r${index + 1}`;
       if (given.has(name)) fail(`${rowPath}/name`, `Row ${index + 1} has no name, and 'r${index + 1}' is another row's: name every row`);
     }
-    return { name, ...Object.fromEntries(fields.filter((field) => row[field.name] !== undefined).map((field) => [field.name, structuredClone(row[field.name])])) };
+    const kept = row;
+    return { name, ...Object.fromEntries(fields.filter((field) => kept[field.name] !== undefined).map((field) => [field.name, structuredClone(kept[field.name])])) };
   });
+}
+
+/** An optional text written empty or as spaces only: read as left out (owner 2026-12-12, after the 2B-7a schema probe). */
+function isEmptyText(parameter: ComponentParameter, value: unknown): boolean {
+  return parameter.type === "text" && typeof value === "string" && !value.trim();
+}
+
+/** The record of an empty optional text read as left out: observability only; the card is the one without it. */
+function omission(field: string, written: string): SettleRecord {
+  return { field, from: { value: written }, to: {}, reason: "an empty optional text is read as left out" };
+}
+
+function withoutKey(row: JsonObject, key: string): JsonObject {
+  const { [key]: _dropped, ...rest } = row;
+  return rest;
 }
 
 /**
@@ -187,9 +208,17 @@ export function parameterApplies(definition: ComponentDefinition, args: JsonObje
  * has a value (decision 0035 §2) is required then and refused otherwise: a call that writes the other set's fields is
  * refused, never quietly ignored. Returns the arguments with each row named; nothing else is filled in.
  */
-export function checkComponentArgs(definition: ComponentDefinition, args: unknown, path: string, fail: Fail = throwing): JsonObject {
+export function checkComponentArgs(definition: ComponentDefinition, args: unknown, path: string, fail: Fail = throwing, omitted?: SettleRecord[]): JsonObject {
   if (!args || typeof args !== "object" || Array.isArray(args)) fail(path, "The arguments are an object");
-  const record = args as JsonObject;
+  let record = args as JsonObject;
+  // An optional text written empty is read as left out, with a record (owner 2026-12-12): before the `required_when`
+  // checks, so an empty text of another set is not refused either. A required text (or one its set requires) stays strict.
+  for (const parameter of definition.signature) {
+    if (parameter.required || !isEmptyText(parameter, record[parameter.name])) continue;
+    if (parameter.required_when && parameterApplies(definition, record, parameter)) continue;
+    omitted?.push(omission(parameter.name, record[parameter.name] as string));
+    record = withoutKey(record, parameter.name);
+  }
   for (const key of Object.keys(record)) {
     if (!definition.signature.some((parameter) => parameter.name === key)) {
       fail(`${path}/${key}`, `${definition.id}@${definition.major} has no parameter '${key}'; its parameters: ${definition.signature.map((parameter) => parameter.name).join(", ")}`);
@@ -208,8 +237,14 @@ export function checkComponentArgs(definition: ComponentDefinition, args: unknow
       if (parameter.required) fail(`${path}/${parameter.name}`, `'${parameter.name}' is required: ${parameter.meaning}`);
       continue;
     }
-    if (parameter.type === "rows") checked[parameter.name] = checkRows(parameter, value, `${path}/${parameter.name}`, fail);
+    if (parameter.type === "rows") checked[parameter.name] = checkRows(parameter, value, `${path}/${parameter.name}`, fail, omitted);
     else { checkValue(parameter, value, `${path}/${parameter.name}`, fail); checked[parameter.name] = structuredClone(value); }
+  }
+  for (const parameter of definition.signature) {
+    const rule = parameter.at_least_one;
+    if (!rule || !rule.values.includes(String(checked[parameter.name]))) continue;
+    const counts = rule.parameters.map((name) => Number(checked[name] ?? definition.signature.find((each) => each.name === name)?.default ?? 0));
+    if (counts.every((count) => !(count >= 1))) fail(path, `'${parameter.name}' is ${String(checked[parameter.name])}: ${rule.parameters.join(" or ")} is 1 or more`);
   }
   const verdict = definition.valid(checked);
   if (verdict !== true) fail(path, verdict.reason);
@@ -348,13 +383,14 @@ export interface ComponentCardState {
 /** A card for a call (decision 0032 §2): the arguments checked, the frame planned, the picture derived. */
 export function callComponent(content: JsonObject, path = "content", fail: Fail = throwing, components?: readonly ComponentDefinition[]): ComponentCardState {
   const definition = componentDefinition(content.component, `${path}/component`, fail, components);
-  const checked = checkComponentArgs(definition, content.args, `${path}/args`, fail);
+  const omitted: SettleRecord[] = [];
+  const checked = checkComponentArgs(definition, content.args, `${path}/args`, fail, omitted);
   // Numbers written as text are read by the component (decision 0039 §2).
   const read = definition.written ? checkComponentArgs(definition, definition.written.read(checked, fail, `${path}/args`), `${path}/args`, fail) : checked;
   const followed = dependentsOf(definition, read, undefined);
   const args = followed.args;
   const settled = definition.settle(args, undefined, args);
-  const frame = settled.frame, records = [...followed.records, ...settled.records];
+  const frame = settled.frame, records = [...omitted, ...followed.records, ...settled.records];
   // A bound settled for a value the call writes (decision 0035 §6: more crossed out than there are counters) is
   // recorded as a set's is. The components of decisions 0032 and 0034 record nothing at a call: their cards are as before.
   return {

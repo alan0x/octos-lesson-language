@@ -15,7 +15,10 @@ import {
 } from "../src/index.js";
 
 const failing = (path: string, message: string): never => { throw new Error(`${path}: ${message}`); };
-const call = (args: JsonObject) => callComponent({ component: "math/balance@1", args }, "content", failing);
+// The six counts are required (owner 2026-12-12); a test that leaves one out means the old default (0, or 1 group).
+const COUNTS: JsonObject = { left_boxes: 0, left_units: 0, left_groups: 1, right_boxes: 0, right_units: 0, right_groups: 1 };
+const withCounts = (args: JsonObject): JsonObject => ({ ...COUNTS, ...args });
+const call = (args: JsonObject) => callComponent({ component: "math/balance@1", args: withCounts(args) }, "content", failing);
 const pictureOf = (card: ComponentCardState) => card.derived as unknown as BalancePicture;
 const planOf = (card: ComponentCardState) => planCounters(card.derived as unknown as CountersPicture) as BalancePlan;
 const sizeOf = (card: ComponentCardState) => { const plan = planOf(card); return `${plan.width}×${plan.height}`; };
@@ -135,7 +138,6 @@ const CASES: Record<string, JsonObject> = {
   "compare things, heavier": { question: "compare", left_blocks: [{ label: "apple" }], right_blocks: [{ label: "pear" }], heavier: "right" },
   "compare things, no heavier": { question: "compare", left_blocks: [{ label: "apple" }], right_blocks: [{ value: "50 g", label: "weight" }], unit: "g" },
   "missing 3 + 4 = □ + 2": { question: "missing", left_blocks: [{ value: "3" }, { value: "4" }], right_boxes: 1, right_units: 2 },
-  "missing, no box": { question: "missing", left_units: 3, right_units: 4 },
   "missing, two boxes": { question: "missing", left_units: 10, right_boxes: 2 },
   "solve same": { question: "solve", left_boxes: 2, left_units: 3, right_boxes: 2, right_units: 3 },
   "solve none": { question: "solve", left_boxes: 2, left_units: 3, right_boxes: 2, right_units: 5 },
@@ -145,6 +147,9 @@ const CASES: Record<string, JsonObject> = {
   "solve 3(x + 2) = 21": { question: "solve", left_groups: 3, left_boxes: 1, left_units: 2, right_units: 21 },
   "solve x + 7 = 3x + 1": { question: "solve", left_boxes: 1, left_units: 7, right_boxes: 3, right_units: 1, letter: "n" },
   "solve x − 3 = 5": { question: "solve", left_boxes: 1, left_units: -3, right_units: 5 },
+  // The unknown on the right pan only, and a solution of 0 (owner 2026-12-12: every legal equation stays drawable).
+  "solve 11 = 2x + 3": { question: "solve", left_units: 11, right_boxes: 2, right_units: 3 },
+  "solve x + 3 = 3": { question: "solve", left_boxes: 1, left_units: 3, right_units: 3 },
   "solve 2(y − 1) = y + 4": { question: "solve", left_groups: 2, left_boxes: 1, left_units: -1, right_boxes: 1, right_units: 4, letter: "y" },
   "solve 3y = 20": { question: "solve", left_boxes: 3, right_units: 20, letter: "y", box_label: "一个菠萝" },
   "solve blocks": { question: "solve", left_boxes: 2, left_blocks: [{ value: "1 1/2", label: "bag" }], right_units: 5, unit: "kg" },
@@ -371,7 +376,7 @@ test("numbered blocks with no number follow heavier; heavier against the numbers
   assert.ok(reasons(unknown).includes("a block has no number: the box's value cannot be worked out"));
 });
 
-test("missing: the □ slider levels at the answer; no box is drawn as compare; several boxes answer one box's value", () => {
+test("missing: the □ slider levels at the answer; no box is refused, never drawn as compare; several boxes answer one box's value", () => {
   const card = call(CASES["missing 3 + 4 = □ + 2"]!);
   assert.equal(pictureOf(card).letter, "□");
   assert.equal(factsOf(card).solution!.text, "□ = 5");
@@ -381,10 +386,13 @@ test("missing: the □ slider levels at the answer; no box is drawn as compare; 
     const tilt = pictureOf(applyLearnerSet(BALANCE_COMPONENT, card, "value", value, failing)).tilt;
     assert.equal(tilt === 0, value === 5, `□ = ${value}`);
   }
-  const nobox = call(CASES["missing, no box"]!);
-  assert.equal(pictureOf(nobox).question, "compare");
-  assert.equal(answerOf(nobox), BALANCE_WORDS.right);
-  assert.deepEqual(reasons(nobox), ["no box on either pan: drawn as compare"]);
+  // Owner 2026-12-12: missing and solve have a box on a pan (the signature's at_least_one); with none the unknown is not
+  // written, so the call is refused, never drawn as compare. Compare with no box draws as before.
+  for (const question of ["missing", "solve"]) {
+    assert.throws(() => call({ question, left_units: 3, right_units: 4 }), /'question' is (missing|solve): left_boxes or right_boxes is 1 or more/u, question);
+    assert.throws(() => call({ question, left_groups: 3, right_units: 21 }), /left_boxes or right_boxes is 1 or more/u, `${question}, groups only (the 2B-7a S10 reply)`);
+  }
+  assert.equal(pictureOf(call({ question: "compare", left_units: 3, right_units: 4 })).question, "compare");
   const two = call(CASES["missing, two boxes"]!);
   assert.equal(factsOf(two).solution!.text, "□ = 5");
   assert.deepEqual(reasons(two), ["more than one box: the answer is one box's value"]);
@@ -425,6 +433,7 @@ test("the controls are fixed for the lesson: present when the solve uses them, g
   const GREYED: Record<string, string[]> = {
     "solve 2x + 3 = 8": ["divided"],
     "solve 2x + 3 = 11": ["divided"],
+    "solve 11 = 2x + 3": ["divided"],
     "solve 3(x + 2) = 21": ["taken_units"],
     "solve x + 7 = 3x + 1": ["divided"],
     "solve 3(2x + 1) = 21": ["divided"],

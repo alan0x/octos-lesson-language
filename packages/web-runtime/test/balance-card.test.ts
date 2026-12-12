@@ -36,7 +36,7 @@ const lesson = (content: Record<string, unknown>): AuthoringLesson => ({
   close: { summary: "Done.", focus: ["card"] },
 } as unknown as AuthoringLesson);
 const played = (name: string, args: Record<string, unknown>) => {
-  const session = new BrowserLessonSession(normalizeAuthoringLesson(lesson({ component: "math/balance@1", args }), { lessonId: name, boardId: "b", baseRevision: 0, regionIntent: "new_topic" }), new MemoryStore(), name, { reducedMotion: true });
+  const session = new BrowserLessonSession(normalizeAuthoringLesson(lesson({ component: "math/balance@1", args: { ...{ left_boxes: 0, left_units: 0, left_groups: 1, right_boxes: 0, right_units: 0, right_groups: 1 }, ...args } }), { lessonId: name, boardId: "b", baseRevision: 0, regionIntent: "new_topic" }), new MemoryStore(), name, { reducedMotion: true });
   for (let index = 0; index < 50 && session.projection.status !== "completed"; index += 1) session.advance();
   return session;
 };

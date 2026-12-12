@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Empty optional text, and the balance's box rule** (decision 0042 §18; owner 2026-12-12, after the 2B-7a paid checks).
+  - **core: an optional `text` written empty or as spaces only is read as left out**, with a settle record (`an empty optional text is read as left out`). It covers every first-party component: 41 top-level inputs in 27 components, 50 with row fields in 29. The card, its picture and its facts are those of the call without the field. Required text (and a text its `required_when` set requires), `exact` numbers, other types and length limits stay strict. A card that drew before draws as before.
+  - **core: `at_least_one` on a choice parameter.** When the choice has one of its values, at least one of the named integer parameters is 1 or more; a call that breaks it is refused. Only the balance uses it (`missing`/`solve`: `left_boxes` or `right_boxes`); Coach writes it as non-overlapping schema branches. No other signature or schema changes.
+  - **The balance:** the six counts (boxes, unit weights, groups on each pan) are required, and a `missing` or `solve` with no box is refused, no longer drawn as `compare`.
+  - **Jev lines:** `area_model` and `algebra_tiles` reworded; the component question is 11,212 characters (sha256 `915e7c1b…40e9f0`). The area model's `view` meaning names its algebra tiles.
+  - Checks: `npm test` 1,328/1,328.
 - **Staged number lines** (decision 0039 §18; owner 2026-12-10, after the 2B-5 confirming run). Math stays 0.22.0, because no released Coach writes these cards yet.
   - **`number_line_steps` gains `shown`** (integer 0–4, adjustable): the first moves drawn, all when left out. The line and the card are planned for every move, so a lesson can write every move at the call and reveal them one at a time with no change in size. Before the last move, the card draws the start, the jumps so far and where they land, and the sentence up to that landing; never the end. A move split by `via` counts as one. With more moves shown than there are, every move is drawn, recorded. The learner gets a "Steps shown" / 「画出的步数」 control.
   - **`number_line_points`' `show` can be switched by the lesson** (adjustable, no control: the hundred grid's `unit` precedent). Switched to `from_zero`, the line takes in 0 when it doesn't already, recorded. The card grows by the lanes `show` needs.

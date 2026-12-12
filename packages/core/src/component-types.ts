@@ -60,6 +60,14 @@ export interface ComponentParameter {
    * adjustable parameter, and Coach still never writes it, offers it to a set or names it in a card's facts.
    */
   program?: boolean;
+  /**
+   * Type `choice`: when the choice has one of `values`, at least one of the named integer `parameters` is 1 or more
+   * (decision 0042 §9: a balance's `missing` or `solve` has a box on at least one pan; owner 2026-12-12). Coach writes it
+   * as schema branches that never overlap (the choice's other values; the first parameter 1 or more; the first 0 and the
+   * second 1 or more; …), and core refuses a call that breaks it, never drawing it as another question. No other
+   * component uses it, so their signatures and schemas are unchanged.
+   */
+  at_least_one?: { values: readonly string[]; parameters: readonly string[] };
 }
 
 /**

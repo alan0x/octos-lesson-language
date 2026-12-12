@@ -88,10 +88,12 @@ export const MATH_COMPONENT_LINES: Readonly<Record<string, string>> = {
   ruler: "A ruler in cm or inches with one or two objects laid along it at given marks: a length from any starting mark, the difference of two measured lengths, two lengths joined, and reading between marks.",
   scale_reading: "A measuring jug, a dial with a pointer, a thermometer or a straight strip of numbered marks: reading the number shown between marks, and the change between two readings, in metric or US units.",
   protractor: "A protractor with inner and outer scales laid on an angle's two arms: measuring an angle with it or drawing one of given degrees, reading the scale that starts on the first arm, and reflex angles.",
-  // Algebra and area (decision 0042 §11), verbatim: asked after every earlier line, so none moves.
-  area_model: "A rectangle split by the parts of two factors (numbers, or terms in x and y): partial products and their total, a missing side found strip by strip, or factorising.",
+  // Algebra and area (decision 0042 §11), verbatim: asked after every earlier line, so none moves. Reworded after the Jev
+  // check (owner, 2026-12-12): products and factorising "with algebra tiles" went to algebra_tiles, which cannot multiply;
+  // the area model's line now names its algebra tiles, and algebra_tiles' its rows.
+  area_model: "A rectangle split by the parts of two factors, drawn as a grid, unit squares or algebra tiles: products and partial products of numbers or of terms in x and y, division strip by strip, factorising.",
   fraction_product: "A fraction times a fraction on a unit square cut both ways (the overlap is the product), or a fraction of a fraction on a bar; a fraction shared into equal parts.",
-  algebra_tiles: "Algebra tiles for one or two expressions: x², x and unit tiles, negatives in a second colour; like tiles collected, zero pairs removed, expressions added or subtracted.",
+  algebra_tiles: "Algebra tiles laid in rows for one or two expressions: x², x and unit tiles, negatives in a second colour; like terms collected, zero pairs removed, expressions added or subtracted.",
   balance: "A pan balance with unknown boxes, unit weights and numbered blocks on each pan: level or tipped, the box's value that levels it, and the same step on both pans to solve.",
 };
 
