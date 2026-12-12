@@ -456,3 +456,41 @@ test("card sizes over the tables: the largest and smallest, and the smallest dra
   assert.ok(smallestCell >= 20, `smallest cell edge ${smallestCell}`);
   for (const card of cards) assert.equal(planOf(card).width, 560);
 });
+
+// Owner 2026-12-12 (the step-1 probe's A1 and A4, as the model wrote them): the first factor is drawn across the top,
+// one column per part, and the second down the left, one row per part; the parameter meanings say so.
+test("product orientation: first across the top (columns), second down the left (rows), as the step-1 cards were drawn", () => {
+  const a1 = call({ question: "product", first: rows(["1", 1], ["2"]), second: rows(["1", 1], ["3"]), view: "tiles", reveal: true });
+  const a1Picture = pictureOf(a1), a1Plan = planOf(a1);
+  assert.equal(a1Picture.tiles, "algebra");
+  assert.equal(sides(a1Picture.columns), "x | 2");
+  assert.equal(sides(a1Picture.rows), "x | 3");
+  // Columns side by side along the top edge; rows stacked down the left edge.
+  assert.ok(a1Plan.columns.every((box) => box.y === a1Plan.rect.y) && a1Plan.columns[1]!.x > a1Plan.columns[0]!.x);
+  assert.ok(a1Plan.rows.every((box) => box.x === a1Plan.rect.x) && a1Plan.rows[1]!.y > a1Plan.rows[0]!.y);
+  const a4 = call({ question: "product", first: rows(["4"]), second: rows(["6"]), view: "tiles", reveal: true });
+  const a4Picture = pictureOf(a4), a4Plan = planOf(a4);
+  assert.equal(a4Picture.tiles, "units");
+  assert.equal(sides(a4Picture.columns), "4");
+  assert.equal(sides(a4Picture.rows), "6");
+  // 4 unit squares across (4 columns of squares) and 6 down (6 rows of 4): not 4 rows of 6.
+  assert.equal(Math.round(a4Plan.rect.width / a4Plan.unit!), 4);
+  assert.equal(Math.round(a4Plan.rect.height / a4Plan.unit!), 6);
+  const meaning = (name: string) => AREA_MODEL_COMPONENT.signature.find((parameter) => parameter.name === name)!.meaning;
+  assert.match(meaning("first"), /across the top/u);
+  assert.match(meaning("second"), /down the left/u);
+});
+
+test("side and factor orientation, as the meanings state: side's given side down the left; factor's first bracket across the top", () => {
+  const side = call({ question: "side", first: rows(["1", 1], ["2"]), area: rows(["1", 2], ["5", 1], ["6"]) });
+  assert.equal(sides(pictureOf(side).rows), "x | 2");
+  assert.equal(sides(pictureOf(side).columns), "x | 3");
+  const factor = call({ question: "factor", area: rows(["1", 2], ["5", 1], ["6"]) });
+  const f = factsOf(factor).factors!.text;
+  const first = f.slice(1, f.indexOf(")"));
+  assert.equal(sides(pictureOf(factor).columns).replace(/ \| /gu, " + "), first);
+  const common = call({ question: "factor", area: rows(["6", 1], ["9"]) });
+  assert.equal(factsOf(common).factors!.text, "3(2x + 3)");
+  assert.equal(sides(pictureOf(common).rows), "3");
+  assert.equal(sides(pictureOf(common).columns), "2x | 3");
+});

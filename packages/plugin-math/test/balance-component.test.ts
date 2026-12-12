@@ -633,3 +633,38 @@ test("the drawing: boxes with the letter, empty places where things were taken, 
   assert.equal(legend?.textContent, "y：一个菠萝");
   assert.equal(drawn(card, false).getAttribute("aria-label"), "天平");
 });
+
+// Owner 2026-12-12 (the step-1 probe's K2 and B8): a lesson's set is checked by what it does to the card, not only by
+// whether it is accepted. The cards are the ones the model wrote.
+import { planLessonSet } from "../../core/src/index.js";
+const lessonSet = (card: ComponentCardState, path: string, value: unknown) => planLessonSet(BALANCE_COMPONENT, card, path, value, failing).card;
+const K2: JsonObject = { question: "solve", left_boxes: 1, left_units: 2, left_groups: 3, right_boxes: 0, right_units: 21, right_groups: 1, letter: "x", reveal: true };
+
+test("K2: divided on 3(x + 2) = 21 leaves x + 2 = 7 on the pans; then two unit weights off each leave x = 5", () => {
+  const start = call(K2);
+  assert.deepEqual(present(start), [[3, 6], [0, 21]]);
+  const divided = lessonSet(start, "divided", true);
+  assert.deepEqual(present(divided), [[1, 2], [0, 7]], "x + 2 = 7");
+  const taken = lessonSet(divided, "taken_units", 2);
+  assert.deepEqual(present(taken), [[1, 0], [0, 5]], "x = 5");
+});
+
+test("a take before the groups' division changes nothing on the pans: detected by the card, not by the set being accepted", () => {
+  const start = call(K2);
+  const early = lessonSet(start, "taken_units", 2);
+  assert.deepEqual(present(early), present(start), "nothing is taken from equal groups before divided");
+  // Accepted, with no refusal: the value is bounded to what can be taken now (0), so only the card shows nothing happened.
+  assert.equal(early.args.taken_units, 0);
+});
+
+test("B8: value is the box's trial weight; it changes no pan's contents (the minus number is already settled)", () => {
+  const start = call({ question: "solve", left_boxes: 1, left_units: -3, left_groups: 1, right_boxes: 0, right_units: 5, right_groups: 1, letter: "x", reveal: true });
+  // x − 3 = 5 is drawn as x = 5 + 3 from the start (the settle step), before any set.
+  assert.deepEqual(present(start), [[1, 0], [0, 8]]);
+  const tried = lessonSet(start, "value", 8);
+  assert.deepEqual(present(tried), present(start), "value puts nothing on or off a pan");
+  const meaning = (name: string) => BALANCE_COMPONENT.signature.find((parameter) => parameter.name === name)!.meaning;
+  assert.match(meaning("value"), /not a step of the solution/u);
+  assert.match(meaning("divided"), /x \+ 2 = 7/u);
+  assert.match(meaning("taken_units"), /only after divided/u);
+});
