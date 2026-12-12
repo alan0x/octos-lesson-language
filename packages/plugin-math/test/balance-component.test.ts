@@ -637,6 +637,7 @@ test("the drawing: boxes with the letter, empty places where things were taken, 
 // Owner 2026-12-12 (the step-1 probe's K2 and B8): a lesson's set is checked by what it does to the card, not only by
 // whether it is accepted. The cards are the ones the model wrote.
 import { planLessonSet } from "../../core/src/index.js";
+import { groupsDivide } from "../src/balance-component.js";
 const lessonSet = (card: ComponentCardState, path: string, value: unknown) => planLessonSet(BALANCE_COMPONENT, card, path, value, failing).card;
 const K2: JsonObject = { question: "solve", left_boxes: 1, left_units: 2, left_groups: 3, right_boxes: 0, right_units: 21, right_groups: 1, letter: "x", reveal: true };
 
@@ -665,7 +666,7 @@ test("B8: value is the box's trial weight; it changes no pan's contents (the min
   assert.deepEqual(present(tried), present(start), "value puts nothing on or off a pan");
   const meaning = (name: string) => BALANCE_COMPONENT.signature.find((parameter) => parameter.name === name)!.meaning;
   assert.match(meaning("value"), /not a step of the solution/u);
-  assert.match(meaning("divided"), /divided first, by their number, when each group holds one box/u);
+  assert.match(meaning("divided"), /the other pan's boxes divide by it, each pan's unit weights divide by it/u);
   assert.match(meaning("taken_units"), /nothing is taken until divided is on/u);
 });
 
@@ -689,4 +690,19 @@ test("3(x + 2) = 20 (units do not divide) and 3(2x + 1) = 21 (two boxes a group)
   assert.deepEqual(present(lessonSet(ones, "divided", true)), [[1, 0], [0, 3]], "x = 3");
   const four = call({ question: "solve", left_boxes: 1, left_units: 1, left_groups: 4, right_boxes: 0, right_units: 12, right_groups: 1, letter: "x" });
   assert.deepEqual(present(lessonSet(four, "divided", true)), [[1, 1], [0, 3]], "4(x + 1) = 12 becomes x + 1 = 3, the meaning's example");
+});
+
+// divided's meaning, as a predicate, against groupsDivide over 2–4 groups, 0–3 boxes and 0–3 units a group, 0–6 boxes
+// and a few unit counts opposite, with and without a numbered weight: the meaning says what the program does.
+test("divided's condition for dividing the groups first is groupsDivide's, over an enumeration", () => {
+  let checked = 0;
+  for (const g of [2, 3, 4]) for (const b of [0, 1, 2, 3]) for (const u of [0, 1, 2, 3]) for (const ob of [0, 1, 2, 3, 4, 6]) for (const ou of [0, 5, 6, 12, 13]) for (const block of [false, true]) {
+    const args: JsonObject = { question: "solve", letter: "x", left_groups: g, left_boxes: b, left_units: u, right_groups: 1, right_boxes: ob, right_units: ou, ...(block ? { right_blocks: [{ value: "4" }] } : {}) };
+    let card: ComponentCardState;
+    try { card = call(args); } catch { continue; }
+    const meaningSays = ob % g === 0 && (u * g) % g === 0 && (block || ou % g === 0) && Math.abs(b - ob / g) <= 1;
+    assert.equal(groupsDivide(card.args) !== undefined, meaningSays, JSON.stringify(args));
+    checked += 1;
+  }
+  assert.ok(checked > 2000, `${checked} cards`);
 });
