@@ -402,6 +402,32 @@ test("missing: the □ slider levels at the answer; no box is refused, never dra
   assert.equal(answerOf(applyLearnerSet(BALANCE_COMPONENT, compare, "value", 4, failing)), BALANCE_WORDS.left);
 });
 
+test("compare with two empty pans is refused (owner 2026-12-12, (a)); every comparison that holds something draws", () => {
+  const EMPTY = /'question' is compare: the left or right pan holds a box, a unit weight, or a block with its number or name/u;
+  // Nothing on either pan, as the counts write it and as blocks with nothing in them (empty texts left out first).
+  for (const [name, blocks] of [["no blocks", undefined], ["[]", []], ["[{}]", [{}]], ['label ""', [{ label: "" }]], ["label of spaces", [{ label: "   " }]]] as const) {
+    const args = { question: "compare", ...(blocks ? { left_blocks: blocks, right_blocks: blocks } : {}) };
+    assert.throws(() => call(args as JsonObject), EMPTY, name);
+    assert.throws(() => call({ ...args, heavier: "left" } as JsonObject), EMPTY, `${name}, heavier written`);
+    assert.throws(() => call({ ...args, left_groups: 3, right_groups: 2 } as JsonObject), EMPTY, `${name}, groups only`);
+  }
+  // Each of these holds something and draws: named things with no numbers, a block of 0, one pan only, a minus weight.
+  const DRAWS: Record<string, JsonObject> = {
+    "things, no numbers": { question: "compare", left_blocks: [{ label: "apple" }], right_blocks: [{ label: "pear" }], heavier: "left" },
+    "one thing, other pan empty": { question: "compare", left_blocks: [{ label: "apple" }] },
+    "a block of 0": { question: "compare", left_blocks: [{ value: "0" }] },
+    "a block of 0 and an empty one": { question: "compare", left_blocks: [{}], right_blocks: [{ value: "0" }] },
+    "one pan of units": { question: "compare", left_units: 5 },
+    "minus units": { question: "compare", right_units: -2 },
+    "a box": { question: "compare", right_boxes: 1 },
+  };
+  for (const [name, args] of Object.entries(DRAWS)) assert.equal(pictureOf(call(args)).question, "compare", name);
+  // An equation that comes to 0 = 0 by its steps, and one whose solution is 0, are not this.
+  assert.match(factsOf(call({ question: "solve", left_boxes: 2, left_units: 3, right_boxes: 2, right_units: 3 })).solution!.text, /every/u);
+  assert.equal(factsOf(call({ question: "solve", left_boxes: 1, left_units: 3, right_units: 3 })).solution!.text, "x = 0");
+  // A set never empties the pans: only reveal is the lesson's to change, and the learner's moves are on value and takes.
+});
+
 test("exact arithmetic: thirds level exactly; blocks as written; the slider's top and step from the lesson", () => {
   const thirds = call(CASES["solve 3y = 20"]!);
   const limits = parameterLimits(BALANCE_COMPONENT, thirds, "value") as { min: number; max: number; step: number };
@@ -533,8 +559,10 @@ test("only an unreadable number, one out of range, or text too long is refused, 
   assert.throws(() => call({ question: "compare", left_blocks: [{ value: "1", label: "x".repeat(25) }] }), /at most 24 characters/u);
   assert.throws(() => call({ question: "compare", left_blocks: [{}, {}, {}, {}, {}, {}, {}] }), /0 to 6 rows/u);
   assert.throws(() => call({ question: "solve", letter: "z", left_boxes: 1 }), /'letter' is one of/u);
-  // Empty block lists are written as the model may write them.
-  assert.ok(call({ question: "compare", left_blocks: [], right_blocks: [] }));
+  // Empty block lists are written as the model may write them: beside something on a pan they draw; two empty pans are
+  // refused for being empty (owner 2026-12-12, (a)), never for the lists.
+  assert.ok(call({ question: "compare", left_units: 1, left_blocks: [], right_blocks: [] }));
+  assert.throws(() => call({ question: "compare", left_blocks: [], right_blocks: [] }), /'question' is compare: the left or right pan holds/u);
 });
 
 test("the facts read the lesson's values, never reveal or the learner's, as the card writes them", () => {

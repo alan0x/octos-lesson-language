@@ -543,7 +543,24 @@ function readBlock(raw: string): { value: Exact; unit: string } | { problem: str
   return { value: read.value, unit: read.unit.text };
 }
 
+/**
+ * Whether a pan holds anything (owner 2026-12-12, 0042 §18): a box, a unit weight (a minus one too), or a block with its
+ * number (0 too) or its name. Read after empty optional texts are left out, so `[]`, `[{}]` and a name of spaces hold
+ * nothing.
+ */
+function panHolds(args: JsonObject, pan: string): boolean {
+  if (Number(args[`${pan}_boxes`] ?? 0) >= 1 || Number(args[`${pan}_units`] ?? 0) !== 0) return true;
+  const blocks = Array.isArray(args[`${pan}_blocks`]) ? args[`${pan}_blocks`] as JsonObject[] : [];
+  return blocks.some((row) => (typeof row.value === "string" && row.value.trim() !== "") || typeof row.value === "number"
+    || (typeof row.label === "string" && row.label.trim() !== ""));
+}
+
 function read(args: JsonObject, fail: (path: string, message: string) => never, at: string): JsonObject {
+  // A comparison of two empty pans is no question (owner 2026-12-12, (a)): refused, never drawn as 0 = 0. An equation
+  // that comes to 0 = 0 by its steps is not this: only the pans as written are read.
+  if (args.question === "compare" && !SIDES.some((pan) => panHolds(args, pan))) {
+    fail(at, "'question' is compare: the left or right pan holds a box, a unit weight, or a block with its number or name");
+  }
   const out: JsonObject = { ...args };
   for (const pan of SIDES) {
     const key = `${pan}_blocks`;

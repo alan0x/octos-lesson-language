@@ -402,16 +402,18 @@
 
 付费的 schema 探针 12 次里 11 次过：S10（用天平解 3(x + 2) = 21）的回答把 `box_label`、`unit` 写成空的，OLL 拒绝；回答里两边只写了 `left_groups` 3，没有盒子和砝码。Jev 检查：TP（「用代数块」做乘法、分解）8 次都先给 `algebra_tiles`，它不能做乘法。
 
-1. **空的可选文字当作没写（core，所有组件）。** 可选的 `text`（顶层 41 个，在 27 个组件里；加上行里的 50 个，在 29 个组件里）写成空的或只有空格时，当作没写，记一条记录（`an empty optional text is read as left out`）：卡片、画面和事实和没写时一样，不拒绝，不多问模型。在 `required_when` 的检查之前做，所以别的支的空文字也不拒绝。必写的文字（或这一支必写的）、写成文字的数（`exact`）、别的类型和长度上限都不变。记录只为了看得见，程序自己处理。
+1. **空的可选文字当作没写（core，所有组件）。** 可选的 `text`（顶层 41 个，在 27 个组件里；加上行里的 50 个，在 29 个组件里）写成空的或只有空格时，当作没写，记一条记录（`an empty optional text is read as left out`）：卡片、画面和事实和没写时一样，不拒绝，不多问模型。在 `required_when` 的检查之前做，所以别的支的空文字也不拒绝。必写的文字（或这一支必写的）、写成文字的数（`exact`）、别的类型和长度上限都不变：超过长度上限的空格也拒绝，和超过的字一样（负责人 2026-12-12，顶层和行里都是；长度先查，所以说的是长度）。记录只为了看得见，在 `card.settled` 上，程序自己处理；Coach 的记录和 Learn 不加东西（负责人）。
 2. **天平的六个数必写，`missing` 和 `solve` 至少一边有盒子。**
    - `left_boxes`、`left_units`、`left_groups`、`right_boxes`、`right_units`、`right_groups` 都必写：没有的写 0，不分组的一边写 1。名字不变。
    - 签名加一条窄的规则 `at_least_one`（只在选项参数上，现在只有天平用）：`question` 是 `missing` 或 `solve` 时，`left_boxes` 或 `right_boxes` 至少是 1。Coach 把它写成三支互不重叠的 schema：`compare`（两边 0–10）；`missing`/`solve` 左边 1–10、右边 0–10；`missing`/`solve` 左边正好 0、右边 1–10。两边都有盒子的方程、只有右边有盒子的、解是 0 的、没有解的、任何数都对的、分数解、负的项、分组的、没有数的物品比较都照样能写。
    - OLL 留着防守的检查：绕过 schema 的没有盒子的 `missing`/`solve` 拒绝（这时未知数没写，不能编），不再照 `compare` 画（原来第 9 条这一行的处理，负责人改）。
+   - 两边都空的 `compare` 拒绝（负责人 2026-12-12 选 a）：一边有东西是指有盒子、有单位砝码（负的也算）、或者有一个写了数（0 也算）或名字的砝码；空的可选文字先当作没写，所以 `[]`、`[{}]`、名字是空的或只有空格的都不算。schema 不变，不加通用的约束语言。只看写的两边，方程一步一步变成 0 = 0 的不算（任何数都对、解是 0 的照样画）。
 3. **两行 Jev 说明改写**（第 11 条），让每行说自己的东西：
    - `area_model`：A rectangle split by the parts of two factors, drawn as a grid, unit squares or algebra tiles: products and partial products of numbers or of terms in x and y, division strip by strip, factorising.（197 个字）
    - `algebra_tiles`：Algebra tiles laid in rows for one or two expressions: x², x and unit tiles, negatives in a second colour; like terms collected, zero pairs removed, expressions added or subtracted.（181 个字）
    - 面积模型的 `view` 的意思写成事实：grid (each cell its partial product written in it) or tiles (the rectangle laid with tiles: unit squares for whole numbers to 12; algebra tiles, the x², x, y and unit tiles, for terms in x and y)。默认还是 `grid`。
    - 一个需要一个组件：代数块不加乘法和分解。
+4. **以后再做（负责人 2026-12-12 记下，这次不改）：** 只有一部分的乘积写成「4 × 3 = 12 = 12」；负的因数没加括号（「x × −4」）；记录的卡片里原来就有的 4 个 ratio_table 控件错误。
 
 #### 第 18 条的免费检查（2026-12-12）
 

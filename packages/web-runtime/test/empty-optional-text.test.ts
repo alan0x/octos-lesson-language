@@ -113,3 +113,43 @@ test("required text, numbers written as text, other types and length limits stay
   assert.equal(facts.solution, "x = 5");
   assert.deepEqual(s10.settled?.slice(0, 2).map((record) => record.field), ["box_label", "unit"]);
 });
+
+test("spaces past a text's declared length are refused, as any text past it is; spaces within it are left out", () => {
+  // Owner 2026-12-12: the balance's unit (at most 12) took 13 spaces and left them out while 13 letters were refused.
+  // Every optional text with a limit, top-level and in rows: at the limit, left out and recorded; one past it, refused.
+  const checked = new Set<string>();
+  for (const definition of FIRST_PARTY_COMPONENTS) {
+    const { top, rows } = inventory(definition);
+    for (const base of CALLS[definition.id] ?? []) {
+      for (const name of top) {
+        const parameter = definition.signature.find((each) => each.name === name)!;
+        const limit = parameter.allowed?.max_length;
+        if (limit === undefined || (parameter.required_when && parameterApplies(definition, base, parameter))) continue;
+        const { [name]: _given, ...omitted } = base;
+        const at = call(definition, { ...omitted, [name]: " ".repeat(limit) });
+        assert.deepEqual(drawn(at), drawn(call(definition, omitted)), `${definition.id} ${name}: ${limit} spaces`);
+        assert.throws(() => call(definition, { ...omitted, [name]: " ".repeat(limit + 1) }), new RegExp(`at most ${limit} characters`, "u"), `${definition.id} ${name}: ${limit + 1} spaces`);
+        assert.throws(() => call(definition, { ...omitted, [name]: "x".repeat(limit + 1) }), new RegExp(`at most ${limit} characters`, "u"), `${definition.id} ${name}: ${limit + 1} letters`);
+        checked.add(`${definition.id} ${name}`);
+      }
+      for (const path of rows) {
+        const [list, field] = path.split(".") as [string, string];
+        const limit = definition.signature.find((each) => each.name === list)!.rows!.fields.find((each) => each.name === field)!.allowed?.max_length;
+        const given = base[list];
+        if (limit === undefined || !Array.isArray(given) || !given.length) continue;
+        const withText = (text: string) => ({ ...base, [list]: given.map((row, index) => (index === 0 ? { ...(row as JsonObject), [field]: text } : row)) });
+        const { [field]: _dropped, ...first } = given[0] as JsonObject;
+        assert.deepEqual(drawn(call(definition, withText(" ".repeat(limit)))), drawn(call(definition, { ...base, [list]: [first, ...given.slice(1)] })), `${definition.id} ${path}: ${limit} spaces`);
+        assert.throws(() => call(definition, withText(" ".repeat(limit + 1))), new RegExp(`at most ${limit} characters`, "u"), `${definition.id} ${path}: ${limit + 1} spaces`);
+        checked.add(`${definition.id} ${path}`);
+      }
+    }
+  }
+  console.log(JSON.stringify({ limited_inputs_checked: checked.size }));
+  assert.ok(checked.has("math/balance unit"));
+  assert.ok(checked.has("math/balance left_blocks.label"));
+  const balance = FIRST_PARTY_COMPONENTS.find((each) => each.id === "math/balance")!;
+  const counts = { left_boxes: 0, left_units: 0, left_groups: 1, right_boxes: 0, right_units: 0, right_groups: 1 };
+  assert.throws(() => call(balance, { ...counts, question: "compare", right_units: 1, unit: " ".repeat(13) }), /'unit' is at most 12 characters/u);
+  assert.equal(call(balance, { ...counts, question: "compare", right_units: 1, unit: " ".repeat(12) }).args.unit, undefined);
+});

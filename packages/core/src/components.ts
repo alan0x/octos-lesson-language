@@ -125,8 +125,10 @@ function checkValue(parameter: ComponentParameter, value: unknown, path: string,
       if (typeof value !== "string" || !(allowed.choices ?? []).includes(value)) fail(path, `'${parameter.name}' is one of ${(allowed.choices ?? []).join(", ")}`);
       return;
     case "text":
-      if (typeof value !== "string" || !value.trim()) fail(path, `'${parameter.name}' is text`);
-      if (allowed.max_length !== undefined && value.length > allowed.max_length) fail(path, `'${parameter.name}' is at most ${allowed.max_length} characters`);
+      if (typeof value !== "string") fail(path, `'${parameter.name}' is text`);
+      // The length first: spaces past it are refused for their length, as letters are (owner 2026-12-12).
+      if (allowed.max_length !== undefined && (value as string).length > allowed.max_length) fail(path, `'${parameter.name}' is at most ${allowed.max_length} characters`);
+      if (!(value as string).trim()) fail(path, `'${parameter.name}' is text`);
       return;
     case "rows":
       fail(path, `'${parameter.name}' is a list of rows`);
@@ -176,9 +178,14 @@ function checkRows(parameter: ComponentParameter, value: unknown, path: string, 
   });
 }
 
-/** An optional text written empty or as spaces only: read as left out (owner 2026-12-12, after the 2B-7a schema probe). */
+/**
+ * An optional text written empty or as spaces only: read as left out (owner 2026-12-12, after the 2B-7a schema probe).
+ * Spaces longer than the declared length are not: the length limit stays strict for every text (owner 2026-12-12).
+ */
 function isEmptyText(parameter: ComponentParameter, value: unknown): boolean {
-  return parameter.type === "text" && typeof value === "string" && !value.trim();
+  if (parameter.type !== "text" || typeof value !== "string" || value.trim()) return false;
+  const limit = parameter.allowed?.max_length;
+  return limit === undefined || value.length <= limit;
 }
 
 /** The record of an empty optional text read as left out: observability only; the card is the one without it. */
