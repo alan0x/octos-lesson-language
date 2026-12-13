@@ -311,6 +311,7 @@ const STATES: Record<string, Array<{ condition: string; args: JsonObject }>> = {
   // two_way start
   "math/two_way": [
     { condition: "missing counts", args: { question: "missing", rows: [{ label: "Boys", first: 8, total: 15 }, { label: "Girls", second: 6 }], columns: [{ label: "Cats" }, { label: "Dogs" }], total: 30 } },
+    { condition: "given, a given row", args: { question: "given", rows: [{ label: "Boys", first: 8, second: 7, given: true }, { label: "Girls", first: 9, second: 6 }], columns: [{ label: "Cats", event: true }, { label: "Dogs" }] } },
   ],
   // two_way end
 };

@@ -141,8 +141,10 @@ const EN: Readonly<Record<string, string>> = {
   // venn (0043 §3) start
   "放入": "Items", "标签": "Labels", "韦恩图": "Venn diagram",
   // venn end
-  // two_way (0043 §4) start
-  "双向表": "Two-way table",
+  // two_way (0043 §4) start. 总数 and 总数 {n} (Total) are above.
+  "双向表": "Two-way table", "题目给的": "Given", "算出的": "Worked out",
+  "没给的数：?": "Missing counts: ?", "没给的数都已算出": "Missing counts worked out", "数不够：有的数算不出": "Not enough counts: some are ?",
+  "整体是 0，不写比例": "The whole is 0: no share", "数不够，算不出概率": "Not enough counts for the probability",
   // two_way end
 };
 

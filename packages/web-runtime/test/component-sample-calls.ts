@@ -130,6 +130,9 @@ export const CALLS: Record<string, JsonObject[]> = {
   // two_way start
   "math/two_way": [
     { question: "missing", rows: [{ label: "Boys", first: 8, total: 15 }, { label: "Girls", second: 6 }], columns: [{ label: "Cats" }, { label: "Dogs" }], total: 30 },
+    { question: "probability", rows: [{ label: "Boys", first: 8, second: 7, event: true }, { label: "Girls", first: 9, second: 6 }], columns: [{ label: "Cats", event: true }, { label: "Dogs" }], join: "or", reveal: false },
+    { question: "given", rows: [{ label: "Boys", first: 8, second: 7, given: true }, { label: "Girls", first: 9, second: 6 }], columns: [{ label: "Cats", event: true }, { label: "Dogs" }], view: "venn" },
+    { question: "given", rows: [{ label: "Walk", first: 12, second: 8, third: 5 }, { label: "Bus", first: 6, total: 20 }, { label: "Car", total: 15 }], columns: [{ label: "Year 7", event: true }, { label: "Year 8", given: true }, { label: "Year 9", total: 20 }], total: 60 },
   ],
   // two_way end
 };
