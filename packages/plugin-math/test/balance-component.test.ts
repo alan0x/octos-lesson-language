@@ -598,9 +598,18 @@ test("a full pan: piles of unit weights past twelve are drawn as one and × n, t
   assert.equal(planOf(small).scale, 1);
 });
 
+test("the model-facing words: no mixed-number example to copy, and compare_named is for things whose weights are not given (decision 0042 §20, after the paid check)", () => {
+  const words = JSON.stringify(BALANCE_COMPONENT.signature);
+  assert.doesNotMatch(words, /1 3\/4/u, "the paid check's N1 card copied the example 1 3/4 for 1½");
+  const question = BALANCE_COMPONENT.signature.find((each) => each.name === "question")!;
+  assert.match(question.meaning, /compare_named \(two named things whose weights the question does not give, one on each pan, and which the question says is heavier; when a weight is given, compare\)/u);
+  // A mixed number is still read as written.
+  assert.ok(factsOf(call({ question: "solve", left_boxes: 2, left_blocks: [{ value: "1 1/2" }], right_units: 5 })).steps!.text.endsWith("x = 7/4"));
+});
+
 test("only an unreadable number, one out of range, or text too long is refused, and the words say how to write it", () => {
   for (const value of ["three", "a few", "1.2345"]) {
-    assert.throws(() => call({ question: "compare", left_blocks: [{ value }], right_units: 1 }), /write the number as the question writes it, such as 50, 2\.5, 1\/2 or 1 3\/4/u, value);
+    assert.throws(() => call({ question: "compare", left_blocks: [{ value }], right_units: 1 }), /write the number as the question writes it, such as 50, 2\.5 or 1\/2 \(its unit/u, value);
   }
   assert.equal(call({ question: "compare", left_blocks: [{ value: "50 g" }, { value: "2kg" }, { value: "50克" }], right_units: 1 }).args.left_blocks instanceof Array, true);
   assert.throws(() => call({ question: "solve", left_units: 500, right_units: 1 }), /at most 100/u);

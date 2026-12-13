@@ -60,7 +60,7 @@ function panParameters(pan: BalanceSide): ComponentParameter[] {
     {
       name: `${pan}_blocks`, meaning: `weights or things on the ${pan} pan with their own number, outside the groups: each its number as the question writes it (50, 2.5, 1/2); each thing the question puts on this pan is one block with its name in label (a bag of rice), and its value only when the question gives its weight`, type: "rows", required: false, optional_when: onPans, allowed: { min_rows: 0, max_rows: BALANCE_LIMITS.blocks }, access: "hidden",
       rows: { fields: [
-        { name: "value", meaning: "its weight, as the question writes it (50, 2.5, 1/2, 1 3/4); a subtraction in the equation is a minus number (2x − 1.5: −1.5); left out when the question does not give it", type: "exact", required: false, allowed: { min: -BALANCE_LIMITS.block, max: BALANCE_LIMITS.block }, access: "hidden" },
+        { name: "value", meaning: "its weight, as the question writes it (50, 2.5, 1/2); a subtraction in the equation is a minus number (2x − 1.5: −1.5); left out when the question does not give it", type: "exact", required: false, allowed: { min: -BALANCE_LIMITS.block, max: BALANCE_LIMITS.block }, access: "hidden" },
         { name: "label", meaning: "what it is (apple, a bag of rice)", type: "text", required: false, allowed: { max_length: 24 }, access: "hidden" },
         // The program's (a §17 item, as the number line's points): the unit the number was written on, so 0.5 stays 0.5
         // and 1/2 stays 1/2 on the card.
@@ -72,7 +72,7 @@ function panParameters(pan: BalanceSide): ComponentParameter[] {
 }
 
 const SIGNATURE: readonly ComponentParameter[] = [
-  { name: "question", meaning: "what the question asks: compare (whether the pans are level, or which is heavier: is the equation true), compare_named (two named things, one on each pan, and which the question says is heavier), missing (one box on a pan, its value asked: 3 + 4 = □ + 2) or solve (an equation in one letter: its solution, by the same step on both pans)", type: "choice", required: true, allowed: { choices: QUESTIONS }, access: "hidden",
+  { name: "question", meaning: "what the question asks: compare (whether the pans are level, or which is heavier: is the equation true), compare_named (two named things whose weights the question does not give, one on each pan, and which the question says is heavier; when a weight is given, compare), missing (one box on a pan, its value asked: 3 + 4 = □ + 2) or solve (an equation in one letter: its solution, by the same step on both pans)", type: "choice", required: true, allowed: { choices: QUESTIONS }, access: "hidden",
     // Owner 2026-12-12 (after the 2B-7a schema probe): missing and solve have a box on at least one pan. Coach writes it
     // as three schema branches that never overlap; core refuses a call that breaks it (never drawn as compare).
     at_least_one: { values: ["missing", "solve"], parameters: ["left_boxes", "right_boxes"] } },
@@ -707,7 +707,7 @@ function stepPicture(state: BalanceState, letter: string): BalanceStepPicture {
 
 // --- Reading the numbers written as text ---
 
-const HOW_TO = "write the number as the question writes it, such as 50, 2.5, 1/2 or 1 3/4 (its unit goes in 'unit')";
+const HOW_TO = "write the number as the question writes it, such as 50, 2.5 or 1/2 (its unit goes in 'unit')";
 
 /** A block's number as written (§2): a number as 0039 §2 reads it, a unit after it allowed (50 g, 2 kg, 50克). */
 function readBlock(raw: string): { value: Exact; unit: string } | { problem: string } {
