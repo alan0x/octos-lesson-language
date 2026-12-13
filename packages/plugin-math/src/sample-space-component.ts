@@ -233,15 +233,18 @@ export function sampleSpaceModel(args: JsonObject): SampleSpaceModel {
   });
   const markedStages = stages.map((rows, s) => s).filter((s) => stages[s]!.some((row) => row.event));
   const join = args.join === "or" ? "or" : "and";
+  const not = args.not === true;
+  const ruleWithoutNumber = NUMBER_CONDITIONS.includes(condition) && number === undefined;
   const event = paths.map((path, index) => {
-    let taken: boolean;
-    if (combine !== "none") taken = values[index] !== null && meets(condition, values[index]!, number);
-    else if (!markedStages.length) taken = false;
-    else {
+    // The number rule: an outcome with no number, or a rule missing its number, is outside the event, with not as well
+    // (not takes the outcomes whose number the rule does not take).
+    if (combine !== "none") return values[index] !== null && !ruleWithoutNumber && meets(condition, values[index]!, number) !== not;
+    let taken = false;
+    if (markedStages.length) {
       const marked = (s: number) => s < path.rows.length && stages[s]![path.rows[s]!]!.event;
       taken = join === "or" ? markedStages.some(marked) : markedStages.every(marked);
     }
-    return args.not === true ? !taken : taken;
+    return taken !== not;
   });
   const givenStages = question === "given" ? stages.map((rows, s) => s).filter((s) => stages[s]!.some((row) => row.given)) : [];
   const given = paths.map((path) => givenStages.every((s) => s < path.rows.length && stages[s]![path.rows[s]!]!.given));
@@ -286,8 +289,8 @@ function notesOf(args: JsonObject, model: SampleSpaceModel = sampleSpaceModel(ar
     if (anyEvent) note("marks_unused", "event", { combine }, { event: null }, `the event is the ${combine}'s rule: the event marks are not used`);
     if (args.join !== undefined) note("join_unused", "join", { join: String(args.join) }, { join: null }, "the event is a rule on a number: join is not used");
     const lacking = model.stages.slice(0, 2).flatMap((rows, s) => rows.filter((row) => row.number === undefined).map((row) => `${STAGES[s]}: ${row.label}`));
-    if (lacking.length) note("no_number_rows", "number", { rows: lacking.join("; ") }, { outside: true }, `a row with no number is outside the event (${lacking.join("; ")})`);
-    if (NUMBER_CONDITIONS.includes(condition) && number === undefined) note("no_rule_number", "number", { condition }, { event: "no outcome" }, `${condition} needs the rule's number, and none is written: no outcome meets it`);
+    if (lacking.length) note("no_number_rows", "number", { rows: lacking.join("; ") }, { outside: true }, `a row with no number is outside the event${args.not === true ? ", with not as well" : ""} (${lacking.join("; ")})`);
+    if (NUMBER_CONDITIONS.includes(condition) && number === undefined) note("no_rule_number", "number", { condition }, { event: "no outcome" }, `${condition} needs the rule's number, and none is written: no outcome is in the event${args.not === true ? ", with not as well" : ""}`);
     if (!NUMBER_CONDITIONS.includes(condition) && number !== undefined) note("number_unused", "number", { number }, { number: null }, `${condition} takes no number: the number is not used`);
     if (condition === "multiple_of" && number === 0) note("multiple_of_zero", "number", { number: 0 }, { multiple_of: 0 }, "the only multiple of 0 is 0");
   } else {
@@ -352,9 +355,11 @@ function unset(args: JsonObject, address: ParameterAddress, frame: JsonObject): 
   return address.parameter.name === "steps" ? outcomesOf(args, frame) : undefined;
 }
 
-/** The Steps slider writes "5 / 36". */
+/** The Steps slider writes "5 / 36"; ? while the answer is hidden. */
 function valueText(args: JsonObject, frame: JsonObject, address: ParameterAddress, value: unknown): string | undefined {
   if (address.parameter.name !== "steps") return undefined;
+  // The outcomes listed are counted toward the answer: ? while it is hidden.
+  if (args.reveal === false) return "?";
   const total = outcomesOf(args, frame);
   return `${Math.max(0, Math.min(total, int(value, total)))} / ${total}`;
 }
@@ -508,6 +513,13 @@ function facts(args: JsonObject, _frame: JsonObject): ComponentFact[] {
     out.push({ name: "answer", value: p ? p[0] / p[1] : null, text: p ? sampleSpaceFractionText(p) : "", meaning: "the answer: the event's probability, in lowest terms" });
   } else {
     out.push({ name: "answer", value: p ? p[0] / p[1] : null, text: p ? sampleSpaceFractionText(p) : "", meaning: p ? "the answer: the event's probability within the given outcomes, in lowest terms" : "none: the given outcomes cannot happen" });
+  }
+  if (model.question === "count") {
+    // count asks how many outcomes: no event or probability is stated (marks, if any, are only drawn).
+    out.push({ name: "view", value: view, text: view === "collapsed" ? "tree, first stage, × n each" : view, meaning: "how the outcomes are drawn" });
+    const said = notesOf(args, model).map((each) => each.record.reason);
+    if (said.length) out.push({ name: "notes", value: said.join("; "), text: said.join("; "), meaning: "what the card did with inputs it could not use as written" });
+    return out;
   }
   out.push({ name: "event", value: model.eventCount, text: String(model.eventCount), meaning: "how many outcomes the event takes" });
   out.push({ name: "probability", value: model.pEvent[0] / model.pEvent[1], text: sampleSpaceProbabilityText(model.pEvent), meaning: model.uniform ? "the event's probability: its outcomes over every outcome (all equally likely)" : "the event's probability: each outcome's probability (multiplied along its path) added up" });

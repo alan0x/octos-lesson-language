@@ -129,8 +129,10 @@ test("the answer's row is ? until reveal, then the count and the probability, in
   assert.equal(drawn(hidden).all().filter((node) => node.classes().includes("sample-space-cell-muted")).length, 30);
   const dice = played("dice", CALLS.dice!);
   assert.equal(answerRow(drawn(dice)), "? outcomes");
+  assert.equal(componentControlModels(dice.projection.board).find((model) => model.path === "steps")!.valueText, "?", "the Steps readout counts toward the hidden answer");
   dice.changeStudentParameter(idOf(dice), "reveal", true, "mouse");
   assert.equal(answerRow(drawn(dice)), "216 outcomes");
+  assert.equal(componentControlModels(dice.projection.board).find((model) => model.path === "steps")!.valueText, "216 / 216");
   assert.equal(pictureOf(dice).view, "collapsed", "three dice: the tree's first stage, × 36 each");
   assert.deepEqual(drawn(dice).all().filter((node) => node.classes().includes("sample-space-each")).map((node) => node.textContent), Array(6).fill("× 36 each"));
   assert.equal(answerRow(drawn(played("sum", CALLS.sum!))), "Event: 6 of 36 outcomes, P = 1/6 ≈ 0.167 ≈ 16.7%");

@@ -202,7 +202,7 @@ test("free table: combine decides by the number rule; marks are not used (fact);
 test("free table: combine with no number for a rule that takes one: no outcome meets it (fact); even takes none", () => {
   const card = call({ question: "probability", first: die(), second: die(), combine: "sum", condition: "at_least" });
   assert.equal(pictureOf(card).answer.event, 0);
-  assert.ok(reasons(card).some((reason) => /needs the rule's number, and none is written: no outcome meets it/u.test(reason)));
+  assert.ok(reasons(card).some((reason) => /needs the rule.s number, and none is written: no outcome is in the event/u.test(reason)));
   // The default condition is equal, which takes a number too.
   assert.equal(pictureOf(call({ question: "probability", first: die(), second: die(), combine: "sum" })).answer.event, 0);
   const even = call({ question: "probability", first: die(), second: die(), combine: "sum", condition: "even", number: 5 });
@@ -462,4 +462,58 @@ test("only empty required content is refused: fewer than two rows in a stage", (
   // An empty title is read as left out.
   const card = call({ question: "count", first: coin(), second: coin(), title: "  " });
   assert.equal(pictureOf(card).label, undefined);
+});
+
+test("not with combine takes the outcomes whose number the rule does not take; a row or rule with no number stays outside", () => {
+  const not7 = call({ question: "probability", first: die(), second: die(), combine: "sum", condition: "equal", number: 7, not: true });
+  assert.equal(pictureOf(not7).answer.event, 30);
+  assert.deepEqual(pictureOf(not7).answer.p, [5, 6]);
+  const joker = call({ question: "probability", first: [{ label: "1", number: 1 }, { label: "joker" }], second: die(), combine: "sum", condition: "equal", number: 7, not: true });
+  assert.equal(pictureOf(joker).answer.event, 5, "1 with every face but 6; the joker's six outcomes outside");
+  assert.ok(reasons(joker).some((reason) => /outside the event, with not as well \(first: joker\)/u.test(reason)));
+  const none = call({ question: "probability", first: die(), second: die(), combine: "sum", condition: "at_least", not: true });
+  assert.equal(pictureOf(none).answer.event, 0);
+  assert.ok(reasons(none).some((reason) => /no outcome is in the event, with not as well/u.test(reason)));
+});
+
+test("count states no event or probability: the facts are the count, the view and what the card did", () => {
+  assert.deepEqual(Object.keys(factsOf(call({ question: "count", first: coin({ H: { event: true } }), second: die() }))), ["outcomes", "answer", "view"]);
+  assert.deepEqual(Object.keys(factsOf(call({ question: "count", first: die(), second: die(), third: die() }))), ["outcomes", "answer", "view", "notes"]);
+});
+
+test("the Steps readout is ? while the answer is hidden", () => {
+  for (const question of ["count", "probability", "given"]) {
+    const card = call({ question, first: coin({ H: { event: true, given: true } }), second: die(), reveal: false });
+    const address = adjustableAddresses(SAMPLE_SPACE_COMPONENT, card.args).find((each) => each.path === "steps")!;
+    assert.equal(SAMPLE_SPACE_COMPONENT.valueText!(card.args, card.frame, address, 12), "?", question);
+    const shown = applyLearnerSet(SAMPLE_SPACE_COMPONENT, card, "reveal", true, failing);
+    assert.equal(SAMPLE_SPACE_COMPONENT.valueText!(shown.args, shown.frame, address, 12), "12 / 12", question);
+  }
+});
+
+test("long labels are never left out: 24 letters or 24 Chinese characters on a 12-column grid, a three-stage tree and past 36 leaves", () => {
+  const latin = (k: number) => `${String.fromCharCode(65 + k)}${"abcdefghijklmnopqrstuvwxyz".slice(0, 23)}`;
+  const chinese = (k: number) => `${"甲乙丙丁戊己庚辛壬癸子丑"[k]}${"番茄汤配烤鸡肉三明治和新鲜的水果沙拉一份".slice(0, 23)}`;
+  for (const [name, label] of [["latin", latin], ["chinese", chinese]] as const) {
+    const rows = (count: number) => Array.from({ length: count }, (_, k) => ({ label: label(k) }));
+    const cases: Array<[string, JsonObject, number]> = [
+      ["12-column grid", { question: "count", first: rows(12), second: rows(3) }, 12 + 3 + 36],
+      ["4-column grid", { question: "count", first: rows(4), second: rows(4) }, 4 + 4 + 16],
+      ["three-stage tree", { question: "count", first: rows(2), second: rows(3), third: rows(3) }, 2 + 6 + 18 + 18],
+      ["past 36 leaves", { question: "count", first: rows(12), second: rows(12), third: rows(2) }, 12 + 12],
+    ];
+    for (const [at, args, least] of cases) {
+      const card = call(args);
+      const svg = drawn(card);
+      const texts = svg.all().filter((node) => node.tagName === "text" && ["sample-space-head-text", "sample-space-cell-text", "sample-space-node-text", "sample-space-leaf-text", "sample-space-each"].some((name) => node.classes().includes(name)));
+      assert.ok(texts.length >= least, `${name} ${at}: ${texts.length} texts, at least ${least}`);
+      for (const text of texts) {
+        assert.ok(text.textContent.replace(/…/u, "").length >= 1, `${name} ${at}: a text is written`);
+        assert.ok(Number(text.getAttribute("font-size")) >= 7, `${name} ${at}: ${text.textContent} at ${text.getAttribute("font-size")}`);
+      }
+      // A cell's or a header's whole text is kept when it is shortened.
+      for (const text of texts.filter((node) => node.textContent.endsWith("…"))) assert.ok(text.getAttribute("data-text"), `${name} ${at}: the whole text kept`);
+      drawsInside(card, `${name} ${at}`);
+    }
+  }
 });
