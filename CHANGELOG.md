@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Probability and sets: `math/chance@1`, `math/sample_space@1`, `math/venn@1` and `math/two_way@1`** (decision 0043; Phase 2B-7b, owner 2026-12-13; math 0.26.0, their lessons require player 0.26.0). Draft, unmerged.
+  - **Signatures frozen against the 14,000 B schema budget (v6):** references are per-row marks (`event`, `given`, `in_first`/`in_second`/`in_third`, `asked`), numbers are whole-number fields (`number`), compare's second device is rows with `device: 2`; no `required_when`. The DESIGN table as written measured 14,784 B with 6 triples over; v6's largest triple with a new card is 13,031 B (handoff `phase2b7/2b7b-checks/`).
+  - **The learner's controls** (`trials`, `outcomes.rN.taken`, `steps`, `whole`, `placed`, `labels`) are `program: true, model: "none"` (the owner's "teacher: false"); `reveal` stays a lesson's control. Controls never appear or vanish: greyed with `limits.disabled`.
+  - **Never refused** but empty required content (compare with no second device's rows): every other value the card cannot use is drawn as the free table says and recorded.
+  - **web runtime:** a choice control's options in the host's words, from `<name>:<choice>` in a component's labels (the Whole choice); an option with none is written as before. Corner tags CHANCE, OUTCOMES, VENN / CARROLL, TWO-WAY TABLE.
+  - **Jev:** four lines after every other (11,852 characters, sha256 e042558a…48c9c8), to be measured by the Jev check.
+  - Checks: `npm test` 1,463/1,463.
+
 - **balance: two model-facing wordings after the paid check** (decision 0042 §20, owner 2026-12-13): the block `value` meaning and the number-writing refusal no longer give the example `1 3/4` (N1 copied it for 1½); `question`'s `compare_named` is for two named things whose weights the question does not give (with a weight given, `compare`). Schema unchanged; the shared number-text line unchanged.
 - **The balance's model-facing interface, simplified** (decision 0042 §20; owner 2026-12-12, BYOK: weaker models). The math, the drawing and the learner's controls stay; the teaching model sets only `step` and `reveal`.
   - **balance: `step`** (integer 0–4, adjustable, program): how many of the program's steps are drawn, 0 for the pans as written. One step list (`balanceStepList`, on the pans' totals in `BALANCE_ORDER`: add to settle a minus number, divide the groups, take boxes, take weights, divide by the boxes) is what the facts write (`step 0: …; step 1: …`, and the step drawn) and what the card draws. Past the last step, the last is drawn, recorded. A step row on solve cards writes the step in the board's language with the equation after it; the row is always kept. The learner gets a Steps / 「步骤」 control.

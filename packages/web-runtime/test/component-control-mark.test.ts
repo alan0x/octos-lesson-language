@@ -421,7 +421,7 @@ test("coverage: every address a card task can target has a control in sight that
     console.log(["| Component | Address | Admitted when (lesson states; second-task openings) | Openings checked | Control found |", "| --- | --- | --- | --- | --- |",
       ...sorted.map((cell) => `| ${cell.component} | \`${cell.address}\` | ${conditions(cell)} | ${cell.checked} | ${cell.checked === 0 ? "n/a" : cell.found ? "yes" : `NO: ${cell.misses.slice(0, 3).join("; ")}`} |`)].join("\n"));
   }
-  assert.equal(new Set(table.map((cell) => cell.component)).size, 30);
+  assert.equal(new Set(table.map((cell) => cell.component)).size, 34);
   assert.deepEqual(table.filter((cell) => !cell.found).map((cell) => `${cell.component} ${cell.address}: ${cell.misses.slice(0, 3).join("; ")}`), []);
   // Every adjustable parameter is a target somewhere: the sweep reaches them all. A hundred grid's `unit` is the lesson's
   // to switch and has no control (decision 0037 amendment 1), so no card task can target it; so is the points line's
