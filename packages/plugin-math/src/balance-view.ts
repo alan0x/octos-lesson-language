@@ -69,16 +69,17 @@ function weight(parent: Element, at: Box, lines: string[], className: string, sc
   const inset = Math.min(8 * scale, at.width / 6);
   const top = at.y + 6 * scale;
   const bottom = at.y + at.height;
+  // The lifting weight's arrow takes the top 6 (as a weight's handle does), so both stay inside the place.
   const d = lifting
-    ? `M${round(at.x)} ${round(at.y)}L${round(at.x + at.width)} ${round(at.y)}L${round(at.x + at.width - inset)} ${round(bottom - 6 * scale)}L${round(at.x + inset)} ${round(bottom - 6 * scale)}Z`
+    ? `M${round(at.x)} ${round(top)}L${round(at.x + at.width)} ${round(top)}L${round(at.x + at.width - inset)} ${round(bottom)}L${round(at.x + inset)} ${round(bottom)}Z`
     : `M${round(at.x + inset)} ${round(top)}L${round(at.x + at.width - inset)} ${round(top)}L${round(at.x + at.width)} ${round(bottom)}L${round(at.x)} ${round(bottom)}Z`;
   const group = element("g", {}, className);
   if (lifting) {
     const mid = at.x + at.width / 2;
-    group.append(element("path", { d: `M${round(mid)} ${round(at.y - 1)}l0 ${round(-7 * scale)}m${round(-4 * scale)} ${round(4 * scale)}l${round(4 * scale)} ${round(-4 * scale)}l${round(4 * scale)} ${round(4 * scale)}` }, "balance-lift-arrow"));
+    group.append(element("path", { d: `M${round(mid)} ${round(top)}L${round(mid)} ${round(at.y + 0.5)}m${round(-3.5 * scale)} ${round(3.5 * scale)}l${round(3.5 * scale)} ${round(-3.5 * scale)}l${round(3.5 * scale)} ${round(3.5 * scale)}` }, "balance-lift-arrow"));
   } else group.append(element("path", { d: `M${round(at.x + at.width / 2 - 6 * scale)} ${round(top)}a${round(6 * scale)} ${round(5 * scale)} 0 0 1 ${round(12 * scale)} 0` }, "balance-handle"));
   group.append(element("path", { d }, "balance-weight-body"));
-  const middle = lifting ? at.y + (at.height - 6 * scale) / 2 : top + (bottom - top) / 2;
+  const middle = top + (bottom - top) / 2;
   if (lines.length === 2) {
     fitted(group, at.x + at.width / 2, middle - 7 * scale, 10.5 * scale, at.width, lines[0]!, "balance-weight-label");
     fitted(group, at.x + at.width / 2, middle + 7 * scale, 12.5 * scale, at.width, lines[1]!, "balance-weight-number");

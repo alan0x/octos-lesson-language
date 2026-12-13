@@ -44,12 +44,14 @@ function drawsInside(card: ComponentCardState, at: string): void {
     assert.ok(box.x >= -0.01 && box.y >= -0.01 && box.x + box.width <= plan.width + 0.01 && box.y + box.height <= plan.height + 0.01, `${at}: ${what} ${JSON.stringify(box)} inside ${plan.width}×${plan.height}`);
   };
   plan.pans.forEach((pan, index) => {
-    for (const [name, boxes] of [["box", pan.boxes], ["cube", pan.cubes], ["block", pan.blocks], ["frame", pan.frames]] as const) boxes.forEach((box) => inside(box, `${index} ${name}`));
+    for (const [name, boxes] of [["box", pan.boxes], ["cube", pan.cubes], ["block", pan.blocks], ["lift", pan.lifts], ["frame", pan.frames]] as const) boxes.forEach((box) => inside(box, `${index} ${name}`));
+    // A lifting weight in a group stays inside its frame (§20).
+    pan.lifts.forEach((box) => { if (box && pan.frames.length) assert.ok(pan.frames.some((frame) => box.x >= frame.x - 0.01 && box.x + box.width <= frame.x + frame.width + 0.01 && box.y >= frame.y - 0.01 && box.y + box.height <= frame.y + frame.height + 0.01) || box.y + box.height <= Math.min(...pan.frames.map((frame) => frame.y)) + 0.01, `${at}: a lifting weight inside its frame or above the frames`); });
     for (const pile of pan.piles) inside(pile.box, `${index} pile`);
     inside(pan.result, `${index} result`);
     inside(pan.tray, `${index} tray`);
     // The things never reach below the tray or into the buttons' and answer's rows.
-    for (const box of [...pan.boxes, ...pan.cubes, ...pan.blocks]) if (box) assert.ok(box.y + box.height <= pan.tray.y + 0.01, `${at}: on the tray`);
+    for (const box of [...pan.boxes, ...pan.cubes, ...pan.blocks, ...pan.lifts]) if (box) assert.ok(box.y + box.height <= pan.tray.y + 0.01, `${at}: on the tray`);
   });
   for (const end of plan.ends) assert.ok(end.y < plan.stand.foot.y, `${at}: the beam above the foot`);
   if (plan.taps) for (const box of Object.values(plan.taps)) { inside(box, "tap"); assert.ok(box.y >= plan.stand.foot.y + plan.stand.foot.height, `${at}: the buttons under the balance`); }
@@ -172,6 +174,8 @@ const CASES: Record<string, JsonObject> = {
   "solve x = 3 − 2": { question: "solve", left_boxes: 1, right_units: 3, right_blocks: [{ value: "−2" }] },
   "solve 2(x − 1) − 2 = 10": { question: "solve", left_groups: 2, left_boxes: 1, left_units: -1, left_blocks: [{ value: "-2" }], right_units: 10 },
   "compare 5 − 2 = 3": { question: "compare", left_units: 5, left_blocks: [{ value: "-2", label: "balloon" }], right_units: 3 },
+  // Lifting weights in narrow frames (§20): nine groups, five frames a row.
+  "solve 9(x − 2) = 2x + 10": { question: "solve", left_groups: 9, left_boxes: 1, left_units: -2, right_boxes: 2, right_units: 10 },
 };
 
 /** The balance as drawn now, written as an equation: 2x + 3 = 8, x = 5/2 (a division's block), 0 = 2. */
@@ -507,6 +511,7 @@ test("the controls are fixed for the lesson: present when the solve uses them, g
     "solve 2(y − 1) = y + 4": ["taken_boxes"],
     "solve 2x − 1.5 = 5": ["divided"],
     "solve 2(x − 1) − 2 = 10": ["divided"],
+    "solve 9(x − 2) = 2x + 10": ["taken_boxes", "divided"],
     // The block is taken by the program's step 1 only; the division's switch is there for after it.
     "solve blocks": ["divided"],
   };
@@ -580,6 +585,15 @@ test("a full pan: piles of unit weights past twelve are drawn as one and × n, t
   drawsInside(full, "full");
   assert.deepEqual([planOf(full).scale, sizeOf(full)], [0.5, "560×557"]);
   for (const kind of ["divide", "boxes", "units"]) { const next = tapOn(full, kind); if (next) { assert.equal(sizeOf(next), sizeOf(full)); drawsInside(next, `full ${kind}`); } }
+  // The same pans full of minus numbers (§20): a lifting weight in each of ten groups and six minus blocks, every step drawn
+  // inside at one size.
+  const minus = call({
+    question: "solve", left_groups: 10, left_boxes: 10, left_units: -100, right_groups: 10, right_boxes: 9, right_units: 100,
+    left_blocks: Array.from({ length: 6 }, () => ({ value: "-100000", label: "x".repeat(24) })), right_blocks: Array.from({ length: 6 }, () => ({ value: "-1 1/2", label: "a bag" })),
+  });
+  const last = (parameterLimits(BALANCE_COMPONENT, minus, "step") as { max: number }).max;
+  for (let k = 0; k <= last; k += 1) { const at = stepTo(minus, k); drawsInside(at, `minus step ${k}`); assert.equal(sizeOf(at), sizeOf(minus)); }
+  console.log(JSON.stringify({ full: sizeOf(full), full_minus: sizeOf(minus), minus_scale: planOf(minus).scale, minus_steps: last }));
   const small = call({ question: "compare", left_units: 1, right_units: 2 });
   assert.equal(planOf(small).scale, 1);
 });
