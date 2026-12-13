@@ -12,6 +12,8 @@ import { vennTextWidth, type VennBox, type VennChip, type VennPlan, type VennTex
 /** The card's own words, as source texts the runtime localizes. */
 export const VENN_WORDS = {
   name: "韦恩图",
+  /** The card's name for screen readers when drawn as a table. */
+  carroll: "卡罗尔图",
   /** Carroll: the column or row of items not in a set. */
   not: "不是{label}",
   /** The waiting row's caption. */
@@ -103,9 +105,14 @@ function drawItem(parent: Element, picture: VennPicture, index: number, chip: Ve
     left += icon + 4;
   }
   const room = chip.x + chip.width - 7 - left;
-  const label = textAt(group, left + room / 2, chip.y + chip.height / 2, chip.size, "venn-item-text");
-  label.textContent = item.label;
-  fitTo(label, item.label, chip.size, room);
+  // A crowded region's word item may be written on two lines; its label is the lesson's, split at a space.
+  const lines = chip.lines ?? [item.label];
+  lines.forEach((line, at) => {
+    const y = chip.y + chip.height / 2 + (lines.length === 2 ? (at === 0 ? -0.62 : 0.62) * chip.size : 0);
+    const label = textAt(group, left + room / 2, y, chip.size, "venn-item-text");
+    label.textContent = line;
+    fitTo(label, line, chip.size, room);
+  });
   // An asked item kept back: a ? on its chip, its region the question.
   if (item.asked && item.hidden) {
     const r = Math.min(10, chip.height / 2);
@@ -154,6 +161,8 @@ function drawCarroll(svg: SVGSVGElement, picture: VennPicture, plan: VennPlan, c
 }
 
 export function drawVenn(svg: SVGSVGElement, picture: VennPicture, plan: VennPlan, context: CountersViewContext = {}): void {
+  // Drawn as a table, the card is named a Carroll diagram (its words bound in place of the counters card's name).
+  if (picture.view === "carroll") words(context, svg, (text) => svg.setAttribute("aria-label", text(VENN_WORDS.carroll)));
   svg.append(element("rect", { x: plan.universe.x, y: plan.universe.y, width: plan.universe.width, height: plan.universe.height }, picture.view === "carroll" ? "venn-table-frame" : "venn-universe"));
   if (picture.view === "carroll") drawCarroll(svg, picture, plan, context);
   else drawLoops(svg, picture, plan);

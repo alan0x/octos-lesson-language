@@ -14,6 +14,7 @@
 import type { ComponentDefinition, ComponentFact, ComponentParameter, ParameterAddress, ParameterLimits, SettleRecord } from "../../core/src/component-types.js";
 import type { JsonObject } from "../../core/src/types.js";
 import { PROBABILITY_SETS_PLUGIN_VERSION } from "./chance-component.js";
+import { planVenn, VENN_MIN_TEXT_SIZE } from "./venn-plan.js";
 
 export const VENN_COMPONENT_ID = "math/venn";
 export const VENN_COMPONENT_FEATURE = "plugin:math/venn@1";
@@ -303,6 +304,13 @@ function settle(args: JsonObject, previous: JsonObject | undefined, lesson?: Jso
   if (odd.askedUnused) note("asked_unused", { field: "items", from: { question: questionOf(own) }, to: { asked: null }, reason: "only place asks for an item's region: asked is not used" });
   if (own.view === "carroll" && sets.length === 1) note("carroll_one", { field: "view", from: { view: "carroll", sets: 1 }, to: { columns: 2 }, reason: "a Carroll diagram of one set: two columns, in it and not in it" });
   if (own.view === "carroll" && sets.length === 3) note("carroll_three", { field: "view", from: { view: "carroll", sets: 3 }, to: { view: "loops" }, reason: "a Carroll diagram is a table of two sets: three sets are drawn as loops" });
+  // A region with more items than fit even at the smallest text (§3, coordinator 2026-12-13): drawn overlapping, never
+  // silently: the plan names it, from the lesson's values only, so it is the frame's.
+  const crowded = planVenn(deriveVenn(own, { view: frame.view })).crowded;
+  if (crowded.length) {
+    frame.crowded = crowded.map((each) => ({ region: each.region, items: each.items, overlapping: each.overlapping }));
+    note("crowded_noted", { field: "items", from: { regions: crowded.map((each) => regionText(sets.map((set) => set.label), each.region)) }, to: { overlapping: crowded.reduce((sum, each) => sum + each.overlapping, 0) }, reason: `more items in a region than fit at the smallest text size (${VENN_MIN_TEXT_SIZE}): drawn overlapping, every item still in its region` });
+  }
   if (structure.same.length) note("same", { field: "sets", from: { same: structure.same.map(([a, b]) => `${sets[a]!.label} = ${sets[b]!.label}`) }, to: { nested: structure.same.map(([a, b]) => `${sets[b]!.label} inside ${sets[a]!.label}`) }, reason: "two rules hold the same items for every number or shape: the later set is drawn inside the earlier" });
   return { frame, records };
 }
@@ -495,6 +503,11 @@ function facts(args: JsonObject, frame: JsonObject): ComponentFact[] {
       return `${item.label}${item.label === item.shape ? "" : ` (${item.shape})`}: ${has.length ? has.join(", ") : "none of the properties"}`;
     }).join("; ");
     out.push({ name: "shapes", value: text, text, meaning: "each shape item's properties, from the catalogue's figure for it" });
+  }
+  const crowded = Array.isArray(frame.crowded) ? frame.crowded as Array<{ region: number; items: number; overlapping: number }> : [];
+  if (crowded.length) {
+    const text = crowded.map((each) => `${regionText(labels, each.region)}: ${each.items} items, ${each.overlapping} overlapping`).join("; ");
+    out.push({ name: "crowded", value: text, text, meaning: `regions holding more items than fit even at the smallest text size (${VENN_MIN_TEXT_SIZE}): drawn overlapping, every item still in its region` });
   }
   const odd = oddInputs(args);
   const note = (name: string, list: string[], meaning: string) => { if (list.length) out.push({ name, value: list.join("; "), text: list.join("; "), meaning }); };
