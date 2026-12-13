@@ -136,7 +136,9 @@ const EN: Readonly<Record<string, string>> = {
   "次数": "Trials", "摸出": "Draw", "机会": "Chance",
   // chance end
   // sample_space (0043 §2) start
-  "所有结果": "Outcomes",
+  "所有结果": "Outcomes", "第{stage}次": "Stage {stage}", "各 × {n}": "× {n} each", "各 × {n}（已列出 {listed}）": "× {n} each ({listed} listed)",
+  "共 {count} 种结果": "{count} outcomes", "事件 {event} 种 / 共 {total} 种，P = {p}": "Event: {event} of {total} outcomes, P = {p}",
+  "已知 {given} 种中，事件 {both} 种，P = {p}": "Given: {both} of {given} outcomes in the event, P = {p}", "已知的结果都不会发生": "The given outcomes cannot happen",
   // sample_space end
   // venn (0043 §3) start
   "放入": "Items", "标签": "Labels", "韦恩图": "Venn diagram",
