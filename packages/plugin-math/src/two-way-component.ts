@@ -473,7 +473,7 @@ function facts(args: JsonObject): ComponentFact[] {
 export const TWO_WAY_COMPONENT: ComponentDefinition = {
   id: TWO_WAY_COMPONENT_ID, major: 1, feature: TWO_WAY_COMPONENT_FEATURE, plugin: { id: "math", version: PROBABILITY_SETS_PLUGIN_VERSION },
   meaning: "a two-way table of counts: missing counts filled in; the probability of a cell, a row or a column, and, or, not, or of one row or column as the whole",
-  signature: SIGNATURE, labels: { whole: "整体", reveal: "写出答案" },
+  signature: SIGNATURE, labels: { whole: "整体", "whole:table": "整个表", "whole:given": "已知的一行或一列", reveal: "写出答案" },
   valid: () => true,
   settle,
   limits,

@@ -148,6 +148,8 @@ const EN: Readonly<Record<string, string>> = {
   "所有结果": "Outcomes", "第{stage}次": "Stage {stage}", "各 × {n}": "× {n} each", "各 × {n}（已列出 {listed}）": "× {n} each ({listed} listed)",
   "共 {count} 种结果": "{count} outcomes", "事件 {event} 种 / 共 {total} 种，P = {p}": "Event: {event} of {total} outcomes, P = {p}",
   "已知 {given} 种中，事件 {both} 种，P = {p}": "Given: {both} of {given} outcomes in the event, P = {p}", "已知的结果都不会发生": "The given outcomes cannot happen",
+  // The Whole choice's options (decision 0043 §14).
+  "全部结果": "All outcomes", "已知的结果": "Given outcomes",
   // sample_space end
   // venn (0043 §3) start
   "放入": "Items", "标签": "Labels", "韦恩图": "Venn diagram",
@@ -157,6 +159,8 @@ const EN: Readonly<Record<string, string>> = {
   "双向表": "Two-way table", "题目给的": "Given", "算出的": "Worked out",
   "没给的数：?": "Missing counts: ?", "没给的数都已算出": "Missing counts worked out", "数不够：有的数算不出": "Not enough counts: some are ?",
   "整体是 0，不写比例": "The whole is 0: no share", "数不够，算不出概率": "Not enough counts for the probability",
+  // The Whole choice's options (decision 0043 §14).
+  "整个表": "Whole table", "已知的一行或一列": "Given row or column",
   // two_way end
 };
 

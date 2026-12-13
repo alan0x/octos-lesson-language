@@ -543,7 +543,7 @@ function facts(args: JsonObject, _frame: JsonObject): ComponentFact[] {
 export const SAMPLE_SPACE_COMPONENT: ComponentDefinition = {
   id: SAMPLE_SPACE_COMPONENT_ID, major: 1, feature: SAMPLE_SPACE_COMPONENT_FEATURE, plugin: { id: "math", version: PROBABILITY_SETS_PLUGIN_VERSION },
   meaning: "the outcomes of two or three stages as a grid or a tree: every outcome listed and counted, an event's outcomes marked, its probability, conditional",
-  signature: SIGNATURE, labels: { steps: "步骤", whole: "整体", reveal: "写出答案" },
+  signature: SIGNATURE, labels: { steps: "步骤", whole: "整体", "whole:all": "全部结果", "whole:given": "已知的结果", reveal: "写出答案" },
   valid: () => true,
   settle,
   limits,

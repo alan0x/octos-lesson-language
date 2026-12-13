@@ -179,7 +179,9 @@ export interface ComponentDefinition {
    * own label wins. A parameter with no words is named by its name. `<name>?<choice>=<value>` gives the words while the
    * card's `<choice>` (as set, else its default) has that value (share's `count?by=group_size`: 每组几个), ahead of
    * `<name>`, which every adjustable parameter still has. `<rows>.*@<variant>`: other words for a row with no label of
-   * its own, which `rowLabel` picks per row.
+   * its own, which `rowLabel` picks per row. `<name>:<choice>`: the words of one option of a choice
+   * control (decision 0043 §14: the Whole choice's options), in the host's language; an option with none is written as its
+   * value.
    */
   labels?: Readonly<Record<string, string>>;
   /**
