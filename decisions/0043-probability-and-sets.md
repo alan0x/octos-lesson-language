@@ -130,8 +130,11 @@ CHANCE、OUTCOMES、VENN（Carroll 画法时是 CARROLL）、TWO-WAY TABLE。
 1. `compare` 没有第二个装置的行：现在拒绝（必写内容为空这一类）。另外的办法：(b) `required_when` 让 schema 必写，约多 2,000 B，三张卡一起超过 14,000 B；(c) 不做 `compare`，两个装置用两张 `chance` 卡。
 2. 学生的控件课都不能设（第 8 条）。另外的办法：(b) 让课能拉 `trials`、`steps`、`placed` 来演示（「孩子先看演示，再自己动」），schema 不变，只多「课的 sets 能改什么」一行里的字。
 3. 设计稿里拿掉的输入（每一项单独量过，都放得下 14,000 B，最多多 168 B；拿掉是为了输入少，不是为了字节数；见 `FREE-TABLE.md`）：`venn` 的数的种类（整数、有理数、无理数）和 HCF、LCM 的质因数集合（现在用 stated 画）；`sample_space` 用 and、or、not 连起来的第二个事件，和用装置写的步（现在每步写行，骰子写六行）；`chance` 的 `seed`（现在只从卡片的事实取）；按图形种类的集合（正方形在长方形里面）。
-4. 学生控件的「行」一栏（chance 的「摸出 / Draw」）一开始是收起的，跟「控件一直看得见」不合；打开它控件面板变高，看板把卡片缩小重排（1366 下 489×371 → 420×319）。这是共用的运行时：另外 13 个组件也有收起的行一栏（bar_chart、line_graph、picture_graph、dot_plot、scatter_plot、part_whole、unit_bars、ratio_table、fraction_strips、number_line_steps、number_line_points、number_line_names、coins）。办法：(a) 组件可以说它的行一栏一开始就打开（只 chance 用，别的卡不变）；(b) 所有卡的行一栏都打开（13 张卡的面板变高、卡片变小）；(c) 摸出改成主控件里的一个（一次摸一个，选颜色）。
-5. 1366 下高的卡缩得小：CH-TRIALS 缩到 0.63，最小的字 8.1 px，角标 5.6 px；VN-THREE 10 px；CH-COMPARE 11.2 px（2B-7a 的卡在 1366 下最小 12.8 px）。1920 下都在 1.05 倍以上。办法：把 trials 的格子和三个圈的图画矮一些，或照现在的。
+4. 学生控件的「行」一栏（chance 的「摸出 / Draw」）一开始是收起的，跟「控件一直看得见」不合；打开它控件面板变高，看板把卡片缩小重排（等重排停下来量的）：1366 下 CH-DIE 625×345 → 447×247，CH-DRAW 489×371 → 420×319，CH-TRIALS 374×393 → 344×361，CH-COMPARE 418×384 → 310×285；1920 下 CH-TRIALS 625×657 → 575×604，CH-COMPARE 658×605 → 518×476。打开以后拉滑块卡片大小不变。这是共用的运行时：另外 13 个组件也有收起的行一栏（bar_chart、line_graph、picture_graph、dot_plot、scatter_plot、part_whole、unit_bars、ratio_table、fraction_strips、number_line_steps、number_line_points、number_line_names、coins）。办法（都让打开不再改卡片大小）：
+   (a) 组件可以说它的行一栏一开始就打开（只 chance 用，别的卡不变）：chance 的卡一开始就是上面打开后的大小（CH-COMPARE 1366 下 310×285）。
+   (b) 看板一开始就按行一栏打开的高度排卡片，一栏照样可以收起：chance 同 (a)；那 13 张卡一开始也变小（没量，选它之前量）。
+   (c) 「摸出」改成主控件里的一个（选颜色，一次摸一个），没有行一栏：面板不变高，卡片保持现在的大小；学生的控件不进 schema，schema 不变。
+5. 1366 下高的卡缩得小：CH-TRIALS 缩到 0.63，最小的字 8.1 px，角标 5.6 px；VN-THREE 10 px；CH-COMPARE 11.2 px（2B-7a 的卡在 1366 下最小的字 12.8 px，角标 6.4 到 9.9 px）。1920 下都在 1.05 倍以上。原因是图高（程序排出的大小，宽都是 560）：CH-TRIALS 588 高（200 个格子十行，加比例条），三个圈的韦恩图 540 高（加等待的一行），CH-COMPARE 510 高（两个装置上下各一张表）。办法：(a) 把这几张图画矮：trials 的格子排成 20 × 5 两组或只画前 100 次，三个圈时等待的一行放到图的右边；目标是 1366 下最小的字不小于 12.8 px：量到的 VN-NUMBERS 图高 382 时 13 px，CH-DRAW 414 高时 13.1 px，所以图高大约 400 以内，改了在浏览器检查里量；(b) 看板不把卡片缩到 0.8 以下，放不下就滚动：共用的运行时，所有卡都受影响（选它之前量）。
 6. sample_space 不放回的树（SS-BAG）写「Event: 1 of 4 outcomes, P = 3/10」：结果不一样可能，「4 个里 1 个」容易读成 1/4。办法：不一样可能时不写「几个里几个」，只写沿路的概率。
 7. 建造者提的：
    - chance：袋子 480 个筹码时筹码很小；「Draw {label}」这个名字长；四舍五入的值写 ≈；trials 的比例不约分（57/100）。
@@ -139,7 +142,8 @@ CHANCE、OUTCOMES、VENN（Carroll 画法时是 CARROLL）、TWO-WAY TABLE。
    - two_way：学生选「已知的一行或一列」作整体时只把别的格子变灰，写出的比例仍是题目的答案，要不要跟着整体变；`given` 问题的事件事实是全表的个数（17），不是整体里的（8）；补表的先后、`or` 没有标记时的写法。
    - venn：等待的一行里放走的物品留空位；sort 不写答案时 `placed` 变灰（另一个办法：照样能用）；规则相同画成套着对不对；图形表的梯形要不要等腰（就有对称轴）；中文「在{a}里」拉丁字母标签两边没空格。
    - 核心：`learnerCanSet`、`applyLearnerSet`、`checkComponentTarget` 不看 `limits.disabled` 和 `model: "none"`，卡片的练习目标可以指向变灰的或学生自己的控件（balance 一样）。
-8. Learn 的 `learning-stack-bom.json`：负责人说不动它，它的测试要求它跟 OLL 的版本一致，所以 Learn #314 的 CI 红（只这一个测试）。办法：(a) 这个 PR 里把 BOM 的 OLL 版本改到 794a126；(b) BOM 留给负责人单独改，CI 先红着。
+8. 韦恩图一个区域放不下：VN-CROWDED（三个集合，20 个数都在中间）缩到 7 px 还放不下，20 个里 13 个重叠，有的压在圈的线上；1366 下字只有 5.3 px。现在有记录和 `crowded` 事实。办法：(a) 放不下的区域只画一个写着个数的牌子（「20 个」），物品写在图下面的一行字里；(b) 一个区域放不下时整张图按物品画得大一些（大小由课的物品定，学生动控件不变），在 560 宽里就是别的部分变小；(c) 放不下时这些物品画成一列小点，点上不写字，学生拉「放入」时一个一个出来。
+9. Learn 的 `learning-stack-bom.json`：负责人说不动它，它的测试要求它跟 OLL 的版本一致，所以 Learn #314 的 CI 红（只这一个测试）。办法：(a) 这个 PR 里把 BOM 的 OLL 版本改到 794a126；(b) BOM 留给负责人单独改，CI 先红着。
 
 ## 不做
 
