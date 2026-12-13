@@ -460,17 +460,83 @@ test("every three-set layout up to relabelling, and the two-set ones, draw exact
   assert.equal(Object.keys(VENN_GEOMETRY).length, cases.length);
 });
 
+/**
+ * A region's items fit (each chip wholly in its region, no two meeting, no fact) or the region is crowded: drawn at the
+ * smallest size, every item's centre still in its region, and named in the frame, a settle record and the `crowded` fact.
+ * Either way every item of a region is drawn at one size, never below 7, and none is dropped.
+ */
+function clearOrCrowded(card: ComponentCardState, at: string): "clear" | "crowded" {
+  const picture = pictureOf(card), plan = planOf(card);
+  assert.equal(plan.spots.filter(Boolean).length, picture.items.length, `${at}: every item drawn`);
+  for (const code of new Set(picture.items.map((item) => item.region))) {
+    const sizes = new Set(picture.items.flatMap((item, index) => (item.region === code ? [plan.spots[index]!.size] : [])));
+    if (picture.view === "loops") assert.equal(sizes.size, 1, `${at}: region ${code} at one size`);
+    for (const size of sizes) assert.ok(size >= 7, `${at}: never below 7`);
+  }
+  const facts = factsOf(card);
+  if (!plan.crowded.length) {
+    spotsInRegions(card, at);
+    assert.equal(facts.crowded, undefined, `${at}: nothing crowded`);
+    assert.equal(card.frame.crowded, undefined);
+    return "clear";
+  }
+  spotsInRegions(card, at, false);
+  assert.deepEqual(card.frame.crowded, plan.crowded, `${at}: the frame names the crowded regions`);
+  const labels = picture.sets.map((each) => each.label);
+  for (const each of plan.crowded) {
+    assert.ok(each.overlapping > 0 && each.overlapping <= each.items, `${at}: a count of overlapping items`);
+    assert.ok(picture.items.filter((item) => item.region === each.region).every((_item, k, list) => plan.spots[picture.items.indexOf(list[k]!)]!.size === 7), `${at}: crowded at 7`);
+  }
+  assert.equal(facts.crowded!.text, plan.crowded.map((each) => `${regionText(labels, each.region)}: ${each.items} items, ${each.overlapping} overlapping`).join("; "));
+  assert.ok(reasons(card).some((reason) => reason.startsWith("more items in a region than fit at the smallest text size (7)")), `${at}: recorded`);
+  return "crowded";
+}
+
+test("a crowded region is shrunk step by step to 7 (a word on two lines when that fits better); past that it is drawn overlapping, recorded and stated, never dropped", () => {
+  // Two loops, their overlap: 24-character words (one space) and 2-digit numbers.
+  const word = (k: number) => `${String(k).padStart(2, "0")}abcdefghij klmnopqrstu`.slice(0, 24);
+  const lens = (count: number, label: (k: number) => string) => call({ question: "sort", sets: [EVEN, THREE], items: range(1, count).map((k) => ({ label: label(k), number: 6 * k })) });
+  assert.equal(clearOrCrowded(lens(5, word), "5 words in the overlap"), "clear");
+  assert.ok(planOf(lens(5, word)).spots.every((spot) => spot.size === 7 && !spot.lines), "five words fit on one line at 7");
+  assert.equal(clearOrCrowded(lens(2, word), "2 words in the overlap"), "clear");
+  const two = planOf(lens(2, word));
+  assert.ok(two.spots.every((spot) => spot.size < 15 && spot.lines), "two words: shrunk and on two lines");
+  assert.equal(clearOrCrowded(lens(20, word), "20 words in the overlap"), "crowded");
+  assert.equal(clearOrCrowded(lens(20, (k) => String(10 + k)), "20 numbers in the overlap"), "clear");
+  // Three loops, the centre: multiples of 30 are even, multiples of 3 and of 5.
+  const centre = (count: number) => call({ question: "sort", sets: [EVEN, THREE, set("Multiples of 5", "multiple_of", 5)], items: numbers(range(1, count).map((k) => 30 * k)) });
+  assert.ok(pictureOf(centre(20)).items.every((item) => item.region === 7));
+  assert.equal(clearOrCrowded(centre(8), "8 numbers in the centre"), "clear");
+  const crowded = centre(20);
+  assert.equal(clearOrCrowded(crowded, "20 numbers in the centre"), "crowded");
+  assert.equal(factsOf(crowded).crowded!.text.split(": ")[0], "in Even, Multiples of 3 and Multiples of 5");
+  // The card's size never follows the learner, crowded or not; the record is written once.
+  for (const card of [lens(20, word), crowded, lens(5, word)]) sweep(card, "crowded");
+  const again = planLessonSet(VENN_COMPONENT, crowded, "reveal", false, failing).card;
+  assert.equal((again.settled ?? []).length, (crowded.settled ?? []).length);
+  // Nothing crowded in an ordinary lesson.
+  assert.equal(factsOf(call({ question: "sort", sets: [EVEN, THREE], items: numbers(range(1, 12)) })).crowded, undefined);
+  // The two lines are drawn, split at the space.
+  const lines = withClass(drawn(lens(2, word)), "venn-item-text").map((node) => node.textContent);
+  assert.deepEqual(lines.slice(0, 4).sort(), ["01abcdefghij", "02abcdefghij", "klmnopqrstu", "klmnopqrstu"]);
+});
+
+test("drawn as a table, the card is named a Carroll diagram", () => {
+  assert.equal(drawn(call({ question: "sort", view: "carroll", sets: [EVEN, THREE], items: numbers([1]) })).getAttribute("aria-label"), VENN_WORDS.carroll);
+  assert.equal(drawn(call({ question: "sort", view: "carroll", sets: [EVEN, THREE, set("Prime", "prime")], items: numbers([1]) })).getAttribute("aria-label"), VENN_WORDS.name);
+});
+
 test("the worst cases are drawn: 20 items with 24-character labels in one region (each centre in its region; a Carroll cell wholly), all 20 waiting, three 40-character set labels", () => {
   const long = (k: number) => `${String(k).padStart(2, "0")}wwwwwwwwwwwwwwwwwwwwwW`.slice(0, 24);
   const label40 = (letter: string) => letter.repeat(40);
   const multiples = range(1, 20).map((k) => ({ label: long(k), number: 60 * k }));
   const centre3 = call({ question: "sort", sets: [set(label40("A"), "even"), set(label40("B"), "multiple_of", 3), set(label40("C"), "multiple_of", 5)], items: multiples });
   assert.ok(pictureOf(centre3).items.every((item) => item.region === 7));
-  spotsInRegions(centre3, "20 in the centre", false);
+  clearOrCrowded(centre3, "20 in the centre");
   const inner = call({ question: "sort", sets: [EVEN, set("Multiples of 4", "multiple_of", 4)], items: multiples });
-  spotsInRegions(inner, "20 in the inner loop", false);
+  clearOrCrowded(inner, "20 in the inner loop");
   const chain = call({ question: "sort", sets: [EVEN, set("Multiples of 4", "multiple_of", 4), set("Multiples of 12", "multiple_of", 12)], items: multiples });
-  spotsInRegions(chain, "20 in the innermost loop", false);
+  clearOrCrowded(chain, "20 in the innermost loop");
   const cell = call({ question: "sort", view: "carroll", sets: [set(label40("A"), "even"), set(label40("B"), "multiple_of", 3)], items: multiples });
   spotsInRegions(cell, "20 in one cell");
   const waiting = call({ question: "sort", sets: [set(label40("A"), "even")], items: multiples, reveal: false });

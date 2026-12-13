@@ -172,6 +172,8 @@ test("its words in Chinese and English: the name, the waiting row, the regions, 
   const say = (locale: string) => (source: string, values?: Record<string, string | number>) => uiText(locale, source, values);
   assert.equal(countersName(pictureOf(played("sort", CALLS.sort!)) as unknown as CountersPicture), VENN_WORDS.name);
   assert.equal(uiText("en-US", VENN_WORDS.name), "Venn diagram");
+  assert.equal(uiText("en-US", VENN_WORDS.carroll), "Carroll diagram");
+  assert.equal(drawn(played("carroll", CALLS.carroll!)).getAttribute("aria-label"), "Carroll diagram");
   assert.equal(uiText("en-US", VENN_WORDS.waiting), "Not placed yet");
   assert.equal(uiText("en-US", VENN_WORDS.not, { label: "Even" }), "Not Even");
   assert.equal(vennRegionWords(say("en-US"), ["A", "B", "C"], 3), "Only in A and B");
