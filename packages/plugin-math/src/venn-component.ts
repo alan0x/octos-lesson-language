@@ -348,7 +348,8 @@ function limits(args: JsonObject, _frame: JsonObject, address: ParameterAddress)
   if (name === "reveal") return { type: "boolean" };
   // Present on every question, never hidden (0042 §17.34): greyed when it would show nothing (sort, answer kept back).
   if (name === "placed") return { type: "integer", min: 0, max: itemCount(args), disabled: sortHidden(args) };
-  if (name === "labels") return { type: "boolean", disabled: questionOf(args) !== "rule" };
+  // Greyed off rule, and on rule with the answer written (the labels are drawn already, so the switch would change nothing).
+  if (name === "labels") return { type: "boolean", disabled: questionOf(args) !== "rule" || args.reveal !== false };
   return undefined;
 }
 

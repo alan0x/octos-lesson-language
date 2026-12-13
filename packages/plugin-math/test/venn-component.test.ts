@@ -307,6 +307,7 @@ test("rule: the sets' labels are ? until the learner's labels switch or reveal; 
   const shown = applyLearnerSet(VENN_COMPONENT, hidden, "labels", true, failing);
   assert.deepEqual(withClass(drawn(shown), "venn-set-label").map((node) => node.textContent), ["Four sides", "A right angle"]);
   assert.deepEqual(withClass(drawn(call({ ...args, reveal: true })), "venn-set-label").map((node) => node.textContent), ["Four sides", "A right angle"]);
+  assert.deepEqual(parameterLimits(VENN_COMPONENT, call({ ...args, reveal: true }), "labels"), { type: "boolean", disabled: true }, "labels greyed while the answer shows them");
   assert.equal(regionOf(hidden, "square"), 3);
   assert.equal(regionOf(hidden, "rectangle"), 3);
   assert.equal(regionOf(hidden, "kite"), 1);
