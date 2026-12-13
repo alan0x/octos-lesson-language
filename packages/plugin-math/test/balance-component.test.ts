@@ -617,7 +617,10 @@ test("the facts read the lesson's values, never reveal or the learner's, as the 
   assert.equal(answerOf(card), "x = ?");
   assert.equal(answerOf(applyLearnerSet(BALANCE_COMPONENT, card, "reveal", true, failing)), facts.solution!.text, "the card's row is the fact's text");
   const valueText = (path: string, value: number) => BALANCE_COMPONENT.valueText!(card.args, card.frame, { path, parameter: BALANCE_COMPONENT.signature.find((p) => p.name === path)! }, value);
-  assert.equal(valueText("value", 3), "x = 3");
+  // The box not weighed yet reads ? (§20); weighed, its weight.
+  assert.equal(valueText("value", 0), "x = ?");
+  const weighed = applyLearnerSet(BALANCE_COMPONENT, card, "value", 3, failing);
+  assert.equal(BALANCE_COMPONENT.valueText!(weighed.args, weighed.frame, { path: "value", parameter: BALANCE_COMPONENT.signature.find((p) => p.name === "value")! }, 3), "x = 3");
   assert.equal(valueText("taken_units", 3), "−3");
   assert.equal(valueText("taken_boxes", 2), "−2x");
   assert.equal(valueText("taken_boxes", 1), "−x");

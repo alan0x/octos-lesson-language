@@ -993,7 +993,8 @@ function valueText(args: JsonObject, frame: JsonObject, address: ParameterAddres
   const letter = letterOf(args);
   const name = address.parameter.name;
   // Not yet given a weight (§20): "x = ?" on missing and solve; a compare is drawn at 0 as before.
-  if (name === "value") return typeof value !== "number" && drawnQuestion(args) !== "compare" ? `${letter} = ?` : `${letter} = ${exactText(valueExact({ ...args, value: typeof value === "number" ? value : 0 }, frame))}`;
+  // The control passes its slider's place (0) for a value not set: the card's own value decides (only the control reads this).
+  if (name === "value") return !valueSet(args) && drawnQuestion(args) !== "compare" ? `${letter} = ?` : `${letter} = ${exactText(valueExact({ ...args, value: typeof value === "number" ? value : 0 }, frame))}`;
   if (name === "step") { const k = int(value); return `${k} / ${balanceStepList(args).length - 1}`; }
   if (name === "taken_units") { const k = int(value); return k ? `−${k}` : "0"; }
   if (name === "taken_boxes") { const k = int(value); return k ? `−${boxTerm(k, letter)}` : "0"; }

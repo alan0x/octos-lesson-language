@@ -136,8 +136,11 @@ test("2x + 3 = 11 by the buttons: −1 three times, ÷2, x = 4; the controls are
   assert.equal(cardOf(session).args.divided, false);
   assert.deepEqual(greyed(), ["divided"]);
   const value = componentControlModels(session.projection.board).find((model) => model.path === "value")!;
-  assert.equal(value.valueText, "x = 0");
-  session.changeStudentParameter(id, "value", 4, "mouse");
+  // Not weighed yet (decision 0042 §20): the readout is ?, the slider at 0; weighed, the weight, logged from no value.
+  assert.equal(value.valueText, "x = ?");
+  const weighed = session.changeStudentParameter(id, "value", 4, "mouse");
+  assert.deepEqual([weighed?.before.value, weighed?.after.value], [null, 4]);
+  assert.equal(componentControlModels(session.projection.board).find((model) => model.path === "value")!.valueText, "x = 4");
   assert.equal(pictureOf(session).tilt, 0, "the slider levels the balance at the answer");
   const units = componentControlModels(session.projection.board).find((model) => model.path === "taken_units")!;
   assert.equal(units.valueText, "−1");

@@ -115,6 +115,12 @@ test("step: −1 and 1.5 are refused; past the last it is drawn as the last, rec
   const moved = lessonSet(tried, "step", 1);
   assert.equal(moved.args.value, undefined);
   assert.ok(moved.settled?.some((record) => record.field === "value"));
+  // The readout: "x = ?" until the box is weighed (the control passes its slider's place, 0), then the weight.
+  const address = { path: "value", parameter: BALANCE_COMPONENT.signature.find((parameter) => parameter.name === "value")! };
+  assert.equal(BALANCE_COMPONENT.valueText!(card.args, card.frame, address, 0), "x = ?");
+  assert.equal(BALANCE_COMPONENT.valueText!(tried.args, tried.frame, address, 6), "x = 6");
+  const zero = planLessonSet(BALANCE_COMPONENT, card, "value", 0, failing).card;
+  assert.equal(BALANCE_COMPONENT.valueText!(zero.args, zero.frame, address, 0), "x = 0");
 });
 
 test("compare_named: two named things, one a pan, drawn as the question says; its own fields only (decision 0042 §20)", () => {
