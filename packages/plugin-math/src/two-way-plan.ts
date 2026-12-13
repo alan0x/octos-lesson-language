@@ -93,7 +93,8 @@ export function planTwoWay(picture: Pick<TwoWayPicture, "view" | "rows" | "colum
 /** A text's width at `size`, roughly: a Chinese character a full size, any other about half. */
 export function twoWayTextWidth(text: string, size: number): number {
   let width = 0;
-  for (const char of text) width += /[一-鿿　-〿＀-￯]/u.test(char) ? size : char === " " ? size * 0.3 : size * 0.58;
+  // Capitals and wide letters are wider than lower case at the card's weights.
+  for (const char of text) width += /[一-鿿　-〿＀-￯]/u.test(char) ? size : char === " " ? size * 0.3 : /[A-Z0-9MWmw%]/u.test(char) ? size * 0.72 : size * 0.58;
   return width;
 }
 
