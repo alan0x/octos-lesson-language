@@ -166,7 +166,8 @@ export interface StudentParameterOperation {
   lesson_id: string;
   kind: "parameter_change";
   target: { kind: "component_parameter"; node_id: string; path: string };
-  before: { value: number | boolean | string };
+  /** null: the parameter had no value yet (the balance's `value` before the learner first weighs the box, decision 0042 §20). */
+  before: { value: number | boolean | string | null };
   after: { value: number | boolean | string };
   control: "component_control";
   input: StudentInputMethod;
@@ -255,7 +256,7 @@ export function parseStudentOperationLog(
         || operation.target?.kind !== "component_parameter"
         || typeof operation.target.node_id !== "string" || !operation.target.node_id
         || typeof operation.target.path !== "string" || !operation.target.path
-        || !value(operation.before) || !value(operation.after)
+        || !(value(operation.before) || operation.before?.value === null) || !value(operation.after)
         || operation.control !== "component_control"
         || !inputMethods.has(operation.input as StudentInputMethod)
       ) {
@@ -267,7 +268,7 @@ export function parseStudentOperationLog(
         profile: "octos.student.operation", version: "0.1", id: operation.id, sequence: operation.sequence as number,
         lesson_id: lessonId, kind: "parameter_change",
         target: { kind: "component_parameter", node_id: operation.target.node_id, path: operation.target.path },
-        before: { value: operation.before!.value! }, after: { value: operation.after!.value! },
+        before: { value: operation.before!.value ?? null }, after: { value: operation.after!.value! },
         control: "component_control", input: operation.input as StudentInputMethod,
       });
       continue;
@@ -464,7 +465,7 @@ export function createStudentParameterOperation(options: {
   sequence: number;
   nodeId: string;
   path: string;
-  before: number | boolean | string;
+  before: number | boolean | string | null | undefined;
   after: number | boolean | string;
   input: StudentInputMethod;
 }): StudentParameterOperation {
@@ -473,7 +474,7 @@ export function createStudentParameterOperation(options: {
     id: [options.lessonId, "parameter", options.sequence].join(":"),
     sequence: options.sequence, lesson_id: options.lessonId, kind: "parameter_change",
     target: { kind: "component_parameter", node_id: options.nodeId, path: options.path },
-    before: { value: options.before }, after: { value: options.after },
+    before: { value: options.before ?? null }, after: { value: options.after },
     control: "component_control", input: options.input,
   };
   const parsed = parseStudentOperationLog({ ...emptyStudentOperationLog(options.lessonId), operations: [operation] }, options.lessonId);

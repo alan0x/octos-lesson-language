@@ -4,7 +4,7 @@
  * these, so a lesson's change and a learner's control go through one entry.
  */
 import type { ComponentDefinition, ComponentFact, ComponentParameter, ParameterAddress, ParameterLimits, SettleRecord } from "./component-types.js";
-import { requiredWhenText, requiredWhenValues } from "./component-types.js";
+import { belongsToChoice, belongsToValues, requiredWhenText, requiredWhenValues } from "./component-types.js";
 import type { JsonObject } from "./types.js";
 import { BAR_CHART_COMPONENT } from "../../plugin-shared/src/bar-chart-component.js";
 import { LINE_GRAPH_COMPONENT } from "../../plugin-shared/src/line-graph-component.js";
@@ -32,9 +32,13 @@ import { TIME_LINE_COMPONENT } from "../../plugin-math/src/time-line-component.j
 import { COINS_COMPONENT } from "../../plugin-math/src/coins-component.js";
 import { RULER_COMPONENT } from "../../plugin-math/src/ruler-component.js";
 import { PROTRACTOR_COMPONENT } from "../../plugin-math/src/protractor-component.js";
+import { AREA_MODEL_COMPONENT } from "../../plugin-math/src/area-model-component.js";
+import { ALGEBRA_TILES_COMPONENT } from "../../plugin-math/src/algebra-tiles-component.js";
+import { FRACTION_PRODUCT_COMPONENT } from "../../plugin-math/src/fraction-product-component.js";
+import { BALANCE_COMPONENT } from "../../plugin-math/src/balance-component.js";
 
 export type { ComponentDefinition, ComponentFact, ComponentParameter, ParameterAddress, ParameterLimits, SettleRecord } from "./component-types.js";
-export { requiredWhenText, requiredWhenValues } from "./component-types.js";
+export { belongsToChoice, belongsToValues, requiredWhenText, requiredWhenValues } from "./component-types.js";
 
 export const COMPONENT_KIND = "component";
 export const SET_ACTION_OP = "lesson.parameter.set";
@@ -58,6 +62,11 @@ export const FIRST_PARTY_COMPONENTS: readonly ComponentDefinition[] = Object.fre
   RULER_COMPONENT,
   SCALE_READING_COMPONENT,
   PROTRACTOR_COMPONENT,
+  // Algebra and area (decision 0042): after every earlier component.
+  AREA_MODEL_COMPONENT,
+  ALGEBRA_TILES_COMPONENT,
+  FRACTION_PRODUCT_COMPONENT,
+  BALANCE_COMPONENT,
 ]);
 
 const ROW_NAME = /^[a-z][a-z0-9_]{0,15}$/;
@@ -116,15 +125,17 @@ function checkValue(parameter: ComponentParameter, value: unknown, path: string,
       if (typeof value !== "string" || !(allowed.choices ?? []).includes(value)) fail(path, `'${parameter.name}' is one of ${(allowed.choices ?? []).join(", ")}`);
       return;
     case "text":
-      if (typeof value !== "string" || !value.trim()) fail(path, `'${parameter.name}' is text`);
-      if (allowed.max_length !== undefined && value.length > allowed.max_length) fail(path, `'${parameter.name}' is at most ${allowed.max_length} characters`);
+      if (typeof value !== "string") fail(path, `'${parameter.name}' is text`);
+      // The length first: spaces past it are refused for their length, as letters are (owner 2026-12-12).
+      if (allowed.max_length !== undefined && (value as string).length > allowed.max_length) fail(path, `'${parameter.name}' is at most ${allowed.max_length} characters`);
+      if (!(value as string).trim()) fail(path, `'${parameter.name}' is text`);
       return;
     case "rows":
       fail(path, `'${parameter.name}' is a list of rows`);
   }
 }
 
-function checkRows(parameter: ComponentParameter, value: unknown, path: string, fail: Fail): JsonObject[] {
+function checkRows(parameter: ComponentParameter, value: unknown, path: string, fail: Fail, omitted?: SettleRecord[]): JsonObject[] {
   const allowed = parameter.allowed ?? {};
   if (!Array.isArray(value)) fail(path, `'${parameter.name}' is a list of rows`);
   const min = allowed.min_rows ?? 1, max = allowed.max_rows ?? Infinity;
@@ -139,13 +150,18 @@ function checkRows(parameter: ComponentParameter, value: unknown, path: string, 
       given.add(row.name);
     }
   });
-  return value.map((row, index) => {
+  return value.map((written, index) => {
     const rowPath = `${path}/${index}`;
+    let row = written;
     if (!row || typeof row !== "object" || Array.isArray(row)) fail(rowPath, "A row is an object");
     for (const key of Object.keys(row)) {
       if (key !== "name" && !fields.some((field) => field.name === key)) fail(`${rowPath}/${key}`, `A row of '${parameter.name}' has no '${key}'`);
     }
     for (const field of fields) {
+      if (!field.required && isEmptyText(field, row[field.name])) {
+        omitted?.push(omission(`${parameter.name}[${index}].${field.name}`, row[field.name] as string));
+        row = withoutKey(row, field.name);
+      }
       if (row[field.name] === undefined) {
         if (field.required) fail(`${rowPath}/${field.name}`, `Each row of '${parameter.name}' has '${field.name}'`);
         continue;
@@ -157,8 +173,29 @@ function checkRows(parameter: ComponentParameter, value: unknown, path: string, 
       name = `r${index + 1}`;
       if (given.has(name)) fail(`${rowPath}/name`, `Row ${index + 1} has no name, and 'r${index + 1}' is another row's: name every row`);
     }
-    return { name, ...Object.fromEntries(fields.filter((field) => row[field.name] !== undefined).map((field) => [field.name, structuredClone(row[field.name])])) };
+    const kept = row;
+    return { name, ...Object.fromEntries(fields.filter((field) => kept[field.name] !== undefined).map((field) => [field.name, structuredClone(kept[field.name])])) };
   });
+}
+
+/**
+ * An optional text written empty or as spaces only: read as left out (owner 2026-12-12, after the 2B-7a schema probe).
+ * Spaces longer than the declared length are not: the length limit stays strict for every text (owner 2026-12-12).
+ */
+function isEmptyText(parameter: ComponentParameter, value: unknown): boolean {
+  if (parameter.type !== "text" || typeof value !== "string" || value.trim()) return false;
+  const limit = parameter.allowed?.max_length;
+  return limit === undefined || value.length <= limit;
+}
+
+/** The record of an empty optional text read as left out: observability only; the card is the one without it. */
+function omission(field: string, written: string): SettleRecord {
+  return { field, from: { value: written }, to: {}, reason: "an empty optional text is read as left out" };
+}
+
+function withoutKey(row: JsonObject, key: string): JsonObject {
+  const { [key]: _dropped, ...rest } = row;
+  return rest;
 }
 
 /**
@@ -166,10 +203,24 @@ function checkRows(parameter: ComponentParameter, value: unknown, path: string, 
  * (`required_when`, decision 0035 §2) and the choice (as written, else its default) has another.
  */
 export function parameterApplies(definition: ComponentDefinition, args: JsonObject, parameter: ComponentParameter): boolean {
+  const name = belongsToChoice(parameter);
+  if (!name) return true;
+  const choice = definition.signature.find((candidate) => candidate.name === name);
+  return belongsToValues(parameter)!.includes(String(args[name] ?? choice?.default));
+}
+
+/** Whether a parameter must be written with these arguments: `required`, or `required_when` its choice has one of the values. */
+function parameterRequiredNow(definition: ComponentDefinition, args: JsonObject, parameter: ComponentParameter): boolean {
+  if (parameter.required) return true;
   const when = parameter.required_when;
-  if (!when) return true;
+  if (!when) return false;
   const choice = definition.signature.find((candidate) => candidate.name === when.parameter);
   return requiredWhenValues(when).includes(String(args[when.parameter] ?? choice?.default));
+}
+
+/** "'left_thing' is written only when question is compare_named". */
+export function writtenOnlyWhenText(parameter: ComponentParameter): string {
+  return `'${parameter.name}' is written only when ${belongsToChoice(parameter)} is ${belongsToValues(parameter)!.join(" or ")}`;
 }
 
 /**
@@ -178,9 +229,17 @@ export function parameterApplies(definition: ComponentDefinition, args: JsonObje
  * has a value (decision 0035 §2) is required then and refused otherwise: a call that writes the other set's fields is
  * refused, never quietly ignored. Returns the arguments with each row named; nothing else is filled in.
  */
-export function checkComponentArgs(definition: ComponentDefinition, args: unknown, path: string, fail: Fail = throwing): JsonObject {
+export function checkComponentArgs(definition: ComponentDefinition, args: unknown, path: string, fail: Fail = throwing, omitted?: SettleRecord[]): JsonObject {
   if (!args || typeof args !== "object" || Array.isArray(args)) fail(path, "The arguments are an object");
-  const record = args as JsonObject;
+  let record = args as JsonObject;
+  // An optional text written empty is read as left out, with a record (owner 2026-12-12): before the `required_when`
+  // checks, so an empty text of another set is not refused either. A required text (or one its set requires) stays strict.
+  for (const parameter of definition.signature) {
+    if (parameter.required || !isEmptyText(parameter, record[parameter.name])) continue;
+    if (parameterRequiredNow(definition, record, parameter)) continue;
+    omitted?.push(omission(parameter.name, record[parameter.name] as string));
+    record = withoutKey(record, parameter.name);
+  }
   for (const key of Object.keys(record)) {
     if (!definition.signature.some((parameter) => parameter.name === key)) {
       fail(`${path}/${key}`, `${definition.id}@${definition.major} has no parameter '${key}'; its parameters: ${definition.signature.map((parameter) => parameter.name).join(", ")}`);
@@ -190,17 +249,22 @@ export function checkComponentArgs(definition: ComponentDefinition, args: unknow
   for (const parameter of definition.signature) {
     const value = record[parameter.name];
     const when = parameter.required_when;
-    if (when) {
-      const applies = parameterApplies(definition, record, parameter);
-      if (value === undefined && applies) fail(`${path}/${parameter.name}`, `'${parameter.name}' is required when ${when.parameter} is ${requiredWhenText(when)}: ${parameter.meaning}`);
-      if (value !== undefined && !applies) fail(`${path}/${parameter.name}`, `'${parameter.name}' is written only when ${when.parameter} is ${requiredWhenText(when)}`);
+    if (when || parameter.optional_when) {
+      if (value === undefined && when && parameterRequiredNow(definition, record, parameter)) fail(`${path}/${parameter.name}`, `'${parameter.name}' is required when ${when.parameter} is ${requiredWhenText(when)}: ${parameter.meaning}`);
+      if (value !== undefined && !parameterApplies(definition, record, parameter)) fail(`${path}/${parameter.name}`, writtenOnlyWhenText(parameter));
     }
     if (value === undefined) {
       if (parameter.required) fail(`${path}/${parameter.name}`, `'${parameter.name}' is required: ${parameter.meaning}`);
       continue;
     }
-    if (parameter.type === "rows") checked[parameter.name] = checkRows(parameter, value, `${path}/${parameter.name}`, fail);
+    if (parameter.type === "rows") checked[parameter.name] = checkRows(parameter, value, `${path}/${parameter.name}`, fail, omitted);
     else { checkValue(parameter, value, `${path}/${parameter.name}`, fail); checked[parameter.name] = structuredClone(value); }
+  }
+  for (const parameter of definition.signature) {
+    const rule = parameter.at_least_one;
+    if (!rule || !rule.values.includes(String(checked[parameter.name]))) continue;
+    const counts = rule.parameters.map((name) => Number(checked[name] ?? definition.signature.find((each) => each.name === name)?.default ?? 0));
+    if (counts.every((count) => !(count >= 1))) fail(path, `'${parameter.name}' is ${String(checked[parameter.name])}: ${rule.parameters.join(" or ")} is 1 or more`);
   }
   const verdict = definition.valid(checked);
   if (verdict !== true) fail(path, verdict.reason);
@@ -339,13 +403,14 @@ export interface ComponentCardState {
 /** A card for a call (decision 0032 §2): the arguments checked, the frame planned, the picture derived. */
 export function callComponent(content: JsonObject, path = "content", fail: Fail = throwing, components?: readonly ComponentDefinition[]): ComponentCardState {
   const definition = componentDefinition(content.component, `${path}/component`, fail, components);
-  const checked = checkComponentArgs(definition, content.args, `${path}/args`, fail);
+  const omitted: SettleRecord[] = [];
+  const checked = checkComponentArgs(definition, content.args, `${path}/args`, fail, omitted);
   // Numbers written as text are read by the component (decision 0039 §2).
   const read = definition.written ? checkComponentArgs(definition, definition.written.read(checked, fail, `${path}/args`), `${path}/args`, fail) : checked;
   const followed = dependentsOf(definition, read, undefined);
   const args = followed.args;
   const settled = definition.settle(args, undefined, args);
-  const frame = settled.frame, records = [...followed.records, ...settled.records];
+  const frame = settled.frame, records = [...omitted, ...followed.records, ...settled.records];
   // A bound settled for a value the call writes (decision 0035 §6: more crossed out than there are counters) is
   // recorded as a set's is. The components of decisions 0032 and 0034 record nothing at a call: their cards are as before.
   return {
@@ -399,7 +464,7 @@ export interface ParameterChange {
  */
 export function planLessonSet(definition: ComponentDefinition, card: ComponentCardState, path: string, value: unknown, fail: Fail = throwing): ParameterChange {
   const address = parameterAddress(definition.signature, card.args, path, "target", fail);
-  if (!parameterApplies(definition, card.args, address.parameter)) fail("target", `'${address.parameter.name}' is written only when ${address.parameter.required_when!.parameter} is ${requiredWhenText(address.parameter.required_when!)}`);
+  if (!parameterApplies(definition, card.args, address.parameter)) fail("target", writtenOnlyWhenText(address.parameter));
   checkValue(address.row?.field ?? address.parameter, value, "value", fail);
   let start = card.args;
   let followed = dependentsOf(definition, withWritten(definition, start, address, value, fail), path, start);
@@ -560,7 +625,7 @@ export function checkComponentTarget(card: ComponentCardState, path: unknown, va
   let address: ParameterAddress;
   try { address = parameterAddress(definition.signature, card.args, String(path)); }
   catch (error) { return { code: "parameter", reason: (error as Error).message }; }
-  if (!parameterApplies(definition, card.args, address.parameter)) return { code: "parameter", reason: `'${address.parameter.name}' is written only when ${address.parameter.required_when!.parameter} is ${requiredWhenText(address.parameter.required_when!)}` };
+  if (!parameterApplies(definition, card.args, address.parameter)) return { code: "parameter", reason: writtenOnlyWhenText(address.parameter) };
   try { checkValue(address.row?.field ?? address.parameter, value, "value", throwing); }
   catch (error) { return { code: "type", reason: (error as Error).message }; }
   // A number written as text is judged as the number it reads as (decision 0039 §2); the task keeps its text.

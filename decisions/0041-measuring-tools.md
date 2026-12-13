@@ -388,7 +388,7 @@
 
 第一次 Jev 检查（230 次，规则先锁好）：规则 1、2、3、6 通过，4 和 5 没通过。两道天平题（哪个重）第一个给的是 `scale_reading`，改动前是只写板书；直接比较长短的一题第二个给了 `ruler`；三角形内角的一题 `protractor` 得 0.17 和 0.20（没给出，因为 `figure` 领先，一节课只给一种协议）。卡片都画不了这些题：刻度要一个读数，尺子要开始和结束的刻度，题目里都没有。哪些词把题拉过来没证明；猜是 scale（天平叫 balance scale）和「how much longer one is」（和 `compare_bars` 的说法一样）。
 
-负责人选 A：三行改写，去掉猜的词，写出每张卡片要题目给的数；改写后先做免费检查，再做一次确认的 Jev 检查（198 次，规则先锁好，加四道改写后才写的新题：两道天平、两道直接比较）。改写前的三行：
+负责人选 A：三行改写，去掉猜的词，写出每张卡片要题目给的数；改写后先做免费检查，再做一次确认的 Jev 检查（规则先锁好，加四道改写后才写的新题：两道天平、两道直接比较）。原来写 198 次；负责人又批准四道读钟面的题（16 次），实际是 214 次（2026-12-11 记，0042 的第一个 PR 里改）。改写前的三行：
 
 - `ruler`：A ruler in centimeters or inches with one or two objects laid along it: measuring a length from any starting mark, how much longer one is, two lengths joined, and reading between marks.
 - `scale_reading`：A measuring jug, dial scale, thermometer or straight scale with marked intervals: reading a level or a pointer between marks, and the change between two readings, in metric or US units.

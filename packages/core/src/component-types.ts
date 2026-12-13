@@ -60,6 +60,38 @@ export interface ComponentParameter {
    * adjustable parameter, and Coach still never writes it, offers it to a set or names it in a card's facts.
    */
   program?: boolean;
+  /**
+   * Type `choice`: when the choice has one of `values`, at least one of the named integer `parameters` is 1 or more
+   * (decision 0042 §9: a balance's `missing` or `solve` has a box on at least one pan; owner 2026-12-12). Coach writes it
+   * as schema branches that never overlap (the choice's other values; the first parameter 1 or more; the first 0 and the
+   * second 1 or more; …), and core refuses a call that breaks it, never drawing it as another question. No other
+   * component uses it, so their signatures and schemas are unchanged.
+   */
+  at_least_one?: { values: readonly string[]; parameters: readonly string[] };
+  /**
+   * May also be written, and is optional, when the named choice has one of these values (decision 0042 §20, owner
+   * 2026-12-12: the balance's `compare_named` has its own fields and none of the pans'). With `required_when` as well, the
+   * parameter belongs to both lists of values and is required only with the first. A call that writes it with any other
+   * value is refused, as with `required_when`. No other component uses it, so their signatures and schemas are unchanged.
+   */
+  optional_when?: { parameter: string; in: readonly string[] };
+  /**
+   * What the teaching model may do with an adjustable parameter (decision 0042 §20, owner 2026-12-12): absent, set it in a
+   * lesson and name it in a practice target; `target`, a practice target only; `none`, neither, the learner's alone. The
+   * card still plays a lesson's set of it, so a recorded lesson plays as before; Coach offers it accordingly. No other
+   * component uses it.
+   */
+  model?: "target" | "none";
+}
+
+/** The choice parameter a parameter's set of values names (`required_when` or `optional_when`), if any. */
+export function belongsToChoice(parameter: ComponentParameter): string | undefined {
+  return parameter.required_when?.parameter ?? parameter.optional_when?.parameter;
+}
+/** Every choice value a parameter may be written with: `required_when`'s and `optional_when`'s; undefined when it is not limited. */
+export function belongsToValues(parameter: ComponentParameter): readonly string[] | undefined {
+  if (!parameter.required_when && !parameter.optional_when) return undefined;
+  return [...(parameter.required_when ? requiredWhenValues(parameter.required_when) : []), ...(parameter.optional_when?.in ?? [])];
 }
 
 /**
@@ -87,12 +119,17 @@ export interface ParameterAddress {
   row?: { name: string; field: ComponentParameter };
 }
 
-/** What a control may set a parameter to now (decision 0032 §5), from the card's current arguments and frame. */
-export type ParameterLimits =
+/**
+ * What a control may set a parameter to now (decision 0032 §5), from the card's current arguments and frame.
+ * `disabled`: the control is shown but cannot be used now (greyed, never hidden), so a card whose controls are fixed
+ * for the lesson keeps its size; left out, the control is usable.
+ */
+export type ParameterLimits = (
   | { type: "number"; min: number; max: number; step: number; written?: { min: string; max: string; step: string } }
   | { type: "integer"; min: number; max: number }
   | { type: "boolean" }
-  | { type: "choice"; choices: readonly string[] };
+  | { type: "choice"; choices: readonly string[] }
+) & { disabled?: boolean };
 
 /** A harmless change of bounds or layout `settle` made, recorded (spec D2): never a question fact. */
 export interface SettleRecord {

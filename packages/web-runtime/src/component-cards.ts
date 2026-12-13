@@ -13,6 +13,7 @@ import { uiText } from "./ui-localization.js";
 import { MEASURE_UNIT_SOURCES } from "../../plugin-math/src/measure-common.js";
 import { SCALE_UNIT_WORDS } from "../../plugin-math/src/scale-view.js";
 import type { ScaleUnit } from "../../plugin-math/src/scale-reading-component.js";
+import { ALGEBRA_TILES_STEPS } from "../../plugin-math/src/algebra-tiles-component.js";
 
 type BoardNode = SemanticBoardState["nodes"][string];
 
@@ -97,6 +98,15 @@ export function withDurationWords(text: string, words: Pick<ComponentCardWords, 
  */
 export function withUnitWords(text: string, word: (source: string) => string): string {
   return text.replace(/(\d) (fl oz|cm|mm|in|ml|L|cup|kg|g|lb|oz|N)$/u, (_all, digit: string, mark: string) => `${digit}${word("{n}{unit}").replace("{n}", "").replace("{unit}", word(MEASURE_UNIT_SOURCES[mark] ?? mark))}`);
+}
+
+/**
+ * An algebra tiles step's name (decision 0042 §14: the Steps slider writes 散着, 同类放在一起 …) in the board's words; any
+ * other value is left as it is. `word` writes a source text in the board's language.
+ */
+const TILE_STEP_SOURCES: ReadonlySet<string> = new Set(Object.values(ALGEBRA_TILES_STEPS).flat());
+export function withTileStepWords(text: string, word: (source: string) => string): string {
+  return TILE_STEP_SOURCES.has(text) ? word(text) : text;
 }
 
 /**
@@ -270,6 +280,13 @@ const PRESENTERS: Readonly<Record<string, ComponentPresenter>> = {
   "math/scale_reading@1": (card) => ({ kind: "counters", content: structuredClone(card.derived) }),
   // Measuring tools (decision 0041 §11): the protractor as a `counters` picture.
   "math/protractor@1": (card) => ({ kind: "counters", content: structuredClone(card.derived) }),
+  // Algebra and area (decision 0042 §12): the area model and algebra tiles as `counters` pictures.
+  "math/area_model@1": (card) => ({ kind: "counters", content: structuredClone(card.derived) }),
+  "math/algebra_tiles@1": (card) => ({ kind: "counters", content: structuredClone(card.derived) }),
+  // Algebra and area (decision 0042 §12): the fraction product as a `counters` picture.
+  "math/fraction_product@1": (card) => ({ kind: "counters", content: structuredClone(card.derived) }),
+  // Algebra and area (decision 0042 §12): the balance as a `counters` picture.
+  "math/balance@1": (card) => ({ kind: "counters", content: structuredClone(card.derived) }),
 };
 
 /** A component card as the kind its picture is drawn as, or the node itself. */
@@ -406,7 +423,7 @@ export function componentControlModels(board: SemanticBoardState | null, options
         ...(limits?.type === "choice" ? { choices: limits.choices } : {}),
         section: address.row ? "rows" : "main",
         ...(address.row ? { sectionLabel: componentRowsSectionLabel(definition, address.parameter.name) } : {}),
-        disabled: locked,
+        disabled: locked || limits?.disabled === true,
         hidden: limits === undefined,
         ...(valueText !== undefined ? { valueText } : {}),
       };
@@ -658,8 +675,8 @@ export class ComponentControlsView {
       if (Number(input.value) !== model.value) input.value = String(model.value);
       // A component that writes its own value (decision 0040 §13) is shown so, its day marks in the host's words.
       const text = model.valueText !== undefined
-        ? withUnitWords(withScaleUnitWords(withDurationWords(withTimeWords(model.valueText, { nextDay: this.words(COMPONENT_PLOT_WORDS.nextDay), dayBefore: this.words(COMPONENT_PLOT_WORDS.dayBefore), am: this.words(COMPONENT_PLOT_WORDS.am), pm: this.words(COMPONENT_PLOT_WORDS.pm), noonTime: this.words(COMPONENT_PLOT_WORDS.noonTime), midnightTime: this.words(COMPONENT_PLOT_WORDS.midnightTime), earlyTime: this.words(COMPONENT_PLOT_WORDS.earlyTime) }),
-          { hoursMinutes: this.words(COMPONENT_PLOT_WORDS.hoursMinutes), hours: this.words(COMPONENT_PLOT_WORDS.hours), minutes: this.words(COMPONENT_PLOT_WORDS.minutes) }), (source, values) => this.words(source, values)), (source) => this.words(source))
+        ? withTileStepWords(withUnitWords(withScaleUnitWords(withDurationWords(withTimeWords(model.valueText, { nextDay: this.words(COMPONENT_PLOT_WORDS.nextDay), dayBefore: this.words(COMPONENT_PLOT_WORDS.dayBefore), am: this.words(COMPONENT_PLOT_WORDS.am), pm: this.words(COMPONENT_PLOT_WORDS.pm), noonTime: this.words(COMPONENT_PLOT_WORDS.noonTime), midnightTime: this.words(COMPONENT_PLOT_WORDS.midnightTime), earlyTime: this.words(COMPONENT_PLOT_WORDS.earlyTime) }),
+          { hoursMinutes: this.words(COMPONENT_PLOT_WORDS.hoursMinutes), hours: this.words(COMPONENT_PLOT_WORDS.hours), minutes: this.words(COMPONENT_PLOT_WORDS.minutes) }), (source, values) => this.words(source, values)), (source) => this.words(source)), (source) => this.words(source))
         : String(Number(Number(model.value).toPrecision(10)));
       if (output && output.textContent !== text) output.textContent = text;
     }

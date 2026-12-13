@@ -99,3 +99,14 @@ test("the ruler's own words in both languages", () => {
   assert.equal(uiText("en-US", RULER_WORDS.joined, { joined: "?" }), "Together ?");
   for (const source of Object.values(RULER_WORDS) as string[]) assert.doesNotMatch(uiText("en-US", source, { length: "1", difference: "1", joined: "1", n: "1", unit: "cm" }), /[一-鿿]/u, source);
 });
+
+test("a control's model is unchanged by limits' `disabled` (decision 0042): the ruler, which never returns it, byte for byte", () => {
+  // Written before `disabled` joined ParameterLimits (only the balance returns it): every other card's controls stay.
+  const session = played("difference", CALLS.difference!);
+  const expected = '[{"key":"difference:node:card|shift","nodeId":"difference:node:card","path":"shift","component":"math/ruler@1","type":"number","label":{"source":"位置"},"value":0,"min":0,"max":1,"step":1,"section":"main","disabled":false,"hidden":false,"valueText":"0 cm"},{"key":"difference:node:card|second_shift","nodeId":"difference:node:card","path":"second_shift","component":"math/ruler@1","type":"number","label":{"source":"位置 2"},"value":0,"min":-2,"max":4,"step":1,"section":"main","disabled":false,"hidden":false,"valueText":"2 cm"},{"key":"difference:node:card|reveal","nodeId":"difference:node:card","path":"reveal","component":"math/ruler@1","type":"boolean","label":{"source":"写出答案"},"value":true,"section":"main","disabled":false,"hidden":false}]';
+  assert.equal(JSON.stringify(componentControlModels(session.projection.board)), expected);
+  // A locked card still greys every control, and nothing else changes.
+  const locked = componentControlModels(session.projection.board, { locked: () => true });
+  assert.equal(JSON.stringify(locked.map((model) => ({ ...model, disabled: false }))), expected);
+  assert.ok(locked.every((model) => model.disabled));
+});
