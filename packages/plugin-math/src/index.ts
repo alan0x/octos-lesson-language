@@ -95,6 +95,11 @@ export const MATH_COMPONENT_LINES: Readonly<Record<string, string>> = {
   fraction_product: "A fraction times a fraction on a unit square cut both ways (the overlap is the product), or a fraction of a fraction on a bar; a fraction shared into equal parts.",
   algebra_tiles: "Algebra tiles laid in rows for one or two expressions: x², x and unit tiles, negatives in a second colour; like terms collected, zero pairs removed, expressions added or subtracted.",
   balance: "A pan balance with unknown boxes, unit weights and numbered blocks on each pan: level or tipped, the box's value that levels it, and the same step on both pans to solve.",
+  // Probability and sets (decision 0043 §10): asked after every earlier line, so none moves.
+  chance: "A spinner, bag of counters, die or coin: an event's probability as a fraction, two devices compared, a draw without replacement, or repeated trials.",
+  sample_space: "Outcomes of two or three stages as a grid or a tree: every outcome listed and counted, an event's outcomes marked, its probability, conditional.",
+  venn: "A Venn or Carroll diagram sorting items into one to three sets, overlapping or nested: numbers by factors, multiples or primes, shapes by properties.",
+  two_way: "A two-way table, or a two-circle Venn, of counts: missing counts filled in; the probability of and, or, not, or of one row or column as the whole.",
 };
 
 /** A lesson number driving a recipe, as the caller's OLL expression. */
@@ -481,6 +486,19 @@ export { FRACTION_PRODUCT_WORDS, FRACTION_PRODUCT_BAR_CUT_MIN } from "./fraction
 export * from "./balance-component.js";
 export * from "./balance-plan.js";
 export { BALANCE_WORDS, balanceAnswer } from "./balance-view.js";
+// Probability and sets (decision 0043).
+export * from "./chance-component.js";
+export * from "./chance-plan.js";
+export { CHANCE_WORDS } from "./chance-view.js";
+export * from "./sample-space-component.js";
+export * from "./sample-space-plan.js";
+export { SAMPLE_SPACE_WORDS } from "./sample-space-view.js";
+export * from "./venn-component.js";
+export * from "./venn-plan.js";
+export { VENN_WORDS } from "./venn-view.js";
+export * from "./two-way-component.js";
+export * from "./two-way-plan.js";
+export { TWO_WAY_WORDS } from "./two-way-view.js";
 export * from "./number-line-points-component.js";
 export * from "./number-line-names-component.js";
 export * from "./fraction-plan.js";

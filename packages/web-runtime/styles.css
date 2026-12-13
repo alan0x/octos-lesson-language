@@ -797,3 +797,13 @@
 .scale-before { stroke: #8a93a6; stroke-dasharray: 8 6; opacity: 0.9; }
 .scale-hub { fill: #1d2433; }
 .scale-readout { fill: #1d2433; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+/* Probability and sets (decision 0043 §12): each card's styles in its block. */
+/* chance start */
+/* chance end */
+/* sample_space start */
+/* sample_space end */
+/* venn start */
+/* venn end */
+/* two_way start */
+/* two_way end */

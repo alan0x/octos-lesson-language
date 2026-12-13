@@ -287,6 +287,11 @@ const PRESENTERS: Readonly<Record<string, ComponentPresenter>> = {
   "math/fraction_product@1": (card) => ({ kind: "counters", content: structuredClone(card.derived) }),
   // Algebra and area (decision 0042 §12): the balance as a `counters` picture.
   "math/balance@1": (card) => ({ kind: "counters", content: structuredClone(card.derived) }),
+  // Probability and sets (decision 0043 §12): all four as `counters` pictures.
+  "math/chance@1": (card) => ({ kind: "counters", content: structuredClone(card.derived) }),
+  "math/sample_space@1": (card) => ({ kind: "counters", content: structuredClone(card.derived) }),
+  "math/venn@1": (card) => ({ kind: "counters", content: structuredClone(card.derived) }),
+  "math/two_way@1": (card) => ({ kind: "counters", content: structuredClone(card.derived) }),
 };
 
 /** A component card as the kind its picture is drawn as, or the node itself. */

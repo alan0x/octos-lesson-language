@@ -292,6 +292,27 @@ const STATES: Record<string, Array<{ condition: string; args: JsonObject }>> = {
     { condition: "solve, divide the groups", args: { ...BALANCE_COUNTS, question: "solve", left_groups: 3, left_boxes: 1, left_units: 2, right_units: 21 } },
     { condition: "missing", args: { ...BALANCE_COUNTS, question: "missing", left_units: 7, right_boxes: 1, right_units: 2 } },
   ],
+  // Probability and sets (decision 0043): each card's states in its block.
+  // chance start
+  "math/chance": [
+    { condition: "a die, even", args: { question: "probability", device: "die", outcomes: [1, 2, 3, 4, 5, 6].map((n) => ({ label: String(n), number: n })), condition: "even" } },
+  ],
+  // chance end
+  // sample_space start
+  "math/sample_space": [
+    { condition: "a coin and a die", args: { question: "count", first: [{ label: "H" }, { label: "T" }], second: [1, 2, 3, 4, 5, 6].map((n) => ({ label: String(n), number: n })) } },
+  ],
+  // sample_space end
+  // venn start
+  "math/venn": [
+    { condition: "even and multiples of 3", args: { question: "sort", sets: [{ label: "Even", rule: "even" }, { label: "Multiples of 3", rule: "multiple_of", number: 3 }], items: [1, 2, 3, 4, 5, 6].map((n) => ({ label: String(n), number: n })) } },
+  ],
+  // venn end
+  // two_way start
+  "math/two_way": [
+    { condition: "missing counts", args: { question: "missing", rows: [{ label: "Boys", first: 8, total: 15 }, { label: "Girls", second: 6 }], columns: [{ label: "Cats" }, { label: "Dogs" }], total: 30 } },
+  ],
+  // two_way end
 };
 
 /** Values to try for a target: the control's own ends, steps near them and its middle, or the type's values. */

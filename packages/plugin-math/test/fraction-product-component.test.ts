@@ -96,7 +96,8 @@ function sweep(card: ComponentCardState, at: string): number {
 
 test("the fraction product arrives in the manifest's version", () => {
   assert.equal(FRACTION_PRODUCT_PLUGIN_VERSION, "0.25.0");
-  assert.equal(MATH_PLUGIN_MANIFEST.version, FRACTION_PRODUCT_PLUGIN_VERSION);
+  // Math 0.26.0 adds probability and sets (decision 0043); the fraction product arrived in 0.25.0.
+  assert.equal(MATH_PLUGIN_MANIFEST.version, "0.26.0");
   assert.equal(FRACTION_PRODUCT_COMPONENT.feature, "plugin:math/fraction-product@1");
 });
 

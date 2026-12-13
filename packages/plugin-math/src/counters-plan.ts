@@ -33,6 +33,14 @@ import type { FractionProductPicture } from "./fraction-product-component.js";
 import { planFractionProduct, type FractionProductPlan } from "./fraction-product-plan.js";
 import type { BalancePicture } from "./balance-component.js";
 import { planBalance, type BalancePlan } from "./balance-plan.js";
+import type { ChancePicture } from "./chance-component.js";
+import { planChance, type ChancePlan } from "./chance-plan.js";
+import type { SampleSpacePicture } from "./sample-space-component.js";
+import { planSampleSpace, type SampleSpacePlan } from "./sample-space-plan.js";
+import type { VennPicture } from "./venn-component.js";
+import { planVenn, type VennPlan } from "./venn-plan.js";
+import type { TwoWayPicture } from "./two-way-component.js";
+import { planTwoWay, type TwoWayPlan } from "./two-way-plan.js";
 
 /**
  * The pictures drawn as `counters` cards: 0035's four, the tape pictures of decision 0036, the fraction pictures of 0037
@@ -45,7 +53,9 @@ export type CountersPicture = TenFramePicture | PartWholePicture | EqualGroupsPi
   // Algebra and area (decision 0042).
   | AreaModelPicture | AlgebraTilesPicture
   | FractionProductPicture
-  | BalancePicture;
+  | BalancePicture
+  // Probability and sets (decision 0043).
+  | ChancePicture | SampleSpacePicture | VennPicture | TwoWayPicture;
 
 /** The picture's width: every card of the four is as wide, whatever its counts. */
 export const COUNTERS_WIDTH = 560;
@@ -295,7 +305,8 @@ export function planShare(picture: Pick<SharePicture, "total" | "groups" | "per"
 export type CountersPlan = TenFramePlan | PartWholePlan | EqualGroupsPlan | SharePlan | TapePlan | FractionPartsPlan | FractionStripsPlan | HundredGridPlan | ClockPlan | CoinsPlan
   | RulerPlan | ScalePlan | ProtractorPlan | AreaModelPlan | AlgebraTilesPlan
   | FractionProductPlan
-  | BalancePlan;
+  | BalancePlan
+  | ChancePlan | SampleSpacePlan | VennPlan | TwoWayPlan;
 
 /** The plan of any of the pictures drawn as `counters` cards. */
 export function planCounters(picture: CountersPicture): CountersPlan {
@@ -319,5 +330,9 @@ export function planCounters(picture: CountersPicture): CountersPlan {
     case "algebra_tiles": return planAlgebraTiles(picture);
     case "fraction_product": return planFractionProduct(picture);
     case "balance": return planBalance(picture);
+    case "chance": return planChance(picture);
+    case "sample_space": return planSampleSpace(picture);
+    case "venn": return planVenn(picture);
+    case "two_way": return planTwoWay(picture);
   }
 }

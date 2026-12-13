@@ -20,7 +20,7 @@ import { renderCounters } from "../../plugin-math/src/counters-view.js";
 
 /** A tape or fraction picture's corner tag (decisions 0036, 0037): bars, a ratio table or a double number line; none for the counters pictures of 0035. */
 export function tapeCardTag(content: unknown): string | undefined {
-  const picture = (content as { picture?: unknown; layout?: unknown } | undefined) ?? {};
+  const picture = (content as { picture?: unknown; layout?: unknown; view?: unknown } | undefined) ?? {};
   if (picture.picture === "compare_bars" || picture.picture === "unit_bars" || (picture.picture === "part_whole" && picture.layout === "bar")) return "bars";
   if (picture.picture === "ratio_table") return picture.layout === "double_number_line" ? "double number line" : "ratio table";
   // The fraction pictures (decision 0037 §12).
@@ -39,6 +39,11 @@ export function tapeCardTag(content: unknown): string | undefined {
   if (picture.picture === "algebra_tiles") return "algebra tiles";
   if (picture.picture === "fraction_product") return "fraction × fraction";
   if (picture.picture === "balance") return "balance";
+  // Probability and sets (decision 0043 §12).
+  if (picture.picture === "chance") return "chance";
+  if (picture.picture === "sample_space") return "outcomes";
+  if (picture.picture === "venn") return picture.view === "carroll" ? "carroll" : "venn";
+  if (picture.picture === "two_way") return "two-way table";
   return undefined;
 }
 

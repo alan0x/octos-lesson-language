@@ -111,4 +111,25 @@ export const CALLS: Record<string, JsonObject[]> = {
     { ...BALANCE_COUNTS, question: "solve", left_boxes: 2, left_units: 3, right_units: 8, letter: "□" },
     { ...BALANCE_COUNTS, question: "solve", left_boxes: 2, left_units: 3, right_units: 8, letter: "?" },
   ],
+  // Probability and sets (decision 0043): each card's calls in its block.
+  // chance start
+  "math/chance": [
+    { question: "probability", device: "die", outcomes: rows(6, (index) => ({ label: String(index + 1), number: index + 1 })), condition: "even" },
+  ],
+  // chance end
+  // sample_space start
+  "math/sample_space": [
+    { question: "count", first: [{ label: "H" }, { label: "T" }], second: rows(6, (index) => ({ label: String(index + 1), number: index + 1 })) },
+  ],
+  // sample_space end
+  // venn start
+  "math/venn": [
+    { question: "sort", sets: [{ label: "Even", rule: "even" }, { label: "Multiples of 3", rule: "multiple_of", number: 3 }], items: rows(12, (index) => ({ label: String(index + 1), number: index + 1 })) },
+  ],
+  // venn end
+  // two_way start
+  "math/two_way": [
+    { question: "missing", rows: [{ label: "Boys", first: 8, total: 15 }, { label: "Girls", second: 6 }], columns: [{ label: "Cats" }, { label: "Dogs" }], total: 30 },
+  ],
+  // two_way end
 };

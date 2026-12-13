@@ -131,6 +131,19 @@ const EN: Readonly<Record<string, string>> = {
   "{letter}：{label}": "{letter}: {label}", "两边减1": "−1 both", "两边减{letter}": "−{letter} both", "两边÷{n}": "÷{n} both",
   "步骤 0/{count}：{equation}": "Step 0 of {count}: {equation}", "步骤 {index}/{count}：两边加 {text}，{equation}": "Step {index} of {count}: add {text} to both pans, {equation}",
   "步骤 {index}/{count}：两边减去 {text}，{equation}": "Step {index} of {count}: take {text} off both pans, {equation}", "步骤 {index}/{count}：两边÷{n}，{equation}": "Step {index} of {count}: divide both pans by {n}, {equation}",
+  // Probability and sets (decision 0043 §13, §15). 步骤, 整体 and 写出答案 are above. Each card's own words in its block.
+  // chance (0043 §1) start
+  "次数": "Trials", "摸出": "Draw", "机会": "Chance",
+  // chance end
+  // sample_space (0043 §2) start
+  "所有结果": "Outcomes",
+  // sample_space end
+  // venn (0043 §3) start
+  "放入": "Items", "标签": "Labels", "韦恩图": "Venn diagram",
+  // venn end
+  // two_way (0043 §4) start
+  "双向表": "Two-way table",
+  // two_way end
 };
 
 /** 1st, 2nd, 3rd, 4th … 11th, 12th, 13th, 21st. */

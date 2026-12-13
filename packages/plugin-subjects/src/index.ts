@@ -163,6 +163,11 @@ export const COMPONENT_IDS = [
   "fraction_product",
   "algebra_tiles",
   "balance",
+  // Probability and sets (decision 0043 §10): after every earlier line.
+  "chance",
+  "sample_space",
+  "venn",
+  "two_way",
 ] as const;
 
 const PLUGIN_COMPONENT_LINES: Readonly<Record<string, string>> = {
