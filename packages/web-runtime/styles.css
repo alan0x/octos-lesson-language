@@ -887,4 +887,26 @@
 /* venn start */
 /* venn end */
 /* two_way start */
+/* The two-way table (decision 0043 §4): given counts plain and dark, worked-out ones blue and italic, the answer's ?
+   in the worked-out colour, an unknown ? grey; the event's cells and regions tinted, the given whole outlined, and
+   everything outside it faded when the learner's whole is the given one. */
+.two-way-cell { fill: #fff; stroke: #9aa3a0; stroke-width: 1.2; }
+.two-way-total-cell { fill: #f1f3f2; stroke: #9aa3a0; stroke-width: 1.2; }
+.two-way-event { fill: #ffe7a8; }
+.two-way-total-cell.two-way-event { fill: #ffe7a8; }
+.two-way-head, .two-way-label, .two-way-name { fill: #1d2433; font-weight: 600; }
+.two-way-head-total { fill: #4f5b57; }
+.two-way-count { font-variant-numeric: tabular-nums; }
+.two-way-given { fill: #1d2433; font-weight: 700; }
+.two-way-worked { fill: #2f5fa8; font-weight: 600; font-style: italic; }
+.two-way-hidden { fill: #2f5fa8; font-weight: 700; }
+.two-way-unknown { fill: #9aa3a0; font-weight: 600; }
+.two-way-whole { fill: none; stroke: #a8392c; stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; }
+.two-way-out { opacity: 0.28; }
+.two-way-region { fill: #fff; stroke: none; }
+.two-way-region.two-way-event { fill: #ffe7a8; }
+.two-way-circle { fill: none; stroke: #1d2433; stroke-width: 1.8; }
+.two-way-box { fill: none; stroke: #4f5b57; stroke-width: 1.5; }
+.two-way-answer { fill: #1d2433; font-weight: 700; font-variant-numeric: tabular-nums; }
+.two-way-legend-text { fill: #4f5b57; font-weight: 600; }
 /* two_way end */
