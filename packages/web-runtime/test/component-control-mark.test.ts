@@ -296,6 +296,9 @@ const STATES: Record<string, Array<{ condition: string; args: JsonObject }>> = {
   // chance start
   "math/chance": [
     { condition: "a die, even", args: { question: "probability", device: "die", outcomes: [1, 2, 3, 4, 5, 6].map((n) => ({ label: String(n), number: n })), condition: "even" } },
+    { condition: "a draw from a bag, one red out", args: { question: "draw", device: "bag", outcomes: [{ label: "red", colour: "red", count: 3, event: true, drawn: 1 }, { label: "blue", colour: "blue", count: 5 }] } },
+    { condition: "trials of a spinner, answer kept back", args: { question: "trials", device: "spinner", outcomes: [{ label: "A", count: 1, event: true }, { label: "B", count: 3 }], reveal: false } },
+    { condition: "two spinners compared", args: { question: "compare", device: "spinner", outcomes: [{ label: "A", count: 3, event: true }, { label: "B", count: 5 }, { label: "A", count: 1, event: true, device: 2 }, { label: "B", count: 1, device: 2 }] } },
   ],
   // chance end
   // sample_space start
