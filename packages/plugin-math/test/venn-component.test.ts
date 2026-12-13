@@ -15,7 +15,7 @@ import {
   type CountersPicture, type VennPicture, type VennPlan, type VennSet, type VennLayout, type VennBox,
 } from "../src/index.js";
 import { VENN_GEOMETRY } from "../src/venn-plan.js";
-import { vennAnswerLine, vennRegionWords } from "../src/venn-view.js";
+import { VENN_SHAPE_POINTS, vennAnswerLine, vennRegionWords } from "../src/venn-view.js";
 
 const ID = "math/venn@1";
 const failing = (path: string, message: string): never => { throw new Error(`${path}: ${message}`); };
@@ -378,6 +378,48 @@ test("the shape catalogue: every property is the drawn figure's; the inclusions 
   assert.equal(withClass(svg, "venn-shape").length, VENN_SHAPES.length, "each shape item drawn with its shape");
 });
 
+test("each catalogue figure as drawn has exactly its catalogue properties, with clear margins (no near-right angle, no near-equal sides)", () => {
+  // The distinct side lengths each figure is drawn with (equal within 2 %, different by more than 10 %).
+  const LENGTHS: Record<string, number> = { square: 1, rectangle: 2, rhombus: 1, parallelogram: 2, trapezoid: 4, kite: 2, equilateral: 1, isosceles: 2, right_triangle: 3, scalene: 3, pentagon: 1, hexagon: 1 };
+  for (const [shape, points] of Object.entries(VENN_SHAPE_POINTS)) {
+    const entry = VENN_SHAPE_CATALOGUE[shape as keyof typeof VENN_SHAPE_CATALOGUE];
+    const k = points.length;
+    const edges = points.map((p, i) => [points[(i + 1) % k]![0] - p[0], points[(i + 1) % k]![1] - p[1]] as const);
+    const sides = edges.map(([x, y]) => Math.hypot(x, y));
+    const angles = points.map((_p, i) => {
+      const [ax, ay] = edges[(i + k - 1) % k]!, [bx, by] = edges[i]!;
+      return (Math.acos((-ax * bx - ay * by) / (Math.hypot(ax, ay) * Math.hypot(bx, by))) * 180) / Math.PI;
+    });
+    assert.equal(k, entry.sides, `${shape}: sides`);
+    const right = angles.some((angle) => Math.abs(angle - 90) < 1);
+    assert.equal(right, entry.right_angle, `${shape}: a right angle`);
+    if (!right) assert.ok(angles.every((angle) => Math.abs(angle - 90) > 10), `${shape}: no angle near a right angle (${angles.map((a) => a.toFixed(1)).join(", ")})`);
+    const parallel = edges.some(([ax, ay], i) => edges.some(([bx, by], j) => j > i && Math.abs(ax * by - ay * bx) < 1e-6 * Math.hypot(ax, ay) * Math.hypot(bx, by) + 1e-9));
+    assert.equal(parallel, entry.parallel_sides, `${shape}: a pair of parallel sides`);
+    const groups: number[] = [];
+    for (const side of [...sides].sort((a, b) => a - b)) if (!groups.length || side > groups.at(-1)! * 1.02) groups.push(side);
+    assert.equal(groups.length, LENGTHS[shape], `${shape}: distinct side lengths (${sides.map((s) => s.toFixed(3)).join(", ")})`);
+    for (let g = 1; g < groups.length; g += 1) assert.ok(groups[g]! > groups[g - 1]! * 1.1, `${shape}: side lengths clearly different`);
+    assert.equal(groups.length === 1, entry.equal_sides, `${shape}: all sides equal`);
+    assert.equal(groups.length === 1 && angles.every((angle) => Math.abs(angle - angles[0]!) < 1), entry.regular, `${shape}: regular`);
+    // A mirror line passes through the vertices' centre: through a vertex or an edge's middle.
+    const cx = points.reduce((sum, p) => sum + p[0], 0) / k, cy = points.reduce((sum, p) => sum + p[1], 0) / k;
+    const through = [...points, ...points.map((p, i) => [(p[0] + points[(i + 1) % k]![0]) / 2, (p[1] + points[(i + 1) % k]![1]) / 2] as const)];
+    const mirror = through.some(([px, py]) => {
+      const dx = px - cx, dy = py - cy, length = Math.hypot(dx, dy);
+      if (length < 1e-9) return false;
+      const ux = dx / length, uy = dy / length;
+      return points.every(([x, y]) => {
+        const t = (x - cx) * ux + (y - cy) * uy;
+        const rx = 2 * (cx + t * ux) - x, ry = 2 * (cy + t * uy) - y;
+        return points.some(([qx, qy]) => Math.hypot(qx - rx, qy - ry) < 0.01);
+      });
+    });
+    assert.equal(mirror, entry.symmetry, `${shape}: a line of symmetry`);
+  }
+  assert.deepEqual(VENN_SHAPE_CATALOGUE.circle, { sides: 0, four_sides: false, right_angle: false, parallel_sides: false, equal_sides: false, symmetry: true, regular: false });
+});
+
 test("every three-set layout up to relabelling, and the two-set ones, draw exactly the regions their rules allow", () => {
   const r = (label: string, rule: string, number?: number): JsonObject => set(label, rule, number);
   const cases: Array<[VennLayout, JsonObject[], number[]]> = [
@@ -418,7 +460,7 @@ test("every three-set layout up to relabelling, and the two-set ones, draw exact
   assert.equal(Object.keys(VENN_GEOMETRY).length, cases.length);
 });
 
-test("the worst cases fit: 20 items with 24-character labels in one region (the three-loop centre, an inner loop, a Carroll cell), three 40-character set labels", () => {
+test("the worst cases are drawn: 20 items with 24-character labels in one region (each centre in its region; a Carroll cell wholly), all 20 waiting, three 40-character set labels", () => {
   const long = (k: number) => `${String(k).padStart(2, "0")}wwwwwwwwwwwwwwwwwwwwwW`.slice(0, 24);
   const label40 = (letter: string) => letter.repeat(40);
   const multiples = range(1, 20).map((k) => ({ label: long(k), number: 60 * k }));

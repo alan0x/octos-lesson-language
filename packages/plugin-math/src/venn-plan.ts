@@ -74,18 +74,22 @@ function fitText(text: string, width: number, size: number, min: number): { size
 // --- Chips ---
 
 export const VENN_TEXT_SIZE = 15;
-const CHIP_MAX = 168;
+/** The sizes the loops' chips are tried at, largest first. */
+const VENN_SIZES = [VENN_TEXT_SIZE, 13, 11, 10];
+/** A chip is at most this many times its text size wide (168 at 15): a long label is drawn smaller in a small region. */
+const CHIP_SHARE = 11.2;
 const PAD = 7;
 const chipHeight = (size: number) => Math.round(size * 1.75);
 const iconSize = (size: number) => chipHeight(size) - 6;
 
-/** An item's chip size at `size`: its label (and its shape at the left), at most CHIP_MAX wide. */
+/** An item's chip size at `size`: its label (and its shape at the left), at most CHIP_SHARE × size wide. */
 function chipOf(item: VennPicture["items"][number], size: number): { width: number; height: number; size: number; squeeze: boolean } {
   const height = chipHeight(size);
   const icon = item.shape ? iconSize(size) + 4 : 0;
-  const room = CHIP_MAX - 2 * PAD - icon;
-  const text = fitText(item.label, room, size, 10);
-  const width = Math.min(CHIP_MAX, Math.ceil(2 * PAD + icon + Math.min(room, vennTextWidth(item.label, text.size))));
+  const most = Math.round(CHIP_SHARE * size);
+  const room = most - 2 * PAD - icon;
+  const text = fitText(item.label, room, size, Math.min(10, size));
+  const width = Math.min(most, Math.ceil(2 * PAD + icon + Math.min(room, vennTextWidth(item.label, text.size))));
   return { width, height, ...text };
 }
 
@@ -116,7 +120,7 @@ export const VENN_GEOMETRY: Readonly<Record<VennLayout, Geometry>> = GEOMETRY;
 const LABEL_SIZE = 16;
 const LABEL_ROW = 24;
 const EDGE = 5;
-const STEP = 5;
+const STEP = 4;
 
 interface Placed { box: VennBox }
 const overlaps = (a: VennBox, b: VennBox, gap: number) => a.x < b.x + b.width + gap && b.x < a.x + a.width + gap && a.y < b.y + b.height + gap && b.y < a.y + a.height + gap;
@@ -150,7 +154,7 @@ interface Candidate { x: number; y: number; depth: number }
 
 /**
  * Every item's spot in its region: the deepest free place first, the widest chips first (ties by place in the list).
- * Tried at 15, 13 and 11; at 11 an item that still has no free place goes where it overlaps least, so every item is
+ * Tried at 15, 13, 11 and 10; at 10 an item that still has no free place goes where it overlaps least, so every item is
  * always drawn in its own region.
  */
 function packLoops(picture: VennPicture, loops: VennLoop[], universe: VennBox, obstacles: VennBox[]): { spots: VennChip[]; size: number } {
@@ -167,7 +171,7 @@ function packLoops(picture: VennPicture, loops: VennLoop[], universe: VennBox, o
   for (const list of regions.values()) list.sort((a, b) => b.depth - a.depth || a.y - b.y || a.x - b.x);
   const order = picture.items.map((_item, index) => index);
   let last: { spots: VennChip[]; size: number } | undefined;
-  for (const size of [VENN_TEXT_SIZE, 13, 11]) {
+  for (const size of VENN_SIZES) {
     const chips = picture.items.map((item) => chipOf(item, size));
     const sorted = [...order].sort((a, b) => chips[b]!.width - chips[a]!.width || a - b);
     const placed: Placed[] = obstacles.map((box) => ({ box }));
