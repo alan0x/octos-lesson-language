@@ -41,6 +41,14 @@
 
 规则：stated（物品自己说在哪个集合）；factor_of、multiple_of、prime、even、odd、square（按物品的 `number`）；four_sides、right_angle、parallel_sides、equal_sides、symmetry、regular（按物品的 `shape`，13 种图形的性质表在程序里）。一个集合的规则对所有的数或表里所有的图形都在另一个里面时画成套在里面（4 的倍数在偶数里面），不看给出的物品。
 
+照建造的（venn 的建造者，2026-12-13）：
+- 两个规则装的物品一样（偶数和 2 的倍数）时，后一个画在前一个里面，有记录和事实。「对所有的数」在物品能写的所有数（−100,000 到 100,000）上查。
+- 因数从 1 起；倍数包括 0 和负数；偶数、奇数包括负数；平方数包括 0。图形表：正五边形、正六边形是正的；梯形是一般的（两腰不等，没有对称轴，没有直角）；圆有 0 条边。图形性质之间的套：regular 在 equal_sides 里，regular 在 symmetry 里，equal_sides 在 symmetry 里。
+- 三个集合套着时画的区域少于 8 个（没有数能在的区域不画）；卡罗尔表里不可能的格子画出来，涂灰。
+- 一个区域里的物品放不下时，这个区域的字一起缩小，最小到 7 px（有空格的词可以分两行）；还放不下就重叠着画，每个物品仍在自己的区域里，有记录和 `crowded` 事实。
+- sort 不写答案时 `placed` 变灰（放进去就露出答案）；rule 写着答案时 `labels` 变灰（标签已经画出来了）。
+- 程序记录、表里原来没列的：不用 `number` 的规则上写了 `number`；不是 place 的问题上写了 `asked`；课设的 `placed` 超过物品数（画成全部）。
+
 ### 4. `math/two_way@1`：双向表
 
 模型写：`question`（missing、probability、given）、`rows`（2 到 3 行：`label`、`first`、`second`、`third`、`total`、`event`、`given`）、`columns`（2 到 3 个：`label`、`total`、`event`、`given`）、`total`、`join`、`not`、`view`（table、venn）、`reveal`、`title`。
@@ -122,6 +130,16 @@ CHANCE、OUTCOMES、VENN（Carroll 画法时是 CARROLL）、TWO-WAY TABLE。
 1. `compare` 没有第二个装置的行：现在拒绝（必写内容为空这一类）。另外的办法：(b) `required_when` 让 schema 必写，约多 2,000 B，三张卡一起超过 14,000 B；(c) 不做 `compare`，两个装置用两张 `chance` 卡。
 2. 学生的控件课都不能设（第 8 条）。另外的办法：(b) 让课能拉 `trials`、`steps`、`placed` 来演示（「孩子先看演示，再自己动」），schema 不变，只多「课的 sets 能改什么」一行里的字。
 3. 设计稿里拿掉的输入（每一项单独量过，都放得下 14,000 B，最多多 168 B；拿掉是为了输入少，不是为了字节数；见 `FREE-TABLE.md`）：`venn` 的数的种类（整数、有理数、无理数）和 HCF、LCM 的质因数集合（现在用 stated 画）；`sample_space` 用 and、or、not 连起来的第二个事件，和用装置写的步（现在每步写行，骰子写六行）；`chance` 的 `seed`（现在只从卡片的事实取）；按图形种类的集合（正方形在长方形里面）。
+4. 学生控件的「行」一栏（chance 的「摸出 / Draw」）一开始是收起的，跟「控件一直看得见」不合；打开它控件面板变高，看板把卡片缩小重排（1366 下 489×371 → 420×319）。这是共用的运行时：另外 13 个组件也有收起的行一栏（bar_chart、line_graph、picture_graph、dot_plot、scatter_plot、part_whole、unit_bars、ratio_table、fraction_strips、number_line_steps、number_line_points、number_line_names、coins）。办法：(a) 组件可以说它的行一栏一开始就打开（只 chance 用，别的卡不变）；(b) 所有卡的行一栏都打开（13 张卡的面板变高、卡片变小）；(c) 摸出改成主控件里的一个（一次摸一个，选颜色）。
+5. 1366 下高的卡缩得小：CH-TRIALS 缩到 0.63，最小的字 8.1 px，角标 5.6 px；VN-THREE 10 px；CH-COMPARE 11.2 px（2B-7a 的卡在 1366 下最小 12.8 px）。1920 下都在 1.05 倍以上。办法：把 trials 的格子和三个圈的图画矮一些，或照现在的。
+6. sample_space 不放回的树（SS-BAG）写「Event: 1 of 4 outcomes, P = 3/10」：结果不一样可能，「4 个里 1 个」容易读成 1/4。办法：不一样可能时不写「几个里几个」，只写沿路的概率。
+7. 建造者提的：
+   - chance：袋子 480 个筹码时筹码很小；「Draw {label}」这个名字长；四舍五入的值写 ≈；trials 的比例不约分（57/100）。
+   - sample_space：不放回时后面几步的标记按行的位置读；difference 取绝对值；「整体 = 全部结果」时要不要也写不带条件的 P(事件)。
+   - two_way：学生选「已知的一行或一列」作整体时只把别的格子变灰，写出的比例仍是题目的答案，要不要跟着整体变；`given` 问题的事件事实是全表的个数（17），不是整体里的（8）；补表的先后、`or` 没有标记时的写法。
+   - venn：等待的一行里放走的物品留空位；sort 不写答案时 `placed` 变灰（另一个办法：照样能用）；规则相同画成套着对不对；图形表的梯形要不要等腰（就有对称轴）；中文「在{a}里」拉丁字母标签两边没空格。
+   - 核心：`learnerCanSet`、`applyLearnerSet`、`checkComponentTarget` 不看 `limits.disabled` 和 `model: "none"`，卡片的练习目标可以指向变灰的或学生自己的控件（balance 一样）。
+8. Learn 的 `learning-stack-bom.json`：负责人说不动它，它的测试要求它跟 OLL 的版本一致，所以 Learn #314 的 CI 红（只这一个测试）。办法：(a) 这个 PR 里把 BOM 的 OLL 版本改到 794a126；(b) BOM 留给负责人单独改，CI 先红着。
 
 ## 不做
 
