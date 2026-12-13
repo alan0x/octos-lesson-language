@@ -123,6 +123,10 @@ export const CALLS: Record<string, JsonObject[]> = {
   // sample_space start
   "math/sample_space": [
     { question: "count", first: [{ label: "H" }, { label: "T" }], second: rows(6, (index) => ({ label: String(index + 1), number: index + 1 })) },
+    // given with a given mark (whole usable), a bag not put back as a tree with the answer kept back, and three dice past 36 leaves.
+    { question: "given", first: rows(6, (index) => ({ label: String(index + 1), number: index + 1, given: index === 5 })), second: rows(6, (index) => ({ label: String(index + 1), number: index + 1 })), combine: "sum", condition: "at_least", number: 10 },
+    { question: "probability", first: [{ label: "red", count: 3, event: true }, { label: "blue", count: 2 }], second: [{ label: "red", count: 3, event: true }, { label: "blue", count: 2 }], replace: false, view: "tree", reveal: false },
+    { question: "count", first: rows(6, (index) => ({ label: String(index + 1) })), second: rows(6, (index) => ({ label: String(index + 1) })), third: rows(6, (index) => ({ label: String(index + 1) })) },
   ],
   // sample_space end
   // venn start

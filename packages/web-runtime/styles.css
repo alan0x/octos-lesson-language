@@ -855,6 +855,34 @@
 .chance-answer { fill: #1d2433; font-weight: 700; font-variant-numeric: tabular-nums; }
 /* chance end */
 /* sample_space start */
+.sample-space-caption { fill: #4f5b57; font-weight: 600; }
+.sample-space-head { fill: #eef2f7; stroke: #8a93a6; stroke-width: 1; }
+.sample-space-head-text { fill: #1d2433; font-weight: 700; }
+.sample-space-frame { fill: none; stroke: #1d2433; stroke-width: 2; }
+.sample-space-cell { fill: #fff; stroke: #8a93a6; stroke-width: 1; }
+.sample-space-cell-event { fill: #fde7a8; }
+.sample-space-cell-given { stroke: #2f5fa8; stroke-width: 3; }
+.sample-space-cell-muted { fill: #eceef1; opacity: 0.45; }
+.sample-space-cell-pending { fill: #f7f8fa; stroke-dasharray: 3 3; }
+.sample-space-cell-impossible { fill: #eceef1; }
+.sample-space-cross { stroke: #9aa3a0; stroke-width: 1.5; }
+.sample-space-cell-text { fill: #1d2433; font-weight: 600; font-variant-numeric: tabular-nums; pointer-events: none; }
+.sample-space-cell-p { fill: #4f5b57; font-variant-numeric: tabular-nums; pointer-events: none; }
+.sample-space-root { fill: #1d2433; }
+.sample-space-branch { stroke: #4f5b57; stroke-width: 1.4; }
+.sample-space-node { fill: #eef2f7; stroke: #4f5b57; stroke-width: 1.2; rx: 4; }
+.sample-space-node-text { fill: #1d2433; font-weight: 700; pointer-events: none; }
+.sample-space-branch-p { fill: #2f5fa8; font-weight: 600; font-variant-numeric: tabular-nums; paint-order: stroke; stroke: #fff; stroke-width: 3px; stroke-linejoin: round; }
+.sample-space-leaf { fill: none; stroke: none; }
+.sample-space-leaf-event { fill: #fde7a8; }
+.sample-space-leaf-given { stroke: #2f5fa8; stroke-width: 2; }
+.sample-space-leaf-muted { opacity: 0.45; }
+.sample-space-leaf-text { fill: #1d2433; font-weight: 600; font-variant-numeric: tabular-nums; }
+.sample-space-leaf-p { fill: #4f5b57; font-variant-numeric: tabular-nums; }
+.sample-space-pending { opacity: 0.3; stroke-dasharray: 3 3; }
+.sample-space-muted { opacity: 0.4; }
+.sample-space-each { fill: #1d2433; font-weight: 600; font-variant-numeric: tabular-nums; }
+.sample-space-answer { fill: #1d2433; font-weight: 700; font-variant-numeric: tabular-nums; }
 /* sample_space end */
 /* venn start */
 /* venn end */

@@ -304,6 +304,8 @@ const STATES: Record<string, Array<{ condition: string; args: JsonObject }>> = {
   // sample_space start
   "math/sample_space": [
     { condition: "a coin and a die", args: { question: "count", first: [{ label: "H" }, { label: "T" }], second: [1, 2, 3, 4, 5, 6].map((n) => ({ label: String(n), number: n })) } },
+    { condition: "given the first die is 6, answer kept back", args: { question: "given", first: [1, 2, 3, 4, 5, 6].map((n) => ({ label: String(n), number: n, given: n === 6 })), second: [1, 2, 3, 4, 5, 6].map((n) => ({ label: String(n), number: n })), combine: "sum", condition: "at_least", number: 10, reveal: false } },
+    { condition: "a bag not put back, as a tree", args: { question: "probability", first: [{ label: "red", count: 3, event: true }, { label: "blue", count: 2 }], second: [{ label: "red", count: 3, event: true }, { label: "blue", count: 2 }], replace: false, view: "tree" } },
   ],
   // sample_space end
   // venn start
