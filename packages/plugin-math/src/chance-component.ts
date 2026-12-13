@@ -230,6 +230,17 @@ export function chanceProbabilityOf(n: number, d: number): ChanceProbability | u
   return { n: p.n, d: p.d, fraction, decimal: decimal.text, percent: `${percent.text}%`, decimal_exact: decimal.exact, percent_exact: percent.exact, word: chanceLikelihoodOf(p), line };
 }
 
+/**
+ * An observed share (trials) as the card writes it: the count over the results, not reduced, so it reads against the
+ * tally (25/50 = 0.5 = 50%); undefined with no results.
+ */
+export function chanceShareLine(events: number, n: number): string | undefined {
+  const p = chanceProbabilityOf(events, n);
+  if (!p) return undefined;
+  const sign = (exact: boolean) => (exact ? "=" : "≈");
+  return `${events}/${n} ${sign(p.decimal_exact)} ${p.decimal} ${sign(p.percent_exact)} ${p.percent}`;
+}
+
 /** The likelihood words as the facts write them (the card writes the localized words). */
 export const CHANCE_LIKELIHOOD_TEXT: Record<ChanceLikelihood, string> = { impossible: "impossible", unlikely: "unlikely", even: "even chance", likely: "likely", certain: "certain" };
 
@@ -341,7 +352,7 @@ function notesOf(args: JsonObject): ChanceNote[] {
   }
   if (isDraw(args)) {
     const over = rows.filter((row) => row.drawn > row.count);
-    if (over.length) note("drawn_capped", "outcomes", { drawn: over.map((row) => row.drawn).join(", ") }, { drawn: over.map((row) => row.count).join(", ") }, `more taken out than the bag holds of ${rowNames(over)}: taken down to the count`, { name: "drawn_capped", value: rowNames(over), text: over.map((row) => `${row.label} ${row.count}`).join(", ") });
+    if (over.length) note("drawn_capped", "outcomes", { drawn: over.map((row) => row.drawn).join(", ") }, { drawn: over.map((row) => row.count).join(", ") }, `more taken out than the bag holds of ${rowNames(over)}: taken down to the count`, { name: "drawn_capped", value: rowNames(over), text: over.map((row) => `${row.label}: ${row.count}`).join(", ") });
   } else if (rows.some((row) => row.drawn > 0)) {
     note("drawn_unused", "outcomes", { drawn: rows.filter((row) => row.drawn > 0).map((row) => row.drawn).join(", ") }, { drawn: 0 }, "only a draw from a bag takes counters out: drawn is not used");
   }
@@ -441,7 +452,7 @@ function dependents(args: JsonObject): { args: JsonObject; records: SettleRecord
     const row = rows[index]!;
     const most = row.count - Math.min(row.drawn, row.count);
     if (typeof written.taken !== "number" || written.taken <= most) return written;
-    records.push({ field: "taken", from: { taken: written.taken }, to: { taken: most }, reason: `only ${most} of ${row.label} ${most === 1 ? "is" : "are"} left in the bag to take` });
+    records.push({ field: `outcomes.${row.name}.taken`, from: { taken: written.taken }, to: { taken: most }, reason: `only ${most} of ${row.label} ${most === 1 ? "is" : "are"} left in the bag to take` });
     return { ...written, taken: most };
   });
   return records.length ? { args: { ...args, outcomes }, records } : { args, records };
@@ -538,10 +549,10 @@ export function deriveChance(args: JsonObject, frame: JsonObject): ChancePicture
     const device = devices[0]!;
     const events = run.filter((index) => chanceInEvent(args, device.rows[index]!)).length;
     const probability = chanceDeviceProbability(args, device);
-    const share = n ? chanceProbabilityOf(events, n) : undefined;
+    const share = chanceShareLine(events, n);
     picture.trials = {
       n, run,
-      ...(reveal ? { events, ...(share ? { share: share.line, share_value: events / n } : {}), ...(probability ? { probability_value: probability.n / probability.d } : {}) } : {}),
+      ...(reveal ? { events, ...(share ? { share, share_value: events / n } : {}), ...(probability ? { probability_value: probability.n / probability.d } : {}) } : {}),
     };
   }
   if (typeof args.title === "string" && args.title.trim()) picture.label = args.title.trim();
@@ -553,8 +564,8 @@ export function deriveChance(args: JsonObject, frame: JsonObject): ChancePicture
 function deviceText(args: JsonObject, device: ChanceDevice): string {
   const counts = chanceDeviceCounts(args, device);
   const unit = device.kind === "spinner" ? "sections" : device.kind === "bag" ? "counters" : device.kind === "die" ? "faces" : "sides";
-  const parts = device.rows.map((row, index) => `${row.label}${row.number !== undefined && String(row.number) !== row.label ? ` (${row.number})` : ""} ${counts.weights[index]}`);
-  return `a ${KIND_TEXT[device.kind]} of ${counts.total} ${unit}: ${parts.join(", ")}`;
+  const parts = device.rows.map((row, index) => `${row.label}${row.number !== undefined && String(row.number) !== row.label ? ` (${row.number})` : ""}: ${counts.weights[index]}`);
+  return `a ${KIND_TEXT[device.kind]} of ${counts.total} ${unit}; ${parts.join(", ")}`;
 }
 const eventText = (args: JsonObject, device: ChanceDevice) => {
   const rows = device.rows.filter((row) => chanceInEvent(args, row));
@@ -590,14 +601,14 @@ function facts(args: JsonObject, _frame: JsonObject): ComponentFact[] {
     if (question === "draw") {
       const before = { ...args, question: "probability" };
       out.push({ name: "device", value: deviceText(before, device), text: deviceText(before, device), meaning: "the bag before any counter is taken out: each colour and its counters" });
-      const outText = (pick: (out: ReturnType<typeof chanceOut>) => number) => device.rows.filter((row) => pick(chanceOut(row)) > 0).map((row) => `${row.label} ${pick(chanceOut(row))}`).join(", ") || "none";
+      const outText = (pick: (out: ReturnType<typeof chanceOut>) => number) => device.rows.filter((row) => pick(chanceOut(row)) > 0).map((row) => `${row.label}: ${pick(chanceOut(row))}`).join(", ") || "none";
       const drawnText = outText((each) => each.drawn);
       out.push({ name: "drawn", value: drawnText, text: drawnText, meaning: "the counters the question takes out and does not put back" });
       out.push({ name: "bag_after", value: deviceText(args, device), text: deviceText(args, device), meaning: "the bag after the counters are taken out" });
       out.push({ name: "event", value: eventText(args, device), text: eventText(args, device), meaning: "the outcomes in the event" });
       out.push(...probabilityFacts("", chanceDeviceProbability(args, device), "the event's probability after the counters are taken out"));
       const counts = chanceDeviceCounts(args, device);
-      const each = counts.total ? device.rows.map((row, index) => `${row.label} ${chanceFractionText(chanceFractionOf(counts.weights[index]!, counts.total)!)}`).join(", ") : "";
+      const each = counts.total ? device.rows.map((row, index) => `${row.label}: ${chanceFractionText(chanceFractionOf(counts.weights[index]!, counts.total)!)}`).join(", ") : "";
       out.push({ name: "probabilities_after", value: each || null, text: each, meaning: counts.total ? "each colour's probability after the counters are taken out" : "the bag is empty: no probability is written" });
       // The learner's draws, when a lesson's set of them plays (facts read the lesson's values: usually none).
       const takenText = outText((each) => each.taken);
@@ -609,11 +620,11 @@ function facts(args: JsonObject, _frame: JsonObject): ComponentFact[] {
     }
     if (question === "trials") {
       const run = chanceRun(args);
-      const tally = device.rows.map((row, index) => `${row.label} ${run.filter((result) => result === index).length}`).join(", ");
+      const tally = device.rows.map((row, index) => `${row.label}: ${run.filter((result) => result === index).length}`).join(", ");
       const events = run.filter((index) => chanceInEvent(args, device.rows[index]!)).length;
       out.push({ name: "run_tally", value: tally, text: tally, meaning: `how often each outcome comes up in the card's fixed run of ${CHANCE_LIMITS.run} results (the Trials slider shows the first ones)` });
-      const share = chanceProbabilityOf(events, run.length);
-      out.push({ name: "run_share", value: share ? share.fraction : null, text: share ? `${events}/${run.length}` : "", meaning: `the event's share of the ${CHANCE_LIMITS.run} results, against its probability` });
+      const share = chanceShareLine(events, run.length);
+      out.push({ name: "run_share", value: share ?? null, text: share ?? "", meaning: `the event's share of the ${CHANCE_LIMITS.run} results, as the count over the results (not reduced), against its probability` });
     }
   }
   for (const each of notesOf(args)) if (each.fact) out.push(each.fact);

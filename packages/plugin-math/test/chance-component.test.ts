@@ -5,11 +5,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  adjustableAddresses, applyLearnerSet, callComponent, componentCardFacts, learnerCanSet, parameterLimits,
+  adjustableAddresses, applyLearnerSet, callComponent, componentCardFacts, learnerCanSet, parameterLimits, planLessonSet,
   type ComponentCardState, type JsonObject,
 } from "../../core/src/index.js";
 import {
-  CHANCE_COMPONENT, CHANCE_LIMITS, chanceProbabilityOf, chanceRun, planCounters, renderCounters,
+  CHANCE_COMPONENT, CHANCE_LIMITS, chanceProbabilityOf, chanceRun, chanceShareLine, planCounters, renderCounters,
   type ChancePicture, type ChancePlan, type CountersPicture,
 } from "../src/index.js";
 import { CHANCE_WORDS, chanceAnswer } from "../src/chance-view.js";
@@ -158,10 +158,10 @@ test("free table: draw with no row drawn: the bag before any draw; the learner d
 
 test("free table: draw with drawn above a row's count: taken down to the count; fact", () => {
   const card = call(bag({}, [{ label: "red", count: 3, event: true, drawn: 9 }, { label: "blue", count: 5, drawn: 1 }]));
-  assert.equal(factsOf(card).drawn_capped!.text, "red 3");
-  assert.equal(factsOf(card).drawn!.text, "red 3, blue 1");
+  assert.equal(factsOf(card).drawn_capped!.text, "red: 3");
+  assert.equal(factsOf(card).drawn!.text, "red: 3, blue: 1");
   assert.equal(factsOf(card).probability!.text, "0");
-  assert.equal(factsOf(card).bag_after!.text, "a bag of 4 counters: red 0, blue 4");
+  assert.equal(factsOf(card).bag_after!.text, "a bag of 4 counters; red: 0, blue: 4");
   assert.deepEqual(pictureOf(card).devices[0]!.outcomes.map((outcome) => [outcome.drawn, outcome.left, outcome.tap]), [[3, 0, false], [1, 4, true]]);
 });
 
@@ -245,7 +245,7 @@ test("probability: a spinner's sections sized by their counts; the probability c
   assert.equal(factsOf(card).probability!.text, "3/7");
   assert.equal(factsOf(card).decimal!.text, "≈ 0.43");
   assert.equal(factsOf(card).percent!.text, "≈ 43%");
-  assert.equal(factsOf(card).device!.text, "a spinner of 7 sections: red 3, blue 4");
+  assert.equal(factsOf(card).device!.text, "a spinner of 7 sections; red: 3, blue: 4");
   const svg = drawn(card);
   // Each equal section drawn (7), the rim, and the event's outline.
   assert.equal(withClass(svg, "chance-section").length, 7);
@@ -311,7 +311,7 @@ test("draw: the counters taken out are set aside in the tray, their places in th
   const taps = svg.all().filter((node) => node.dataset.ollTap).map((node) => node.dataset.ollTap);
   assert.deepEqual(taps, ["take:0", "take:0", "take:1"]);
   assert.deepEqual(drawn(moved, false).all().filter((node) => node.dataset.ollTap), [], "not live: no taps");
-  assert.equal(factsOf(moved).bag_after!.text, "a bag of 4 counters: red 2, blue 2", "facts read the lesson's values: the learner's draw is not in them");
+  assert.equal(factsOf(moved).bag_after!.text, "a bag of 4 counters; red: 2, blue: 2", "facts read the lesson's values: the learner's draw is not in them");
 });
 
 test("trials: the slider shows the first n of the fixed run; the tally and the event's share against its probability", () => {
@@ -329,7 +329,7 @@ test("trials: the slider shows the first n of the fixed run; the tally and the e
     assert.equal(trials.events, events);
     assert.equal(pictureOf(card).devices[0]!.outcomes[0]!.tally, events);
     assert.equal(pictureOf(card).devices[0]!.outcomes[1]!.tally, n - events);
-    assert.equal(trials.share, chanceProbabilityOf(events, n)!.line);
+    assert.equal(trials.share, chanceShareLine(events, n));
     assert.equal(sizeOf(card), size, `${n}: the card keeps its size`);
     const svg = drawn(card);
     assert.equal(withClass(svg, "chance-cell").length, n);
@@ -339,8 +339,11 @@ test("trials: the slider shows the first n of the fixed run; the tally and the e
   card = applyLearnerSet(CHANCE_COMPONENT, card, "trials", 20, failing);
   assert.deepEqual(pictureOf(card).trials!.run, run.slice(0, 20));
   const facts = factsOf(card);
-  assert.match(facts.run_tally!.text, /^A \d+, B \d+$/u);
-  assert.equal(facts.run_share!.text, `${run.filter((index) => index === 0).length}/200`);
+  assert.match(facts.run_tally!.text, /^A: \d+, B: \d+$/u);
+  assert.equal(facts.run_share!.text, chanceShareLine(run.filter((index) => index === 0).length, 200));
+  assert.match(facts.run_share!.text, /^\d+\/200 [=≈] /u, "the count over the results, not reduced");
+  assert.equal(chanceShareLine(25, 50), "25/50 = 0.5 = 50%");
+  assert.equal(chanceShareLine(0, 0), undefined);
   // The run's shares settle toward the model over 200: a sanity bound for this seed.
   assert.ok(Math.abs(run.filter((index) => index === 0).length / 200 - 0.25) < 0.1);
 });
@@ -368,10 +371,25 @@ test("limits: trials 0–200, greyed unless trials; Draw 0 to a colour's counter
   assert.deepEqual(CHANCE_COMPONENT.rowLabel!(draw.args, "outcomes", 0, "taken"), { key: "outcomes.*@taken" });
 });
 
-test("a lesson's Draw past the counters left comes down to them, recorded", () => {
+test("a lesson's Draw past the counters left comes down to them, recorded; a lesson's sets never move the frame", () => {
   const card = call(bag({}, [{ label: "red", count: 3, drawn: 1, taken: 7 }, { label: "blue", count: 2 }]));
   assert.equal((card.args.outcomes as JsonObject[])[0]!.taken, 2);
   assert.ok(reasons(card).some((reason) => /only 2 of red are left/u.test(reason)));
+  assert.ok((card.settled ?? []).some((record) => record.field === "outcomes.r1.taken"), "the record names the control's path");
+  // A lesson's set of each adjustable value (they still play, though the model never writes taken or trials): the frame,
+  // the size and the settle records stay; a taken past the counters left is brought down.
+  const lessonCard = call(bag({}, [{ label: "red", count: 9, event: true, drawn: 9 }, { label: "blue", count: 2, drawn: 0 }]));
+  const frame = JSON.stringify(lessonCard.frame), size = sizeOf(lessonCard), records = (lessonCard.settled ?? []).length;
+  let now = lessonCard;
+  for (const [path, value] of [["reveal", false], ["trials", 120], ["outcomes.r2.taken", 40], ["outcomes.r1.taken", 3], ["reveal", true]] as const) {
+    now = planLessonSet(CHANCE_COMPONENT, now, path, value, failing).card;
+    assert.equal(JSON.stringify(now.frame), frame, `${path} = ${String(value)}: the frame stays`);
+    assert.equal(sizeOf(now), size, `${path} = ${String(value)}: the size stays`);
+  }
+  assert.deepEqual((now.args.outcomes as JsonObject[]).map((row) => row.taken), [0, 2]);
+  assert.deepEqual((now.lesson_args.outcomes as JsonObject[]).map((row) => row.taken), [0, 2]);
+  const added = (now.settled ?? []).slice(records);
+  assert.deepEqual(added.map((record) => record.field), ["outcomes.r2.taken", "outcomes.r1.taken"], "only the two clamps are recorded: no settle record repeats");
 });
 
 test("the frame and the card's size never follow a learner's control: every control over its whole range, on every question", () => {
@@ -449,15 +467,15 @@ test("the answer is ? until reveal: in the picture, the answer row and everythin
 test("facts: the device, the event and the probability in every form; compare and draw name theirs", () => {
   const facts = factsOf(call(die({ condition: "even" })));
   assert.deepEqual(Object.fromEntries(["device", "event", "probability", "decimal", "percent", "likelihood"].map((name) => [name, facts[name]!.text])), {
-    device: "a die of 6 faces: 1 1, 2 1, 3 1, 4 1, 5 1, 6 1", event: "2, 4, 6", probability: "1/2", decimal: "0.5", percent: "50%", likelihood: "even chance",
+    device: "a die of 6 faces; 1: 1, 2: 1, 3: 1, 4: 1, 5: 1, 6: 1", event: "2, 4, 6", probability: "1/2", decimal: "0.5", percent: "50%", likelihood: "even chance",
   });
   assert.equal(facts.probability!.value, "1/2");
   assert.equal(facts.decimal!.value, 0.5);
   const draw = factsOf(call(bag({}, [{ label: "red", count: 3, event: true, drawn: 1 }, { label: "blue", count: 5 }])));
-  assert.equal(draw.device!.text, "a bag of 8 counters: red 3, blue 5");
-  assert.equal(draw.bag_after!.text, "a bag of 7 counters: red 2, blue 5");
+  assert.equal(draw.device!.text, "a bag of 8 counters; red: 3, blue: 5");
+  assert.equal(draw.bag_after!.text, "a bag of 7 counters; red: 2, blue: 5");
   assert.equal(draw.probability!.text, "2/7");
-  assert.equal(draw.probabilities_after!.text, "red 2/7, blue 5/7");
+  assert.equal(draw.probabilities_after!.text, "red: 2/7, blue: 5/7");
   const empty = factsOf(call(bag({}, [{ label: "red", count: 1, event: true, drawn: 1 }, { label: "blue", count: 1, drawn: 1 }])));
   assert.equal(empty.probability!.value, null, "an empty bag: no probability");
   assert.equal(empty.probabilities_after!.value, null);
