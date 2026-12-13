@@ -306,6 +306,8 @@ const STATES: Record<string, Array<{ condition: string; args: JsonObject }>> = {
   // venn start
   "math/venn": [
     { condition: "even and multiples of 3", args: { question: "sort", sets: [{ label: "Even", rule: "even" }, { label: "Multiples of 3", rule: "multiple_of", number: 3 }], items: [1, 2, 3, 4, 5, 6].map((n) => ({ label: String(n), number: n })) } },
+    { condition: "guess my rule, labels kept back", args: { question: "rule", sets: [{ label: "Four sides", rule: "four_sides" }], items: [{ label: "square", shape: "square" }, { label: "circle", shape: "circle" }], reveal: false } },
+    { condition: "place on a Carroll table", args: { question: "place", view: "carroll", sets: [{ label: "Odd", rule: "odd" }, { label: "Prime", rule: "prime" }], items: [2, 7, 9].map((n) => ({ label: String(n), number: n, asked: n === 9 })), reveal: false } },
   ],
   // venn end
   // two_way start

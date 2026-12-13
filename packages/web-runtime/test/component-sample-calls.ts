@@ -125,6 +125,10 @@ export const CALLS: Record<string, JsonObject[]> = {
   // venn start
   "math/venn": [
     { question: "sort", sets: [{ label: "Even", rule: "even" }, { label: "Multiples of 3", rule: "multiple_of", number: 3 }], items: rows(12, (index) => ({ label: String(index + 1), number: index + 1 })) },
+    // rule: guess my rule on shapes (the Labels switch usable); place on a Carroll table; three stated sets.
+    { question: "rule", sets: [{ label: "Four sides", rule: "four_sides" }, { label: "A right angle", rule: "right_angle" }], items: [{ label: "square", shape: "square" }, { label: "kite", shape: "kite" }, { label: "right triangle", shape: "right_triangle" }, { label: "circle", shape: "circle" }], reveal: false },
+    { question: "place", view: "carroll", sets: [{ label: "Odd", rule: "odd" }, { label: "Prime", rule: "prime" }], items: rows(10, (index) => ({ label: String(index + 1), number: index + 1, asked: index === 6 })), reveal: false },
+    { question: "sort", sets: [{ label: "Cats", rule: "stated" }, { label: "Dogs", rule: "stated" }, { label: "Fish", rule: "stated" }], items: [{ label: "Ana", in_first: true }, { label: "Ben", in_first: true, in_second: true }, { label: "Cy", in_third: true }, { label: "Di" }] },
   ],
   // venn end
   // two_way start
