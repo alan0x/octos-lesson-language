@@ -23,7 +23,21 @@ export const BALANCE_WORDS = {
   units: "两边减1",
   boxes: "两边减{letter}",
   divide: "两边÷{n}",
+  // The step's row (§20): which of the program's steps is drawn, its change and the pans after it.
+  stepStart: "步骤 0/{count}：{equation}",
+  stepAdd: "步骤 {index}/{count}：两边加 {text}，{equation}",
+  stepTake: "步骤 {index}/{count}：两边减去 {text}，{equation}",
+  stepDivide: "步骤 {index}/{count}：两边÷{n}，{equation}",
 } as const;
+
+/** The step's row as the board writes it (§20); only the equation when the solve has no step. */
+export function balanceStepText(text: Text, step: NonNullable<BalancePicture["step"]>): string {
+  const values = { index: step.index, count: step.count, equation: step.equation };
+  const op = step.op;
+  if (!op) return step.count ? text(BALANCE_WORDS.stepStart, values) : step.equation;
+  if (op.kind === "divide") return text(BALANCE_WORDS.stepDivide, { ...values, n: op.n });
+  return text(op.kind === "add" ? BALANCE_WORDS.stepAdd : BALANCE_WORDS.stepTake, { ...values, text: op.text });
+}
 
 /** The answer's row as the board writes it (§6, §13): "?" while hidden. */
 export function balanceAnswer(text: Text, picture: Pick<BalancePicture, "answer" | "letter">): string {
@@ -47,15 +61,24 @@ function fitted(parent: Element, x: number, y: number, size: number, width: numb
   return text;
 }
 
-/** A weight: a trapezoid with a handle, its number (and unit) and its name. */
-function weight(parent: Element, at: Box, lines: string[], className: string, scale: number): void {
+/**
+ * A weight: a trapezoid with a handle, its number (and unit) and its name. A lifting weight (§20, a minus number) is drawn
+ * upside down, wide at the top, with an arrow up from its handle at the bottom: it pulls its pan up.
+ */
+function weight(parent: Element, at: Box, lines: string[], className: string, scale: number, lifting = false): void {
   const inset = Math.min(8 * scale, at.width / 6);
   const top = at.y + 6 * scale;
-  const d = `M${round(at.x + inset)} ${round(top)}L${round(at.x + at.width - inset)} ${round(top)}L${round(at.x + at.width)} ${round(at.y + at.height)}L${round(at.x)} ${round(at.y + at.height)}Z`;
+  const bottom = at.y + at.height;
+  const d = lifting
+    ? `M${round(at.x)} ${round(at.y)}L${round(at.x + at.width)} ${round(at.y)}L${round(at.x + at.width - inset)} ${round(bottom - 6 * scale)}L${round(at.x + inset)} ${round(bottom - 6 * scale)}Z`
+    : `M${round(at.x + inset)} ${round(top)}L${round(at.x + at.width - inset)} ${round(top)}L${round(at.x + at.width)} ${round(bottom)}L${round(at.x)} ${round(bottom)}Z`;
   const group = element("g", {}, className);
-  group.append(element("path", { d: `M${round(at.x + at.width / 2 - 6 * scale)} ${round(top)}a${round(6 * scale)} ${round(5 * scale)} 0 0 1 ${round(12 * scale)} 0` }, "balance-handle"));
+  if (lifting) {
+    const mid = at.x + at.width / 2;
+    group.append(element("path", { d: `M${round(mid)} ${round(at.y - 1)}l0 ${round(-7 * scale)}m${round(-4 * scale)} ${round(4 * scale)}l${round(4 * scale)} ${round(-4 * scale)}l${round(4 * scale)} ${round(4 * scale)}` }, "balance-lift-arrow"));
+  } else group.append(element("path", { d: `M${round(at.x + at.width / 2 - 6 * scale)} ${round(top)}a${round(6 * scale)} ${round(5 * scale)} 0 0 1 ${round(12 * scale)} 0` }, "balance-handle"));
   group.append(element("path", { d }, "balance-weight-body"));
-  const middle = top + (at.y + at.height - top) / 2;
+  const middle = lifting ? at.y + (at.height - 6 * scale) / 2 : top + (bottom - top) / 2;
   if (lines.length === 2) {
     fitted(group, at.x + at.width / 2, middle - 7 * scale, 10.5 * scale, at.width, lines[0]!, "balance-weight-label");
     fitted(group, at.x + at.width / 2, middle + 7 * scale, 12.5 * scale, at.width, lines[1]!, "balance-weight-number");
@@ -94,7 +117,7 @@ export function drawBalance(svg: SVGSVGElement, picture: BalancePicture, plan: B
     group.append(element("rect", { x: place.tray.x, y: place.tray.y, width: place.tray.width, height: place.tray.height, rx: 3 }, "balance-tray"));
     // Each group's frame; dashed once every thing in it is taken off or divided away.
     place.frames.forEach((frame, at) => {
-      const own = [...pan.boxes.filter((each) => each.group === at), ...pan.cubes.filter((each) => each.group === at)];
+      const own = [...pan.boxes.filter((each) => each.group === at), ...pan.cubes.filter((each) => each.group === at), ...(pan.lifts ?? []).filter((each) => each.group === at)];
       const gone = own.length > 0 && own.every((each) => !each.present);
       group.append(element("rect", { x: frame.x, y: frame.y, width: frame.width, height: frame.height, rx: 6 }, gone ? "balance-frame balance-frame-gone" : "balance-frame"));
     });
@@ -106,10 +129,12 @@ export function drawBalance(svg: SVGSVGElement, picture: BalancePicture, plan: B
     });
     pan.cubes.forEach((each, at) => {
       const cube = place.cubes[at];
-      if (!cube) return;
+      // A weight the settling adds is not there before its step (§20): its place is kept, nothing drawn.
+      if (!cube || each.pending) return;
       group.append(element("rect", { x: cube.x, y: cube.y, width: cube.width, height: cube.height, rx: 2 }, each.present ? `balance-cube${each.group < 0 ? " balance-cube-added" : ""}` : "balance-empty"));
     });
     for (const pile of place.piles) {
+      if (pile.cubes.every((at) => pan.cubes[at]?.pending)) continue;
       const present = pile.cubes.filter((at) => pan.cubes[at]?.present).length;
       const added = pile.cubes.some((at) => (pan.cubes[at]?.group ?? 0) < 0);
       group.append(element("rect", { x: pile.box.x, y: pile.box.y, width: pile.box.width, height: pile.box.height, rx: 2 }, present ? `balance-cube${added ? " balance-cube-added" : ""}` : "balance-empty"));
@@ -117,9 +142,15 @@ export function drawBalance(svg: SVGSVGElement, picture: BalancePicture, plan: B
     }
     pan.blocks.forEach((block, at) => {
       const box = place.blocks[at];
-      if (!box) return;
+      if (!box || block.pending) return;
       const number = block.text ? `${block.text}${unit}` : "?";
       weight(group, box, block.label ? [block.label, number] : [number], `balance-weight${block.added ? " balance-weight-added" : ""}${block.present ? "" : " balance-weight-gone"}`, scale);
+    });
+    (pan.lifts ?? []).forEach((lift, at) => {
+      const box = place.lifts[at];
+      if (!box) return;
+      const number = `−${lift.text}${unit}`;
+      weight(group, box, lift.label ? [lift.label, number] : [number], `balance-weight balance-weight-lift${lift.present ? "" : " balance-weight-gone"}`, scale, true);
     });
     if (place.result && pan.result) weight(group, place.result, [`${pan.result}${unit}`], "balance-weight balance-weight-result", scale);
     svg.append(group);
@@ -127,6 +158,18 @@ export function drawBalance(svg: SVGSVGElement, picture: BalancePicture, plan: B
   if (plan.legend && picture.boxLabel) {
     const legend = textAt(svg, plan.width / 2, plan.legend.y + plan.legend.height / 2, 15, "balance-legend");
     words(context, legend, (text) => { legend.textContent = text(BALANCE_WORDS.legend, { letter: picture.letter, label: picture.boxLabel! }); });
+  }
+  if (plan.step && picture.step) {
+    const step = picture.step;
+    const row = element("text", { x: round(plan.width / 2), y: round(plan.step.y + plan.step.height / 2) }, "balance-step");
+    row.setAttribute("text-anchor", "middle");
+    row.setAttribute("dominant-baseline", "middle");
+    svg.append(row);
+    words(context, row, (text) => {
+      const value = balanceStepText(text, step);
+      row.textContent = value;
+      row.setAttribute("font-size", String(round(Math.min(17, (plan.width - 16) / Math.max(1, textLength(value) * 0.58)))));
+    });
   }
   if (plan.taps && picture.taps) {
     if (picture.taps.units) button(svg, plan.taps.units, "units:0", BALANCE_WORDS.units, {}, context);

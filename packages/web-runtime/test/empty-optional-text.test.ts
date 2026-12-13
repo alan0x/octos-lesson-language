@@ -34,7 +34,7 @@ test("the inventory: every optional text input of every first-party component, t
     all_fields: any.reduce((sum, entry) => sum + entry.top.length + entry.rows.length, 0), all_components: any.length,
   };
   console.log(JSON.stringify({ counts, by_component: Object.fromEntries(any.map((entry) => [entry.id, [...entry.top, ...entry.rows]])) }));
-  assert.deepEqual(counts, { top_fields: 41, top_components: 27, all_fields: 50, all_components: 29 });
+  assert.deepEqual(counts, { top_fields: 43, top_components: 27, all_fields: 52, all_components: 29 });
 });
 
 test("an empty or spaces-only optional text draws the card and facts of the call without it, recorded, never refused", () => {
@@ -124,7 +124,8 @@ test("spaces past a text's declared length are refused, as any text past it is; 
       for (const name of top) {
         const parameter = definition.signature.find((each) => each.name === name)!;
         const limit = parameter.allowed?.max_length;
-        if (limit === undefined || (parameter.required_when && parameterApplies(definition, base, parameter))) continue;
+        // One its set requires stays strict; one another question's set holds is refused for that, whatever its length.
+        if (limit === undefined || (parameter.required_when && parameterApplies(definition, base, parameter)) || !parameterApplies(definition, base, parameter)) continue;
         const { [name]: _given, ...omitted } = base;
         const at = call(definition, { ...omitted, [name]: " ".repeat(limit) });
         assert.deepEqual(drawn(at), drawn(call(definition, omitted)), `${definition.id} ${name}: ${limit} spaces`);

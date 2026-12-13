@@ -129,6 +129,8 @@ const EN: Readonly<Record<string, string>> = {
   "天平": "Balance", "一样重": "Level", "左边重": "Left is heavier", "右边重": "Right is heavier",
   "没有解": "No solution", "任何数都对": "Every value works", "{solution}（小于 0，天平不会平）": "{solution} (below 0: never level)",
   "{letter}：{label}": "{letter}: {label}", "两边减1": "−1 both", "两边减{letter}": "−{letter} both", "两边÷{n}": "÷{n} both",
+  "步骤 0/{count}：{equation}": "Step 0 of {count}: {equation}", "步骤 {index}/{count}：两边加 {text}，{equation}": "Step {index} of {count}: add {text} to both pans, {equation}",
+  "步骤 {index}/{count}：两边减去 {text}，{equation}": "Step {index} of {count}: take {text} off both pans, {equation}", "步骤 {index}/{count}：两边÷{n}，{equation}": "Step {index} of {count}: divide both pans by {n}, {equation}",
 };
 
 /** 1st, 2nd, 3rd, 4th … 11th, 12th, 13th, 21st. */

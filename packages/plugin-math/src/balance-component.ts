@@ -20,8 +20,11 @@ export const BALANCE_PLUGIN_VERSION = "0.25.0";
 export const BALANCE_COMPONENT_ID = "math/balance";
 export const BALANCE_COMPONENT_FEATURE = "plugin:math/balance@1";
 
-const QUESTIONS = ["compare", "missing", "solve"] as const;
-export type BalanceQuestion = typeof QUESTIONS[number];
+const QUESTIONS = ["compare", "compare_named", "missing", "solve"] as const;
+/** The questions written with the pans' counts (every question but `compare_named`, decision 0042 §20). */
+const PAN_QUESTIONS = ["compare", "missing", "solve"] as const;
+const onPans = { parameter: "question", in: PAN_QUESTIONS } as const;
+export type BalanceQuestion = "compare" | "missing" | "solve";
 export const BALANCE_LETTERS = ["x", "y", "n", "a", "□", "?"] as const;
 export type BalanceLetter = typeof BALANCE_LETTERS[number];
 const SIDES = ["left", "right"] as const;
@@ -33,6 +36,11 @@ const HEAVIER = ["left", "right", "level"] as const;
  * weights −100 to 100 (a minus number is settled, §9); up to six numbered blocks a pan, each 0 to 100,000.
  */
 export const BALANCE_LIMITS = Object.freeze({ boxes: 10, groups: 10, units: 100, blocks: 6, block: 100_000 });
+/**
+ * The most steps a solve has (§20): add to settle a minus, divide the groups or divide by the boxes, take boxes, take
+ * weights. Never both divisions: the groups are divided only when the pans then differ by at most one box (groupsDivide).
+ */
+export const BALANCE_MAX_STEPS = 4;
 const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_unused, index) => from + index);
 const BOX_VALUES = Object.freeze(range(0, BALANCE_LIMITS.boxes));
 const GROUP_VALUES = Object.freeze(range(1, BALANCE_LIMITS.groups));
@@ -43,14 +51,14 @@ const GROUP_VALUES = Object.freeze(range(1, BALANCE_LIMITS.groups));
  * division (when a pan holds equal groups that divide), then the boxes taken, then the unit weights taken, then the
  * division by the boxes' count (when no pan holds groups that divide).
  */
-export const BALANCE_ORDER = ["settle negative units", "divide the groups", "take boxes", "take unit weights", "divide by the boxes' count"] as const;
+export const BALANCE_ORDER = ["add to settle a minus number", "divide the groups", "take boxes", "take weights", "divide by the boxes' count"] as const;
 
 function panParameters(pan: BalanceSide): ComponentParameter[] {
   return [
-    { name: `${pan}_boxes`, meaning: `how many boxes (the unknown, all the same weight) on the ${pan} pan, in each group; 0 when it holds none`, type: "integer", required: true, default: 0, allowed: { values: BOX_VALUES }, access: "hidden" },
-    { name: `${pan}_units`, meaning: `how many unit weights (each weighs 1) on the ${pan} pan, in each group; a subtraction in the equation is a minus number (x − 3: −3); 0 when it holds none`, type: "integer", required: true, default: 0, allowed: { min: -BALANCE_LIMITS.units, max: BALANCE_LIMITS.units }, access: "hidden" },
+    { name: `${pan}_boxes`, meaning: `how many boxes (the unknown, all the same weight) on the ${pan} pan, in each group; 0 when it holds none`, type: "integer", required: false, required_when: onPans, default: 0, allowed: { values: BOX_VALUES }, access: "hidden" },
+    { name: `${pan}_units`, meaning: `how many unit weights (each weighs 1) on the ${pan} pan, in each group; a subtraction in the equation is a minus number (x − 3: −3); 0 when it holds none`, type: "integer", required: false, required_when: onPans, default: 0, allowed: { min: -BALANCE_LIMITS.units, max: BALANCE_LIMITS.units }, access: "hidden" },
     {
-      name: `${pan}_blocks`, meaning: `weights or things on the ${pan} pan with their own number, outside the groups: each its number as the question writes it (50, 2.5, 1/2); each thing the question puts on this pan is one block with its name in label (a bag of rice), and its value only when the question gives its weight`, type: "rows", required: false, allowed: { min_rows: 0, max_rows: BALANCE_LIMITS.blocks }, access: "hidden",
+      name: `${pan}_blocks`, meaning: `weights or things on the ${pan} pan with their own number, outside the groups: each its number as the question writes it (50, 2.5, 1/2); each thing the question puts on this pan is one block with its name in label (a bag of rice), and its value only when the question gives its weight`, type: "rows", required: false, optional_when: onPans, allowed: { min_rows: 0, max_rows: BALANCE_LIMITS.blocks }, access: "hidden",
       rows: { fields: [
         { name: "value", meaning: "its weight, as the question writes it (50, 2.5, 1/2, 1 3/4); a subtraction in the equation is a minus number (2x − 1.5: −1.5); left out when the question does not give it", type: "exact", required: false, allowed: { min: -BALANCE_LIMITS.block, max: BALANCE_LIMITS.block }, access: "hidden" },
         { name: "label", meaning: "what it is (apple, a bag of rice)", type: "text", required: false, allowed: { max_length: 24 }, access: "hidden" },
@@ -59,26 +67,31 @@ function panParameters(pan: BalanceSide): ComponentParameter[] {
         { name: "written_unit", meaning: "the program's: the unit the number is written on (1/2 on halves, 2.50 on hundredths)", type: "choice", required: false, default: "1", allowed: { choices: NUMBER_LINE_UNITS }, access: "hidden", program: true },
       ] },
     },
-    { name: `${pan}_groups`, meaning: `how many equal groups the ${pan} pan holds (3 for 3(x + 2)); the boxes and unit weights are those in each group; 1 when it holds no equal groups`, type: "integer", required: true, default: 1, allowed: { values: GROUP_VALUES }, access: "hidden" },
+    { name: `${pan}_groups`, meaning: `how many equal groups the ${pan} pan holds (3 for 3(x + 2)); the boxes and unit weights are those in each group; 1 when it holds no equal groups`, type: "integer", required: false, required_when: onPans, default: 1, allowed: { values: GROUP_VALUES }, access: "hidden" },
   ];
 }
 
 const SIGNATURE: readonly ComponentParameter[] = [
-  { name: "question", meaning: "what the question asks: compare (whether the pans are level, or which is heavier: is the equation true), missing (one box on a pan, its value asked: 3 + 4 = □ + 2) or solve (an equation in one letter: its solution, by the same step on both pans)", type: "choice", required: true, allowed: { choices: QUESTIONS }, access: "hidden",
+  { name: "question", meaning: "what the question asks: compare (whether the pans are level, or which is heavier: is the equation true), compare_named (two named things, one on each pan, and which the question says is heavier), missing (one box on a pan, its value asked: 3 + 4 = □ + 2) or solve (an equation in one letter: its solution, by the same step on both pans)", type: "choice", required: true, allowed: { choices: QUESTIONS }, access: "hidden",
     // Owner 2026-12-12 (after the 2B-7a schema probe): missing and solve have a box on at least one pan. Coach writes it
     // as three schema branches that never overlap; core refuses a call that breaks it (never drawn as compare).
     at_least_one: { values: ["missing", "solve"], parameters: ["left_boxes", "right_boxes"] } },
   ...panParameters("left"),
   ...panParameters("right"),
-  { name: "letter", meaning: "the letter written on every box: x, y, n, a, □ or ?; when left out, □ for missing and x otherwise", type: "choice", required: false, allowed: { choices: BALANCE_LETTERS }, access: "hidden" },
-  { name: "box_label", meaning: "what one box stands for, when the question names it (a pineapple)", type: "text", required: false, allowed: { max_length: 24 }, access: "hidden" },
-  { name: "unit", meaning: "the unit after every number (g, kg)", type: "text", required: false, allowed: { max_length: 12 }, access: "hidden" },
-  { name: "heavier", meaning: "which pan the question says is heavier (left, right or level), when things have no number; it states how the pans compare, and the things themselves are still written in each pan's blocks", type: "choice", required: false, allowed: { choices: HEAVIER }, access: "hidden" },
-  // The program's (§6, §0.3): the learner's controls and the buttons under the pans; never written by the model.
-  { name: "value", meaning: "the program's: the weight the learner tries for one box, a guess at the unknown: every box on both pans weighs it and the beam tips or levels by the weights; it puts nothing on or off a pan and is not a step of the solution (a minus number is already settled by the program)", type: "number", required: false, default: 0, allowed: { min: 0, max: 1_000_000 }, access: "adjustable", program: true },
-  { name: "taken_boxes", meaning: "the program's: how many boxes are taken off both pans, the same number off each, counted from the start (solve only; when the program divides equal groups first, see divided, nothing is taken until divided is on)", type: "integer", required: false, default: 0, allowed: { min: 0, max: BALANCE_LIMITS.boxes * BALANCE_LIMITS.groups }, access: "adjustable", program: true },
-  { name: "taken_units", meaning: "the program's: how many unit weights are taken off both pans, the same number off each, counted from the start (solve only; when the program divides equal groups first, see divided, nothing is taken until divided is on)", type: "integer", required: false, default: 0, allowed: { min: 0, max: 2 * BALANCE_LIMITS.units * BALANCE_LIMITS.groups }, access: "adjustable", program: true },
-  { name: "divided", meaning: "the program's: when on, both pans are divided by the same number, which the program chooses. Equal groups are divided first, by their number, when the other pan's boxes divide by it, each pan's unit weights divide by it (a pan with a numbered weight always counts as dividing), and the pans then differ by at most one box (4(x + 1) = 12 becomes x + 1 = 3); nothing is taken before that. Otherwise the takes come first and the division last, by the number of boxes left alone on one pan (3(x + 2) = 20: 6 unit weights off each, then 3x = 14 becomes x = 14/3). A division that does not hold yet is not made", type: "boolean", required: false, default: false, access: "adjustable", program: true },
+  { name: "left_thing", meaning: "compare_named: the thing on the left pan, as the question names it (an apple)", type: "text", required: false, required_when: { parameter: "question", equals: "compare_named" }, allowed: { max_length: 24 }, access: "hidden" },
+  { name: "right_thing", meaning: "compare_named: the thing on the right pan, as the question names it (a pear)", type: "text", required: false, required_when: { parameter: "question", equals: "compare_named" }, allowed: { max_length: 24 }, access: "hidden" },
+  { name: "letter", meaning: "the letter written on every box: x, y, n, a, □ or ?; when left out, □ for missing and x otherwise", type: "choice", required: false, optional_when: onPans, allowed: { choices: BALANCE_LETTERS }, access: "hidden" },
+  { name: "box_label", meaning: "what one box stands for, when the question names it (a pineapple)", type: "text", required: false, optional_when: onPans, allowed: { max_length: 24 }, access: "hidden" },
+  { name: "unit", meaning: "the unit after every number (g, kg)", type: "text", required: false, optional_when: onPans, allowed: { max_length: 12 }, access: "hidden" },
+  { name: "heavier", meaning: "which pan the question says is heavier (left, right or level), when things have no number; it states how the pans compare, and the things themselves are still written in each pan's blocks (compare_named: in left_thing and right_thing)", type: "choice", required: false, required_when: { parameter: "question", equals: "compare_named" }, optional_when: onPans, allowed: { choices: HEAVIER }, access: "hidden" },
+  // The program's (§6, §0.3): the learner's controls and the buttons under the pans; never written by the model. Since
+  // §20 (owner 2026-12-12) the teaching model sets only `step` and `reveal`: `value` is a practice target only, the takes
+  // and the division are the learner's alone (`model`); a lesson's set of them still plays.
+  { name: "value", meaning: "the program's: the weight the learner tries for one box, a guess at the unknown: every box on both pans weighs it and the beam tips or levels by the weights; it puts nothing on or off a pan and is not a step of the solution. Until it is set the box shows ? and the beam shows what holds for every weight", type: "number", required: false, allowed: { min: 0, max: 1_000_000 }, access: "adjustable", program: true, model: "target" },
+  { name: "taken_boxes", meaning: "the program's: how many boxes are taken off both pans, the same number off each, counted from the start (solve only; when the program divides equal groups first, see divided, nothing is taken until divided is on)", type: "integer", required: false, default: 0, allowed: { min: 0, max: BALANCE_LIMITS.boxes * BALANCE_LIMITS.groups }, access: "adjustable", program: true, model: "none" },
+  { name: "taken_units", meaning: "the program's: how many unit weights are taken off both pans, the same number off each, counted from the start (solve only; when the program divides equal groups first, see divided, nothing is taken until divided is on)", type: "integer", required: false, default: 0, allowed: { min: 0, max: 2 * BALANCE_LIMITS.units * BALANCE_LIMITS.groups }, access: "adjustable", program: true, model: "none" },
+  { name: "divided", meaning: "the program's: when on, both pans are divided by the same number, which the program chooses. Equal groups are divided first, by their number, when the other pan's boxes divide by it, each pan's unit weights divide by it (a pan with a numbered weight always counts as dividing), and the pans then differ by at most one box (4(x + 1) = 12 becomes x + 1 = 3); nothing is taken before that. Otherwise the takes come first and the division last, by the number of boxes left alone on one pan (3(x + 2) = 20: 6 unit weights off each, then 3x = 14 becomes x = 14/3). A division that does not hold yet is not made", type: "boolean", required: false, default: false, access: "adjustable", program: true, model: "none" },
+  { name: "step", meaning: "the program's: how many of the program's steps are drawn, 0 for the pans as written; each step is the same on both pans, and the card writes it", type: "integer", required: false, default: 0, allowed: { min: 0, max: BALANCE_MAX_STEPS }, access: "adjustable", program: true },
   { name: "reveal", meaning: "the answer written under the balance (which pan is heavier, or the box's value); off, it is ?", type: "boolean", required: false, default: true, access: "adjustable" },
   { name: "title", meaning: "the balance's title", type: "text", required: false, allowed: { max_length: 120 }, access: "hidden" },
 ];
@@ -114,7 +127,12 @@ export interface BalanceBlock { value?: Exact; text?: string; label?: string; ad
 export interface BalancePanArgs { boxes: number; units: number; groups: number; blocks: BalanceBlock[] }
 
 const int = (value: unknown, fallback = 0) => (typeof value === "number" && Number.isFinite(value) ? Math.round(value) : fallback);
-export const questionOf = (args: JsonObject): BalanceQuestion => ((QUESTIONS as readonly string[]).includes(String(args.question)) ? args.question as BalanceQuestion : "compare");
+/** The question as the card works it: `compare_named` is a compare of two named things, one a pan (§20). */
+export const questionOf = (args: JsonObject): BalanceQuestion => (args.question === "compare_named" ? "compare" : (QUESTIONS as readonly string[]).includes(String(args.question)) ? args.question as BalanceQuestion : "compare");
+const namedThing = (args: JsonObject, pan: BalanceSide): string | undefined => {
+  const thing = args[`${pan}_thing`];
+  return args.question === "compare_named" && typeof thing === "string" && thing.trim() ? thing.trim() : undefined;
+};
 export const letterOf = (args: JsonObject): BalanceLetter => ((BALANCE_LETTERS as readonly string[]).includes(String(args.letter)) ? args.letter as BalanceLetter : questionOf(args) === "missing" ? "□" : "x");
 const unitTextOf = (args: JsonObject) => (typeof args.unit === "string" && args.unit.trim() ? args.unit.trim() : undefined);
 
@@ -129,6 +147,11 @@ function blockOf(row: JsonObject): BalanceBlock {
 }
 
 export function panArgs(args: JsonObject, pan: BalanceSide): BalancePanArgs {
+  // compare_named (§20): the pan holds its named thing, a block with no number.
+  if (args.question === "compare_named") {
+    const thing = namedThing(args, pan);
+    return { boxes: 0, units: 0, groups: 1, blocks: thing ? [{ label: thing }] : [] };
+  }
   const rows = Array.isArray(args[`${pan}_blocks`]) ? args[`${pan}_blocks`] as JsonObject[] : [];
   return {
     boxes: Math.max(0, Math.min(BALANCE_LIMITS.boxes, int(args[`${pan}_boxes`]))),
@@ -217,13 +240,20 @@ export interface BalancePanPlaces {
   /** Each unit weight's group, or −1 for one added to settle a minus number (§9). */
   cubes: number[];
   blocks: BalanceBlock[];
+  /**
+   * Lifting weights (§20, S-ii): a minus number drawn as written, a weight that lifts its pan. One per group for minus
+   * unit weights (its group), one for each minus block (group −1). Each goes when the same weight is added to both pans.
+   */
+  lifts: BalanceLift[];
 }
+export interface BalanceLift { group: number; value: Exact; text: string; label?: string }
 
 /** What is on the places now. */
 export interface BalancePanNow {
   box: boolean[];
   cube: boolean[];
   block: boolean[];
+  lift: boolean[];
   /** The pan's weights after a division that does not leave whole unit weights: one block with this number (§6). */
   result?: Exact;
 }
@@ -271,7 +301,10 @@ export function balancePlaces(args: JsonObject): Record<BalanceSide, BalancePanP
       for (let k = 0; k < units; k += 1) cubes.push(group);
     }
     for (let k = 0; k < adds[pan]; k += 1) cubes.push(-1);
-    return { groups: lesson.groups, boxes, cubes, blocks: [...lesson.blocks.filter((block) => !isMinus(block)), ...moved[pan]] };
+    const lifts: BalanceLift[] = [];
+    if (lesson.units < 0) for (let group = 0; group < lesson.groups; group += 1) lifts.push({ group, value: whole(-lesson.units), text: exactText(whole(-lesson.units)) });
+    for (const block of lesson.blocks.filter(isMinus)) lifts.push({ group: -1, value: exact(-block.value!.n, block.value!.d), text: block.text!.replace(/^−/u, ""), ...(block.label ? { label: block.label } : {}) });
+    return { groups: lesson.groups, boxes, cubes, blocks: [...lesson.blocks.filter((block) => !isMinus(block)), ...moved[pan]], lifts };
   };
   return { left: places("left"), right: places("right") };
 }
@@ -280,9 +313,10 @@ const count = (flags: boolean[]) => flags.filter(Boolean).length;
 const weightOf = (places: BalancePanPlaces, now: BalancePanNow): Exact => {
   let w = whole(count(now.cube));
   places.blocks.forEach((block, index) => { if (now.block[index] && block.value) w = plus(w, block.value); });
+  places.lifts.forEach((lift, index) => { if (now.lift[index]) w = minus(w, lift.value); });
   return now.result ? plus(w, now.result) : w;
 };
-const loose = (places: BalancePanPlaces, now: BalancePanNow) => !isZero(weightOf(places, now)) || places.blocks.some((_block, index) => now.block[index]);
+const loose = (places: BalancePanPlaces, now: BalancePanNow) => !isZero(weightOf(places, now)) || places.blocks.some((_block, index) => now.block[index]) || now.lift.some(Boolean);
 
 /** Takes the last `k` present places off. */
 function takeLast(flags: boolean[], k: number): boolean[] {
@@ -312,12 +346,24 @@ function dividePan(places: BalancePanPlaces, now: BalancePanNow, d: number): Bal
     const added = now.cube.map((present, index) => present && places.cubes[index]! < 0);
     if (count(grouped) % d === 0 && count(added) % d === 0) {
       const a = keepFirst(grouped, count(grouped) / d), b = keepFirst(added, count(added) / d);
-      return { box, cube: a.map((kept, index) => kept || b[index]!), block: now.block };
+      return { box, cube: a.map((kept, index) => kept || b[index]!), block: now.block, lift: now.lift };
     }
-    return { box, cube: keepFirst(now.cube, cubes / d), block: now.block };
+    return { box, cube: keepFirst(now.cube, cubes / d), block: now.block, lift: now.lift };
   }
   const w = weightOf(places, now);
-  return { box, cube: now.cube.map(() => false), block: now.block.map(() => false), ...(isZero(w) ? {} : { result: over(w, d) }) };
+  return { box, cube: now.cube.map(() => false), block: now.block.map(() => false), lift: now.lift.map(() => false), ...(isZero(w) ? {} : { result: over(w, d) }) };
+}
+
+/**
+ * The same weight `w` taken off a pan (§20, the take step): whole unit weights when the pan holds only those and enough
+ * of them (the last ones go, their places drawn empty); otherwise the pan's weights become one block with what is left
+ * (5 − 3/2 = 7/2), every weight's place drawn empty, as a division that does not leave whole unit weights is drawn.
+ */
+function takeWeight(places: BalancePanPlaces, now: BalancePanNow, w: Exact): BalancePanNow {
+  const cubes = count(now.cube);
+  if (!now.block.some(Boolean) && !now.result && !now.lift.some(Boolean) && w.d === 1 && cubes >= w.n) return { ...now, cube: takeLast(now.cube, w.n) };
+  const left = minus(weightOf(places, now), w);
+  return { box: now.box, cube: now.cube.map(() => false), block: now.block.map(() => false), lift: now.lift.map(() => false), ...(isZero(left) ? {} : { result: left }) };
 }
 
 /** The pan that holds equal groups (2 or more), and their number: the left's when both do. */
@@ -327,7 +373,10 @@ function groupedPan(places: Record<BalanceSide, BalancePanPlaces>): { pan: Balan
   return undefined;
 }
 
-const fresh = (places: BalancePanPlaces): BalancePanNow => ({ box: places.boxes.map(() => true), cube: places.cubes.map(() => true), block: places.blocks.map(() => true) });
+/** The pans as written (§20): the lifting weights on; the weights the settling adds not yet there. */
+const fresh = (places: BalancePanPlaces): BalancePanNow => ({
+  box: places.boxes.map(() => true), cube: places.cubes.map((group) => group >= 0), block: places.blocks.map((block) => !block.added), lift: places.lifts.map(() => true),
+});
 
 /**
  * Whether the groups are divided first (§6, pending item 5 (a); a §17 item): a pan holds p ≥ 2 equal groups, the other
@@ -369,31 +418,120 @@ export interface BalanceState {
   takes: boolean;
   /** The groups' division's p, when `divided` is the groups' division. */
   groups?: number;
+  /** The program's step drawn (§20) and the steps there are (0 is the pans as written). */
+  step: number;
+  steps: BalanceStepEntry[];
+  /** Whether the weights that settle a minus number are on (its step drawn). */
+  added: boolean;
+}
+
+/** One of the program's steps (§20): the change, the same on both pans. */
+export type BalanceStepOp =
+  | { kind: "add"; amount: Exact; text: string }
+  | { kind: "divide"; by: number; groups: boolean }
+  | { kind: "take_boxes"; k: number }
+  | { kind: "take_weight"; w: Exact };
+/** A step and the pans after it, on their totals: boxes `a` and known weight `c` each. Entry 0 is the pans as written. */
+export interface BalanceStepEntry { op?: BalanceStepOp; left: { a: number; c: Exact }; right: { a: number; c: Exact }; equation: string }
+
+/**
+ * The program's steps (§10, §20), worked on the pans' totals in `BALANCE_ORDER`: a minus number settled by adding to both
+ * pans, the groups' division, the boxes taken, the weights taken (every weight, numbered blocks too), the division by
+ * the boxes' count. One list: the facts write it and the card draws it. Only `solve` with every weight known has steps.
+ */
+export function balanceStepList(args: JsonObject): BalanceStepEntry[] {
+  const letter = letterOf(args);
+  const leftArgs = panArgs(args, "left"), rightArgs = panArgs(args, "right");
+  const l = totals(leftArgs), r = totals(rightArgs);
+  let L = { a: l.a, c: l.c }, R = { a: r.a, c: r.c };
+  const entries: BalanceStepEntry[] = [{ left: { ...L }, right: { ...R }, equation: `${panText(leftArgs, letter)} = ${panText(rightArgs, letter)}` }];
+  if (drawnQuestion(args) !== "solve" || anyUnknown(args)) return entries;
+  const eq = () => `${linearText(L.a, L.c, letter)} = ${linearText(R.a, R.c, letter)}`;
+  const push = (op: BalanceStepOp) => entries.push({ op, left: { ...L }, right: { ...R }, equation: eq() });
+  const settled = settlement(args);
+  if (settled.any) {
+    L = { a: L.a, c: plus(L.c, settled.total) };
+    R = { a: R.a, c: plus(R.c, settled.total) };
+    push({ kind: "add", amount: settled.total, text: settled.text });
+  }
+  const groups = groupsDivide(args);
+  if (groups) {
+    L = { a: L.a / groups, c: over(L.c, groups) };
+    R = { a: R.a / groups, c: over(R.c, groups) };
+    push({ kind: "divide", by: groups, groups: true });
+  }
+  const boxes = Math.min(L.a, R.a);
+  if (boxes > 0) {
+    L = { ...L, a: L.a - boxes }; R = { ...R, a: R.a - boxes };
+    push({ kind: "take_boxes", k: boxes });
+  }
+  const weights = cmp(L.c, R.c) <= 0 ? L.c : R.c;
+  if (cmp(weights, ZERO) > 0) {
+    L = { ...L, c: minus(L.c, weights) }; R = { ...R, c: minus(R.c, weights) };
+    push({ kind: "take_weight", w: weights });
+  }
+  for (const side of ["left", "right"] as const) {
+    const mine = side === "left" ? L : R, theirs = side === "left" ? R : L;
+    if (mine.a >= 2 && isZero(mine.c) && theirs.a === 0) {
+      const n = mine.a;
+      if (side === "left") { L = { a: 1, c: L.c }; R = { a: R.a, c: over(R.c, n) }; } else { R = { a: 1, c: R.c }; L = { a: L.a, c: over(L.c, n) }; }
+      push({ kind: "divide", by: n, groups: false });
+      break;
+    }
+  }
+  return entries;
+}
+
+/** A step's change in the facts' words: "divide both pans by 3". */
+export function stepOpText(op: BalanceStepOp, letter: string): string {
+  if (op.kind === "add") return `add ${op.text} to both pans`;
+  if (op.kind === "divide") return `divide both pans by ${op.by}`;
+  if (op.kind === "take_boxes") return `take ${boxTerm(op.k, letter)} off both pans`;
+  return `take ${exactText(op.w)} off both pans`;
+}
+
+/** One step applied to both pans' places. */
+function applyStep(places: Record<BalanceSide, BalancePanPlaces>, now: Record<BalanceSide, BalancePanNow>, op: BalanceStepOp): Record<BalanceSide, BalancePanNow> {
+  const each = (f: (side: BalanceSide) => BalancePanNow) => ({ left: f("left"), right: f("right") });
+  if (op.kind === "add") return each((side) => ({ ...now[side], cube: now[side].cube.map((on, index) => on || places[side].cubes[index]! < 0), block: now[side].block.map((on, index) => on || places[side].blocks[index]!.added === true), lift: now[side].lift.map(() => false) }));
+  if (op.kind === "divide") return each((side) => dividePan(places[side], now[side], op.by));
+  if (op.kind === "take_boxes") return each((side) => ({ ...now[side], box: takeLast(now[side].box, op.k) }));
+  return each((side) => takeWeight(places[side], now[side], op.w));
 }
 
 /**
- * The balance drawn from the parameters (§6), in `BALANCE_ORDER`: any combination is drawn, values past what can be
- * taken are applied up to it, and a division that does not hold is not applied. Only `solve` takes or divides.
+ * The balance drawn from the parameters (§6, §20): the program's steps up to `step`, then the learner's takes and
+ * division counted from there, in `BALANCE_ORDER`. Any combination is drawn, a take past what can be taken is applied up
+ * to it, and a division that does not hold is not applied. Only `solve` steps, takes or divides; nothing is taken while a
+ * lifting weight is on (its step settles it first).
  */
 export function balanceState(args: JsonObject): BalanceState {
   const places = balancePlaces(args);
   let now = { left: fresh(places.left), right: fresh(places.right) };
   const solving = drawnQuestion(args) === "solve" && !anyUnknown(args);
+  const steps = balanceStepList(args);
+  const step = solving ? Math.max(0, Math.min(steps.length - 1, int(args.step))) : 0;
+  let added = !places.left.lifts.length && !places.right.lifts.length, groupsDone = false;
+  for (const entry of steps.slice(1, step + 1)) {
+    now = applyStep(places, now, entry.op!);
+    if (entry.op!.kind === "add") added = true;
+    if (entry.op!.kind === "divide" && entry.op!.groups) groupsDone = true;
+  }
   const groups = groupsDivide(args);
   const wantDivided = solving && args.divided === true;
   let divided = false;
   // The groups' division first: until it is done nothing is taken from equal groups (§6: ÷p first).
-  if (groups && wantDivided) { now = { left: dividePan(places.left, now.left, groups), right: dividePan(places.right, now.right, groups) }; divided = true; }
-  const takes = solving && (!groups || divided);
+  if (groups && wantDivided && added && !groupsDone) { now = { left: dividePan(places.left, now.left, groups), right: dividePan(places.right, now.right, groups) }; divided = true; groupsDone = true; }
+  const takes = solving && added && (!groups || groupsDone);
   const boxes = takes ? Math.min(Math.max(0, int(args.taken_boxes)), count(now.left.box), count(now.right.box)) : 0;
   now = { left: { ...now.left, box: takeLast(now.left.box, boxes) }, right: { ...now.right, box: takeLast(now.right.box, boxes) } };
-  const units = takes ? Math.min(Math.max(0, int(args.taken_units)), count(now.left.cube), count(now.right.cube)) : 0;
+  const units = takes && !now.left.result && !now.right.result ? Math.min(Math.max(0, int(args.taken_units)), count(now.left.cube), count(now.right.cube)) : 0;
   now = { left: { ...now.left, cube: takeLast(now.left.cube, units) }, right: { ...now.right, cube: takeLast(now.right.cube, units) } };
-  if (!groups && wantDivided) {
+  if (!groups && wantDivided && added) {
     const n = boxDivision(places, now);
     if (n) { now = { left: dividePan(places.left, now.left, n), right: dividePan(places.right, now.right, n) }; divided = true; }
   }
-  return { places, now, taken_boxes: boxes, taken_units: units, divided, takes, ...(groups ? { groups } : {}) };
+  return { places, now, taken_boxes: boxes, taken_units: units, divided, takes, ...(groups ? { groups } : {}), step, steps, added };
 }
 
 /** What can be pressed now (§6): each button only when it is legal on both pans, only on `solve`. */
@@ -443,12 +581,27 @@ export function valueExact(args: JsonObject, frame: JsonObject): Exact {
 
 export type BalanceRelation = "level" | "left" | "right" | "unknown";
 
-/** Which pan is heavier: the numbers when every block has one; else what the question says (`heavier`), else unknown. */
-function relationOf(args: JsonObject, state: BalanceState, x: Exact): { relation: BalanceRelation; diff: number } {
+/** Whether the learner (or a lesson) has given the box a weight (§20): until then the card is in its demonstration state. */
+export const valueSet = (args: JsonObject) => typeof args.value === "number" && Number.isFinite(args.value);
+
+/**
+ * Which pan is heavier: the numbers when every block has one; else what the question says (`heavier`), else unknown.
+ * Demonstration state (§20, option C): on missing and solve with a box on a pan and no weight given to it, the beam shows
+ * what holds for every allowed weight: level when a weight of 0 or more levels the pans (every step keeps the solution),
+ * else heavier on the side heavier at every weight from 0. A compare is drawn at the weight 0 as before.
+ */
+function relationOf(args: JsonObject, state: BalanceState, x: Exact | undefined): { relation: BalanceRelation; diff: number } {
   if (anyUnknown(args)) {
     const said = args.heavier;
     return said === "left" || said === "right" ? { relation: said, diff: said === "left" ? 1 : -1 } : { relation: said === "level" ? "level" : "unknown", diff: 0 };
   }
+  const boxesOn = count(state.now.left.box) + count(state.now.right.box) > 0;
+  if (x === undefined && boxesOn && drawnQuestion(args) !== "compare") {
+    const solution = balanceSolution(args);
+    if (solution.kind === "value" || solution.kind === "all") return { relation: "level", diff: 0 };
+    x = ZERO;
+  }
+  x ??= ZERO;
   const left = massAt(state, "left", x), right = massAt(state, "right", x);
   const sign = cmp(left, right);
   return { relation: sign > 0 ? "left" : sign < 0 ? "right" : "level", diff: valueOf(minus(left, right)) / Math.max(1, (valueOf(left) + valueOf(right)) / 2) };
@@ -476,14 +629,25 @@ export interface BalancePicture {
   answer: { relation?: BalanceRelation; solution?: BalanceSolutionText; hidden: boolean };
   /** `solve`: the buttons' row (always kept) and the buttons that are legal now. */
   taps?: BalanceTaps;
+  /** `solve`: the step's row (always kept, §20). */
+  step?: BalanceStepPicture;
   label?: string;
+}
+export interface BalanceStepPicture {
+  index: number;
+  count: number;
+  equation: string;
+  op?: { kind: "add" | "take"; text: string } | { kind: "divide"; n: number };
 }
 export interface BalancePanPicture {
   groups: number;
   boxes: Array<{ group: number; present: boolean }>;
-  cubes: Array<{ group: number; present: boolean }>;
+  /** `pending`: added by the settling step, not drawn before it (its place kept). */
+  cubes: Array<{ group: number; present: boolean; pending?: boolean }>;
   /** `added`: put on to settle a minus block on the other pan (drawn a shade darker, as added unit weights). */
-  blocks: Array<{ text?: string; label?: string; added?: boolean; present: boolean }>;
+  blocks: Array<{ text?: string; label?: string; added?: boolean; present: boolean; pending?: boolean }>;
+  /** Lifting weights (§20): a minus number as written, each with its size; gone once its step adds the same to both pans. */
+  lifts?: Array<{ group: number; text: string; label?: string; present: boolean }>;
   /** Room kept for the one block a division may leave (`solve`), and that block's number now. */
   room: boolean;
   result?: string;
@@ -501,7 +665,7 @@ export function deriveBalance(args: JsonObject, frame: JsonObject): BalancePictu
   const letter = letterOf(args);
   const unit = unitTextOf(args);
   const state = balanceState(args);
-  const x = valueExact(args, frame);
+  const x = valueSet(args) ? valueExact(args, frame) : undefined;
   const { relation, diff } = relationOf(args, state, x);
   const reveal = args.reveal !== false;
   const pan = (name: BalanceSide): BalancePanPicture => {
@@ -509,8 +673,10 @@ export function deriveBalance(args: JsonObject, frame: JsonObject): BalancePictu
     return {
       groups: places.groups,
       boxes: places.boxes.map((group, index) => ({ group, present: now.box[index]! })),
-      cubes: places.cubes.map((group, index) => ({ group, present: now.cube[index]! })),
-      blocks: places.blocks.map((block, index) => ({ ...(block.text ? { text: block.text } : {}), ...(block.label ? { label: block.label } : {}), ...(block.added ? { added: true } : {}), present: now.block[index]! })),
+      // A weight the settling adds is not drawn before its step (§20): its place is kept, so the card never moves.
+      cubes: places.cubes.map((group, index) => ({ group, present: now.cube[index]!, ...(group < 0 && !state.added ? { pending: true } : {}) })),
+      blocks: places.blocks.map((block, index) => ({ ...(block.text ? { text: block.text } : {}), ...(block.label ? { label: block.label } : {}), ...(block.added ? { added: true } : {}), present: now.block[index]!, ...(block.added && !state.added ? { pending: true } : {}) })),
+      ...(places.lifts.length ? { lifts: places.lifts.map((lift, index) => ({ group: lift.group, text: lift.text, ...(lift.label ? { label: lift.label } : {}), present: now.lift[index]! })) } : {}),
       room: question === "solve",
       ...(now.result ? { result: exactText(now.result) } : {}),
     };
@@ -524,7 +690,18 @@ export function deriveBalance(args: JsonObject, frame: JsonObject): BalancePictu
     tilt: tiltOf(relation, diff, anyUnknown(args)),
     answer: question === "compare" ? { relation, hidden: !reveal } : { solution: solutionTextOf(balanceSolution(args), letter, unit), hidden: !reveal },
     ...(taps ? { taps } : {}),
+    ...(question === "solve" ? { step: stepPicture(state, letter) } : {}),
     ...(typeof args.title === "string" ? { label: args.title } : {}),
+  };
+}
+
+/** The step's row (§20): which step is drawn, its change in the card's words (the view localizes it), the pans after it. */
+function stepPicture(state: BalanceState, letter: string): BalanceStepPicture {
+  const entry = state.steps[state.step]!;
+  const op = entry.op;
+  return {
+    index: state.step, count: state.steps.length - 1, equation: entry.equation,
+    ...(op ? { op: op.kind === "add" ? { kind: "add", text: op.text } : op.kind === "divide" ? { kind: "divide", n: op.by } : op.kind === "take_boxes" ? { kind: "take", text: boxTerm(op.k, letter) } : { kind: "take", text: exactText(op.w) } } : {}),
   };
 }
 
@@ -604,12 +781,7 @@ function settle(args: JsonObject, previous: JsonObject | undefined, lesson?: Jso
   const note = (flag: string, record: SettleRecord) => { frame[flag] = true; if (before[flag] !== true) records.push(record); };
   const question = questionOf(own);
   const left = panArgs(own, "left"), right = panArgs(own, "right");
-  const settled = settlement(own);
-  if (settled.any) {
-    const field = left.units < 0 ? "left_units" : right.units < 0 ? "right_units" : left.blocks.some(isMinus) ? "left_blocks" : "right_blocks";
-    const added = (pan: BalanceSide) => valueOf(settled.blocks[pan].reduce((sum, block) => plus(sum, block.value!), whole(settled.units[pan])));
-    note("negative", { field, from: { left_units: left.units, right_units: right.units, minus_blocks: [...left.blocks, ...right.blocks].filter(isMinus).length }, to: { left_added: added("left"), right_added: added("right") }, reason: `a pan holds no minus weight: ${settled.text} added to both pans (${settledText(own)})` });
-  }
+  // A minus number is drawn as written (§20, a lifting weight) and settled by a step, so nothing is settled at draw.
   if (question === "missing" && totalBoxes(own) > 1) note("several", { field: "question", from: { boxes: totalBoxes(own) }, to: { boxes: totalBoxes(own) }, reason: "more than one box: the answer is one box's value" });
   const unknown = anyUnknown(own);
   const heavier = typeof own.heavier === "string" ? own.heavier : undefined;
@@ -629,23 +801,16 @@ function settle(args: JsonObject, previous: JsonObject | undefined, lesson?: Jso
 const gcdOf = (a: number, b: number): number => (b ? gcdOf(b, a % b) : Math.abs(a) || 1);
 const lcmOf = (a: number, b: number) => (a / gcdOf(a, b)) * b;
 
-/** "x − 3 = 5 drawn as x = 5 + 3": the equation as written and as the pans hold it once a minus number is settled. */
-function settledText(args: JsonObject): string {
-  const letter = letterOf(args);
-  const left = panArgs(args, "left"), right = panArgs(args, "right");
-  const { units, blocks } = settlement(args);
-  const written = `${panText(left, letter)} = ${panText(right, letter)}`;
-  const drawnPan = (pan: BalancePanArgs, side: BalanceSide) => panText({ ...pan, blocks: pan.blocks.filter((block) => !isMinus(block)) }, letter,
-    [...(units[side] ? [String(units[side])] : []), ...blocks[side].map((block) => block.text ?? "?")], Math.max(0, pan.units));
-  const drawn = `${drawnPan(left, "left")} = ${drawnPan(right, "right")}`;
-  return `${written} drawn as ${drawn}`;
-}
-
 // --- The learner's limits, taps and dependents ---
 
 function limits(args: JsonObject, frame: JsonObject, address: ParameterAddress): ParameterLimits | undefined {
   const name = address.parameter.name;
   if (name === "reveal") return { type: "boolean" };
+  if (name === "step") {
+    // The program's steps of this solve (§20): 0 to the last; none, no control.
+    const last = balanceStepList(args).length - 1;
+    return drawnQuestion(args) === "solve" && last > 0 ? { type: "integer", min: 0, max: last } : undefined;
+  }
   if (name === "value") {
     // Only with a box to weigh; up to the frame's top, in steps that stop exactly on the solution (§6, §8).
     if (totalBoxes(args) === 0) return undefined;
@@ -676,14 +841,24 @@ function limits(args: JsonObject, frame: JsonObject, address: ParameterAddress):
  */
 function lessonReach(args: JsonObject): { boxes: number; units: number; divides: boolean } {
   if (drawnQuestion(args) !== "solve" || anyUnknown(args)) return { boxes: 0, units: 0, divides: false };
-  let walk: JsonObject = { ...args, taken_boxes: 0, taken_units: 0, divided: false };
-  const groups = groupsDivide(walk);
-  if (groups) walk = { ...walk, divided: true };
-  const boxes = reach(walk, "taken_boxes");
-  walk = { ...walk, taken_boxes: boxes };
-  const units = reach(walk, "taken_units");
-  walk = { ...walk, taken_units: units };
-  return { boxes, units, divides: groups !== undefined || divisor({ ...walk, divided: true }) !== undefined };
+  // The most the learner reaches from any of the program's steps (§20: the Steps control draws each), so the controls'
+  // ranges stay the same through the lesson whatever step is drawn.
+  const out = { boxes: 0, units: 0, divides: false };
+  const last = balanceStepList(args).length - 1;
+  for (let step = 0; step <= last; step += 1) {
+    let walk: JsonObject = { ...args, step, taken_boxes: 0, taken_units: 0, divided: false };
+    const state = balanceState(walk);
+    const groupsLeft = state.groups !== undefined && !state.steps.slice(1, step + 1).some((entry) => entry.op?.kind === "divide" && entry.op.groups);
+    if (groupsLeft && state.added) walk = { ...walk, divided: true };
+    const boxes = reach(walk, "taken_boxes");
+    walk = { ...walk, taken_boxes: boxes };
+    const units = reach(walk, "taken_units");
+    walk = { ...walk, taken_units: units };
+    out.boxes = Math.max(out.boxes, boxes);
+    out.units = Math.max(out.units, units);
+    out.divides ||= (groupsLeft && state.added) || divisor({ ...walk, divided: true }) !== undefined;
+  }
+  return out;
 }
 
 /** A button under the pans (§6, pending item 4): the same change its control makes, only when it is legal now. */
@@ -702,10 +877,23 @@ function tap(args: JsonObject, _frame: JsonObject, piece: { kind: string; place:
  * applies (a take past what can be taken comes down; a division that no longer holds is undone), recorded.
  */
 function dependents(args: JsonObject, changed: string | undefined): { args: JsonObject; records: SettleRecord[] } {
-  const state = balanceState(args);
   const out: JsonObject = { ...args };
   const records: SettleRecord[] = [];
-  const held = { taken_boxes: int(args.taken_boxes), taken_units: int(args.taken_units), divided: args.divided === true };
+  // A step past this solve's last is drawn as the last (§20, as the number line's `shown`).
+  const last = balanceStepList(args).length - 1;
+  if (int(args.step) > last) {
+    out.step = last;
+    records.push({ field: "step", from: { step: int(args.step) }, to: { step: last }, reason: `this solve has ${last} step${last === 1 ? "" : "s"}: the last is drawn` });
+  }
+  // A change of step, by the lesson or the learner's Steps control, shows the program's demonstration (§20): the learner's
+  // trial weight and takes, counted from the step drawn before, are cleared (one rule, so both behave alike).
+  if (changed === "step") {
+    if (valueSet(out)) { records.push({ field: "value", from: { value: out.value as number }, to: { value: null }, reason: "a step shows the demonstration: the box's trial weight is cleared" }); delete out.value; }
+    for (const name of ["taken_boxes", "taken_units"] as const) if (int(out[name])) { records.push({ field: name, from: { [name]: int(out[name]) }, to: { [name]: 0 }, reason: "a step shows the demonstration: the learner's takes are cleared" }); out[name] = 0; }
+    if (out.divided === true) { records.push({ field: "divided", from: { divided: true }, to: { divided: false }, reason: "a step shows the demonstration: the learner's division is cleared" }); out.divided = false; }
+  }
+  const state = balanceState(out);
+  const held = { taken_boxes: int(out.taken_boxes), taken_units: int(out.taken_units), divided: out.divided === true };
   for (const name of ["taken_boxes", "taken_units"] as const) {
     if (held[name] === state[name]) continue;
     out[name] = state[name];
@@ -746,48 +934,10 @@ export function solutionFactText(solution: BalanceSolution, letter: string, unit
   return "not known: a block has no number";
 }
 
-/**
- * The legal steps (§10), worked on the pans' totals in `BALANCE_ORDER`: the groups' division, the boxes taken, the
- * weights taken (every weight, numbered blocks too: a legal step on a balance), the division by the boxes' count.
- */
+/** The legal steps (§10) as the facts write them, from the program's one list (§20): the pans as written, then each step. */
 export function balanceSteps(args: JsonObject): string[] {
   const letter = letterOf(args);
-  const leftArgs = panArgs(args, "left"), rightArgs = panArgs(args, "right");
-  const settled = settlement(args);
-  const steps = [`${panText(leftArgs, letter)} = ${panText(rightArgs, letter)}`];
-  const l = totals(leftArgs), r = totals(rightArgs);
-  let L = { a: l.a, c: l.c }, R = { a: r.a, c: r.c };
-  const eq = () => `${linearText(L.a, L.c, letter)} = ${linearText(R.a, R.c, letter)}`;
-  if (settled.any) {
-    L = { a: L.a, c: plus(L.c, settled.total) };
-    R = { a: R.a, c: plus(R.c, settled.total) };
-    steps.push(`add ${settled.text} to both pans: ${eq()}`);
-  }
-  const groups = groupsDivide(args);
-  if (groups) {
-    L = { a: L.a / groups, c: over(L.c, groups) };
-    R = { a: R.a / groups, c: over(R.c, groups) };
-    steps.push(`divide both pans by ${groups}: ${eq()}`);
-  }
-  const boxes = Math.min(L.a, R.a);
-  if (boxes > 0) {
-    L = { ...L, a: L.a - boxes }; R = { ...R, a: R.a - boxes };
-    steps.push(`take ${boxTerm(boxes, letter)} off both pans: ${eq()}`);
-  }
-  const weights = cmp(L.c, R.c) <= 0 ? L.c : R.c;
-  if (cmp(weights, ZERO) > 0) {
-    L = { ...L, c: minus(L.c, weights) }; R = { ...R, c: minus(R.c, weights) };
-    steps.push(`take ${exactText(weights)} off both pans: ${eq()}`);
-  }
-  for (const [mine, theirs] of [[L, R], [R, L]] as const) {
-    if (mine.a >= 2 && isZero(mine.c) && theirs.a === 0) {
-      const n = mine.a;
-      mine.a = 1; theirs.c = over(theirs.c, n);
-      steps.push(`divide both pans by ${n}: ${eq()}`);
-      break;
-    }
-  }
-  return steps;
+  return balanceStepList(args).map((entry) => (entry.op ? `${stepOpText(entry.op, letter)}: ${entry.equation}` : entry.equation));
 }
 
 function facts(args: JsonObject, _frame: JsonObject): ComponentFact[] {
@@ -805,10 +955,6 @@ function facts(args: JsonObject, _frame: JsonObject): ComponentFact[] {
     return `${panText(pan, letter)} = ${linearText(t.a, t.c, letter)}`;
   });
   if (expanded.length) out.push({ name: "expanded", value: expanded.join("; "), text: expanded.join("; "), meaning: "a pan of equal groups written out: the boxes and unit weights are in each group" });
-  if (settlement(args).any) {
-    const text = `${settlement(args).text} added to both pans: ${settledText(args)}`;
-    out.push({ name: "settled", value: text, text, meaning: "a pan holds no minus weight: the same weight was added to both pans, a legal step that keeps the equation's solution" });
-  }
   if (question === "compare") {
     if (anyUnknown(args)) {
       const said = args.heavier;
@@ -831,8 +977,11 @@ function facts(args: JsonObject, _frame: JsonObject): ComponentFact[] {
   const solution = balanceSolution(args);
   out.push({ name: "solution", value: solution.kind === "value" || solution.kind === "below" ? exactText(solution.value) : solution.kind, text: solutionFactText(solution, letter, unit), meaning: question === "missing" ? `the value of one box (${letter}) that levels the pans` : `the solution: the value of ${letter} that levels the pans` });
   if (question === "solve" && solution.kind !== "unknown") {
-    const steps = balanceSteps(args);
-    out.push({ name: "steps", value: steps.join("; "), text: steps.join("; "), meaning: "the legal steps, each the same on both pans, from the equation as written" });
+    const state = balanceState(args);
+    const text = balanceSteps(args).map((step, k) => `step ${k}: ${step}`).join("; ");
+    out.push({ name: "steps", value: text, text, meaning: "the program's steps, each the same on both pans, from the equation as written: step draws the first ones (0: the pans as written), and the card writes the step it draws" });
+    const now = `step ${state.step} of ${state.steps.length - 1}`;
+    out.push({ name: "step", value: state.step, text: now, meaning: "the step the card draws now" });
   }
   return out;
 }
@@ -843,7 +992,9 @@ function facts(args: JsonObject, _frame: JsonObject): ComponentFact[] {
 function valueText(args: JsonObject, frame: JsonObject, address: ParameterAddress, value: unknown): string | undefined {
   const letter = letterOf(args);
   const name = address.parameter.name;
-  if (name === "value") return `${letter} = ${exactText(valueExact({ ...args, value: typeof value === "number" ? value : 0 }, frame))}`;
+  // Not yet given a weight (§20): "x = ?" on missing and solve; a compare is drawn at 0 as before.
+  if (name === "value") return typeof value !== "number" && drawnQuestion(args) !== "compare" ? `${letter} = ?` : `${letter} = ${exactText(valueExact({ ...args, value: typeof value === "number" ? value : 0 }, frame))}`;
+  if (name === "step") { const k = int(value); return `${k} / ${balanceStepList(args).length - 1}`; }
   if (name === "taken_units") { const k = int(value); return k ? `−${k}` : "0"; }
   if (name === "taken_boxes") { const k = int(value); return k ? `−${boxTerm(k, letter)}` : "0"; }
   return undefined;
@@ -866,7 +1017,7 @@ export const BALANCE_COMPONENT: ComponentDefinition = {
   labels: {
     ...LETTER_LABELS, "value?question=missing": "□ 的值", value: "x 的值",
     ...LETTER_TAKE_LABELS, taken_boxes: "两边减去 x",
-    taken_units: "两边减去", divided: "两边同除", reveal: "写出答案",
+    taken_units: "两边减去", divided: "两边同除", step: "步骤", reveal: "写出答案",
   },
   valid: () => true,
   dependents,

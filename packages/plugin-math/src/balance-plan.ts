@@ -26,6 +26,8 @@ const STAND = 64;
 const FOOT_H = 10;
 const LEGEND = 26;
 const TAPS = 52;
+/** The step's row (§20, `solve`): always kept, so the card's size never follows the step. */
+const STEP_ROW = 30;
 export const BALANCE_TAP = { width: 120, height: 38 } as const;
 const ANSWER = 38;
 /** The things at the card's natural size (before a full pan draws them smaller). */
@@ -53,6 +55,8 @@ export interface BalancePanPlan {
   cubes: Array<Box | undefined>;
   piles: Array<{ box: Box; text: { x: number; y: number }; cubes: number[] }>;
   blocks: Box[];
+  /** Each lifting weight's place (§20). */
+  lifts: Box[];
   /** The place of the block a division may leave. */
   result?: Box;
 }
@@ -75,6 +79,8 @@ export interface BalancePlan {
   legend?: Box;
   /** `solve`: the buttons' places (each drawn only while it is legal). */
   taps?: { units: Box; boxes: Box; divide: Box };
+  /** `solve`: the step's row. */
+  step?: Box;
   answer: Box;
 }
 
@@ -120,15 +126,22 @@ function layPan(pan: BalancePanPicture, unit: string | undefined, scale: number,
   const box = BOX * scale, cube = CUBE * scale, gap = GAP * scale, pad = PAD * scale;
   const commit = out !== undefined;
   const cubesOf = (group: number) => pan.cubes.map((each, index) => (each.group === group ? index : -1)).filter((index) => index >= 0);
-  const pieces = (boxes: number[], cubes: number[]): Piece[] => {
+  const lifts = pan.lifts ?? [];
+  // A lifting weight in a group's frame is no wider than the frame's inside (the view fits its number to it).
+  let widest = Infinity;
+  const liftPiece = (index: number): Piece => ({ w: Math.min(widest, blockWidth({ text: `−${lifts[index]!.text}`, ...(lifts[index]!.label ? { label: lifts[index]!.label } : {}) }, unit, scale)), h: BLOCK_H * scale, place: (at) => { out!.lifts[index] = at; } });
+  const liftsOf = (group: number) => lifts.map((each, index) => (each.group === group ? index : -1)).filter((index) => index >= 0);
+  const pieces = (boxes: number[], cubes: number[], group?: number): Piece[] => {
     const list: Piece[] = boxes.map((index) => ({ w: box, h: box, place: (at) => { out!.boxes[index] = at; } }));
+    // A group's lifting weight (§20) stands with its boxes, as its minus unit weights are written there.
+    if (group !== undefined) for (const index of liftsOf(group)) list.push(liftPiece(index));
     if (cubes.length > BALANCE_PILE) {
       list.push({ w: cube + PILE_TEXT * scale, h: cube, place: (at) => { out!.piles.push({ box: { x: at.x, y: at.y, width: cube, height: cube }, text: { x: at.x + cube + 4 * scale, y: at.y + cube / 2 }, cubes }); } });
     } else for (const index of cubes) list.push({ w: cube, h: cube, place: (at) => { out!.cubes[index] = at; } });
     return list;
   };
   // The loose things on top: unit weights added to settle a minus number, the blocks, the room for a division's block.
-  const loose: Piece[] = [...pieces([], cubesOf(-1))];
+  const loose: Piece[] = [...pieces([], cubesOf(-1)), ...liftsOf(-1).map(liftPiece)];
   pan.blocks.forEach((block, index) => loose.push({ w: blockWidth(block, unit, scale), h: BLOCK_H * scale, place: (at) => { out!.blocks[index] = at; } }));
   if (pan.room) loose.push({ w: RESULT_W * scale, h: BLOCK_H * scale, place: (at) => { out!.result = at; } });
   const looseHeight = loose.length ? flow(loose, ROOM, gap, origin, false).height : 0;
@@ -136,7 +149,7 @@ function layPan(pan: BalancePanPicture, unit: string | undefined, scale: number,
   const below = { x: origin.x, y: origin.y + (looseHeight ? looseHeight + gap : 0) };
   const boxesOf = (group: number) => pan.boxes.map((each, index) => (each.group === group ? index : -1)).filter((index) => index >= 0);
   if (pan.groups < 2) {
-    const own = pieces(boxesOf(0), cubesOf(0));
+    const own = pieces(boxesOf(0), cubesOf(0), 0);
     const height = own.length ? flow(own, ROOM, gap, below, commit).height : 0;
     return below.y - origin.y + height;
   }
@@ -144,13 +157,14 @@ function layPan(pan: BalancePanPicture, unit: string | undefined, scale: number,
   const columns = columnsFor(pan.groups);
   const frameWidth = (ROOM - (columns - 1) * gap) / columns;
   const inner = frameWidth - 2 * pad;
-  const innerHeight = Math.max(cube, flow(pieces(boxesOf(0), cubesOf(0)), inner, gap, { x: 0, y: 0 }, false).height);
+  widest = inner;
+  const innerHeight = Math.max(cube, flow(pieces(boxesOf(0), cubesOf(0), 0), inner, gap, { x: 0, y: 0 }, false).height);
   const frameHeight = innerHeight + 2 * pad;
   for (let group = 0; group < pan.groups; group += 1) {
     const x = below.x + (group % columns) * (frameWidth + gap), y = below.y + Math.floor(group / columns) * (frameHeight + gap);
     if (commit) {
       out!.frames[group] = { x, y, width: frameWidth, height: frameHeight };
-      const own = pieces(boxesOf(group), cubesOf(group));
+      const own = pieces(boxesOf(group), cubesOf(group), group);
       const height = flow(own, inner, gap, { x: 0, y: 0 }, false).height;
       flow(own, inner, gap, { x: x + pad, y: y + pad + innerHeight - height }, true);
     }
@@ -159,7 +173,7 @@ function layPan(pan: BalancePanPicture, unit: string | undefined, scale: number,
   return below.y - origin.y + rows * frameHeight + (rows - 1) * gap;
 }
 
-const blank = (): BalancePanPlan => ({ tray: { x: 0, y: 0, width: 0, height: 0 }, post: { x: 0, y1: 0, y2: 0 }, frames: [], boxes: [], cubes: [], piles: [], blocks: [] });
+const blank = (): BalancePanPlan => ({ tray: { x: 0, y: 0, width: 0, height: 0 }, post: { x: 0, y1: 0, y2: 0 }, frames: [], boxes: [], cubes: [], piles: [], blocks: [], lifts: [] });
 
 /** The things drawn at the largest scale (1 down to 0.5) at which both pans stand no taller than the room above them. */
 function scaleFor(picture: Pick<BalancePicture, "pans" | "unit">): { scale: number; height: number } {
@@ -170,7 +184,7 @@ function scaleFor(picture: Pick<BalancePicture, "pans" | "unit">): { scale: numb
   }
 }
 
-export function planBalance(picture: Pick<BalancePicture, "pans" | "unit" | "tilt" | "boxLabel" | "taps">): BalancePlan {
+export function planBalance(picture: Pick<BalancePicture, "pans" | "unit" | "tilt" | "boxLabel" | "taps" | "step">): BalancePlan {
   const { scale, height: things } = scaleFor(picture);
   const restTray = TOP + LIFT + things;
   const pivot = { x: WIDTH / 2, y: restTray + TRAY_H + POST };
@@ -195,6 +209,8 @@ export function planBalance(picture: Pick<BalancePicture, "pans" | "unit" | "til
   let y = foot.y + foot.height + 8;
   const legend = picture.boxLabel ? { x: 0, y, width: WIDTH, height: LEGEND } : undefined;
   if (legend) y += LEGEND;
+  const step = picture.step ? { x: 0, y, width: WIDTH, height: STEP_ROW } : undefined;
+  if (step) y += STEP_ROW;
   let taps: BalancePlan["taps"];
   if (picture.taps) {
     const at = (cx: number) => ({ x: cx - BALANCE_TAP.width / 2, y: y + (TAPS - BALANCE_TAP.height) / 2, width: BALANCE_TAP.width, height: BALANCE_TAP.height });
@@ -204,6 +220,6 @@ export function planBalance(picture: Pick<BalancePicture, "pans" | "unit" | "til
   const answer = { x: 0, y, width: WIDTH, height: ANSWER };
   return {
     picture: "balance", width: WIDTH, height: answer.y + answer.height + 6, scale, box: BOX * scale, cube: CUBE * scale,
-    pivot, ends, angle, stand: { foot, height: STAND }, pans, ...(legend ? { legend } : {}), ...(taps ? { taps } : {}), answer,
+    pivot, ends, angle, stand: { foot, height: STAND }, pans, ...(legend ? { legend } : {}), ...(step ? { step } : {}), ...(taps ? { taps } : {}), answer,
   };
 }

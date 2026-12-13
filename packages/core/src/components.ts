@@ -4,7 +4,7 @@
  * these, so a lesson's change and a learner's control go through one entry.
  */
 import type { ComponentDefinition, ComponentFact, ComponentParameter, ParameterAddress, ParameterLimits, SettleRecord } from "./component-types.js";
-import { requiredWhenText, requiredWhenValues } from "./component-types.js";
+import { belongsToChoice, belongsToValues, requiredWhenText, requiredWhenValues } from "./component-types.js";
 import type { JsonObject } from "./types.js";
 import { BAR_CHART_COMPONENT } from "../../plugin-shared/src/bar-chart-component.js";
 import { LINE_GRAPH_COMPONENT } from "../../plugin-shared/src/line-graph-component.js";
@@ -38,7 +38,7 @@ import { FRACTION_PRODUCT_COMPONENT } from "../../plugin-math/src/fraction-produ
 import { BALANCE_COMPONENT } from "../../plugin-math/src/balance-component.js";
 
 export type { ComponentDefinition, ComponentFact, ComponentParameter, ParameterAddress, ParameterLimits, SettleRecord } from "./component-types.js";
-export { requiredWhenText, requiredWhenValues } from "./component-types.js";
+export { belongsToChoice, belongsToValues, requiredWhenText, requiredWhenValues } from "./component-types.js";
 
 export const COMPONENT_KIND = "component";
 export const SET_ACTION_OP = "lesson.parameter.set";
@@ -203,10 +203,24 @@ function withoutKey(row: JsonObject, key: string): JsonObject {
  * (`required_when`, decision 0035 §2) and the choice (as written, else its default) has another.
  */
 export function parameterApplies(definition: ComponentDefinition, args: JsonObject, parameter: ComponentParameter): boolean {
+  const name = belongsToChoice(parameter);
+  if (!name) return true;
+  const choice = definition.signature.find((candidate) => candidate.name === name);
+  return belongsToValues(parameter)!.includes(String(args[name] ?? choice?.default));
+}
+
+/** Whether a parameter must be written with these arguments: `required`, or `required_when` its choice has one of the values. */
+function parameterRequiredNow(definition: ComponentDefinition, args: JsonObject, parameter: ComponentParameter): boolean {
+  if (parameter.required) return true;
   const when = parameter.required_when;
-  if (!when) return true;
+  if (!when) return false;
   const choice = definition.signature.find((candidate) => candidate.name === when.parameter);
   return requiredWhenValues(when).includes(String(args[when.parameter] ?? choice?.default));
+}
+
+/** "'left_thing' is written only when question is compare_named". */
+export function writtenOnlyWhenText(parameter: ComponentParameter): string {
+  return `'${parameter.name}' is written only when ${belongsToChoice(parameter)} is ${belongsToValues(parameter)!.join(" or ")}`;
 }
 
 /**
@@ -222,7 +236,7 @@ export function checkComponentArgs(definition: ComponentDefinition, args: unknow
   // checks, so an empty text of another set is not refused either. A required text (or one its set requires) stays strict.
   for (const parameter of definition.signature) {
     if (parameter.required || !isEmptyText(parameter, record[parameter.name])) continue;
-    if (parameter.required_when && parameterApplies(definition, record, parameter)) continue;
+    if (parameterRequiredNow(definition, record, parameter)) continue;
     omitted?.push(omission(parameter.name, record[parameter.name] as string));
     record = withoutKey(record, parameter.name);
   }
@@ -235,10 +249,9 @@ export function checkComponentArgs(definition: ComponentDefinition, args: unknow
   for (const parameter of definition.signature) {
     const value = record[parameter.name];
     const when = parameter.required_when;
-    if (when) {
-      const applies = parameterApplies(definition, record, parameter);
-      if (value === undefined && applies) fail(`${path}/${parameter.name}`, `'${parameter.name}' is required when ${when.parameter} is ${requiredWhenText(when)}: ${parameter.meaning}`);
-      if (value !== undefined && !applies) fail(`${path}/${parameter.name}`, `'${parameter.name}' is written only when ${when.parameter} is ${requiredWhenText(when)}`);
+    if (when || parameter.optional_when) {
+      if (value === undefined && when && parameterRequiredNow(definition, record, parameter)) fail(`${path}/${parameter.name}`, `'${parameter.name}' is required when ${when.parameter} is ${requiredWhenText(when)}: ${parameter.meaning}`);
+      if (value !== undefined && !parameterApplies(definition, record, parameter)) fail(`${path}/${parameter.name}`, writtenOnlyWhenText(parameter));
     }
     if (value === undefined) {
       if (parameter.required) fail(`${path}/${parameter.name}`, `'${parameter.name}' is required: ${parameter.meaning}`);
@@ -451,7 +464,7 @@ export interface ParameterChange {
  */
 export function planLessonSet(definition: ComponentDefinition, card: ComponentCardState, path: string, value: unknown, fail: Fail = throwing): ParameterChange {
   const address = parameterAddress(definition.signature, card.args, path, "target", fail);
-  if (!parameterApplies(definition, card.args, address.parameter)) fail("target", `'${address.parameter.name}' is written only when ${address.parameter.required_when!.parameter} is ${requiredWhenText(address.parameter.required_when!)}`);
+  if (!parameterApplies(definition, card.args, address.parameter)) fail("target", writtenOnlyWhenText(address.parameter));
   checkValue(address.row?.field ?? address.parameter, value, "value", fail);
   let start = card.args;
   let followed = dependentsOf(definition, withWritten(definition, start, address, value, fail), path, start);
@@ -612,7 +625,7 @@ export function checkComponentTarget(card: ComponentCardState, path: unknown, va
   let address: ParameterAddress;
   try { address = parameterAddress(definition.signature, card.args, String(path)); }
   catch (error) { return { code: "parameter", reason: (error as Error).message }; }
-  if (!parameterApplies(definition, card.args, address.parameter)) return { code: "parameter", reason: `'${address.parameter.name}' is written only when ${address.parameter.required_when!.parameter} is ${requiredWhenText(address.parameter.required_when!)}` };
+  if (!parameterApplies(definition, card.args, address.parameter)) return { code: "parameter", reason: writtenOnlyWhenText(address.parameter) };
   try { checkValue(address.row?.field ?? address.parameter, value, "value", throwing); }
   catch (error) { return { code: "type", reason: (error as Error).message }; }
   // A number written as text is judged as the number it reads as (decision 0039 §2); the task keeps its text.

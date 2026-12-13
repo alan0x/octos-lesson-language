@@ -15,6 +15,8 @@ import {
 } from "../src/index.js";
 
 const failing = (path: string, message: string): never => { throw new Error(`${path}: ${message}`); };
+/** The learner's Steps control (§20) moved to step k. */
+const stepTo = (card: ComponentCardState, k: number) => applyLearnerSet(BALANCE_COMPONENT, card, "step", k, failing);
 // The six counts are required (owner 2026-12-12); a test that leaves one out means the old default (0, or 1 group).
 const COUNTS: JsonObject = { left_boxes: 0, left_units: 0, left_groups: 1, right_boxes: 0, right_units: 0, right_groups: 1 };
 const withCounts = (args: JsonObject): JsonObject => ({ ...COUNTS, ...args });
@@ -82,9 +84,13 @@ function sweep(card: ComponentCardState, at: string): { states: number; ends: Co
     if (limits.type === "number" || limits.type === "integer") assert.ok(limits.max > limits.min, `${at} ${address.path}: no slider with a single value`);
     for (const value of values) { check(applyLearnerSet(BALANCE_COMPONENT, card, address.path, value, failing), `${address.path} = ${value}`); states += 1; }
   }
-  // Every sequence of the buttons, then every slider back down from where it ends.
-  const seen = new Map<string, ComponentCardState>([[JSON.stringify(card.args), card]]);
-  const queue = [card];
+  // Every sequence of the buttons from every step the learner's Steps control draws (§20), then every slider back down
+  // from where it ends.
+  const starts = [card];
+  const stepLimits = parameterLimits(BALANCE_COMPONENT, card, "step");
+  if (stepLimits?.type === "integer") for (let k = stepLimits.min + 1; k <= stepLimits.max; k += 1) starts.push(applyLearnerSet(BALANCE_COMPONENT, card, "step", k, failing));
+  const seen = new Map<string, ComponentCardState>(starts.map((start) => [JSON.stringify(start.args), start]));
+  const queue = [...starts];
   const ends: ComponentCardState[] = [];
   while (queue.length) {
     const here = queue.shift()!;
@@ -173,7 +179,9 @@ function drawnForm(card: ComponentCardState): string {
   const side = (pan: BalancePicture["pans"][number]) => {
     const boxes = pan.boxes.filter((each) => each.present).length, cubes = pan.cubes.filter((each) => each.present).length;
     const terms = [boxes ? (boxes === 1 ? pictureOf(card).letter : `${boxes}${pictureOf(card).letter}`) : "", cubes ? String(cubes) : "", ...pan.blocks.filter((each) => each.present).map((each) => each.text ?? "?"), pan.result ?? ""].filter(Boolean);
-    return terms.length ? terms.join(" + ") : "0";
+    // A lifting weight (§20) is a minus number as written.
+    const lifts = (pan.lifts ?? []).filter((each) => each.present).map((each) => ` − ${each.text}`).join("");
+    return (terms.length ? terms.join(" + ") : lifts ? "" : "0") + (terms.length ? lifts : lifts.replace(/^ − /u, "−"));
   };
   return `${side(pictureOf(card).pans[0])} = ${side(pictureOf(card).pans[1])}`;
 }
@@ -218,8 +226,11 @@ test("every case of the truth table draws inside the card and keeps its size und
     if (pictureOf(card).question === "solve" && balanceSolution(card.args).kind !== "unknown") {
       assert.ok(result.ends.length >= 1, name);
       for (const end of result.ends) {
-        if (DEAD_ENDS[name]) assert.equal(drawnForm(end), DEAD_ENDS[name], `${name}: the buttons stop here`);
-        else solvedEnd(end, name);
+        // The pans as written with a lifting weight on (§20): nothing can be pressed until step 1 settles it.
+        if (pictureOf(end).pans.some((pan) => (pan.lifts ?? []).some((lift) => lift.present))) { assert.equal(Number(end.args.step ?? 0), 0, `${name}: only step 0 has a lifting weight`); continue; }
+        // A dead end of the buttons (blocks are never tapped off), unless a later step already took the block.
+        if (DEAD_ENDS[name] && drawnForm(end) === DEAD_ENDS[name]) continue;
+        solvedEnd(end, name);
       }
     }
   }
@@ -235,7 +246,7 @@ test("the solution: every value, none, below 0, a fraction via ÷2, groups via �
   // 2x + 3 and 2x + 5: no solution; the slider never levels it.
   const none = call(CASES["solve none"]!);
   assert.equal(factsOf(none).solution!.text, "no solution: no value of x levels the pans");
-  assert.equal(factsOf(none).steps!.text, "2x + 3 = 2x + 5; take 2x off both pans: 3 = 5; take 3 off both pans: 0 = 2");
+  assert.equal(factsOf(none).steps!.text, "step 0: 2x + 3 = 2x + 5; step 1: take 2x off both pans: 3 = 5; step 2: take 3 off both pans: 0 = 2");
   for (let value = 0; value <= 12; value += 1) assert.ok(pictureOf(applyLearnerSet(BALANCE_COMPONENT, none, "value", value, failing)).tilt < 0, `x = ${value}: the right pan stays down`);
   // x + 7 and 3: below 0 at −4; the slider starts at 0, so it never levels; the buttons stop after taking 3.
   let below = call(CASES["solve below 0"]!);
@@ -258,7 +269,7 @@ test("the solution: every value, none, below 0, a fraction via ÷2, groups via �
   assert.equal(answerOf(fraction), "x = 5/2");
   assert.equal(pictureOf(applyLearnerSet(BALANCE_COMPONENT, fraction, "value", 2.5, failing)).tilt, 0);
   assert.notEqual(pictureOf(applyLearnerSet(BALANCE_COMPONENT, fraction, "value", 2, failing)).tilt, 0);
-  assert.equal(factsOf(fraction).steps!.text, "2x + 3 = 8; take 3 off both pans: 2x = 5; divide both pans by 2: x = 5/2");
+  assert.equal(factsOf(fraction).steps!.text, "step 0: 2x + 3 = 8; step 1: take 3 off both pans: 2x = 5; step 2: divide both pans by 2: x = 5/2");
   // 3(x + 2) and 21: ÷3 first (nothing is taken from equal groups before it), then −1 twice: x = 5.
   let groups = call(CASES["solve 3(x + 2) = 21"]!);
   assert.deepEqual(pictureOf(groups).taps, { units: false, boxes: false, divide: 3 });
@@ -268,7 +279,7 @@ test("the solution: every value, none, below 0, a fraction via ÷2, groups via �
   groups = tapOn(tapOn(groups, "units")!, "units")!;
   assert.deepEqual(present(groups), [[1, 0], [0, 5]]);
   assert.deepEqual(pictureOf(groups).taps, { units: false, boxes: false });
-  assert.equal(factsOf(groups).steps!.text, "3(x + 2) = 21; divide both pans by 3: x + 2 = 7; take 2 off both pans: x = 5");
+  assert.equal(factsOf(groups).steps!.text, "step 0: 3(x + 2) = 21; step 1: divide both pans by 3: x + 2 = 7; step 2: take 2 off both pans: x = 5");
   assert.equal(answerOf(groups), "x = 5");
   // 3(2x + 1) = 21: ÷3 would leave 2x = 6, a second division one switch cannot make: taken from as one pan, then ÷6.
   let twice = call(CASES["solve 3(2x + 1) = 21"]!);
@@ -277,11 +288,11 @@ test("the solution: every value, none, below 0, a fraction via ÷2, groups via �
   assert.equal(pictureOf(twice).taps!.divide, 6);
   twice = tapOn(twice, "divide")!;
   assert.equal(drawnForm(twice), "x = 3");
-  assert.equal(factsOf(twice).steps!.text, "3(2x + 1) = 21; take 3 off both pans: 6x = 18; divide both pans by 6: x = 3");
+  assert.equal(factsOf(twice).steps!.text, "step 0: 3(2x + 1) = 21; step 1: take 3 off both pans: 6x = 18; step 2: divide both pans by 6: x = 3");
   // 3(x + 2) = 20: ÷3 would leave 20/3, which −1 cannot take from: −1 six times, then ÷3: x = 14/3.
   const twenty = call(CASES["solve 3(x + 2) = 20"]!);
   assert.equal(pictureOf(twenty).taps!.divide, undefined);
-  assert.equal(factsOf(twenty).steps!.text, "3(x + 2) = 20; take 6 off both pans: 3x = 14; divide both pans by 3: x = 14/3");
+  assert.equal(factsOf(twenty).steps!.text, "step 0: 3(x + 2) = 20; step 1: take 6 off both pans: 3x = 14; step 2: divide both pans by 3: x = 14/3");
   // 2(x + 3) = 4x + 2: the other pan's boxes divide too: ÷2 keeps 2x + 1 there; then −x, −1: x = 2.
   let both = tapOn(call(CASES["solve 2(x + 3) = 4x + 2"]!), "divide")!;
   assert.equal(drawnForm(both), "x + 3 = 2x + 1");
@@ -291,8 +302,8 @@ test("the solution: every value, none, below 0, a fraction via ÷2, groups via �
   const pair = tapOn(call(CASES["solve 2(x + 1) = 2(x + 3)"]!), "divide")!;
   assert.equal(drawnForm(pair), "x + 1 = x + 3");
   assert.deepEqual(pictureOf(pair).pans[1].boxes.map((each) => each.present), [true, false]);
-  // 2(x + 1) = 2x − 2: 2 added to both pans; ÷2 keeps the first group whole and one of the two added weights.
-  const added = tapOn(call(CASES["solve 2(x + 1) = 2x − 2"]!), "divide")!;
+  // 2(x + 1) = 2x − 2: step 1 adds 2 to both pans; ÷2 keeps the first group whole and one of the two added weights.
+  const added = tapOn(stepTo(call(CASES["solve 2(x + 1) = 2x − 2"]!), 1), "divide")!;
   assert.deepEqual(pictureOf(added).pans[0].cubes, [{ group: 0, present: true }, { group: 1, present: false }, { group: -1, present: true }, { group: -1, present: false }]);
   assert.equal(drawnForm(added), "x + 2 = x");
   assert.equal(factsOf(added).solution!.text, "no solution: no value of x levels the pans");
@@ -301,52 +312,77 @@ test("the solution: every value, none, below 0, a fraction via ÷2, groups via �
   assert.deepEqual(pictureOf(nine).pans[1].boxes.map((each) => each.present), [true, false]);
 });
 
-test("a minus block is settled as minus unit weights are: its size added to both pans, drawn as added on the other pan", () => {
-  // 2x − 1.5 = 5: the −1.5 leaves the left pan; 1.5 goes on the right, drawn as added; then ÷2: x = 13/4.
-  let decimal = call(CASES["solve 2x − 1.5 = 5"]!);
+test("S-ii: a minus block is drawn as written, a lifting weight, until step 1 adds its size to both pans (decision 0042 §20)", () => {
+  // 2x − 1.5 = 5: step 0 draws −1.5 lifting the left pan; the 1.5 for the right pan is not there yet (its place kept).
+  const decimal = call(CASES["solve 2x − 1.5 = 5"]!);
   assert.equal((decimal.args.left_blocks as JsonObject[])[0]!.value, -1.5, "the lesson's value is kept");
   assert.deepEqual(pictureOf(decimal).pans[0].blocks, []);
-  assert.deepEqual(pictureOf(decimal).pans[1].blocks, [{ text: "1.5", added: true, present: true }]);
+  assert.deepEqual(pictureOf(decimal).pans[0].lifts, [{ group: -1, text: "1.5", present: true }]);
+  assert.deepEqual(pictureOf(decimal).pans[1].blocks, [{ text: "1.5", added: true, present: false, pending: true }]);
+  assert.equal(drawnForm(decimal), "2x − 1.5 = 5");
+  assert.equal(pictureOf(decimal).tilt, 0, "not yet given a weight: level, as x = 13/4 levels it");
+  assert.ok(pictureOf(lessonSet(decimal, "value", 0)).tilt < 0, "x = 0: 2·0 − 1.5 against 5, the right pan down");
   assert.equal(factsOf(decimal).left!.text, "2x − 1.5");
-  assert.equal(factsOf(decimal).settled!.text, "1.5 added to both pans: 2x − 1.5 = 5 drawn as 2x = 5 + 1.5");
-  assert.deepEqual(reasons(decimal), ["a pan holds no minus weight: 1.5 added to both pans (2x − 1.5 = 5 drawn as 2x = 5 + 1.5)"]);
-  assert.equal(factsOf(decimal).steps!.text, "2x − 1.5 = 5; add 1.5 to both pans: 2x = 13/2; divide both pans by 2: x = 13/4");
-  decimal = tapOn(decimal, "divide")!;
-  assert.equal(drawnForm(decimal), "x = 13/4");
-  assert.ok(drawn(decimal, false).all().some((node) => node.classes().includes("balance-weight-added")), "drawn a shade darker");
-  // On the right pan, whole: x = 3 − 2 is drawn x + 2 = 3; −1 never takes a block (pending item 6 (a)).
+  assert.equal(factsOf(decimal).settled, undefined, "nothing settled at draw");
+  assert.deepEqual(reasons(decimal), []);
+  assert.equal(factsOf(decimal).steps!.text, "step 0: 2x − 1.5 = 5; step 1: add 1.5 to both pans: 2x = 13/2; step 2: divide both pans by 2: x = 13/4");
+  const one = lessonSet(decimal, "step", 1);
+  assert.deepEqual(pictureOf(one).pans[0].lifts, [{ group: -1, text: "1.5", present: false }]);
+  assert.equal(drawnForm(one), "2x = 5 + 1.5");
+  assert.ok(drawn(one, false).all().some((node) => node.classes().includes("balance-weight-added")), "drawn a shade darker");
+  assert.ok(drawn(decimal, false).all().some((node) => node.classes().includes("balance-weight-lift")), "the lifting weight is drawn");
+  assert.ok(!drawn(decimal, false).all().some((node) => node.classes().includes("balance-weight-added")), "the pending weight is not drawn");
+  assert.equal(drawnForm(tapOn(one, "divide")!), "x = 13/4");
+  assert.equal(drawnForm(lessonSet(decimal, "step", 2)), "x = 13/4");
+  // On the right pan, whole: x = 3 − 2; step 1 draws x + 2 = 3 (the buttons never take a block, pending item 6 (a)).
   const whole = call(CASES["solve x = 3 − 2"]!);
-  assert.deepEqual(pictureOf(whole).pans[0].blocks, [{ text: "2", added: true, present: true }]);
-  assert.equal(factsOf(whole).settled!.text, "2 added to both pans: x = 3 − 2 drawn as x + 2 = 3");
+  assert.equal(drawnForm(whole), "x = 3 − 2");
+  assert.equal(drawnForm(stepTo(whole, 1)), "x + 2 = 3");
   assert.equal(factsOf(whole).solution!.text, "x = 1");
-  // Beside equal groups: a block lies outside the groups, so it counts once; the minus units count groups × units.
+  assert.equal(drawnForm(stepTo(whole, 2)), "x = 1", "the program's take step takes the block's 2 too");
+  // Beside equal groups: a lifting weight in each group (its −1) and one for the block outside them.
   const grouped = call(CASES["solve 2(x − 1) − 2 = 10"]!);
-  assert.equal(factsOf(grouped).settled!.text, "4 added to both pans: 2(x − 1) − 2 = 10 drawn as 2 × x = 10 + 2 + 2");
-  assert.equal(reasons(grouped).length, 1, "one record for the units and the block together");
-  assert.equal(drawnForm(tapOn(grouped, "divide")!), "x = 7");
-  // Compare: 5 − 2 and 3 are level once 2 is added to both.
+  assert.deepEqual(pictureOf(grouped).pans[0].lifts!.map((lift) => [lift.group, lift.text]), [[0, "1"], [1, "1"], [-1, "2"]]);
+  const last = balanceLast(grouped);
+  assert.equal(drawnForm(stepTo(grouped, last)), "x = 7");
+  // Compare: 5 − 2 and 3, the balloon lifting the left pan: level as drawn; no step adds anything.
   const level = call(CASES["compare 5 − 2 = 3"]!);
   assert.equal(pictureOf(level).tilt, 0);
   assert.equal(factsOf(level).relation!.text, "5 − 2 = 3");
-  assert.deepEqual(pictureOf(level).pans[1].blocks, [{ text: "2", label: "balloon", added: true, present: true }]);
-  // The card is the size of the balance as drawn (the block on the other pan), under every learner value.
-  assert.equal(sizeOf(call(CASES["solve 2x − 1.5 = 5"]!)), sizeOf(call({ question: "solve", left_boxes: 2, right_units: 5, right_blocks: [{ value: "1.5" }] })));
+  assert.deepEqual(pictureOf(level).pans[0].lifts, [{ group: -1, text: "2", label: "balloon", present: true }]);
+  assert.equal(pictureOf(level).pans[1].blocks[0]!.pending, true);
+  // The card is the same size at every step and under every learner value.
+  const sizes = new Set(Array.from({ length: balanceLast(decimal) + 1 }, (_, k) => sizeOf(stepTo(decimal, k))));
+  assert.equal(sizes.size, 1);
 });
 
-test("a minus number of unit weights is settled by adding to both pans, recorded, with a fact saying so", () => {
+/** The last step of a solve: the Steps control's top. */
+function balanceLast(card: ComponentCardState): number {
+  const limits = parameterLimits(BALANCE_COMPONENT, card, "step");
+  return limits?.type === "integer" ? limits.max : 0;
+}
+
+test("S-ii: minus unit weights are drawn as written, lifting their pan, and step 1 adds the same to both pans", () => {
   const card = call(CASES["solve x − 3 = 5"]!);
   assert.equal(card.args.left_units, -3, "the lesson's value is kept");
-  assert.deepEqual(present(card), [[1, 0], [0, 8]]);
-  assert.equal(pictureOf(card).pans[1].cubes.filter((each) => each.group < 0).length, 3, "the three added are drawn as added");
-  assert.equal(factsOf(card).settled!.text, "3 added to both pans: x − 3 = 5 drawn as x = 5 + 3");
+  assert.deepEqual(present(card), [[1, 0], [0, 5]], "x − 3 = 5 as written");
+  assert.equal(drawnForm(card), "x − 3 = 5");
+  assert.equal(pictureOf(card).pans[1].cubes.filter((each) => each.pending).length, 3, "the three to add are not there yet");
+  assert.equal(factsOf(card).settled, undefined);
   assert.equal(factsOf(card).solution!.text, "x = 8");
-  assert.deepEqual(reasons(card), ["a pan holds no minus weight: 3 added to both pans (x − 3 = 5 drawn as x = 5 + 3)"]);
-  // Inside groups and on both pans: 2(y − 1) = y + 4 adds 2 to both: 2 × y = y + 4 + 2; y = 6 by −y and ÷… the steps.
+  assert.equal(factsOf(card).steps!.text, "step 0: x − 3 = 5; step 1: add 3 to both pans: x = 8");
+  assert.deepEqual(reasons(card), []);
+  assert.deepEqual(disabledOf(card), ["taken_boxes", "taken_units"].filter((path) => parameterLimits(BALANCE_COMPONENT, card, path)), "nothing is taken while the lifting weight is on");
+  const one = stepTo(card, 1);
+  assert.deepEqual(present(one), [[1, 0], [0, 8]], "x = 5 + 3");
+  assert.equal(pictureOf(one).pans[1].cubes.filter((each) => each.group < 0 && each.present).length, 3, "the three added are drawn as added");
+  // Inside groups and on both pans: 2(y − 1) = y + 4: a lifting weight in each group; step 1 adds 2 to both.
   const grouped = call(CASES["solve 2(y − 1) = y + 4"]!);
-  assert.equal(factsOf(grouped).settled!.text, "2 added to both pans: 2(y − 1) = y + 4 drawn as 2 × y = y + 4 + 2");
+  assert.equal(factsOf(grouped).steps!.text, "step 0: 2(y − 1) = y + 4; step 1: add 2 to both pans: 2y = y + 6; step 2: take y off both pans: y = 6");
   assert.equal(factsOf(grouped).solution!.text, "y = 6");
   const both = call({ question: "solve", left_boxes: 1, left_units: -3, right_boxes: 2, right_units: -5 });
-  assert.equal(factsOf(both).settled!.text, "8 added to both pans: x − 3 = 2x − 5 drawn as x + 5 = 2x + 3");
+  assert.equal(drawnForm(both), "x − 3 = 2x − 5");
+  assert.match(factsOf(both).steps!.text, /^step 0: x − 3 = 2x − 5; step 1: add 8 to both pans: x \+ 5 = 2x \+ 3;/u);
   assert.equal(factsOf(both).solution!.text, "x = 2");
 });
 
@@ -448,7 +484,7 @@ test("exact arithmetic: thirds level exactly; blocks as written; the slider's to
   const mixed = call(CASES["solve blocks"]!);
   assert.equal(pictureOf(mixed).pans[0].blocks[0]!.text, "1 1/2");
   assert.equal(factsOf(mixed).solution!.text, "x = 7/4 kg");
-  assert.equal(factsOf(mixed).steps!.text, "2x + 1 1/2 = 5; take 3/2 off both pans: 2x = 7/2; divide both pans by 2: x = 7/4");
+  assert.equal(factsOf(mixed).steps!.text, "step 0: 2x + 1 1/2 = 5; step 1: take 3/2 off both pans: 2x = 7/2; step 2: divide both pans by 2: x = 7/4");
   assert.deepEqual(recoverExact(2 / 3), { n: 2, d: 3 });
   assert.deepEqual(recoverExact(0.125), { n: 1, d: 8 });
   assert.deepEqual(balanceSolution({ question: "solve", left_boxes: 7, right_units: 100 }), { kind: "value", value: { n: 100, d: 7 } });
@@ -466,7 +502,13 @@ test("the controls are fixed for the lesson: present when the solve uses them, g
     "solve 3(x + 2) = 20": ["divided"],
     "solve 2(x + 3) = 4x + 2": ["taken_boxes", "taken_units"],
     "solve 2(x + 1) = 2(x + 3)": ["taken_boxes", "taken_units"],
-    "solve 2(x + 1) = 2x − 2": ["taken_boxes"],
+    // A lifting weight on (§20): nothing is taken or divided before step 1 settles it.
+    "solve 2(x + 1) = 2x − 2": ["taken_boxes", "divided"],
+    "solve 2(y − 1) = y + 4": ["taken_boxes"],
+    "solve 2x − 1.5 = 5": ["divided"],
+    "solve 2(x − 1) − 2 = 10": ["divided"],
+    // The block is taken by the program's step 1 only; the division's switch is there for after it.
+    "solve blocks": ["divided"],
   };
   for (const [name, args] of Object.entries(CASES)) assert.deepEqual(disabledOf(call(args)), GREYED[name] ?? [], name);
   // 3(x + 2) = 21: the take is there from the start (0 to 2), usable once ÷3 is done, greyed again when undone.
@@ -488,7 +530,7 @@ test("the controls are fixed for the lesson: present when the solve uses them, g
 });
 
 test("the buttons: only when legal, in the canonical order, the same picture whatever order they are pressed in", () => {
-  assert.deepEqual([...BALANCE_ORDER], ["settle negative units", "divide the groups", "take boxes", "take unit weights", "divide by the boxes' count"]);
+  assert.deepEqual([...BALANCE_ORDER], ["add to settle a minus number", "divide the groups", "take boxes", "take weights", "divide by the boxes' count"]);
   // x + 7 = 3x + 1: −x then −1 ×1, or −1 then −x: both reach 6 = 2x; then ÷2.
   const start = call(CASES["solve x + 7 = 3x + 1"]!);
   assert.deepEqual(pictureOf(start).taps, { units: true, boxes: true });
@@ -530,13 +572,13 @@ test("a full pan: piles of unit weights past twelve are drawn as one and × n, t
   assert.equal(plan.pans[0].boxes.filter(Boolean).length, 100);
   assert.ok(plan.pans[1].piles[0]!.cubes.length > BALANCE_PILE);
   drawsInside(dense, "dense");
-  // Everything the schema lets a pan hold, on both pans: still drawn inside, at half size, the card 560 × 527.
+  // Everything the schema lets a pan hold, on both pans: still drawn inside, at half size, the card 560 × 557 (the step's row, §20).
   const full = call({
     question: "solve", left_groups: 10, left_boxes: 10, left_units: 100, right_groups: 10, right_boxes: 10, right_units: 100, box_label: "pineapple",
     left_blocks: Array.from({ length: 6 }, () => ({ value: "100000", label: "x".repeat(24) })), right_blocks: Array.from({ length: 6 }, () => ({ value: "1 1/2", label: "a bag" })),
   });
   drawsInside(full, "full");
-  assert.deepEqual([planOf(full).scale, sizeOf(full)], [0.5, "560×527"]);
+  assert.deepEqual([planOf(full).scale, sizeOf(full)], [0.5, "560×557"]);
   for (const kind of ["divide", "boxes", "units"]) { const next = tapOn(full, kind); if (next) { assert.equal(sizeOf(next), sizeOf(full)); drawsInside(next, `full ${kind}`); } }
   const small = call({ question: "compare", left_units: 1, right_units: 2 });
   assert.equal(planOf(small).scale, 1);
@@ -658,12 +700,13 @@ test("a take before the groups' division changes nothing on the pans: detected b
   assert.equal(early.args.taken_units, 0);
 });
 
-test("B8: value is the box's trial weight; it changes no pan's contents (the minus number is already settled)", () => {
+test("B8: value is the box's trial weight; it changes no pan's contents (a minus number is settled only by its step)", () => {
   const start = call({ question: "solve", left_boxes: 1, left_units: -3, left_groups: 1, right_boxes: 0, right_units: 5, right_groups: 1, letter: "x", reveal: true });
-  // x − 3 = 5 is drawn as x = 5 + 3 from the start (the settle step), before any set.
-  assert.deepEqual(present(start), [[1, 0], [0, 8]]);
+  // x − 3 = 5 is drawn as written (§20): the lifting weight on the left; the 3 come with step 1.
+  assert.deepEqual(present(start), [[1, 0], [0, 5]]);
   const tried = lessonSet(start, "value", 8);
   assert.deepEqual(present(tried), present(start), "value puts nothing on or off a pan");
+  assert.equal(pictureOf(tried).tilt, 0, "x = 8: 8 − 3 = 5, level");
   const meaning = (name: string) => BALANCE_COMPONENT.signature.find((parameter) => parameter.name === name)!.meaning;
   assert.match(meaning("value"), /not a step of the solution/u);
   assert.match(meaning("divided"), /the other pan's boxes divide by it, each pan's unit weights divide by it/u);

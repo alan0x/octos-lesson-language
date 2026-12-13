@@ -748,6 +748,10 @@
 .balance-handle { fill: none; stroke: #1d2433; stroke-width: 2; }
 .balance-weight-result .balance-weight-body { fill: #c8e6c9; }
 .balance-weight-added .balance-weight-body { fill: #8794a0; }
+.balance-weight-lift .balance-weight-body { fill: #f6d4cf; stroke: #a8392c; }
+.balance-weight-lift .balance-weight-number, .balance-weight-lift .balance-weight-label { fill: #a8392c; }
+.balance-lift-arrow { fill: none; stroke: #a8392c; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.balance-step { fill: #1d2433; font-weight: 600; font-variant-numeric: tabular-nums; }
 .balance-weight-gone { opacity: 0.35; }
 .balance-weight-gone .balance-weight-body { fill: none; stroke-dasharray: 4 3; }
 .balance-weight-number, .balance-weight-label { fill: #1d2433; font-weight: 700; font-variant-numeric: tabular-nums; pointer-events: none; }

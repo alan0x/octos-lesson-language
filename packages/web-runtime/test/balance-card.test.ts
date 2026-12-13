@@ -120,11 +120,11 @@ test("2x + 3 = 11 by the buttons: −1 three times, ÷2, x = 4; the controls are
   const id = idOf(session);
   const visible = () => componentControlModels(session.projection.board).filter((each) => !each.hidden).map((each) => each.path);
   const greyed = () => componentControlModels(session.projection.board).filter((each) => each.disabled).map((each) => each.path);
-  assert.deepEqual(visible(), ["value", "taken_units", "divided", "reveal"]);
+  assert.deepEqual(visible(), ["value", "taken_units", "divided", "step", "reveal"]);
   assert.deepEqual(greyed(), ["divided"], "÷2 is there from the start, greyed until the 3 is taken off");
   for (let k = 0; k < 3; k += 1) session.tapStudentCard(id, { kind: "units", place: 0 });
   assert.equal(cardOf(session).args.taken_units, 3);
-  assert.deepEqual(visible(), ["value", "taken_units", "divided", "reveal"]);
+  assert.deepEqual(visible(), ["value", "taken_units", "divided", "step", "reveal"]);
   assert.deepEqual(greyed(), []);
   assert.equal(pictureOf(session).taps?.divide, 2);
   session.tapStudentCard(id, { kind: "divide", place: 0 });

@@ -68,6 +68,30 @@ export interface ComponentParameter {
    * component uses it, so their signatures and schemas are unchanged.
    */
   at_least_one?: { values: readonly string[]; parameters: readonly string[] };
+  /**
+   * May also be written, and is optional, when the named choice has one of these values (decision 0042 §20, owner
+   * 2026-12-12: the balance's `compare_named` has its own fields and none of the pans'). With `required_when` as well, the
+   * parameter belongs to both lists of values and is required only with the first. A call that writes it with any other
+   * value is refused, as with `required_when`. No other component uses it, so their signatures and schemas are unchanged.
+   */
+  optional_when?: { parameter: string; in: readonly string[] };
+  /**
+   * What the teaching model may do with an adjustable parameter (decision 0042 §20, owner 2026-12-12): absent, set it in a
+   * lesson and name it in a practice target; `target`, a practice target only; `none`, neither, the learner's alone. The
+   * card still plays a lesson's set of it, so a recorded lesson plays as before; Coach offers it accordingly. No other
+   * component uses it.
+   */
+  model?: "target" | "none";
+}
+
+/** The choice parameter a parameter's set of values names (`required_when` or `optional_when`), if any. */
+export function belongsToChoice(parameter: ComponentParameter): string | undefined {
+  return parameter.required_when?.parameter ?? parameter.optional_when?.parameter;
+}
+/** Every choice value a parameter may be written with: `required_when`'s and `optional_when`'s; undefined when it is not limited. */
+export function belongsToValues(parameter: ComponentParameter): readonly string[] | undefined {
+  if (!parameter.required_when && !parameter.optional_when) return undefined;
+  return [...(parameter.required_when ? requiredWhenValues(parameter.required_when) : []), ...(parameter.optional_when?.in ?? [])];
 }
 
 /**

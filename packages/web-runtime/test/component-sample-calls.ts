@@ -101,6 +101,8 @@ export const CALLS: Record<string, JsonObject[]> = {
   "math/balance": [
     { ...BALANCE_COUNTS, question: "missing", left_units: 7, right_boxes: 1, right_units: 2 },
     { ...BALANCE_COUNTS, question: "compare", left_blocks: [{ label: "apple" }], right_blocks: [{ label: "pear" }], heavier: "left" },
+    // compare_named (decision 0042 §20): two named things and which is heavier; none of the pans' counts.
+    { question: "compare_named", left_thing: "apple", right_thing: "pear", heavier: "left" },
     { ...BALANCE_COUNTS, question: "solve", left_boxes: 2, left_units: 3, right_units: 8 },
     { ...BALANCE_COUNTS, question: "solve", left_boxes: 2, left_units: 3, right_units: 8, letter: "x" },
     { ...BALANCE_COUNTS, question: "solve", left_boxes: 2, left_units: 3, right_units: 8, letter: "y" },
