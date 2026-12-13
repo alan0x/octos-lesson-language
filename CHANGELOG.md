@@ -8,7 +8,8 @@
   - **Never refused** but empty required content (compare with no second device's rows): every other value the card cannot use is drawn as the free table says and recorded.
   - **web runtime:** a choice control's options in the host's words, from `<name>:<choice>` in a component's labels (the Whole choice); an option with none is written as before. Corner tags CHANCE, OUTCOMES, VENN / CARROLL, TWO-WAY TABLE.
   - **Jev:** four lines after every other (11,852 characters, sha256 e042558a…48c9c8), to be measured by the Jev check.
-  - Checks: `npm test` 1,463/1,463.
+  - **venn: a crowded region** shrinks its items' text to 7 px (a word may wrap at a space) before anything overlaps; past that it is drawn overlapping and recorded, with a `crowded` fact. The Carroll view is named so for screen readers.
+  - Checks: `npm test` 1,465/1,465.
 
 - **balance: two model-facing wordings after the paid check** (decision 0042 §20, owner 2026-12-13): the block `value` meaning and the number-writing refusal no longer give the example `1 3/4` (N1 copied it for 1½); `question`'s `compare_named` is for two named things whose weights the question does not give (with a weight given, `compare`). Schema unchanged; the shared number-text line unchanged.
 - **The balance's model-facing interface, simplified** (decision 0042 §20; owner 2026-12-12, BYOK: weaker models). The math, the drawing and the learner's controls stay; the teaching model sets only `step` and `reveal`.
