@@ -133,7 +133,16 @@ const EN: Readonly<Record<string, string>> = {
   "步骤 {index}/{count}：两边减去 {text}，{equation}": "Step {index} of {count}: take {text} off both pans, {equation}", "步骤 {index}/{count}：两边÷{n}，{equation}": "Step {index} of {count}: divide both pans by {n}, {equation}",
   // Probability and sets (decision 0043 §13, §15). 步骤, 整体 and 写出答案 are above. Each card's own words in its block.
   // chance (0043 §1) start
-  "次数": "Trials", "摸出": "Draw", "机会": "Chance",
+  "次数": "Trials", "摸出": "Draw", "机会": "Chance", "摸出 {label}": "Draw {label}",
+  "结果": "Outcome", "数量": "Count", "概率": "Chance", "记录": "Tally", "✓ 事件": "✓ Event", "袋里还剩 {n}": "{n} left in the bag",
+  "第一个：{kind}": "First: {kind}", "第二个：{kind}": "Second: {kind}", "转盘": "spinner", "袋子": "bag", "骰子": "die", "硬币": "coin",
+  "概率 {line}，{word}": "Probability {line}: {word}", "概率 ?": "Probability ?", "概率 {line}": "Probability {line}",
+  "不可能": "impossible", "不太可能": "unlikely", "可能性一半": "even chance", "很可能": "likely", "一定": "certain",
+  "第一个更容易": "The first gives it more often", "第二个更容易": "The second gives it more often", "一样容易": "Both equally often",
+  "摸出后概率 {line}，{word}": "After the draws: {line}, {word}", "摸出后概率 ?": "After the draws: ?", "袋子空了": "The bag is empty",
+  "摸出的：{n}": "Taken out: {n}", "前 {n} 次": "First {n} results",
+  "事件占 {share}，概率 {line}": "Event share {share}; probability {line}", "还没有结果，概率 {line}": "No results yet; probability {line}",
+  "事件占 ?，概率 ?": "Event share ?; probability ?",
   // chance end
   // sample_space (0043 §2) start
   "所有结果": "Outcomes",

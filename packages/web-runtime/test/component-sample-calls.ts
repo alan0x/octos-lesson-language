@@ -115,6 +115,9 @@ export const CALLS: Record<string, JsonObject[]> = {
   // chance start
   "math/chance": [
     { question: "probability", device: "die", outcomes: rows(6, (index) => ({ label: String(index + 1), number: index + 1 })), condition: "even" },
+    { question: "draw", device: "bag", outcomes: [{ label: "red", colour: "red", count: 3, event: true, drawn: 1 }, { label: "blue", colour: "blue", count: 5 }] },
+    { question: "compare", device: "spinner", outcomes: [{ label: "A", count: 3, event: true }, { label: "B", count: 5 }, { label: "A", count: 1, event: true, device: 2 }, { label: "B", count: 1, device: 2 }] },
+    { question: "trials", device: "coin", outcomes: [{ label: "heads", event: true }, { label: "tails" }], reveal: false },
   ],
   // chance end
   // sample_space start
