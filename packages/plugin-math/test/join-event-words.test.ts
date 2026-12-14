@@ -147,6 +147,26 @@ test("two lines break before a connective, the event's own first, not inside a g
   }
 });
 
+test("a label is never split across the two lines; the row fits at its least size or more", () => {
+  const W = (n: number, last: string, zh: boolean) => (zh ? "红 " : "W ").repeat(n).trim() + last;
+  for (const [name, text, zh] of [["en", english, false], ["zh", chinese, true]] as const) {
+    // The card's row: 560 wide, 16 each side.
+    for (const width of [528]) {
+      for (const n of [1, 2, 4, 6, 8, 11]) {
+        for (const join of ["and", "or"] as const) {
+          // Labels with spaces inside (up to 23 characters), as "red marble" has.
+          const labels = [W(n, "A", zh), W(n, "B", zh), W(n, "C", zh), W(n, "D", zh)];
+          const words: EventWords = { kind: "marks", not: n % 2 === 0, join, groups: [{ stage: 1, labels: labels.slice(0, 2) }, { stage: 2, labels: [labels[2]!] }, { stage: 3, labels: [labels[3]!, "E"] }] };
+          const fitted = eventWordsLines(words, text, width);
+          const at = `${name} ${width} ${n} ${join}`;
+          assert.ok(fitted.size >= EVENT_ROW.least, `${at}: size ${fitted.size}`);
+          if (fitted.lines.length === 2) assert.match(fitted.lines[1]!, zh ? /^(或|且) / : /^(or|and) /u, `${at}: ${JSON.stringify(fitted.lines)}`);
+        }
+      }
+    }
+  }
+});
+
 // --- Drawn ---
 
 class FakeNode {

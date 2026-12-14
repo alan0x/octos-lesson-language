@@ -89,27 +89,30 @@ export function eventTextWidth(value: string, size: number): number {
 /** The event row: its size and least size (in the picture's units) and the room it keeps (two lines). */
 export const EVENT_ROW = Object.freeze({ height: 42, size: 16, least: 15, lines: 2 });
 
-/** Two lines of a text: before a connective where that keeps the lines even (a connective sits between spaces in both languages), else at the space that keeps the longer line shortest. */
-function split(value: string, width = Infinity, prefer: readonly string[] = []): [string, string] | undefined {
+/**
+ * The ways to write a text on two lines, best first. A text with connectives (" or ", " 或 ") breaks only before one:
+ * outside a group's brackets first, the event's own connective first, each at the place that keeps the longer line
+ * shortest; so a label is never split across the lines. A text with none breaks at the space that keeps the longer line
+ * shortest.
+ */
+function splits(value: string, prefer: readonly string[] = []): Array<[string, string]> {
   const chars = [...value];
   const spaces = chars.map((char, index) => (char === " " ? index : -1)).filter((index) => index > 0 && index < chars.length - 1);
-  if (!spaces.length) return undefined;
   const parts = (cut: number): [string, string] => [chars.slice(0, cut).join("").trim(), chars.slice(cut).join("").trim()];
   const wider = (cut: number) => Math.max(...parts(cut).map((line) => eventTextWidth(line, EVENT_ROW.size)));
   const best = (cuts: number[]) => (cuts.length ? cuts.reduce((a, b) => (wider(b) < wider(a) ? b : a)) : undefined);
-  const any = best(spaces)!;
-  // Before a connective (the event's own first), outside a group's brackets first, when that line is no more than a
-  // fifth wider or still fits.
   const depth = chars.map(((open) => (char: string) => (open += "(（".includes(char) ? 1 : ")）".includes(char) ? -1 : 0))(0));
-  for (const word of prefer) {
-    const at = spaces.filter((index) => chars.slice(index, index + [...word].length).join("") === word);
-    const outer = at.length ? Math.min(...at.map((index) => depth[index]!)) : 0;
-    for (const cuts of [at.filter((index) => depth[index] === outer), at]) {
-      const cut = best(cuts);
-      if (cut !== undefined && wider(cut) <= Math.max(width, wider(any) * 1.2)) return parts(cut);
-    }
-  }
-  return parts(any);
+  const before = prefer.map((word) => spaces.filter((index) => chars.slice(index, index + [...word].length).join("") === word));
+  const all = before.flat();
+  if (!all.length) { const cut = best(spaces); return cut === undefined ? [] : [parts(cut)]; }
+  const outer = Math.min(...all.map((index) => depth[index]!));
+  const order = [...before.map((cuts) => cuts.filter((index) => depth[index] === outer)), ...before, all];
+  const cuts = order.map(best).filter((cut): cut is number => cut !== undefined);
+  return cuts.filter((cut, index) => cuts.indexOf(cut) === index).map(parts);
+}
+/** Two lines of a text (its best way; see `splits`). */
+function split(value: string, prefer: readonly string[] = []): [string, string] | undefined {
+  return splits(value, prefer)[0];
 }
 
 /** How one text fits `width`: one line or two, at a size from `EVENT_ROW.size` down to `least`; undefined when it does not. */
@@ -121,8 +124,8 @@ function fit(value: string, width: number, least: number, prefer: readonly strin
   };
   const one = at([value]);
   if (one) return one;
-  const two = split(value, width, prefer);
-  return two ? at(two) : undefined;
+  for (const two of splits(value, prefer)) { const fitted = at(two); if (fitted) return fitted; }
+  return undefined;
 }
 
 /**
@@ -149,7 +152,7 @@ export function eventWordsLines(words: EventWords, text: Text, width: number, ta
     if (k < order.length) short.add(order[k]!);
     else if ((cut ?? longest) > 6) cut = (cut ?? longest) - 1;
     else {
-      const last = fit(value, width, 9, joins) ?? { lines: split(value, width, joins) ?? [value], size: 9 };
+      const last = fit(value, width, 9, joins) ?? { lines: split(value, joins) ?? [value], size: 9 };
       return { ...last, short: [...short], ...(cut !== undefined ? { cut } : {}) };
     }
   }
