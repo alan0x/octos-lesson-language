@@ -111,4 +111,39 @@ export const CALLS: Record<string, JsonObject[]> = {
     { ...BALANCE_COUNTS, question: "solve", left_boxes: 2, left_units: 3, right_units: 8, letter: "□" },
     { ...BALANCE_COUNTS, question: "solve", left_boxes: 2, left_units: 3, right_units: 8, letter: "?" },
   ],
+  // Probability and sets (decision 0043): each card's calls in its block.
+  // chance start
+  "math/chance": [
+    { question: "probability", device: "die", outcomes: rows(6, (index) => ({ label: String(index + 1), number: index + 1, event: (index + 1) % 2 === 0 })), condition: "even" },
+    { question: "draw", device: "bag", outcomes: [{ label: "red", colour: "red", count: 3, event: true, drawn: 1 }, { label: "blue", colour: "blue", count: 5, event: false }] },
+    { question: "compare", device: "spinner", outcomes: [{ label: "A", count: 3, event: true }, { label: "B", count: 5, event: false }, { label: "A", count: 1, event: true, device: 2 }, { label: "B", count: 1, event: false, device: 2 }] },
+    { question: "trials", device: "coin", outcomes: [{ label: "heads", event: true }, { label: "tails", event: false }], reveal: false },
+  ],
+  // chance end
+  // sample_space start
+  "math/sample_space": [
+    { question: "count", first: [{ label: "H" }, { label: "T" }], second: rows(6, (index) => ({ label: String(index + 1), number: index + 1 })) },
+    // given with a given mark (whole usable), a bag not put back as a tree with the answer kept back, and three dice past 36 leaves.
+    { question: "given", first: rows(6, (index) => ({ label: String(index + 1), number: index + 1, given: index === 5 })), second: rows(6, (index) => ({ label: String(index + 1), number: index + 1 })), combine: "sum", condition: "at_least", number: 10 },
+    { question: "probability", first: [{ label: "red", count: 3, event: true }, { label: "blue", count: 2 }], second: [{ label: "red", count: 3, event: true }, { label: "blue", count: 2 }], replace: false, view: "tree", reveal: false },
+    { question: "count", first: rows(6, (index) => ({ label: String(index + 1) })), second: rows(6, (index) => ({ label: String(index + 1) })), third: rows(6, (index) => ({ label: String(index + 1) })) },
+  ],
+  // sample_space end
+  // venn start
+  "math/venn": [
+    { question: "sort", sets: [{ label: "Even", rule: "even" }, { label: "Multiples of 3", rule: "multiple_of", number: 3 }], items: rows(12, (index) => ({ label: String(index + 1), number: index + 1 })) },
+    // rule: guess my rule on shapes (the Labels switch usable); place on a Carroll table; three stated sets.
+    { question: "rule", sets: [{ label: "Four sides", rule: "four_sides" }, { label: "A right angle", rule: "right_angle" }], items: [{ label: "square", shape: "square" }, { label: "kite", shape: "kite" }, { label: "right triangle", shape: "right_triangle" }, { label: "circle", shape: "circle" }], reveal: false },
+    { question: "place", view: "carroll", sets: [{ label: "Odd", rule: "odd" }, { label: "Prime", rule: "prime" }], items: rows(10, (index) => ({ label: String(index + 1), number: index + 1, asked: index === 6 })), reveal: false },
+    { question: "sort", sets: [{ label: "Cats", rule: "stated" }, { label: "Dogs", rule: "stated" }, { label: "Fish", rule: "stated" }], items: [{ label: "Ana", in_first: true }, { label: "Ben", in_first: true, in_second: true }, { label: "Cy", in_third: true }, { label: "Di" }] },
+  ],
+  // venn end
+  // two_way start
+  "math/two_way": [
+    { question: "missing", rows: [{ label: "Boys", first: 8, total: 15 }, { label: "Girls", second: 6 }], columns: [{ label: "Cats" }, { label: "Dogs" }], total: 30 },
+    { question: "probability", rows: [{ label: "Boys", first: 8, second: 7, event: true }, { label: "Girls", first: 9, second: 6 }], columns: [{ label: "Cats", event: true }, { label: "Dogs" }], join: "or", reveal: false },
+    { question: "given", rows: [{ label: "Boys", first: 8, second: 7, given: true }, { label: "Girls", first: 9, second: 6 }], columns: [{ label: "Cats", event: true }, { label: "Dogs" }], view: "venn" },
+    { question: "given", rows: [{ label: "Walk", first: 12, second: 8, third: 5 }, { label: "Bus", first: 6, total: 20 }, { label: "Car", total: 15 }], columns: [{ label: "Year 7", event: true }, { label: "Year 8", given: true }, { label: "Year 9", total: 20 }], total: 60 },
+  ],
+  // two_way end
 };

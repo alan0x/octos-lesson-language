@@ -131,6 +131,42 @@ const EN: Readonly<Record<string, string>> = {
   "{letter}：{label}": "{letter}: {label}", "两边减1": "−1 both", "两边减{letter}": "−{letter} both", "两边÷{n}": "÷{n} both",
   "步骤 0/{count}：{equation}": "Step 0 of {count}: {equation}", "步骤 {index}/{count}：两边加 {text}，{equation}": "Step {index} of {count}: add {text} to both pans, {equation}",
   "步骤 {index}/{count}：两边减去 {text}，{equation}": "Step {index} of {count}: take {text} off both pans, {equation}", "步骤 {index}/{count}：两边÷{n}，{equation}": "Step {index} of {count}: divide both pans by {n}, {equation}",
+  // Probability and sets (decision 0043 §13, §15). 步骤, 整体 and 写出答案 are above. Each card's own words in its block.
+  // chance (0043 §1) start
+  "次数": "Trials", "摸出": "Draw", "不摸": "None", "机会": "Chance",
+  "结果": "Outcome", "数量": "Count", "概率": "Chance", "记录": "Tally", "✓ 事件": "✓ Event", "袋里还剩 {n}": "{n} left in the bag",
+  "第一个：{kind}": "First: {kind}", "第二个：{kind}": "Second: {kind}", "转盘": "spinner", "袋子": "bag", "骰子": "die", "硬币": "coin",
+  "概率 {line}，{word}": "Probability {line}: {word}", "概率 ?": "Probability ?", "概率 {line}": "Probability {line}",
+  "不可能": "impossible", "不太可能": "unlikely", "可能性一半": "even chance", "很可能": "likely", "一定": "certain",
+  "第一个更容易": "The first gives it more often", "第二个更容易": "The second gives it more often", "一样容易": "Both equally often",
+  "摸出后概率 {line}，{word}": "After the draws: {line}, {word}", "摸出后概率 ?": "After the draws: ?", "袋子空了": "The bag is empty",
+  "摸出的：{n}": "Taken out: {n}", "前 {n} 次": "First {n} results",
+  "事件占 {share}，概率 {line}": "Event share {share}; probability {line}", "还没有结果，概率 {line}": "No results yet; probability {line}",
+  "事件占 ?，概率 ?": "Event share ?; probability ?",
+  // chance end
+  // sample_space (0043 §2) start
+  "所有结果": "Outcomes", "第{stage}次": "Stage {stage}", "各 × {n}": "× {n} each", "各 × {n}（已列出 {listed}）": "× {n} each ({listed} listed)",
+  "共 {count} 种结果": "{count} outcomes", "事件 {event} 种 / 共 {total} 种，P = {p}": "Event: {event} of {total} outcomes, P = {p}",
+  "已知 {given} 种中，事件 {both} 种，P = {p}": "Given: {both} of {given} outcomes in the event, P = {p}", "已知的结果都不会发生": "The given outcomes cannot happen",
+  "事件的概率 P = {p}": "Event: P = {p}", "已知时事件的概率 P = {p}": "Given: P(event) = {p}",
+  // The Whole choice's options (decision 0043 §14).
+  "全部结果": "All outcomes", "已知的结果": "Given outcomes",
+  // sample_space end
+  // venn (0043 §3) start
+  "放入": "Items", "标签": "Labels", "韦恩图": "Venn diagram",
+  "不是{label}": "Not {label}", "还没放入": "Not placed yet", "{item}：{region}": "{item}: {region}",
+  "在{a}里": "In {a}", "不在{a}里": "Not in {a}", "只在{a}里": "Only in {a}", "在{a}和{b}里": "In {a} and {b}",
+  "只在{a}和{b}里": "Only in {a} and {b}", "在{a}、{b}和{c}里": "In {a}, {b} and {c}", "不在任何一组里": "In no set", "卡罗尔图": "Carroll diagram",
+  "{n} 个": "{n} items", "1 个": "1 item", "{region}：": "{region}:",
+  // venn end
+  // two_way (0043 §4) start
+  // 总数 and 总数 {n} (Total) are above.
+  "双向表": "Two-way table", "题目给的": "Given", "算出的": "Worked out",
+  "没给的数：?": "Missing counts: ?", "没给的数都已算出": "Missing counts worked out", "数不够：有的数算不出": "Not enough counts: some are ?",
+  "整体是 0，不写比例": "The whole is 0: no share", "数不够，算不出概率": "Not enough counts for the probability",
+  // The Whole choice's options (decision 0043 §14).
+  "整个表": "Whole table", "已知的一行或一列": "Given row or column",
+  // two_way end
 };
 
 /** 1st, 2nd, 3rd, 4th … 11th, 12th, 13th, 21st. */

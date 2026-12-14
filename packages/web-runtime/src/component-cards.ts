@@ -287,6 +287,11 @@ const PRESENTERS: Readonly<Record<string, ComponentPresenter>> = {
   "math/fraction_product@1": (card) => ({ kind: "counters", content: structuredClone(card.derived) }),
   // Algebra and area (decision 0042 §12): the balance as a `counters` picture.
   "math/balance@1": (card) => ({ kind: "counters", content: structuredClone(card.derived) }),
+  // Probability and sets (decision 0043 §12): all four as `counters` pictures.
+  "math/chance@1": (card) => ({ kind: "counters", content: structuredClone(card.derived) }),
+  "math/sample_space@1": (card) => ({ kind: "counters", content: structuredClone(card.derived) }),
+  "math/venn@1": (card) => ({ kind: "counters", content: structuredClone(card.derived) }),
+  "math/two_way@1": (card) => ({ kind: "counters", content: structuredClone(card.derived) }),
 };
 
 /** A component card as the kind its picture is drawn as, or the node itself. */
@@ -330,6 +335,10 @@ export interface ComponentControlModel {
   max?: number;
   step?: number;
   choices?: readonly string[];
+  /** Each option's words, a source text, where the component gives them (`<name>:<choice>` in its labels, decision 0043 §14). */
+  choiceLabels?: Readonly<Record<string, string>>;
+  /** Each option's words taken from the lesson (a bag colour's label), shown as written, never localized; ahead of `choiceLabels`. */
+  choiceTexts?: Readonly<Record<string, string>>;
   /** Under the picture, or in the section the learner opens (a bar chart's row values). */
   section: "main" | "rows";
   /** The rows section's name, from the component's words (a bar chart's "Bar values"); on its row controls. */
@@ -420,7 +429,7 @@ export function componentControlModels(board: SemanticBoardState | null, options
         value: (value ?? fallback) as number | boolean | string,
         ...(limits?.type === "number" ? { min: limits.min, max: limits.max, step: limits.step } : {}),
         ...(limits?.type === "integer" ? { min: limits.min, max: limits.max, step: 1 } : {}),
-        ...(limits?.type === "choice" ? { choices: limits.choices } : {}),
+        ...(limits?.type === "choice" ? { choices: limits.choices, ...choiceLabelsOf(definition, address.parameter.name, limits.choices), ...(limits.texts ? { choiceTexts: { ...limits.texts } } : {}) } : {}),
         section: address.row ? "rows" : "main",
         ...(address.row ? { sectionLabel: componentRowsSectionLabel(definition, address.parameter.name) } : {}),
         disabled: locked || limits?.disabled === true,
@@ -429,6 +438,15 @@ export function componentControlModels(board: SemanticBoardState | null, options
       };
     });
   });
+}
+
+/** The words of a choice control's options the component gives (`<name>:<choice>`), if any. */
+function choiceLabelsOf(definition: ComponentDefinition, name: string, choices: readonly string[]): { choiceLabels?: Readonly<Record<string, string>> } {
+  const found = Object.fromEntries(choices.flatMap((choice) => {
+    const words = definition.labels?.[`${name}:${choice}`];
+    return words ? [[choice, words]] : [];
+  }));
+  return Object.keys(found).length ? { choiceLabels: found } : {};
 }
 
 /**
@@ -661,7 +679,10 @@ export class ComponentControlsView {
       }
       const or = this.words("或");
       for (const option of input.options) {
-        const text = formatSolutionForm(option.value, or);
+        // The lesson's own words for the option as written; else the component's, localized; else the value.
+        const own = model.choiceTexts?.[option.value];
+        const words = model.choiceLabels?.[option.value];
+        const text = own !== undefined ? own : words ? this.words(words) : formatSolutionForm(option.value, or);
         if (option.textContent !== text) option.textContent = text;
       }
       input.value = String(model.value);

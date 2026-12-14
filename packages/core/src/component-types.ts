@@ -77,11 +77,12 @@ export interface ComponentParameter {
   optional_when?: { parameter: string; in: readonly string[] };
   /**
    * What the teaching model may do with an adjustable parameter (decision 0042 §20, owner 2026-12-12): absent, set it in a
-   * lesson and name it in a practice target; `target`, a practice target only; `none`, neither, the learner's alone. The
-   * card still plays a lesson's set of it, so a recorded lesson plays as before; Coach offers it accordingly. No other
-   * component uses it.
+   * lesson and name it in a practice target; `target`, a practice target only; `sets`, a lesson's set only, never a
+   * practice target (decision 0043 §8, owner 2026-12-13: a lesson moves chance's trials, sample_space's steps and venn's
+   * placed to demonstrate); `none`, neither, the learner's alone. The card still plays a lesson's set of it, so a recorded
+   * lesson plays as before; Coach offers it accordingly. No other component uses it.
    */
-  model?: "target" | "none";
+  model?: "target" | "sets" | "none";
 }
 
 /** The choice parameter a parameter's set of values names (`required_when` or `optional_when`), if any. */
@@ -122,13 +123,15 @@ export interface ParameterAddress {
 /**
  * What a control may set a parameter to now (decision 0032 §5), from the card's current arguments and frame.
  * `disabled`: the control is shown but cannot be used now (greyed, never hidden), so a card whose controls are fixed
- * for the lesson keeps its size; left out, the control is usable.
+ * for the lesson keeps its size; left out, the control is usable. A choice's `texts`: an option's words taken from the
+ * lesson (a bag colour's label as written), shown as they are, never localized; an option with none is named by the
+ * component's `<name>:<choice>` words, else its value (decision 0043 §17.4 (c)).
  */
 export type ParameterLimits = (
   | { type: "number"; min: number; max: number; step: number; written?: { min: string; max: string; step: string } }
   | { type: "integer"; min: number; max: number }
   | { type: "boolean" }
-  | { type: "choice"; choices: readonly string[] }
+  | { type: "choice"; choices: readonly string[]; texts?: Readonly<Record<string, string>> }
 ) & { disabled?: boolean };
 
 /** A harmless change of bounds or layout `settle` made, recorded (spec D2): never a question fact. */
@@ -179,7 +182,9 @@ export interface ComponentDefinition {
    * own label wins. A parameter with no words is named by its name. `<name>?<choice>=<value>` gives the words while the
    * card's `<choice>` (as set, else its default) has that value (share's `count?by=group_size`: 每组几个), ahead of
    * `<name>`, which every adjustable parameter still has. `<rows>.*@<variant>`: other words for a row with no label of
-   * its own, which `rowLabel` picks per row.
+   * its own, which `rowLabel` picks per row. `<name>:<choice>`: the words of one option of a choice
+   * control (decision 0043 §14: the Whole choice's options), in the host's language; an option with none is written as its
+   * value.
    */
   labels?: Readonly<Record<string, string>>;
   /**

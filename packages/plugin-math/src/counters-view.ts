@@ -31,6 +31,14 @@ import type { FractionProductPlan } from "./fraction-product-plan.js";
 import { drawFractionProduct, FRACTION_PRODUCT_WORDS } from "./fraction-product-view.js";
 import type { BalancePlan } from "./balance-plan.js";
 import { drawBalance, BALANCE_WORDS } from "./balance-view.js";
+import type { ChancePlan } from "./chance-plan.js";
+import { drawChance, CHANCE_WORDS } from "./chance-view.js";
+import type { SampleSpacePlan } from "./sample-space-plan.js";
+import { drawSampleSpace, SAMPLE_SPACE_WORDS } from "./sample-space-view.js";
+import type { VennPlan } from "./venn-plan.js";
+import { drawVenn, VENN_WORDS } from "./venn-view.js";
+import type { TwoWayPlan } from "./two-way-plan.js";
+import { drawTwoWay, TWO_WAY_WORDS } from "./two-way-view.js";
 
 export type { CountersViewContext } from "./counters-svg.js";
 export { TAPE_WORDS } from "./tape-view.js";
@@ -234,6 +242,10 @@ const NAMES: Record<CountersPicture["picture"], string> = {
   algebra_tiles: ALGEBRA_TILES_WORDS.algebraTiles,
   fraction_product: FRACTION_PRODUCT_WORDS.name,
   balance: BALANCE_WORDS.balance,
+  chance: CHANCE_WORDS.name,
+  sample_space: SAMPLE_SPACE_WORDS.name,
+  venn: VENN_WORDS.name,
+  two_way: TWO_WAY_WORDS.name,
 };
 
 /**
@@ -274,6 +286,10 @@ export function renderCounters(parent: HTMLElement, content: Record<string, unkn
   else if (picture.picture === "algebra_tiles") drawAlgebraTiles(svg, picture, plan as AlgebraTilesPlan, context);
   else if (picture.picture === "fraction_product") drawFractionProduct(svg, picture, plan as FractionProductPlan, context);
   else if (picture.picture === "balance") drawBalance(svg, picture, plan as BalancePlan, context);
+  else if (picture.picture === "chance") drawChance(svg, picture, plan as ChancePlan, context);
+  else if (picture.picture === "sample_space") drawSampleSpace(svg, picture, plan as SampleSpacePlan, context);
+  else if (picture.picture === "venn") drawVenn(svg, picture, plan as VennPlan, context);
+  else if (picture.picture === "two_way") drawTwoWay(svg, picture, plan as TwoWayPlan, context);
   else if (picture.layout === "double_number_line") drawRatioLine(svg, picture, plan as RatioLinePlan);
   else drawRatioTable(svg, picture, plan as RatioTablePlan);
   parent.append(svg);

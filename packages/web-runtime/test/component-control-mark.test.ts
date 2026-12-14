@@ -5,6 +5,7 @@
  * first-party component, has a control `reveal` and `mark` find: a learner with no hint always has the mark.
  */
 import test from "node:test";
+import { stated } from "../../plugin-math/test/chance-fixtures.js";
 import assert from "node:assert/strict";
 import {
   FIRST_PARTY_COMPONENTS, adjustableAddresses, callComponent, checkComponentTarget, componentDefinition, componentTaskStart,
@@ -292,6 +293,35 @@ const STATES: Record<string, Array<{ condition: string; args: JsonObject }>> = {
     { condition: "solve, divide the groups", args: { ...BALANCE_COUNTS, question: "solve", left_groups: 3, left_boxes: 1, left_units: 2, right_units: 21 } },
     { condition: "missing", args: { ...BALANCE_COUNTS, question: "missing", left_units: 7, right_boxes: 1, right_units: 2 } },
   ],
+  // Probability and sets (decision 0043): each card's states in its block.
+  // chance start
+  "math/chance": [
+    { condition: "a die, even", args: stated({ question: "probability", device: "die", outcomes: [1, 2, 3, 4, 5, 6].map((n) => ({ label: String(n), number: n })), condition: "even" }) },
+    { condition: "a draw from a bag, one red out", args: stated({ question: "draw", device: "bag", outcomes: [{ label: "red", colour: "red", count: 3, event: true, drawn: 1 }, { label: "blue", colour: "blue", count: 5 }] }) },
+    { condition: "trials of a spinner, answer kept back", args: stated({ question: "trials", device: "spinner", outcomes: [{ label: "A", count: 1, event: true }, { label: "B", count: 3 }], reveal: false }) },
+    { condition: "two spinners compared", args: stated({ question: "compare", device: "spinner", outcomes: [{ label: "A", count: 3, event: true }, { label: "B", count: 5 }, { label: "A", count: 1, event: true, device: 2 }, { label: "B", count: 1, device: 2 }] }) },
+  ],
+  // chance end
+  // sample_space start
+  "math/sample_space": [
+    { condition: "a coin and a die", args: { question: "count", first: [{ label: "H" }, { label: "T" }], second: [1, 2, 3, 4, 5, 6].map((n) => ({ label: String(n), number: n })) } },
+    { condition: "given the first die is 6, answer kept back", args: { question: "given", first: [1, 2, 3, 4, 5, 6].map((n) => ({ label: String(n), number: n, given: n === 6 })), second: [1, 2, 3, 4, 5, 6].map((n) => ({ label: String(n), number: n })), combine: "sum", condition: "at_least", number: 10, reveal: false } },
+    { condition: "a bag not put back, as a tree", args: { question: "probability", first: [{ label: "red", count: 3, event: true }, { label: "blue", count: 2 }], second: [{ label: "red", count: 3, event: true }, { label: "blue", count: 2 }], replace: false, view: "tree" } },
+  ],
+  // sample_space end
+  // venn start
+  "math/venn": [
+    { condition: "even and multiples of 3", args: { question: "sort", sets: [{ label: "Even", rule: "even" }, { label: "Multiples of 3", rule: "multiple_of", number: 3 }], items: [1, 2, 3, 4, 5, 6].map((n) => ({ label: String(n), number: n })) } },
+    { condition: "guess my rule, labels kept back", args: { question: "rule", sets: [{ label: "Four sides", rule: "four_sides" }], items: [{ label: "square", shape: "square" }, { label: "circle", shape: "circle" }], reveal: false } },
+    { condition: "place on a Carroll table", args: { question: "place", view: "carroll", sets: [{ label: "Odd", rule: "odd" }, { label: "Prime", rule: "prime" }], items: [2, 7, 9].map((n) => ({ label: String(n), number: n, asked: n === 9 })), reveal: false } },
+  ],
+  // venn end
+  // two_way start
+  "math/two_way": [
+    { condition: "missing counts", args: { question: "missing", rows: [{ label: "Boys", first: 8, total: 15 }, { label: "Girls", second: 6 }], columns: [{ label: "Cats" }, { label: "Dogs" }], total: 30 } },
+    { condition: "given, a given row", args: { question: "given", rows: [{ label: "Boys", first: 8, second: 7, given: true }, { label: "Girls", first: 9, second: 6 }], columns: [{ label: "Cats", event: true }, { label: "Dogs" }] } },
+  ],
+  // two_way end
 };
 
 /** Values to try for a target: the control's own ends, steps near them and its middle, or the type's values. */
@@ -392,7 +422,7 @@ test("coverage: every address a card task can target has a control in sight that
     console.log(["| Component | Address | Admitted when (lesson states; second-task openings) | Openings checked | Control found |", "| --- | --- | --- | --- | --- |",
       ...sorted.map((cell) => `| ${cell.component} | \`${cell.address}\` | ${conditions(cell)} | ${cell.checked} | ${cell.checked === 0 ? "n/a" : cell.found ? "yes" : `NO: ${cell.misses.slice(0, 3).join("; ")}`} |`)].join("\n"));
   }
-  assert.equal(new Set(table.map((cell) => cell.component)).size, 30);
+  assert.equal(new Set(table.map((cell) => cell.component)).size, 34);
   assert.deepEqual(table.filter((cell) => !cell.found).map((cell) => `${cell.component} ${cell.address}: ${cell.misses.slice(0, 3).join("; ")}`), []);
   // Every adjustable parameter is a target somewhere: the sweep reaches them all. A hundred grid's `unit` is the lesson's
   // to switch and has no control (decision 0037 amendment 1), so no card task can target it; so is the points line's

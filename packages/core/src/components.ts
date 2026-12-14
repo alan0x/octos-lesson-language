@@ -36,6 +36,10 @@ import { AREA_MODEL_COMPONENT } from "../../plugin-math/src/area-model-component
 import { ALGEBRA_TILES_COMPONENT } from "../../plugin-math/src/algebra-tiles-component.js";
 import { FRACTION_PRODUCT_COMPONENT } from "../../plugin-math/src/fraction-product-component.js";
 import { BALANCE_COMPONENT } from "../../plugin-math/src/balance-component.js";
+import { CHANCE_COMPONENT } from "../../plugin-math/src/chance-component.js";
+import { SAMPLE_SPACE_COMPONENT } from "../../plugin-math/src/sample-space-component.js";
+import { VENN_COMPONENT } from "../../plugin-math/src/venn-component.js";
+import { TWO_WAY_COMPONENT } from "../../plugin-math/src/two-way-component.js";
 
 export type { ComponentDefinition, ComponentFact, ComponentParameter, ParameterAddress, ParameterLimits, SettleRecord } from "./component-types.js";
 export { belongsToChoice, belongsToValues, requiredWhenText, requiredWhenValues } from "./component-types.js";
@@ -67,6 +71,10 @@ export const FIRST_PARTY_COMPONENTS: readonly ComponentDefinition[] = Object.fre
   ALGEBRA_TILES_COMPONENT,
   FRACTION_PRODUCT_COMPONENT,
   BALANCE_COMPONENT,
+  CHANCE_COMPONENT,
+  SAMPLE_SPACE_COMPONENT,
+  VENN_COMPONENT,
+  TWO_WAY_COMPONENT,
 ]);
 
 const ROW_NAME = /^[a-z][a-z0-9_]{0,15}$/;
