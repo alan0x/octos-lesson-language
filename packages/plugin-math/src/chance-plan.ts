@@ -87,12 +87,13 @@ export function planChance(picture: Pick<ChancePicture, "layout">): ChancePlan {
   let bottom: number;
   let results: ChancePlan["results"];
   if (layout.question === "compare") {
-    // Two columns, each its heading, its device in a wide, short box (a die's faces in two rows of three, a coin's two
-    // sides, a spinner or a bag), its legend and its probability row: about 390 high with a die's six faces.
+    // Two columns, each its heading, its device, its legend and its probability row. The device's box is 220 wide and
+    // as tall as the room the legends leave under about 390 (110 to 180): a die's six faces with a coin's two sides get
+    // 110 (two rows of three faces), two short lists the full 180, so a spinner's labels keep their size.
     const column = (CHANCE_WIDTH - 3 * PAD) / 2;
-    const width = 220, height = 110;
-    const top = 12;
     const legendRows = Math.max(...layout.devices.map((device) => device.rows));
+    const width = 220, height = Math.max(110, Math.min(180, 270 - legendHeight(legendRows, true)));
+    const top = 12;
     const boxTop = top + 22 + 2;
     const legendTop = boxTop + height + 6;
     const answerTop = legendTop + legendHeight(legendRows, true) + 2;

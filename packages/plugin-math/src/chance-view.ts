@@ -195,7 +195,7 @@ function drawDie(parent: Element, device: ChanceDevicePicture, box: Box): void {
     group.append(element("rect", { x: x + side * 0.16, y: y + 2, width: side * 0.68, height: Math.max(3, side * 0.08) }, `chance-face-band ${colourClass(outcome)}`));
     if (device.pips && outcome.number !== undefined) {
       for (const [px, py] of PIPS[outcome.number] ?? []) group.append(element("circle", { cx: x + px * side, cy: y + py * side, r: side * 0.085 }, "chance-pip"));
-    } else fitted(group, x + side / 2, y + side / 2, Math.min(20, side * 0.4), side - 6, outcome.label, "chance-face-label");
+    } else fitted(group, x + side / 2, y + side / 2, Math.min(20, side * 0.46), side - 6, outcome.label, "chance-face-label");
     if (outcome.count > 1) fitted(group, x + side - 3, y + side - side * 0.13, Math.min(CHANCE_TEXT, side * 0.32), side * 0.5, `×${outcome.count}`, "chance-face-count", "end");
   });
   parent.append(group);
@@ -237,10 +237,13 @@ function drawLegend(parent: Element, picture: ChancePicture, device: ChanceDevic
     if (value) fitted(group, columns.value + 32, y, size, 64, value, "chance-legend-number");
   });
   const footer = legend.y + (device.outcomes.length + 1.5) * row;
-  fittedWords(group, columns.mark, footer, size, (columns.end - columns.mark) / 2, "chance-legend-foot", context, (text) => text(CHANCE_WORDS.event), "start");
-  if (picture.question === "draw" && picture.draw) {
-    const left = picture.draw.left;
-    fittedWords(group, columns.end, footer, size, (columns.end - columns.mark) / 2, "chance-legend-foot", context, (text) => text(CHANCE_WORDS.left, { n: left }), "end");
+  // ✓ Event, short, on the left; on a draw the counters left on the right, given the larger share of the row.
+  const room = columns.end - columns.mark;
+  const draw = picture.question === "draw" && picture.draw;
+  fittedWords(group, columns.mark, footer, size, draw ? room * 0.38 : room, "chance-legend-foot", context, (text) => text(CHANCE_WORDS.event), "start");
+  if (draw) {
+    const left = picture.draw!.left;
+    fittedWords(group, columns.end, footer, size, room * 0.62, "chance-legend-foot", context, (text) => text(CHANCE_WORDS.left, { n: left }), "end");
   }
   parent.append(group);
 }

@@ -495,6 +495,9 @@ test("the tall cards made short (decision 0043 §17.5 (a)): each lesson's height
     "CH-TRIALS": { args: { question: "trials", device: "coin", outcomes: [{ label: "H", event: true }, { label: "T" }] }, height: 367 },
     "trials, a die": { args: { question: "trials", device: "die", outcomes: FACES, condition: "even" }, height: 367 },
     "CH-COMPARE": { args: { question: "compare", device: "die", second_device: "coin", outcomes: [...FACES, { label: "H", device: 2, event: true }, { label: "T", device: 2 }] }, height: 388 },
+    // Two short lists: the devices get the full 180 box, so a spinner's labels keep their size (it was 414 high).
+    "compare, two spinners": { args: { question: "compare", device: "spinner", outcomes: [{ label: "red", count: 3, event: true }, { label: "blue", count: 5 }, { label: "red", event: true, device: 2 }, { label: "blue", device: 2 }] }, height: 378 },
+    "compare, spinner and bag": { args: { question: "compare", device: "spinner", second_device: "bag", outcomes: [{ label: "red", count: 2, event: true }, { label: "blue", count: 3 }, { label: "green", count: 3 }, { label: "red", count: 3, event: true, device: 2 }, { label: "blue", count: 5, device: 2 }] }, height: 388 },
   };
   const smallest = (card: ComponentCardState) => Math.min(...drawn(card, true).all().filter((node) => node.tagName === "text" && node.textContent).map((node) => Number(node.getAttribute("font-size"))));
   for (const [name, { args, height }] of Object.entries(lessons)) {
@@ -511,6 +514,9 @@ test("the tall cards made short (decision 0043 §17.5 (a)): each lesson's height
     }
   }
   assert.ok(lessons["CH-TRIALS"]!.height <= 400 && lessons["CH-COMPARE"]!.height <= 400);
+  // compare: the device's box is 220 wide, 110 to 180 tall by the room the legends leave.
+  assert.deepEqual(planOf(call(lessons["CH-COMPARE"]!.args)).devices.map((device) => [device.box.width, device.box.height]), [[220, 110], [220, 110]]);
+  assert.deepEqual(planOf(call(lessons["compare, two spinners"]!.args)).devices.map((device) => [device.box.width, device.box.height]), [[220, 180], [220, 180]]);
 });
 
 test("trials: the 200 results in four blocks of 50 (10 across, 5 down), filled block by block, each cell countable and inside the card", () => {
