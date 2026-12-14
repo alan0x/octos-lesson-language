@@ -82,11 +82,13 @@ export function eventWordsText(words: EventWords, text: Text, short: ReadonlySet
 /** A text's width at `size`, on the safe side: a Chinese character a full size, capitals and digits wider than lower case. */
 export function eventTextWidth(value: string, size: number): number {
   let width = 0;
-  // At or above the board's sans-serif at weight 600 (measured in Learn, 2026-12-14: W 0.98, M 0.88, m 0.89, w 0.80,
-  // % 0.98, … 0.89, a Han character 0.96, capitals up to 0.75, digits 0.65, lower case up to 0.59, in ems).
+  // At or above every glyph of Learn's board font (ui-sans-serif / system-ui on macOS) at weight 600, as measured over
+  // printable ASCII and the event's own signs (2026-12-14, handoff join-followup/learn-browser/measure.json, in ems):
+  // % W @ — m M up to 0.98; w … up to 0.89; capitals, digits and & # $ + < = > ^ ~ × ÷ ≥ ≤ up to 0.76; the rest up to
+  // 0.62; a Han character or full-width sign 0.96; a space 0.25. Calibrated to that font: another may differ.
   for (const char of value) {
-    width += /[⺀-鿿　-〿＀-￯]/u.test(char) ? size : char === " " ? size * 0.3 : /[WMm%]/u.test(char) ? size : /[w…]/u.test(char) ? size * 0.9
-      : /[A-Z0-9≥≤]/u.test(char) ? size * 0.76 : size * 0.6;
+    width += /[⺀-鿿　-〿＀-￯]/u.test(char) ? size : char === " " ? size * 0.3 : /[WMm%@—]/u.test(char) ? size : /[w…]/u.test(char) ? size * 0.9
+      : /[A-Z0-9≥≤&#$+<=>^~×÷]/u.test(char) ? size * 0.78 : size * 0.64;
   }
   return width;
 }
