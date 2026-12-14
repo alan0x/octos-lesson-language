@@ -21,6 +21,12 @@ export const CHANCE_COMPONENT_FEATURE = "plugin:math/chance@1";
 export const PROBABILITY_SETS_PLUGIN_VERSION = "0.26.0";
 export const EVENT_CONDITIONS = Object.freeze(["marked", "even", "odd", "prime", "at_least", "at_most", "more_than", "less_than", "equal", "multiple_of"] as const);
 const QUESTIONS = ["probability", "compare", "draw", "trials"] as const;
+/**
+ * A lesson's set of a count past what the card has (trials past the 200 results, steps past the outcomes, placed past
+ * the items) is drawn as all, recorded, never refused (§6; owner 2026-12-13 made these three a lesson's sets): the
+ * signature takes any whole number up to this, and the learner's slider stays on the card's own range.
+ */
+export const SETTLED_ABOVE = 1_000_000;
 const DEVICES = ["spinner", "bag", "die", "coin"] as const;
 export const OUTCOME_COLOURS = Object.freeze(["red", "blue", "green", "yellow", "orange", "purple", "pink", "brown", "black", "white", "grey"] as const);
 export const CHANCE_LIMITS = Object.freeze({ outcomes: 12, count: 40, run: 200 });
@@ -49,7 +55,7 @@ const SIGNATURE: readonly ComponentParameter[] = [
   { name: "condition", meaning: "the event: marked (the outcomes with event), or a rule on the outcomes' numbers", type: "choice", required: false, default: "marked", allowed: { choices: EVENT_CONDITIONS }, access: "hidden" },
   { name: "number", meaning: "the rule's number (at least 5: 5)", type: "integer", required: false, allowed: { min: -1000, max: 1000 }, access: "hidden" },
   { name: "take", meaning: "the learner's: on a draw, the colour (a row's name) of one more counter taken out of the bag, or none", type: "choice", required: false, default: CHANCE_TAKE_NONE, allowed: { choices: TAKE_CHOICES }, access: "adjustable", program: true, model: "none" },
-  { name: "trials", meaning: "the program's: how many results of the fixed run are shown", type: "integer", required: false, default: 0, allowed: { min: 0, max: CHANCE_LIMITS.run }, access: "adjustable", program: true, model: "sets" },
+  { name: "trials", meaning: "the program's: how many results of the fixed run are shown", type: "integer", required: false, default: 0, allowed: { min: 0, max: SETTLED_ABOVE }, access: "adjustable", program: true, model: "sets" },
   { name: "reveal", meaning: "the answer written under the picture; off, it is ?", type: "boolean", required: false, default: true, access: "adjustable" },
   { name: "title", meaning: "the picture's title", type: "text", required: false, allowed: { max_length: 120 }, access: "hidden" },
 ];
@@ -470,6 +476,15 @@ function tap(args: JsonObject, _frame: JsonObject, piece: { kind: string; place:
  * draws, a name that is no row, or any colour when the question is not a draw from a bag) becomes none, recorded.
  */
 function dependents(args: JsonObject): { args: JsonObject; records: SettleRecord[] } {
+  const trials = typeof args.trials === "number" ? Math.round(args.trials) : undefined;
+  if (trials !== undefined && trials > CHANCE_LIMITS.run) {
+    const settled = takeDependents({ ...args, trials: CHANCE_LIMITS.run });
+    return { args: settled.args, records: [{ field: "trials", from: { trials }, to: { trials: CHANCE_LIMITS.run }, reason: `the fixed run has ${CHANCE_LIMITS.run} results: all are shown` }, ...settled.records] };
+  }
+  return takeDependents(args);
+}
+
+function takeDependents(args: JsonObject): { args: JsonObject; records: SettleRecord[] } {
   const take = chanceTakeOf(args);
   if (take === CHANCE_TAKE_NONE) return { args, records: [] };
   const row = chanceRows(args).find((each) => each.name === take);

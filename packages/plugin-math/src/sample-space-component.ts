@@ -14,7 +14,7 @@
  */
 import type { ComponentDefinition, ComponentFact, ComponentParameter, ParameterAddress, ParameterLimits, SettleRecord } from "../../core/src/component-types.js";
 import type { JsonObject } from "../../core/src/types.js";
-import { EVENT_CONDITIONS, PROBABILITY_SETS_PLUGIN_VERSION } from "./chance-component.js";
+import { EVENT_CONDITIONS, PROBABILITY_SETS_PLUGIN_VERSION, SETTLED_ABOVE } from "./chance-component.js";
 
 export const SAMPLE_SPACE_COMPONENT_ID = "math/sample_space";
 export const SAMPLE_SPACE_COMPONENT_FEATURE = "plugin:math/sample-space@1";
@@ -45,7 +45,7 @@ const SIGNATURE: readonly ComponentParameter[] = [
   { name: "condition", meaning: "with combine: the rule on that number", type: "choice", required: false, default: "equal", allowed: { choices: EVENT_CONDITIONS.filter((each) => each !== "marked") }, access: "hidden" },
   { name: "number", meaning: "the rule's number", type: "integer", required: false, allowed: { min: -1000, max: 1000 }, access: "hidden" },
   { name: "view", meaning: "grid (two stages) or tree", type: "choice", required: false, default: "grid", allowed: { choices: ["grid", "tree"] }, access: "hidden" },
-  { name: "steps", meaning: "the program's: how many outcomes are listed so far", type: "integer", required: false, allowed: { min: 0, max: 1728 }, access: "adjustable", program: true, model: "sets" },
+  { name: "steps", meaning: "the program's: how many outcomes are listed so far", type: "integer", required: false, allowed: { min: 0, max: SETTLED_ABOVE }, access: "adjustable", program: true, model: "sets" },
   { name: "whole", meaning: "the learner's: given: every outcome, or the given ones, as the whole", type: "choice", required: false, default: "all", allowed: { choices: ["all", "given"] }, access: "adjustable", program: true, model: "none" },
   { name: "reveal", meaning: "the answer written under the picture; off, it is ?", type: "boolean", required: false, default: true, access: "adjustable" },
   { name: "title", meaning: "the picture's title", type: "text", required: false, allowed: { max_length: 120 }, access: "hidden" },
@@ -350,6 +350,15 @@ function limits(args: JsonObject, frame: JsonObject, address: ParameterAddress):
   return undefined;
 }
 
+/** A lesson's `steps` past the outcomes lists every outcome, recorded (§6, `SETTLED_ABOVE`). */
+function dependents(args: JsonObject): { args: JsonObject; records: SettleRecord[] } {
+  const steps = typeof args.steps === "number" ? Math.round(args.steps) : undefined;
+  if (steps === undefined) return { args, records: [] };
+  const total = sampleSpaceModel(args).total;
+  if (steps <= total) return { args, records: [] };
+  return { args: { ...args, steps: total }, records: [{ field: "steps", from: { steps }, to: { steps: total }, reason: `the card has ${total} outcome${total === 1 ? "" : "s"}: all are listed` }] };
+}
+
 /** `steps` unset lists every outcome. */
 function unset(args: JsonObject, address: ParameterAddress, frame: JsonObject): unknown {
   return address.parameter.name === "steps" ? outcomesOf(args, frame) : undefined;
@@ -550,6 +559,7 @@ export const SAMPLE_SPACE_COMPONENT: ComponentDefinition = {
   settle,
   limits,
   unset,
+  dependents,
   derive: (args, frame) => deriveSampleSpace(args, frame) as unknown as JsonObject,
   facts,
   valueText,

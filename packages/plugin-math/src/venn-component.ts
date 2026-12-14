@@ -14,7 +14,7 @@
  */
 import type { ComponentDefinition, ComponentFact, ComponentParameter, ParameterAddress, ParameterLimits, SettleRecord } from "../../core/src/component-types.js";
 import type { JsonObject } from "../../core/src/types.js";
-import { PROBABILITY_SETS_PLUGIN_VERSION } from "./chance-component.js";
+import { PROBABILITY_SETS_PLUGIN_VERSION, SETTLED_ABOVE } from "./chance-component.js";
 import { planVenn, VENN_MIN_TEXT_SIZE } from "./venn-plan.js";
 
 export const VENN_COMPONENT_ID = "math/venn";
@@ -54,7 +54,7 @@ const SIGNATURE: readonly ComponentParameter[] = [
       { name: "asked", meaning: "place: an item whose region is asked", type: "boolean", required: false, default: false, access: "hidden" },
     ] } },
   { name: "view", meaning: "loops, or carroll (two sets, a table)", type: "choice", required: false, default: "loops", allowed: { choices: ["loops", "carroll"] }, access: "hidden" },
-  { name: "placed", meaning: "the program's: how many items are placed so far", type: "integer", required: false, allowed: { min: 0, max: VENN_LIMITS.items }, access: "adjustable", program: true, model: "sets" },
+  { name: "placed", meaning: "the program's: how many items are placed so far", type: "integer", required: false, allowed: { min: 0, max: SETTLED_ABOVE }, access: "adjustable", program: true, model: "sets" },
   { name: "labels", meaning: "the learner's: rule: the sets' labels shown", type: "boolean", required: false, default: false, access: "adjustable", program: true, model: "none" },
   { name: "reveal", meaning: "the answer written: each item's region, the asked items' regions, or the sets' labels", type: "boolean", required: false, default: true, access: "adjustable" },
   { name: "title", meaning: "the picture's title", type: "text", required: false, allowed: { max_length: 120 }, access: "hidden" },
