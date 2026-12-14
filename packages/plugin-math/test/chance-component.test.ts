@@ -172,8 +172,7 @@ test("free table: draw on a spinner, die or coin: drawn as probability; fact: on
     assert.equal(pictureOf(card).draw, undefined, device);
     assert.equal(factsOf(card).draw_not_bag!.text, "only a bag's counters are taken out", device);
     assert.equal(factsOf(card).probability!.text, "1/2", device);
-    const taken = adjustableAddresses(CHANCE_COMPONENT, card.args).find((address) => address.row?.field.name === "taken")!;
-    assert.equal(parameterLimits(CHANCE_COMPONENT, card, taken.path)?.disabled, true, `${device}: Draw greyed`);
+    assert.deepEqual(parameterLimits(CHANCE_COMPONENT, card, "take"), { type: "choice", choices: ["none"], disabled: true }, `${device}: Draw greyed`);
   }
 });
 
@@ -273,27 +272,42 @@ test("compare: both devices side by side, each with its probability, and which g
   assert.deepEqual(withClass(svg, "chance-device-answer").map((node) => node.textContent), [fill(CHANCE_WORDS.deviceAnswer, { line: "3/8 = 0.375 = 37.5%" }), fill(CHANCE_WORDS.deviceAnswer, { line: "1/2 = 0.5 = 50%" })]);
 });
 
-test("draw: the tap takes one counter of that colour out, never past its counters; the bag and probabilities after", () => {
-  let card = call(bag({}, [{ label: "red", colour: "red", count: 2, event: true, drawn: 1 }, { label: "blue", colour: "blue", count: 3 }]));
-  assert.equal(CHANCE_COMPONENT.tap!(card.args, card.frame, { kind: "take", place: 0 })!.path, "outcomes.r1.taken");
+test("draw: a tap on a counter in the bag makes Draw its colour: one counter out, on top of the question's; the bag and probabilities after", () => {
+  const start = call(bag({}, [{ label: "red", colour: "red", count: 2, event: true, drawn: 1 }, { label: "blue", colour: "blue", count: 3 }]));
+  let card = start;
+  const tapped = (place: number) => CHANCE_COMPONENT.tap!(card.args, card.frame, { kind: "take", place });
   const take = (place: number) => {
-    const change = CHANCE_COMPONENT.tap!(card.args, card.frame, { kind: "take", place });
+    const change = tapped(place);
     if (!change) return false;
     card = applyLearnerSet(CHANCE_COMPONENT, card, change.path, change.value, failing);
     return true;
   };
-  const size = sizeOf(card);
+  const size = sizeOf(card), frame = JSON.stringify(card.frame);
+  assert.deepEqual(tapped(0), { path: "take", value: "r1" }, "the tap's path is Draw, its value the counter's row");
   assert.equal(take(0), true);
-  assert.equal(take(0), false, "red has no counter left: the tap is not offered");
-  assert.equal(pictureOf(card).devices[0]!.outcomes[0]!.tap, false);
+  assert.equal(card.args.take, "r1");
+  assert.equal(take(0), false, "red already taken: the tap changes nothing, so none is offered");
+  assert.deepEqual(pictureOf(card).devices[0]!.outcomes.map((outcome) => [outcome.drawn, outcome.taken, outcome.left, outcome.tap]), [[1, 1, 0, false], [0, 0, 3, true]]);
   assert.deepEqual(pictureOf(card).draw, { out: 2, left: 3 });
   assert.equal(answerOf(card), fill(CHANCE_WORDS.drawAnswer, { line: "0 = 0%", word: CHANCE_WORDS.impossible }));
-  for (let k = 0; k < 3; k += 1) assert.equal(take(1), true);
-  assert.equal(take(1), false);
-  assert.equal(pictureOf(card).devices[0]!.empty, true, "the bag is empty");
-  assert.equal(pictureOf(card).devices[0]!.probability, undefined);
-  assert.equal(answerOf(card), CHANCE_WORDS.empty, "probabilities stop being written");
+  // Another colour's counter: Draw moves to it, the red counter goes back into the bag.
+  assert.equal(take(1), true);
+  assert.equal(card.args.take, "r2");
+  assert.deepEqual(pictureOf(card).devices[0]!.outcomes.map((outcome) => [outcome.drawn, outcome.taken, outcome.left, outcome.tap]), [[1, 0, 1, true], [0, 1, 2, false]]);
+  assert.deepEqual(pictureOf(card).draw, { out: 2, left: 3 });
+  assert.equal(answerOf(card), fill(CHANCE_WORDS.drawAnswer, { line: "1/3 ≈ 0.33 ≈ 33%", word: CHANCE_WORDS.unlikely }));
+  // None puts it back: the question's draw alone.
+  card = applyLearnerSet(CHANCE_COMPONENT, card, "take", "none", failing);
+  assert.deepEqual(card.derived, start.derived);
   assert.equal(sizeOf(card), size, "the card keeps its size through every draw");
+  assert.equal(JSON.stringify(card.frame), frame);
+  // The last counter of the bag: taking it empties the bag, and probabilities stop being written.
+  let last = call(bag({}, [{ label: "red", count: 2, event: true, drawn: 2 }, { label: "blue", count: 1 }]));
+  assert.equal(CHANCE_COMPONENT.tap!(last.args, last.frame, { kind: "take", place: 0 }), undefined, "no red left: no tap");
+  last = applyLearnerSet(CHANCE_COMPONENT, last, "take", "r2", failing);
+  assert.equal(pictureOf(last).devices[0]!.empty, true, "the bag is empty");
+  assert.equal(pictureOf(last).devices[0]!.probability, undefined);
+  assert.equal(chanceAnswer(fill, pictureOf(last)), CHANCE_WORDS.empty);
   // A tap of another kind, a place with no row, or another question: nothing.
   assert.equal(CHANCE_COMPONENT.tap!(card.args, card.frame, { kind: "spin", place: 1 }), undefined);
   assert.equal(CHANCE_COMPONENT.tap!(card.args, card.frame, { kind: "take", place: 9 }), undefined);
@@ -301,16 +315,20 @@ test("draw: the tap takes one counter of that colour out, never past its counter
   assert.equal(CHANCE_COMPONENT.tap!(notDraw.args, notDraw.frame, { kind: "take", place: 0 }), undefined);
 });
 
-test("draw: the counters taken out are set aside in the tray, their places in the bag kept empty; a live card marks taps", () => {
+test("draw: the question's counters in the tray plain, the learner's one ringed, their places in the bag kept empty; a live card marks taps", () => {
   const card = call(bag({}, [{ label: "red", colour: "red", count: 3, event: true, drawn: 1 }, { label: "blue", colour: "blue", count: 2 }]));
-  const moved = applyLearnerSet(CHANCE_COMPONENT, card, "outcomes.r2.taken", 1, failing);
+  const moved = applyLearnerSet(CHANCE_COMPONENT, card, "take", "r2", failing);
   const svg = drawn(moved, true);
   assert.equal(withClass(svg, "chance-counter-empty").length, 2, "two places left empty in the bag");
   assert.equal(withClass(svg, "chance-out-drawn").length, 1, "the question's counter in the tray");
   assert.equal(withClass(svg, "chance-out-taken").length, 1, "the learner's counter in the tray");
+  assert.ok(withClass(svg, "chance-out-taken")[0]!.classes().includes("chance-colour-blue"));
+  // Red's two counters left take a tap; blue's one left does not (Draw is blue already).
   const taps = svg.all().filter((node) => node.dataset.ollTap).map((node) => node.dataset.ollTap);
-  assert.deepEqual(taps, ["take:0", "take:0", "take:1"]);
+  assert.deepEqual(taps, ["take:0", "take:0"]);
   assert.deepEqual(drawn(moved, false).all().filter((node) => node.dataset.ollTap), [], "not live: no taps");
+  assert.ok(everything(svg).includes(fill(CHANCE_WORDS.left, { n: 3 })), "3 left in the bag");
+  assert.ok(everything(svg).includes(fill(CHANCE_WORDS.tray, { n: 2 })), "2 taken out");
   assert.equal(factsOf(moved).bag_after!.text, "a bag of 4 counters; red: 2, blue: 2", "facts read the lesson's values: the learner's draw is not in them");
 });
 
@@ -350,46 +368,77 @@ test("trials: the slider shows the first n of the fixed run; the tally and the e
 
 // --- Limits, frame, reveal ---
 
-test("limits: trials 0–200, greyed unless trials; Draw 0 to a colour's counters left by the question, greyed unless a draw from a bag or none is left", () => {
+test("limits: trials 0–200, greyed unless trials; Draw a menu of none and each colour left after the question's draws, named by its label, greyed unless a draw from a bag", () => {
   const limitOf = (card: ComponentCardState, path: string) => parameterLimits(CHANCE_COMPONENT, card, path);
   const trials = call({ question: "trials", device: "coin", outcomes: [{ label: "H" }, { label: "T" }] });
   assert.deepEqual(limitOf(trials, "trials"), { type: "integer", min: 0, max: 200 });
   assert.deepEqual(limitOf(call(die()), "trials"), { type: "integer", min: 0, max: 200, disabled: true });
-  const draw = call(bag({}, [{ label: "red", count: 3, drawn: 1 }, { label: "blue", count: 2, drawn: 2 }]));
-  assert.deepEqual(limitOf(draw, "outcomes.r1.taken"), { type: "integer", min: 0, max: 2 });
-  assert.deepEqual(limitOf(draw, "outcomes.r2.taken"), { type: "integer", min: 0, max: 0, disabled: true });
-  assert.deepEqual(limitOf(call(die()), "outcomes.r3.taken"), { type: "integer", min: 0, max: 1, disabled: true });
+  const draw = call(bag({}, [{ label: "red", count: 3, drawn: 1 }, { label: "blue", count: 2, drawn: 2 }, { label: "green", count: 1 }]));
+  assert.deepEqual(limitOf(draw, "take"), { type: "choice", choices: ["none", "r1", "r3"], texts: { r1: "red", r3: "green" } }, "blue has none left: not offered");
+  // The options are the lesson's: choosing one never changes them.
+  assert.deepEqual(limitOf(applyLearnerSet(CHANCE_COMPONENT, draw, "take", "r3", failing), "take"), limitOf(draw, "take"));
+  assert.deepEqual(limitOf(call(die()), "take"), { type: "choice", choices: ["none"], disabled: true });
+  assert.deepEqual(limitOf(call(bag({ question: "probability" })), "take"), { type: "choice", choices: ["none"], disabled: true }, "a bag on probability: greyed");
+  assert.deepEqual(limitOf(call(bag({}, [{ label: "red", count: 1, drawn: 1 }, { label: "blue", count: 2, drawn: 2 }])), "take"), { type: "choice", choices: ["none"] }, "every counter drawn: none only, still usable");
   assert.deepEqual(limitOf(call(die()), "reveal"), { type: "boolean" });
-  assert.equal(learnerCanSet(CHANCE_COMPONENT, draw, "outcomes.r1.taken", 3), false, "never past the counters left");
-  // Every control is offered on every question (greyed, never hidden).
+  assert.equal(learnerCanSet(CHANCE_COMPONENT, draw, "take", "r2"), false, "never a colour with none left");
+  assert.equal(learnerCanSet(CHANCE_COMPONENT, draw, "take", "r9"), false);
+  assert.equal(learnerCanSet(CHANCE_COMPONENT, draw, "take", "r1"), true);
+  // Every control is offered on every question (greyed, never hidden), and each is a parameter of its own: no row field.
   for (const args of [die(), bag(), trials.args, { question: "compare", device: "spinner", outcomes: SPINNERS }]) {
     const card = call(args as JsonObject);
+    assert.deepEqual(adjustableAddresses(CHANCE_COMPONENT, card.args).map((address) => address.path), ["take", "trials", "reveal"], String(args.question));
     for (const address of adjustableAddresses(CHANCE_COMPONENT, card.args)) assert.ok(parameterLimits(CHANCE_COMPONENT, card, address.path), `${String(args.question)} ${address.path}`);
   }
-  // The Trials slider writes n / 200; the Draw slider is named by its colour.
+  // Draw is the learner's alone: the model never writes it, a lesson's sets never target it (decision 0043 §8).
+  const parameter = CHANCE_COMPONENT.signature.find((each) => each.name === "take")!;
+  assert.deepEqual([parameter.type, parameter.access, parameter.program, parameter.model, parameter.default], ["choice", "adjustable", true, "none", "none"]);
+  assert.deepEqual(parameter.allowed!.choices, ["none", ...Array.from({ length: 24 }, (_, k) => `r${k + 1}`)], "none and every name core gives a row by its place (max 24 rows)");
+  assert.equal(CHANCE_COMPONENT.signature.find((each) => each.name === "outcomes")!.rows!.fields.some((field) => field.access === "adjustable"), false, "no learner field in a row");
+  // The Trials slider writes n / 200.
   assert.equal(CHANCE_COMPONENT.valueText!(trials.args, trials.frame, adjustableAddresses(CHANCE_COMPONENT, trials.args).find((address) => address.path === "trials")!, 37), "37 / 200");
-  assert.deepEqual(CHANCE_COMPONENT.rowLabel!(draw.args, "outcomes", 0, "taken"), { key: "outcomes.*@taken" });
 });
 
-test("a lesson's Draw past the counters left comes down to them, recorded; a lesson's sets never move the frame", () => {
-  const card = call(bag({}, [{ label: "red", count: 3, drawn: 1, taken: 7 }, { label: "blue", count: 2 }]));
-  assert.equal((card.args.outcomes as JsonObject[])[0]!.taken, 2);
-  assert.ok(reasons(card).some((reason) => /only 2 of red are left/u.test(reason)));
-  assert.ok((card.settled ?? []).some((record) => record.field === "outcomes.r1.taken"), "the record names the control's path");
-  // A lesson's set of each adjustable value (they still play, though the model never writes taken or trials): the frame,
-  // the size and the settle records stay; a taken past the counters left is brought down.
+test("Draw with rows that carry their own names: offered and tapped by name; a lesson's written take is checked against r1–r24", () => {
+  const named = call(bag({}, [{ name: "red", label: "Red", count: 2, event: true }, { name: "none", label: "Odd", count: 1 }, { name: "blue", label: "Blue", count: 1 }]));
+  assert.deepEqual(parameterLimits(CHANCE_COMPONENT, named, "take"), { type: "choice", choices: ["none", "red", "blue"], texts: { red: "Red", blue: "Blue" } }, "a row named none is never offered: none puts the counter back");
+  assert.deepEqual(CHANCE_COMPONENT.tap!(named.args, named.frame, { kind: "take", place: 0 }), { path: "take", value: "red" });
+  assert.equal(CHANCE_COMPONENT.tap!(named.args, named.frame, { kind: "take", place: 1 }), undefined, "the row named none takes no tap");
+  const moved = applyLearnerSet(CHANCE_COMPONENT, named, "take", "blue", failing);
+  assert.deepEqual(pictureOf(moved).draw, { out: 1, left: 3 });
+  // Written by a lesson, take is checked against the signature's list, which holds the names core gives by place.
+  assert.throws(() => call(bag({ take: "blue" }, [{ name: "red", label: "Red", count: 2 }, { name: "blue", label: "Blue", count: 1 }])), /'take' is one of none, r1/u);
+});
+
+test("a lesson's Draw on a colour with none left, or on no colour, becomes none, recorded; a lesson's sets never move the frame", () => {
+  const card = call(bag({ take: "r2" }, [{ label: "red", count: 3, drawn: 1 }, { label: "blue", count: 2, drawn: 2 }]));
+  assert.equal(card.args.take, "none");
+  assert.deepEqual((card.settled ?? []).filter((record) => record.field === "take"), [{ field: "take", from: { take: "r2" }, to: { take: "none" }, reason: "no blue is left in the bag to take" }], "the record names the control's path");
+  assert.equal(call(bag({ take: "r1" }, [{ label: "red", count: 3, drawn: 1 }, { label: "blue", count: 2 }])).args.take, "r1", "a colour with a counter left plays");
+  assert.ok(reasons(call(bag({ take: "r9" }))).includes("no outcome is named r9"));
+  assert.ok(reasons(call(die({ take: "r1" }))).includes("only a draw from a bag takes a counter out"));
+  assert.equal(call(die({ take: "r1" })).args.take, "none");
+  // A lesson's set of each adjustable value (they still play, though the model never writes take or trials): the frame,
+  // the size and the settle records stay; a take on a colour with none left becomes none.
   const lessonCard = call(bag({}, [{ label: "red", count: 9, event: true, drawn: 9 }, { label: "blue", count: 2, drawn: 0 }]));
   const frame = JSON.stringify(lessonCard.frame), size = sizeOf(lessonCard), records = (lessonCard.settled ?? []).length;
   let now = lessonCard;
-  for (const [path, value] of [["reveal", false], ["trials", 120], ["outcomes.r2.taken", 40], ["outcomes.r1.taken", 3], ["reveal", true]] as const) {
+  for (const [path, value] of [["reveal", false], ["trials", 120], ["take", "r1"], ["take", "r2"], ["reveal", true]] as const) {
     now = planLessonSet(CHANCE_COMPONENT, now, path, value, failing).card;
     assert.equal(JSON.stringify(now.frame), frame, `${path} = ${String(value)}: the frame stays`);
     assert.equal(sizeOf(now), size, `${path} = ${String(value)}: the size stays`);
   }
-  assert.deepEqual((now.args.outcomes as JsonObject[]).map((row) => row.taken), [0, 2]);
-  assert.deepEqual((now.lesson_args.outcomes as JsonObject[]).map((row) => row.taken), [0, 2]);
+  assert.equal(now.args.take, "r2");
+  assert.equal(now.lesson_args.take, "r2");
+  assert.deepEqual(pictureOf(now).draw, { out: 10, left: 1 });
   const added = (now.settled ?? []).slice(records);
-  assert.deepEqual(added.map((record) => record.field), ["outcomes.r2.taken", "outcomes.r1.taken"], "only the two clamps are recorded: no settle record repeats");
+  assert.deepEqual(added.map((record) => record.field), ["take"], "only the one change of take is recorded: no settle record repeats");
+  // The facts follow a lesson's take: the counter taken out, the bag and each colour's probability after.
+  assert.equal(factsOf(now).taken!.text, "blue: 1");
+  assert.equal(factsOf(now).bag_after!.text, "a bag of 1 counters; red: 0, blue: 1");
+  assert.equal(factsOf(now).probabilities_after!.text, "red: 0, blue: 1");
+  assert.equal(factsOf(now).probability!.text, "0");
+  assert.equal(factsOf(lessonCard).taken, undefined, "no take: no taken fact");
 });
 
 test("the frame and the card's size never follow a learner's control: every control over its whole range, on every question", () => {
@@ -406,7 +455,8 @@ test("the frame and the card's size never follow a learner's control: every cont
     const size = sizeOf(start), frame = JSON.stringify(start.frame);
     for (const address of adjustableAddresses(CHANCE_COMPONENT, start.args)) {
       const limits = CHANCE_COMPONENT.limits(start.args, start.frame, address)!;
-      const values = limits.type === "boolean" ? [false, true] : limits.type === "integer" ? Array.from({ length: limits.max - limits.min + 1 }, (_, k) => limits.min + k) : [];
+      const values: Array<boolean | number | string> = limits.type === "boolean" ? [false, true] : limits.type === "integer" ? Array.from({ length: limits.max - limits.min + 1 }, (_, k) => limits.min + k) : limits.type === "choice" ? [...limits.choices] : [];
+      assert.ok(values.length, `${String(args.question)} ${address.path}: swept`);
       let card = start;
       for (const value of values) {
         card = applyLearnerSet(CHANCE_COMPONENT, card, address.path, value, failing);
@@ -414,11 +464,12 @@ test("the frame and the card's size never follow a learner's control: every cont
         assert.equal(JSON.stringify(card.frame), frame);
       }
     }
-    // Every taken at once at its top, every trials, hidden: still the same size.
+    // Draw on the last colour offered, every trials, hidden: still the same size.
     let all = start;
     for (const address of adjustableAddresses(CHANCE_COMPONENT, start.args)) {
       const limits = CHANCE_COMPONENT.limits(all.args, all.frame, address)!;
       if (limits.type === "integer") all = applyLearnerSet(CHANCE_COMPONENT, all, address.path, limits.max, failing);
+      if (limits.type === "choice") all = applyLearnerSet(CHANCE_COMPONENT, all, address.path, limits.choices.at(-1)!, failing);
     }
     all = applyLearnerSet(CHANCE_COMPONENT, all, "reveal", false, failing);
     assert.equal(sizeOf(all), size, `${String(args.question)}: everything at once`);
@@ -434,6 +485,60 @@ test("a large bag (12 colours of 40) draws every counter and every tray place in
   for (const spot of [...plan.devices[0]!.counters, ...plan.devices[0]!.tray!.spots]) {
     assert.ok(spot.r > 1 && spot.x - spot.r >= 0 && spot.x + spot.r <= plan.width && spot.y + spot.r <= plan.height);
   }
+});
+
+test("the tall cards made short (decision 0043 §17.5 (a)): each lesson's height, and no word drawn under 14 units", () => {
+  const FACES = DIE.map((face) => ({ ...face }));
+  const lessons: Record<string, { args: JsonObject; height: number }> = {
+    "CH-DIE": { args: die({ outcomes: FACES, condition: "even" }), height: 290 },
+    "CH-DRAW": { args: bag({}, [{ label: "red", colour: "red", count: 3, drawn: 1 }, { label: "blue", colour: "blue", count: 2, event: true }, { label: "green", colour: "green", count: 1 }]), height: 414 },
+    "CH-TRIALS": { args: { question: "trials", device: "coin", outcomes: [{ label: "H", event: true }, { label: "T" }] }, height: 367 },
+    "trials, a die": { args: { question: "trials", device: "die", outcomes: FACES, condition: "even" }, height: 367 },
+    "CH-COMPARE": { args: { question: "compare", device: "die", second_device: "coin", outcomes: [...FACES, { label: "H", device: 2, event: true }, { label: "T", device: 2 }] }, height: 388 },
+    // Two short lists: the devices get the full 180 box, so a spinner's labels keep their size (it was 414 high).
+    "compare, two spinners": { args: { question: "compare", device: "spinner", outcomes: [{ label: "red", count: 3, event: true }, { label: "blue", count: 5 }, { label: "red", event: true, device: 2 }, { label: "blue", device: 2 }] }, height: 378 },
+    "compare, spinner and bag": { args: { question: "compare", device: "spinner", second_device: "bag", outcomes: [{ label: "red", count: 2, event: true }, { label: "blue", count: 3 }, { label: "green", count: 3 }, { label: "red", count: 3, event: true, device: 2 }, { label: "blue", count: 5, device: 2 }] }, height: 388 },
+  };
+  const smallest = (card: ComponentCardState) => Math.min(...drawn(card, true).all().filter((node) => node.tagName === "text" && node.textContent).map((node) => Number(node.getAttribute("font-size"))));
+  for (const [name, { args, height }] of Object.entries(lessons)) {
+    const card = call(args);
+    assert.equal(planOf(card).height, height, name);
+    assert.equal(planOf(card).width, 560, name);
+    // Every state of the learner's controls: the answer shown and hidden, every result, Draw on each colour.
+    const states = [card, applyLearnerSet(CHANCE_COMPONENT, card, "reveal", false, failing)];
+    if (args.question === "trials") states.push(applyLearnerSet(CHANCE_COMPONENT, card, "trials", 200, failing), applyLearnerSet(CHANCE_COMPONENT, card, "trials", 37, failing));
+    if (args.question === "draw") for (const take of ["r1", "r2", "r3"]) states.push(applyLearnerSet(CHANCE_COMPONENT, card, "take", take, failing));
+    for (const state of states) {
+      assert.equal(planOf(state).height, height, `${name}: the height is the lesson's`);
+      assert.ok(smallest(state) >= 14, `${name}: smallest word ${smallest(state)}`);
+    }
+  }
+  assert.ok(lessons["CH-TRIALS"]!.height <= 400 && lessons["CH-COMPARE"]!.height <= 400);
+  // compare: the device's box is 220 wide, 110 to 180 tall by the room the legends leave.
+  assert.deepEqual(planOf(call(lessons["CH-COMPARE"]!.args)).devices.map((device) => [device.box.width, device.box.height]), [[220, 110], [220, 110]]);
+  assert.deepEqual(planOf(call(lessons["compare, two spinners"]!.args)).devices.map((device) => [device.box.width, device.box.height]), [[220, 180], [220, 180]]);
+});
+
+test("trials: the 200 results in four blocks of 50 (10 across, 5 down), filled block by block, each cell countable and inside the card", () => {
+  const card = applyLearnerSet(CHANCE_COMPONENT, call({ question: "trials", device: "coin", outcomes: [{ label: "H", event: true }, { label: "T" }] }), "trials", 200, failing);
+  const plan = planOf(card);
+  const cells = plan.results!.cells;
+  assert.equal(cells.length, 200);
+  for (const [k, cell] of cells.entries()) {
+    assert.ok(cell.width >= 12 && cell.x >= 0 && cell.x + cell.width <= plan.width && cell.y + cell.height <= plan.results!.bar.y, `cell ${k}`);
+    const next = cells[k + 1];
+    if (next && k % 10 !== 9) assert.equal(Math.round((next.x - cell.x) * 100) / 100, Math.round(cell.width * 100) / 100, `cell ${k}: its row goes on to the right`);
+  }
+  // A row of a block is ten, a block fifty: the 51st result starts the second block's top row, apart from the first.
+  assert.equal(cells[10]!.x, cells[0]!.x);
+  assert.ok(cells[10]!.y > cells[0]!.y);
+  assert.equal(cells[50]!.y, cells[0]!.y);
+  assert.ok(cells[50]!.x - (cells[49]!.x + cells[49]!.width) >= 6, "a gap between blocks");
+  // The event's dot in each of its cells, big enough to see.
+  const svg = drawn(card);
+  const dots = withClass(svg, "chance-cell-event");
+  assert.equal(dots.length, pictureOf(card).trials!.events);
+  assert.ok(dots.every((dot) => Number(dot.getAttribute("r")) >= 2.5));
 });
 
 test("the answer is ? until reveal: in the picture, the answer row and everything the view draws", () => {
@@ -497,6 +602,7 @@ test("a die draws pips when every face is 1 to 6, its labels otherwise; the even
 
 test("the plugin carries the card in 0.26.0, with its words", () => {
   assert.equal(CHANCE_COMPONENT.plugin.version, "0.26.0");
-  assert.equal(CHANCE_COMPONENT.labels!["outcomes.*@taken"], "摸出 {label}");
+  assert.deepEqual(CHANCE_COMPONENT.labels, { take: "摸出", "take:none": "不摸", trials: "次数", reveal: "写出答案" });
+  assert.equal(CHANCE_COMPONENT.rowLabel, undefined, "no row control to name");
   assert.equal(CHANCE_WORDS.name, "机会");
 });

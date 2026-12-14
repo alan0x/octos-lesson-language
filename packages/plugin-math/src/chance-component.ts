@@ -8,8 +8,9 @@
  * fixed run of 200 results; the answer is "?" while `reveal` is off.
  *
  * The learner's controls (program's, `model: "none"`): `trials`, how many results of the fixed run are shown (the run is
- * a pure function of the device's rows, so moving it never changes a result), and each colour's `taken` on `draw`
- * (a tap on one of its counters in the bag, or its slider), never past the counters of that colour.
+ * a pure function of the device's rows, so moving it never changes a result), and `take` on `draw`: one more counter
+ * out of the bag, of the colour the learner chooses (a tap on one of its counters in the bag, or its menu), or none.
+ * Both are main controls, always there, greyed when the question has no use for them (decision 0043 §17.4 (c)).
  */
 import type { ComponentDefinition, ComponentFact, ComponentParameter, ParameterAddress, ParameterLimits, SettleRecord } from "../../core/src/component-types.js";
 import type { JsonObject } from "../../core/src/types.js";
@@ -31,8 +32,15 @@ const OUTCOME_FIELDS: ComponentParameter[] = [
   { name: "event", meaning: "the event takes this outcome", type: "boolean", required: false, default: false, access: "hidden" },
   { name: "device", meaning: "compare: 2 for the second device's outcomes", type: "integer", required: false, default: 1, allowed: { min: 1, max: 2, values: [1, 2] }, access: "hidden" },
   { name: "drawn", meaning: "draw: how many of it the question takes out", type: "integer", required: false, default: 0, allowed: { min: 0, max: CHANCE_LIMITS.count }, access: "hidden" },
-  { name: "taken", meaning: "the learner's: how many of it are drawn out by tapping", type: "integer", required: false, default: 0, allowed: { min: 0, max: CHANCE_LIMITS.count }, access: "adjustable", program: true, model: "none" },
 ];
+/** `take`'s value when no counter is taken. */
+export const CHANCE_TAKE_NONE = "none";
+/**
+ * Every value `take` may hold as written: none, or the name core gives a row by its place (r1 … r24). A row that names
+ * itself (`name`) is offered by its name on the learner's control (its limits); only a lesson's written `take` is
+ * checked against this list.
+ */
+const TAKE_CHOICES = Object.freeze([CHANCE_TAKE_NONE, ...Array.from({ length: 2 * CHANCE_LIMITS.outcomes }, (_, k) => `r${k + 1}`)]);
 const SIGNATURE: readonly ComponentParameter[] = [
   { name: "question", meaning: "what the question asks: probability, compare (two devices, one event), draw (counters taken out and not put back) or trials (the device used many times)", type: "choice", required: true, allowed: { choices: QUESTIONS }, access: "hidden" },
   { name: "device", meaning: "spinner, bag (of counters), die or coin", type: "choice", required: true, allowed: { choices: DEVICES }, access: "hidden" },
@@ -40,6 +48,7 @@ const SIGNATURE: readonly ComponentParameter[] = [
   { name: "second_device", meaning: "compare: the second device, when it is another kind", type: "choice", required: false, allowed: { choices: DEVICES }, access: "hidden" },
   { name: "condition", meaning: "the event: marked (the outcomes with event), or a rule on the outcomes' numbers", type: "choice", required: false, default: "marked", allowed: { choices: EVENT_CONDITIONS }, access: "hidden" },
   { name: "number", meaning: "the rule's number (at least 5: 5)", type: "integer", required: false, allowed: { min: -1000, max: 1000 }, access: "hidden" },
+  { name: "take", meaning: "the learner's: on a draw, the colour (a row's name) of one more counter taken out of the bag, or none", type: "choice", required: false, default: CHANCE_TAKE_NONE, allowed: { choices: TAKE_CHOICES }, access: "adjustable", program: true, model: "none" },
   { name: "trials", meaning: "the learner's: how many results of the fixed run are shown", type: "integer", required: false, default: 0, allowed: { min: 0, max: CHANCE_LIMITS.run }, access: "adjustable", program: true, model: "none" },
   { name: "reveal", meaning: "the answer written under the picture; off, it is ?", type: "boolean", required: false, default: true, access: "adjustable" },
   { name: "title", meaning: "the picture's title", type: "text", required: false, allowed: { max_length: 120 }, access: "hidden" },
@@ -68,6 +77,7 @@ export interface ChanceRow {
   event: boolean;
   device: 1 | 2;
   drawn: number;
+  /** The learner's: 1 when `take` names this row, else 0. */
   taken: number;
 }
 
@@ -79,7 +89,11 @@ const ruleNumber = (args: JsonObject): number | undefined => (typeof args.number
 /** The rules that compare with the rule's number. */
 const NUMBER_RULES: readonly ChanceCondition[] = ["at_least", "at_most", "more_than", "less_than", "equal", "multiple_of"];
 
+/** The row `take` names, or none (any value other than a row's name). */
+export const chanceTakeOf = (args: JsonObject): string => (typeof args.take === "string" ? args.take : CHANCE_TAKE_NONE);
+
 export function chanceRows(args: JsonObject): ChanceRow[] {
+  const take = chanceTakeOf(args);
   const written = Array.isArray(args.outcomes) ? args.outcomes as JsonObject[] : [];
   const stated = new Set(written.map((row) => row.colour).filter((colour): colour is string => typeof colour === "string"));
   const free = CHANCE_PALETTE.filter((colour) => !stated.has(colour));
@@ -89,12 +103,13 @@ export function chanceRows(args: JsonObject): ChanceRow[] {
     const given = (OUTCOME_COLOURS as readonly string[]).includes(String(row.colour)) ? row.colour as ChanceColour : undefined;
     const colour = given ?? palette[unnamed++ % palette.length]!;
     const count = Math.max(1, Math.min(CHANCE_LIMITS.count, int(row.count, 1)));
+    const name = typeof row.name === "string" ? row.name : `r${place + 1}`;
     return {
-      name: typeof row.name === "string" ? row.name : `r${place + 1}`, place,
+      name, place,
       label: typeof row.label === "string" ? row.label.trim() : "", colour,
       ...(typeof row.number === "number" && Number.isFinite(row.number) ? { number: Math.round(row.number) } : {}),
       count, event: row.event === true, device: int(row.device, 1) === 2 ? 2 : 1,
-      drawn: Math.max(0, int(row.drawn)), taken: Math.max(0, int(row.taken)),
+      drawn: Math.max(0, int(row.drawn)), taken: take !== CHANCE_TAKE_NONE && take === name ? 1 : 0,
     };
   });
 }
@@ -163,7 +178,7 @@ export function chanceQuestion(args: JsonObject): ChanceQuestion {
 }
 const isDraw = (args: JsonObject) => chanceQuestion(args) === "draw";
 
-/** A row's counters out on a draw: the question's (`drawn`, at most the count) and the learner's (`taken`, at most the rest). */
+/** A row's counters out on a draw: the question's (`drawn`, at most the count) and the learner's (`take`'s one, if any is left). */
 export function chanceOut(row: ChanceRow): { drawn: number; taken: number; left: number } {
   const drawn = Math.min(row.drawn, row.count);
   const taken = Math.min(row.taken, row.count - drawn);
@@ -388,7 +403,7 @@ function layoutOf(args: JsonObject): ChanceLayout {
 }
 
 /**
- * The frame (§7): the layout, from the lesson's values only (`trials`, `taken` and `reveal` never reach it: every
+ * The frame (§7): the layout, from the lesson's values only (`trials`, `take` and `reveal` never reach it: every
  * value it reads is hidden, fixed once the card is called). Records belong to the lesson's values, once.
  */
 function settle(args: JsonObject, previous: JsonObject | undefined, lesson?: JsonObject): { frame: JsonObject; records: SettleRecord[] } {
@@ -414,48 +429,55 @@ function valid(args: JsonObject): true | { reason: string } {
 
 // --- The learner's limits, taps and dependents ---
 
+/**
+ * The colours `take` offers on a draw from a bag: each with a counter left after the question's `drawn` (the lesson's
+ * values only, never `take` itself, so the list never changes under the learner). A row named `none` is never offered:
+ * that value puts the counter back.
+ */
+function takeRows(args: JsonObject): ChanceRow[] {
+  if (!isDraw(args)) return [];
+  return chanceRows(args).filter((row) => row.name !== CHANCE_TAKE_NONE && row.count - Math.min(row.drawn, row.count) > 0);
+}
+
 function limits(args: JsonObject, _frame: JsonObject, address: ParameterAddress): ParameterLimits | undefined {
   const name = address.row?.field.name ?? address.parameter.name;
   if (name === "reveal") return { type: "boolean" };
   // The run's slider: always there, greyed unless the question is trials (§8).
   if (name === "trials") return { type: "integer", min: 0, max: CHANCE_LIMITS.run, ...(chanceQuestion(args) === "trials" ? {} : { disabled: true }) };
-  if (name === "taken" && address.row) {
-    const row = chanceRows(args).find((each) => each.name === address.row!.name);
-    if (!row) return undefined;
-    // On a draw from a bag: 0 to the counters the question left of this colour; greyed when none is left to take (the
-    // range stays the lesson's, so the slider never changes under the learner). On every other question, greyed.
-    if (!isDraw(args)) return { type: "integer", min: 0, max: row.count, disabled: true };
-    const most = row.count - Math.min(row.drawn, row.count);
-    return { type: "integer", min: 0, max: most, ...(most > 0 ? {} : { disabled: true }) };
+  // Draw (§17.4 (c)): one menu, always there: none, or a colour with a counter left, each named by its label as the lesson
+  // wrote it. Greyed (none only) unless the question is a draw from a bag.
+  if (name === "take") {
+    const rows = takeRows(args);
+    return {
+      type: "choice", choices: [CHANCE_TAKE_NONE, ...rows.map((row) => row.name)],
+      ...(rows.length ? { texts: Object.fromEntries(rows.map((row) => [row.name, row.label || row.name])) } : {}),
+      ...(isDraw(args) ? {} : { disabled: true }),
+    };
   }
   return undefined;
 }
 
-/** A tap on a counter in the bag (draw): one more of its colour out, only while that colour has a counter left. */
+/** A tap on a counter in the bag (draw): `take` names its colour, unless it already does or none of it is left. */
 function tap(args: JsonObject, _frame: JsonObject, piece: { kind: string; place: number }) {
-  if (piece.kind !== "take" || !isDraw(args)) return undefined;
+  if (piece.kind !== "take") return undefined;
   const row = chanceRows(args)[piece.place];
-  if (!row) return undefined;
-  const out = chanceOut(row);
-  return out.left > 0 ? { path: `outcomes.${row.name}.taken`, value: out.taken + 1 } : undefined;
+  if (!row || !takeRows(args).some((each) => each.name === row.name) || chanceTakeOf(args) === row.name) return undefined;
+  return { path: "take", value: row.name };
 }
 
 /**
- * The values that follow (§8): a colour's `taken` past the counters the question left of it comes down to them,
- * recorded (a lesson's set of it plays; the signature allows up to 40).
+ * The values that follow (§8): a `take` the control does not offer (a colour with none left after the question's
+ * draws, a name that is no row, or any colour when the question is not a draw from a bag) becomes none, recorded.
  */
 function dependents(args: JsonObject): { args: JsonObject; records: SettleRecord[] } {
-  if (!isDraw(args) || !Array.isArray(args.outcomes)) return { args, records: [] };
-  const records: SettleRecord[] = [];
-  const rows = chanceRows(args);
-  const outcomes = (args.outcomes as JsonObject[]).map((written, index) => {
-    const row = rows[index]!;
-    const most = row.count - Math.min(row.drawn, row.count);
-    if (typeof written.taken !== "number" || written.taken <= most) return written;
-    records.push({ field: `outcomes.${row.name}.taken`, from: { taken: written.taken }, to: { taken: most }, reason: `only ${most} of ${row.label} ${most === 1 ? "is" : "are"} left in the bag to take` });
-    return { ...written, taken: most };
-  });
-  return records.length ? { args: { ...args, outcomes }, records } : { args, records };
+  const take = chanceTakeOf(args);
+  if (take === CHANCE_TAKE_NONE) return { args, records: [] };
+  const row = chanceRows(args).find((each) => each.name === take);
+  if (row && takeRows(args).some((each) => each.name === row.name)) return { args, records: [] };
+  const reason = !isDraw(args) ? "only a draw from a bag takes a counter out"
+    : !row || row.name === CHANCE_TAKE_NONE ? `no outcome is named ${take}`
+    : `no ${row.label || row.name} is left in the bag to take`;
+  return { args: { ...args, take: CHANCE_TAKE_NONE }, records: [{ field: "take", from: { take }, to: { take: CHANCE_TAKE_NONE }, reason }] };
 }
 
 // --- The picture ---
@@ -470,7 +492,7 @@ export interface ChanceOutcomePicture {
   /** As written: a bag's counters, a spinner's sections, a die's faces with this label (a coin's side: 1). */
   count: number;
   event: boolean;
-  /** draw: out by the question, out by the learner, left in the bag. Otherwise 0, 0, count. */
+  /** draw: out by the question, out by the learner (`take`: 0 or 1), left in the bag. Otherwise 0, 0, count. */
   drawn: number;
   taken: number;
   left: number;
@@ -478,7 +500,7 @@ export interface ChanceOutcomePicture {
   probability?: string;
   /** trials: how often it came up in the results shown. */
   tally?: number;
-  /** draw, live: a tap on one of its counters takes one out. */
+  /** draw, live: a tap on one of its counters makes `take` this colour (not while it already is, or none is left). */
   tap?: boolean;
 }
 
@@ -530,7 +552,7 @@ export function deriveChance(args: JsonObject, frame: JsonObject): ChancePicture
         count: weightOf(device.kind, row), event: chanceInEvent(args, row), ...out,
         ...(own ? { probability: own.fraction } : {}),
         ...(question === "trials" && which === 0 ? { tally: run.filter((result) => result === index).length } : {}),
-        ...(draw ? { tap: out.left > 0 } : {}),
+        ...(draw ? { tap: out.left > 0 && out.taken === 0 } : {}),
       };
     });
     return {
@@ -610,9 +632,9 @@ function facts(args: JsonObject, _frame: JsonObject): ComponentFact[] {
       const counts = chanceDeviceCounts(args, device);
       const each = counts.total ? device.rows.map((row, index) => `${row.label}: ${chanceFractionText(chanceFractionOf(counts.weights[index]!, counts.total)!)}`).join(", ") : "";
       out.push({ name: "probabilities_after", value: each || null, text: each, meaning: counts.total ? "each colour's probability after the counters are taken out" : "the bag is empty: no probability is written" });
-      // The learner's draws, when a lesson's set of them plays (facts read the lesson's values: usually none).
+      // The learner's counter, when a lesson's recorded `take` plays (facts read the lesson's values: usually none).
       const takenText = outText((each) => each.taken);
-      if (takenText !== "none") out.push({ name: "taken", value: takenText, text: takenText, meaning: "the counters the learner takes out by tapping, not put back" });
+      if (takenText !== "none") out.push({ name: "taken", value: takenText, text: takenText, meaning: "the counter the learner takes out of the bag, not put back" });
     } else {
       out.push({ name: "device", value: deviceText(args, device), text: deviceText(args, device), meaning: "the device and its outcomes, each with how many" });
       out.push({ name: "event", value: eventText(args, device), text: eventText(args, device), meaning: "the outcomes in the event" });
@@ -637,17 +659,12 @@ function valueText(_args: JsonObject, _frame: JsonObject, address: ParameterAddr
   return undefined;
 }
 
-/** A colour's Draw slider names its colour: 摸出 red / Draw red. */
-function rowLabel(_args: JsonObject, parameter: string, _index: number, field?: string) {
-  return parameter === "outcomes" && field === "taken" ? { key: "outcomes.*@taken" } : undefined;
-}
-
 export const CHANCE_COMPONENT: ComponentDefinition = {
   id: CHANCE_COMPONENT_ID, major: 1, feature: CHANCE_COMPONENT_FEATURE, plugin: { id: "math", version: PROBABILITY_SETS_PLUGIN_VERSION },
   meaning: "a spinner, bag of counters, die or coin: an event's probability, two devices compared, a draw without replacement, or repeated trials",
   signature: SIGNATURE,
-  labels: { trials: "次数", outcomes: "摸出", "outcomes.*@taken": "摸出 {label}", taken: "摸出", reveal: "写出答案" },
-  rowLabel,
+  // Draw's options: none (不摸 / None); each colour by its label as the lesson wrote it (the limits' texts).
+  labels: { take: "摸出", "take:none": "不摸", trials: "次数", reveal: "写出答案" },
   valid,
   dependents: (args) => dependents(args),
   settle,

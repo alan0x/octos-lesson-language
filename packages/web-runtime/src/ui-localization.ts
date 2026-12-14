@@ -133,7 +133,7 @@ const EN: Readonly<Record<string, string>> = {
   "步骤 {index}/{count}：两边减去 {text}，{equation}": "Step {index} of {count}: take {text} off both pans, {equation}", "步骤 {index}/{count}：两边÷{n}，{equation}": "Step {index} of {count}: divide both pans by {n}, {equation}",
   // Probability and sets (decision 0043 §13, §15). 步骤, 整体 and 写出答案 are above. Each card's own words in its block.
   // chance (0043 §1) start
-  "次数": "Trials", "摸出": "Draw", "机会": "Chance", "摸出 {label}": "Draw {label}",
+  "次数": "Trials", "摸出": "Draw", "不摸": "None", "机会": "Chance",
   "结果": "Outcome", "数量": "Count", "概率": "Chance", "记录": "Tally", "✓ 事件": "✓ Event", "袋里还剩 {n}": "{n} left in the bag",
   "第一个：{kind}": "First: {kind}", "第二个：{kind}": "Second: {kind}", "转盘": "spinner", "袋子": "bag", "骰子": "die", "硬币": "coin",
   "概率 {line}，{word}": "Probability {line}: {word}", "概率 ?": "Probability ?", "概率 {line}": "Probability {line}",
