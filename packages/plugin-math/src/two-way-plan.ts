@@ -120,8 +120,8 @@ export function twoWayFitLines(text: string, width: number, size: number, least 
   let cut = Math.round(middle);
   const spaces = chars.map((char, index) => (char === " " ? index : -1)).filter((index) => index > 0);
   if (spaces.length) cut = spaces.reduce((best, index) => (Math.abs(index - middle) < Math.abs(best - middle) ? index : best));
-  // Never between two digits (a number read as two): such a name stays whole on one line.
-  const lines = /\d/u.test(chars[cut - 1] ?? "") && /\d/u.test(chars[cut] ?? "") ? [text] : [chars.slice(0, cut).join("").trim(), chars.slice(cut).join("").trim()].filter(Boolean);
+  // Never inside a number (between its digits, at its point or after its minus): such a name stays whole on one line.
+  const lines = /[\d.−-]/u.test(chars[cut - 1] ?? "") && /[\d.]/u.test(chars[cut] ?? "") ? [text] : [chars.slice(0, cut).join("").trim(), chars.slice(cut).join("").trim()].filter(Boolean);
   const fitted = Math.min(...lines.map((line) => cardFitSize(line, width, size, LEAST_NAME)), Math.floor((height / (lines.length * CARD_LINE_PITCH)) * 10) / 10);
   if (fitted >= LEAST_NAME && lines.every((line) => twoWayTextWidth(line, fitted) <= width)) return { lines, size: Math.min(size, fitted) };
   const shortened = lines.map((line) => {

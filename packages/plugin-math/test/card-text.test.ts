@@ -112,6 +112,12 @@ test("numbers are never split across lines or shortened: the densest grid, tree 
     [SS, { question: "probability", combine: "sum", number: 13, first: nums(12, (i) => ({ number: i + 1 })), second: nums(12, (i) => ({ number: i + 1 })) }],
     [SS, { question: "probability", join: "or", replace: false, first: bag(12), second: bag(12) }],
     [SS, { question: "probability", join: "or", replace: false, view: "tree", first: bag(6), second: bag(6) }],
+    // The number limits (±1000): products of 7 and 8 characters, written whole below the least size for words.
+    [SS, { question: "probability", combine: "product", number: 1000, first: nums(12, (i) => ({ number: 1000 - i })), second: nums(12, (i) => ({ number: 1000 - i })) }],
+    [SS, { question: "probability", combine: "product", number: -1000, first: nums(12, (i) => ({ number: -1000 + i })), second: nums(12, (i) => ({ number: 1000 - i })) }],
+    // Decimal and negative labels, heads and nodes narrow enough to be written in two lines.
+    [SS, { question: "probability", join: "and", first: nums(12, (i) => ({ label: `${(i + 1) * 1012.5}`, ...(i < 3 ? { event: true } : {}) })), second: nums(12, (i) => ({ label: `-${i + 1}.375` })) }],
+    [SS, { question: "probability", join: "and", view: "tree", first: nums(6, (i) => ({ label: `${(i + 1) * 1012.5}`, ...(i < 3 ? { event: true } : {}) })), second: nums(6, (i) => ({ label: `-${i + 1}.375` })) }],
     [TW, { question: "probability", join: "or", rows: [{ label: "Year 7", first: 99999, second: 88888, third: 77777, event: true }, { label: "Year 8", first: 66666, second: 55555, third: 44444 }, { label: "Year 9", first: 33333, second: 22222, third: 11111 }], columns: [{ label: "Walk", event: true }, { label: "Bus" }, { label: "Car" }] }],
   ];
   for (const [component, args] of dense) {
@@ -121,8 +127,25 @@ test("numbers are never split across lines or shortened: the densest grid, tree 
       assert.ok(!/\d…$/u.test(word.text), `${word.text}: a number is never shortened`);
       assert.ok(word.left >= -0.5 && word.right <= plan.width + 0.5, `${word.text} inside the card`);
     }
-    // Every product written whole: 83·79 = 6557 up to 996·948.
-    if (args.combine === "product") for (const k of [1, 2, 12]) assert.ok(words.some((word) => word.text === String(k * 83 * k * 79)), `${k * 83 * k * 79} written whole`);
+    // Every number written whole, on one line: each product, and each decimal or negative label.
+    const texts = new Set(words.map((word) => word.text.replace(/−/gu, "-")));
+    const rows = (key: string) => (args[key] as JsonObject[] | undefined) ?? [];
+    const whole = args.combine === "product"
+      ? rows("first").flatMap((a) => rows("second").map((b) => String(Number(a.number) * Number(b.number))))
+      : rows("first").concat(rows("second")).map((row) => String(row.label)).filter((label) => /\./u.test(label));
+    for (const value of whole) assert.ok(texts.has(value) || [...texts].some((text) => text.split(/[ ,×]+/u).includes(value)), `${value} written whole`);
     assert.deepEqual(crossing(words), [], JSON.stringify(args).slice(0, 60));
+  }
+});
+
+test("a grid writes its cells' probabilities in every cell or in none, each whole", () => {
+  const names = ["red", "blue", "green", "yellow", "white", "black", "pink", "grey", "gold", "teal", "navy", "plum"];
+  for (const replace of [false, true]) for (let n = 2; n <= 12; n++) {
+    const bag = names.slice(0, n).map((label, i) => ({ label, count: replace ? 7 + i : 3 + i, ...(i === 0 ? { event: true } : {}) }));
+    const words = written(call(SS, { question: "probability", join: "and", replace, first: bag, second: bag }));
+    const p = words.filter((word) => word.classes.includes("sample-space-cell-p"));
+    assert.ok(p.length === 0 || p.length === n * n, `${n}×${n} replace ${replace}: ${p.length} of ${n * n}`);
+    assert.ok(p.every((word) => !word.text.endsWith("…") && word.size >= 7), `${n}×${n}: whole, at 7 or more`);
+    if (n <= 8) assert.equal(p.length, n * n, `${n}×${n}: written`);
   }
 });
