@@ -221,6 +221,11 @@ test("free table: replace false: every stage draws from the first stage's bag le
   assert.equal(picture.uniform, false);
   assert.equal(facts.probability!.text, "3/10 = 0.3 = 30%");
   assert.match(String(facts.probability!.meaning), /multiplied along/u);
+  // Not equally likely (owner 2026-12-13, 0043 §17.6): the row writes only P, never "1 of 4 outcomes".
+  assert.equal(drawnAnswer(drawn(card)), fill(SAMPLE_SPACE_WORDS.probabilityUnequal, { p: "3/10 = 0.3 = 30%" }));
+  assert.doesNotMatch(drawnAnswer(drawn(card)), /4/u);
+  const givenUnequal = call({ question: "given", first: bag(3, 2, { red: { given: true } }), second: bag(3, 2, { red: { event: true } }), replace: false, view: "tree" });
+  assert.match(drawnAnswer(drawn(givenUnequal)), /^已知时事件的概率 P = /u);
   // The branches as drawn: 3/5 then 2/4 (unreduced: what is left over what is left in all).
   const nodes = picture.tree!.nodes;
   assert.deepEqual(nodes.filter((node) => node.depth === 1).map((node) => node.p), [[3, 5], [2, 5]]);
@@ -449,10 +454,11 @@ test("the facts are the card's own writing, and the frame holds only lesson valu
   assert.equal(drawnAnswer(drawn(card)), fill(SAMPLE_SPACE_WORDS.probability, { event: 1, total: 4, p: facts.probability!.text }));
   assert.deepEqual(card.frame, { view: "grid", outcomes: 4 });
   // Every learner value missing from the signature's schema side: the controls are the program's.
-  for (const name of ["steps", "whole"]) {
+  // steps a lesson's set may move (owner 2026-12-13, 0043 §8: a demonstration), never a practice target; whole the learner's alone.
+  for (const [name, model] of [["steps", "sets"], ["whole", "none"]] as const) {
     const parameter = SAMPLE_SPACE_COMPONENT.signature.find((each) => each.name === name)!;
     assert.equal(parameter.program, true, name);
-    assert.equal(parameter.model, "none", name);
+    assert.equal(parameter.model, model, name);
   }
 });
 

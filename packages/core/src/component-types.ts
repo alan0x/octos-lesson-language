@@ -77,11 +77,12 @@ export interface ComponentParameter {
   optional_when?: { parameter: string; in: readonly string[] };
   /**
    * What the teaching model may do with an adjustable parameter (decision 0042 §20, owner 2026-12-12): absent, set it in a
-   * lesson and name it in a practice target; `target`, a practice target only; `none`, neither, the learner's alone. The
-   * card still plays a lesson's set of it, so a recorded lesson plays as before; Coach offers it accordingly. No other
-   * component uses it.
+   * lesson and name it in a practice target; `target`, a practice target only; `sets`, a lesson's set only, never a
+   * practice target (decision 0043 §8, owner 2026-12-13: a lesson moves chance's trials, sample_space's steps and venn's
+   * placed to demonstrate); `none`, neither, the learner's alone. The card still plays a lesson's set of it, so a recorded
+   * lesson plays as before; Coach offers it accordingly. No other component uses it.
    */
-  model?: "target" | "none";
+  model?: "target" | "sets" | "none";
 }
 
 /** The choice parameter a parameter's set of values names (`required_when` or `optional_when`), if any. */

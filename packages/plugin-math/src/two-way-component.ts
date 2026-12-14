@@ -5,8 +5,9 @@
  * with the given rows or columns as the whole). The program finishes the table from what is given (each row, column and
  * total that has one count left is worked out, until nothing changes), works out the event's cells from the per-row
  * marks, the whole, and the share in lowest terms (decimal, percent), and keeps the answer as "?" while `reveal` is off.
- * The learner's `whole` greys everything outside the given whole; the card's size comes from the lesson's categories
- * and view only.
+ * The learner's `whole` greys everything outside the given whole, and the share written follows it (unset: the question's
+ * own whole; owner 2026-12-13); the facts state the question's answer. The card's size comes from the lesson's
+ * categories and view only.
  */
 import type { ComponentDefinition, ComponentFact, ComponentParameter, ParameterAddress, ParameterLimits, SettleRecord } from "../../core/src/component-types.js";
 import type { JsonObject } from "../../core/src/types.js";
@@ -38,7 +39,7 @@ const SIGNATURE: readonly ComponentParameter[] = [
   { name: "join", meaning: "probability: and (the marked row's and column's cell) or or (either)", type: "choice", required: false, default: "and", allowed: { choices: ["and", "or"] }, access: "hidden" },
   { name: "not", meaning: "the event is every count the marks do not take", type: "boolean", required: false, default: false, access: "hidden" },
   { name: "view", meaning: "table, or venn (two yes-or-no variables: two circles of counts)", type: "choice", required: false, default: "table", allowed: { choices: ["table", "venn"] }, access: "hidden" },
-  { name: "whole", meaning: "the learner's: the table, or the given row or column, as the whole", type: "choice", required: false, default: "table", allowed: { choices: ["table", "given"] }, access: "adjustable", program: true, model: "none" },
+  { name: "whole", meaning: "the learner's: the table, or the given row or column, as the whole; unset, the question's own (given: the given row or column; else the table)", type: "choice", required: false, allowed: { choices: ["table", "given"] }, access: "adjustable", program: true, model: "none" },
   { name: "reveal", meaning: "the answer written; off, it is ?", type: "boolean", required: false, default: true, access: "adjustable" },
   { name: "title", meaning: "the picture's title", type: "text", required: false, allowed: { max_length: 120 }, access: "hidden" },
 ];
@@ -318,6 +319,29 @@ export function twoWayAnswer(args: JsonObject, table = solveTwoWay(args)): TwoWa
   return { kind: "share", numerator, denominator, text: twoWayShareText(numerator, denominator) };
 }
 
+/** The whole the learner has chosen (`whole`), or unset the question's own: given with a given mark, the given; else the table. */
+export function twoWayWholeChoice(args: JsonObject): "table" | "given" {
+  if (!hasGiven(args)) return "table";
+  if (args.whole === "given" || args.whole === "table") return args.whole;
+  return questionOf(args) === "given" ? "given" : "table";
+}
+
+/**
+ * The share the card writes (owner 2026-12-13, 0043 §17.9: it follows the learner's whole): the event within the whole
+ * the learner chose; with the question's own whole it is the question's answer (`twoWayAnswer`, which the facts state).
+ */
+export function twoWayShownAnswer(args: JsonObject, table = solveTwoWay(args)): TwoWayAnswer {
+  const question = questionOf(args);
+  if (question === "missing") return twoWayAnswer(args, table);
+  const event = twoWayEventCells(args);
+  const whole = twoWayWholeChoice(args) === "given" ? twoWayWholeCells(args) : event.map((line) => line.map(() => true));
+  const numerator = twoWayCellsCount(table, event.map((line, r) => line.map((inside, c) => inside && whole[r]![c]!)));
+  const denominator = twoWayCellsCount(table, whole);
+  if (denominator === 0) return { kind: "zero" };
+  if (numerator === undefined || denominator === undefined) return { kind: "unknown" };
+  return { kind: "share", numerator, denominator, text: twoWayShareText(numerator, denominator) };
+}
+
 // --- Settling ---
 
 /**
@@ -379,7 +403,7 @@ export interface TwoWayPicture {
   /** The given rows and columns (outlined), when any is marked. */
   given_rows?: boolean[];
   given_columns?: boolean[];
-  /** The learner's whole is the given one: every count outside it greyed. */
+  /** The whole is the given one (the learner's choice, or unset the question's): every count outside it greyed. */
   grey: boolean;
   answer: TwoWayAnswer & { hidden: boolean };
   reveal: boolean;
@@ -399,7 +423,7 @@ export function deriveTwoWay(args: JsonObject, frame: JsonObject): TwoWayPicture
     return { text: slot.value === undefined || hidden ? "?" : twoWayCountText(slot.value), state: slot.state, hidden };
   };
   const given = hasGiven(args);
-  const answer = twoWayAnswer(args, table);
+  const answer = twoWayShownAnswer(args, table);
   return {
     picture: "two_way", question, view,
     rows: table.rows, columns: table.columns,
@@ -409,7 +433,7 @@ export function deriveTwoWay(args: JsonObject, frame: JsonObject): TwoWayPicture
     total: drawn(table.total),
     ...(question !== "missing" ? { event: twoWayEventCells(args) } : {}),
     ...(given ? { given_rows: marked(rowsOf(args), "given"), given_columns: marked(columnsOf(args), "given") } : {}),
-    grey: given && args.whole === "given",
+    grey: given && twoWayWholeChoice(args) === "given",
     answer: { ...answer, hidden: !reveal },
     reveal,
     ...(typeof args.title === "string" ? { label: args.title } : {}),
@@ -477,6 +501,7 @@ export const TWO_WAY_COMPONENT: ComponentDefinition = {
   valid: () => true,
   settle,
   limits,
+  unset: (args, address) => (address.parameter.name === "whole" ? twoWayWholeChoice(args) : undefined),
   derive: (args, frame) => deriveTwoWay(args, frame) as unknown as JsonObject,
   facts,
 };

@@ -23,6 +23,9 @@ export const SAMPLE_SPACE_WORDS = {
   count: "共 {count} 种结果",
   probability: "事件 {event} 种 / 共 {total} 种，P = {p}",
   given: "已知 {given} 种中，事件 {both} 种，P = {p}",
+  /** Outcomes not equally likely (a bag without replacement, weighted rows): no "how many of how many", only P (0043 §17.6, owner 2026-12-13). */
+  probabilityUnequal: "事件的概率 P = {p}",
+  givenUnequal: "已知时事件的概率 P = {p}",
   givenNone: "已知的结果都不会发生",
 } as const;
 
@@ -32,9 +35,9 @@ export function sampleSpaceAnswer(text: Text, picture: Pick<SampleSpacePicture, 
   const show = (value: number) => (answer.hidden ? "?" : String(value));
   const p = answer.hidden ? "?" : answer.p ? sampleSpaceProbabilityText(answer.p) : "";
   if (answer.question === "count") return text(SAMPLE_SPACE_WORDS.count, { count: show(answer.total) });
-  if (answer.question === "probability") return text(SAMPLE_SPACE_WORDS.probability, { event: show(answer.event), total: show(answer.total), p });
+  if (answer.question === "probability") return answer.uniform ? text(SAMPLE_SPACE_WORDS.probability, { event: show(answer.event), total: show(answer.total), p }) : text(SAMPLE_SPACE_WORDS.probabilityUnequal, { p });
   if (!answer.hidden && !answer.p) return text(SAMPLE_SPACE_WORDS.givenNone);
-  return text(SAMPLE_SPACE_WORDS.given, { given: show(answer.given), both: show(answer.both), p });
+  return answer.uniform ? text(SAMPLE_SPACE_WORDS.given, { given: show(answer.given), both: show(answer.both), p }) : text(SAMPLE_SPACE_WORDS.givenUnequal, { p });
 }
 
 const fractionOf = (p: SampleSpaceFraction) => `${p[0]}/${p[1]}`;

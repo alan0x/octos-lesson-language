@@ -6,7 +6,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  adjustableAddresses, applyLearnerSet, callComponent, componentCardFacts, parameterLimits,
+  adjustableAddresses, applyLearnerSet, callComponent, componentCardFacts, componentParameterValue, parameterLimits,
   type ComponentCardState, type JsonObject,
 } from "../../core/src/index.js";
 import {
@@ -125,7 +125,7 @@ test("the signature is the frozen v6 one: names, types, required, defaults, allo
     { name: "join", type: "choice", required: false, default: "and", allowed: { choices: ["and", "or"] }, access: "hidden" },
     { name: "not", type: "boolean", required: false, default: false, access: "hidden" },
     { name: "view", type: "choice", required: false, default: "table", allowed: { choices: ["table", "venn"] }, access: "hidden" },
-    { name: "whole", type: "choice", required: false, default: "table", allowed: { choices: ["table", "given"] }, access: "adjustable", program: true, model: "none" },
+    { name: "whole", type: "choice", required: false, allowed: { choices: ["table", "given"] }, access: "adjustable", program: true, model: "none" },
     { name: "reveal", type: "boolean", required: false, default: true, access: "adjustable" },
     { name: "title", type: "text", required: false, allowed: { max_length: 120 }, access: "hidden" },
   ])));
@@ -340,17 +340,31 @@ test("limits: whole is a choice, greyed (never hidden) when no category is given
   assert.equal(TWO_WAY_COMPONENT.labels!.reveal, "写出答案");
 });
 
-test("the learner's whole: given greys every count outside the given rows and columns; table greys nothing", () => {
+test("the learner's whole: given greys every count outside the given rows and columns, table greys nothing; the share follows it", () => {
   const card = call({ question: "given", rows: [{ ...FULL[0]!, given: true }, FULL[1]!], columns: [{ label: "Cats", event: true }, { label: "Dogs" }] });
-  assert.equal(pictureOf(card).grey, false, "the default whole is the table");
-  assert.equal(withClass(drawn(card), "two-way-out").length, 0);
-  const greyed = applyLearnerSet(TWO_WAY_COMPONENT, card, "whole", "given", failing);
-  assert.equal(pictureOf(greyed).grey, true);
-  const svg = drawn(greyed);
+  // Unset, the whole is the question's own: given, the Boys row; the share is the question's answer.
+  assert.equal(componentParameterValue(card, "whole"), "given");
+  assert.equal(pictureOf(card).grey, true, "unset on given: the given whole");
+  const svg = drawn(card);
   const places = withClass(svg, "two-way-out").filter((node) => node.tagName === "rect").map((node) => node.getAttribute("data-place")).sort();
   // The Boys row (its two cells and its total) stays; the Girls row and the totals' row are greyed.
   assert.deepEqual(places, ["1:0", "1:1", "1:2", "2:0", "2:1", "2:2"]);
-  assert.equal(answerText(greyed), answerText(card), "the answer is the question's, whichever whole the learner looks at");
+  assert.equal(answerText(card), `P = ${factsOf(card).probability!.text}`, "the question's whole: the question's answer");
+  // The table as the whole (owner 2026-12-13): nothing greyed, and the share written is the event of the whole table.
+  const table = applyLearnerSet(TWO_WAY_COMPONENT, card, "whole", "table", failing);
+  assert.equal(pictureOf(table).grey, false);
+  assert.equal(withClass(drawn(table), "two-way-out").length, 0);
+  assert.notEqual(answerText(table), answerText(card));
+  const back = applyLearnerSet(TWO_WAY_COMPONENT, table, "whole", "given", failing);
+  assert.equal(answerText(back), answerText(card));
+  // The facts stay the question's answer whichever whole the learner looks at.
+  assert.deepEqual(factsOf(table).probability, factsOf(card).probability);
+  // probability with a given mark: unset is the table; given writes the share within the given row.
+  const marked = call({ question: "probability", rows: [{ ...FULL[0]!, given: true }, FULL[1]!], columns: [{ label: "Cats", event: true }, { label: "Dogs" }] });
+  assert.equal(componentParameterValue(marked, "whole"), "table");
+  assert.equal(pictureOf(marked).grey, false);
+  const within = applyLearnerSet(TWO_WAY_COMPONENT, marked, "whole", "given", failing);
+  assert.equal(answerText(within), answerText(card));
   // No given mark: the learner's given changes nothing.
   const plain = call({ question: "probability", ...PETS(FULL) });
   assert.equal(pictureOf(applyLearnerSet(TWO_WAY_COMPONENT, plain, "whole", "given", failing)).grey, false);

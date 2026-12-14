@@ -45,7 +45,7 @@ const SIGNATURE: readonly ComponentParameter[] = [
   { name: "condition", meaning: "with combine: the rule on that number", type: "choice", required: false, default: "equal", allowed: { choices: EVENT_CONDITIONS.filter((each) => each !== "marked") }, access: "hidden" },
   { name: "number", meaning: "the rule's number", type: "integer", required: false, allowed: { min: -1000, max: 1000 }, access: "hidden" },
   { name: "view", meaning: "grid (two stages) or tree", type: "choice", required: false, default: "grid", allowed: { choices: ["grid", "tree"] }, access: "hidden" },
-  { name: "steps", meaning: "the learner's: how many outcomes are listed so far", type: "integer", required: false, allowed: { min: 0, max: 1728 }, access: "adjustable", program: true, model: "none" },
+  { name: "steps", meaning: "the program's: how many outcomes are listed so far", type: "integer", required: false, allowed: { min: 0, max: 1728 }, access: "adjustable", program: true, model: "sets" },
   { name: "whole", meaning: "the learner's: given: every outcome, or the given ones, as the whole", type: "choice", required: false, default: "all", allowed: { choices: ["all", "given"] }, access: "adjustable", program: true, model: "none" },
   { name: "reveal", meaning: "the answer written under the picture; off, it is ?", type: "boolean", required: false, default: true, access: "adjustable" },
   { name: "title", meaning: "the picture's title", type: "text", required: false, allowed: { max_length: 120 }, access: "hidden" },
@@ -418,6 +418,8 @@ export interface SampleSpacePicture {
   total: number;
   answer: {
     question: SampleSpaceQuestion;
+    /** Every outcome equally likely: the row then also counts the outcomes ("1 of 4"); else it writes only P. */
+    uniform: boolean;
     total: number;
     event: number;
     given: number;
@@ -449,7 +451,7 @@ export function deriveSampleSpace(args: JsonObject, frame: JsonObject): SampleSp
   const picture: SampleSpacePicture = {
     picture: "sample_space", question: model.question, view, stages: model.depth, combine: model.combine, uniform: model.uniform,
     outlined, greyed, outcomes: view === "collapsed" ? [] : outcomes, listed, total,
-    answer: { question: model.question, total, event: model.eventCount, given: model.givenCount, both: model.bothCount, p: sampleSpaceProbability(model), hidden: !reveal },
+    answer: { question: model.question, total, event: model.eventCount, given: model.givenCount, both: model.bothCount, p: sampleSpaceProbability(model), hidden: !reveal, uniform: model.uniform },
     reveal,
     ...(typeof args.title === "string" && args.title.trim() ? { label: args.title } : {}),
   };

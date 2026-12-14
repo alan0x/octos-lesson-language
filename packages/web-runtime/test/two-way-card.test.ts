@@ -123,11 +123,13 @@ test("whole is greyed, never hidden, when no category is given; with a given row
   assert.deepEqual(greyed(plain), ["whole"]);
   const given = played("g", CALLS.given!);
   assert.deepEqual(greyed(given), []);
-  assert.equal(pictureOf(given).grey, false);
-  given.changeStudentParameter(idOf(given), "whole", "given", "mouse");
-  assert.equal(cardOf(given).args.whole, "given");
+  // Unset on given: the question's own whole (the given row), shown as the control's value.
   assert.equal(pictureOf(given).grey, true);
   assert.equal(componentControlModels(given.projection.board).find((model) => model.path === "whole")!.value, "given");
+  given.changeStudentParameter(idOf(given), "whole", "table", "mouse");
+  assert.equal(cardOf(given).args.whole, "table");
+  assert.equal(pictureOf(given).grey, false);
+  assert.equal(componentControlModels(given.projection.board).find((model) => model.path === "whole")!.value, "table");
 });
 
 test("the picture with the answer hidden and shown, in both languages; the facts are what the card writes", () => {
