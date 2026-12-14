@@ -89,18 +89,31 @@ export function eventTextWidth(value: string, size: number): number {
 /** The event row: its size and least size (in the picture's units) and the room it keeps (two lines). */
 export const EVENT_ROW = Object.freeze({ height: 42, size: 16, least: 15, lines: 2 });
 
-/** Two lines of a text, split at the space nearest its middle (a connective sits between spaces in both languages). */
-function split(value: string): [string, string] | undefined {
+/** Two lines of a text: before a connective where that keeps the lines even (a connective sits between spaces in both languages), else at the space that keeps the longer line shortest. */
+function split(value: string, width = Infinity, prefer: readonly string[] = []): [string, string] | undefined {
   const chars = [...value];
-  const middle = chars.length / 2;
   const spaces = chars.map((char, index) => (char === " " ? index : -1)).filter((index) => index > 0 && index < chars.length - 1);
   if (!spaces.length) return undefined;
-  const cut = spaces.reduce((best, index) => (Math.abs(index - middle) < Math.abs(best - middle) ? index : best));
-  return [chars.slice(0, cut).join("").trim(), chars.slice(cut).join("").trim()];
+  const parts = (cut: number): [string, string] => [chars.slice(0, cut).join("").trim(), chars.slice(cut).join("").trim()];
+  const wider = (cut: number) => Math.max(...parts(cut).map((line) => eventTextWidth(line, EVENT_ROW.size)));
+  const best = (cuts: number[]) => (cuts.length ? cuts.reduce((a, b) => (wider(b) < wider(a) ? b : a)) : undefined);
+  const any = best(spaces)!;
+  // Before a connective (the event's own first), outside a group's brackets first, when that line is no more than a
+  // fifth wider or still fits.
+  const depth = chars.map(((open) => (char: string) => (open += "(（".includes(char) ? 1 : ")）".includes(char) ? -1 : 0))(0));
+  for (const word of prefer) {
+    const at = spaces.filter((index) => chars.slice(index, index + [...word].length).join("") === word);
+    const outer = at.length ? Math.min(...at.map((index) => depth[index]!)) : 0;
+    for (const cuts of [at.filter((index) => depth[index] === outer), at]) {
+      const cut = best(cuts);
+      if (cut !== undefined && wider(cut) <= Math.max(width, wider(any) * 1.2)) return parts(cut);
+    }
+  }
+  return parts(any);
 }
 
 /** How one text fits `width`: one line or two, at a size from `EVENT_ROW.size` down to `least`; undefined when it does not. */
-function fit(value: string, width: number, least: number): { lines: string[]; size: number } | undefined {
+function fit(value: string, width: number, least: number, prefer: readonly string[] = []): { lines: string[]; size: number } | undefined {
   const at = (lines: string[]) => {
     const natural = Math.max(...lines.map((line) => eventTextWidth(line, EVENT_ROW.size)));
     const size = natural <= width ? EVENT_ROW.size : Math.floor(((EVENT_ROW.size * width) / natural) * 10) / 10;
@@ -108,7 +121,7 @@ function fit(value: string, width: number, least: number): { lines: string[]; si
   };
   const one = at([value]);
   if (one) return one;
-  const two = split(value);
+  const two = split(value, width, prefer);
   return two ? at(two) : undefined;
 }
 
@@ -126,14 +139,17 @@ export function eventWordsLines(words: EventWords, text: Text, width: number, ta
     : [];
   const longest = words.kind === "marks" ? Math.max(...words.groups.flatMap((group) => group.labels.map((label) => [...label].length))) : 0;
   let cut: number | undefined;
+  // The connectives as this board writes them (" or ", " 或 "): two lines break before one, the event's own first.
+  const between = (key: string) => { const [, middle] = text(key, { a: "\u0001", b: "\u0002" }).split(/\u0001|\u0002/u); return middle ?? ""; };
+  const joins = (words.kind === "marks" && words.join === "and" ? [EVENT_WORDS.and, EVENT_WORDS.or] : [EVENT_WORDS.or, EVENT_WORDS.and]).map(between).filter((word) => word.trim());
   for (let k = 0; ; k += 1) {
     const value = eventWordsText(words, text, short, table, cut);
-    const fitted = fit(value, width, EVENT_ROW.least);
+    const fitted = fit(value, width, EVENT_ROW.least, joins);
     if (fitted) return { ...fitted, short: [...short], ...(cut !== undefined ? { cut } : {}) };
     if (k < order.length) short.add(order[k]!);
     else if ((cut ?? longest) > 6) cut = (cut ?? longest) - 1;
     else {
-      const last = fit(value, width, 9) ?? { lines: split(value) ?? [value], size: 9 };
+      const last = fit(value, width, 9, joins) ?? { lines: split(value, width, joins) ?? [value], size: 9 };
       return { ...last, short: [...short], ...(cut !== undefined ? { cut } : {}) };
     }
   }

@@ -130,6 +130,23 @@ test("the event row fits: two lines at the least size or more, the longest group
   }
 });
 
+test("two lines break before a connective, the event's own first, not inside a group", () => {
+  const width = 560 - 32;
+  const three = (labels: string[][], join: "and" | "or", not = false): EventWords => ({ kind: "marks", not, join, groups: labels.map((each, k) => ({ stage: k + 1, labels: each })) });
+  for (const [name, text, or, and] of [["en", english, "or", "and"], ["zh", chinese, "或", "且"]] as const) {
+    const cases: [EventWords, string][] = [
+      [three([["A", "B"], ["E", "F"], ["G", "I"]], "or"), or],
+      [three([["W".repeat(23) + "A", "W".repeat(23) + "B"], ["W".repeat(23) + "E", "W".repeat(23) + "F"], ["W".repeat(23) + "G", "W".repeat(23) + "I"]], "or"), or],
+      [three([["red marble", "blue marble", "green marble"], ["yellow marble", "white marble"]], "and", true), and],
+    ];
+    for (const [words, word] of cases) {
+      const fitted = eventWordsLines(words, text, width);
+      if (fitted.lines.length < 2) continue;
+      assert.ok(fitted.lines[1]!.startsWith(`${word} `), `${name}: ${JSON.stringify(fitted.lines)}`);
+    }
+  }
+});
+
 // --- Drawn ---
 
 class FakeNode {
