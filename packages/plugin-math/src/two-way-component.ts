@@ -280,14 +280,17 @@ function required(args: JsonObject): Array<{ parameter: string; reason: string; 
 }
 
 /**
- * A new card's event (decision 0043 §20, owner 2026-12-14): a probability or given question marks its event's row or
- * column when the card is created (event marks are hidden: no later set can add them). A recorded call played back is
- * never asked, and draws the whole table as before.
+ * A new card's event and counts (decision 0043 §20, owner 2026-12-14): a probability or given question marks its event's
+ * row or column, and gives the counts that work out its answer, when the card is created (event marks and counts are
+ * hidden: no later set can add them). A recorded call played back is never asked, and draws as before (the whole table;
+ * the answer ?). A missing question is never asked: its counts are what the question leaves out.
  */
 function validNew(args: JsonObject): true | { reason: string } {
   const question = questionOf(args);
-  if (question === "missing" || hasEvent(args)) return true;
-  return { reason: `question is ${question} and no row or column carries event: true: the event's row or column is marked event: true when the card is created, as a later set cannot mark it; reveal: false writes the answer as ? until a later section turns it on` };
+  if (question === "missing") return true;
+  if (!hasEvent(args)) return { reason: `question is ${question} and no row or column carries event: true: the event's row or column is marked event: true when the card is created, as a later set cannot mark it; reveal: false writes the answer as ? until a later section turns it on` };
+  if (twoWayAnswer(args).kind !== "unknown") return true;
+  return { reason: `question is ${question} and the counts given do not work out the answer (unknown: ${unknownNames(solveTwoWay(args)).join("; ")}): the counts are written in rows and columns when the table is created, as a later set cannot add them; reveal: false writes the answer as ? until a later section turns it on` };
 }
 
 /** The event as data (§20): the marked rows' and columns' labels, the connective (with both marked), not. */

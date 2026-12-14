@@ -322,13 +322,28 @@ test("the share's count from the totals when cells are not known; not written wh
   // P(not Cats) from the Cats total alone.
   const not = call({ question: "probability", rows: [{ label: "Boys" }, { label: "Girls" }], columns: [{ label: "Cats", total: 12, event: true }, { label: "Dogs" }], total: 30, not: true });
   assert.equal(factsOf(not).probability!.text, "18/30 = 3/5 = 0.6 = 60%");
-  // Boys and Cats with no cell known: not written.
-  const unknown = call({ question: "probability", join: "and", rows: [{ label: "Boys", total: 15, event: true }, { label: "Girls" }], columns: [{ label: "Cats", total: 12, event: true }, { label: "Dogs" }], total: 30 });
+  // Boys and Cats with no cell known: a new call is refused (counts are hidden: no later set can add them).
+  const underdetermined = { question: "probability", join: "and", rows: [{ label: "Boys", total: 15, event: true }, { label: "Girls" }], columns: [{ label: "Cats", total: 12, event: true }, { label: "Dogs" }], total: 30 };
+  assert.throws(() => call(underdetermined), /content\/args: question is probability and the counts given do not work out the answer \(unknown: Boys, Cats; .*\): the counts are written in rows and columns when the table is created.*reveal: false/);
+  // Played back from recorded events: drawn, the share not written.
+  const unknown = recorded(underdetermined);
   assert.equal(pictureOf(unknown).answer.kind, "unknown");
   assert.equal(factsOf(unknown).probability!.value, null);
   assert.match(factsOf(unknown).probability!.meaning, /not enough counts/);
   assert.ok(reasons(unknown).includes("not enough counts to work out the share"));
   assert.equal(answerText(unknown), TWO_WAY_WORDS.unknown);
+});
+
+test("a new probability or given table gives the counts that work out its answer; missing is never asked", () => {
+  // TW04 r1's shape (round 2's paid check): both marks and the total, no other count.
+  const bare = { question: "probability", join: "or", rows: [{ label: "Piano", event: true }, { label: "No Piano" }], columns: [{ label: "Violin", event: true }, { label: "No Violin" }], total: 45, reveal: false };
+  assert.throws(() => call(bare), /question is probability and the counts given do not work out the answer \(unknown: .*Piano, Violin.*\)/);
+  assert.throws(() => call({ ...bare, question: "given", rows: [{ label: "Piano", given: true }, { label: "No Piano" }] }), /question is given and the counts given do not work out the answer/);
+  assert.equal(pictureOf(recorded(bare)).answer.kind, "unknown");
+  // Enough counts for the answer (the cells still partly ?): accepted.
+  assert.equal(factsOf(call({ ...bare, rows: [{ label: "Piano", first: 8, total: 24, event: true }, { label: "No Piano" }], columns: [{ label: "Violin", total: 17, event: true }, { label: "No Violin" }] })).probability!.text, "33/45 = 11/15 ≈ 0.733 ≈ 73.3%");
+  // A missing question with no counts but the total: accepted (the counts are what it asks).
+  assert.equal(pictureOf(call({ question: "missing", rows: [{ label: "Piano" }, { label: "No Piano" }], columns: [{ label: "Violin" }, { label: "No Violin" }], total: 45 })).answer.kind, "counts");
 });
 
 test("the share's writing: counts, lowest terms, decimal and percent, = when exact and ≈ when rounded", () => {
@@ -408,7 +423,8 @@ test("the card's size comes from the lesson only: every control at every value, 
   assert.ok(heights.size >= 3, "a 2-row table, a 3-row table and the venn are different sizes, each fixed");
   // The size follows rows, view and whether the question names an event (§20: probability and given keep the event row):
   // never the counts, the marks or the words.
-  const size = (args: JsonObject) => sizeOf(call(args));
+  // Played back (§20): some shapes measured here give too few counts for a new call's answer; the size is the same.
+  const size = (args: JsonObject) => sizeOf(recorded(args));
   assert.equal(sizeOf(recorded({ question: "probability", ...PETS(FULL) })), size({ question: "given", rows: [{ label: "A", total: 100000, given: true }, { label: "B" }], columns: [{ label: "X", event: true }, { label: "Y" }, { label: "Z" }] }));
   const long = "W".repeat(24);
   const three = (label: (k: number) => string, more: JsonObject = {}) => size({ question: "probability", rows: [0, 1, 2].map((k) => ({ label: label(k), first: k, event: k < 2 })), columns: [0, 1, 2].map((k) => ({ label: label(k + 3), event: k > 0 })), join: "and", ...more });

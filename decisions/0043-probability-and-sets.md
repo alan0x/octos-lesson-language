@@ -180,6 +180,7 @@ C3 里模型把红色写成摸出 2 个，却没有标红色是事件，卡片�
 - 已经存下来的课（负责人 2026-12-14 决定）：新的调用照旧必写 `join`（课的检查、Coach 编译、把课变成事件，都按名字拒绝）；只有重放已经记下的事件时，没写 `join` 的旧调用读作 `and`（画出来时用的就是它），写了的照原样（`or` 还是 `or`）。做法：`required(args)` 的每一项可以带 `recorded`（记下的调用读成的值），`callComponent` 只在 `applyCanonicalAction` 里用 `{ recorded: true }`。
 
 - 新卡必须标出事件（负责人 2026-12-14 第二轮）：问题是 probability 或 given 的新卡，没有标事件就拒绝——`two_way` 至少一行或一列标 `event: true`；`sample_space` 至少一次的一个结果标 `event: true`（按卡片读标记的方法，不放回时按行的位置），或者 `combine` 不是 none。`event` 是隐藏参数，后面的 set 加不上，所以拒绝里写明：建卡时就标好，想晚些给答案就写 `reveal: false`（答案写成 ?）。做法：`ComponentDefinition` 多一个可选的 `validNew(args)`，只在新的调用里查（`callComponent` 没有 `recorded` 时）；重放记下的事件不查，没有标事件的旧卡照旧画出来（事件为空或整张表，有记录）。别的组件没有这个函数，什么都不变。
+- 新的 probability 或 given 表要给出算得出答案的数（负责人 2026-12-14 合并前的裁定，第二轮付费检查里 TW04 r1：只有两个事件标记和总数 45）：`two_way` 的新调用，答案算不出来（`twoWayAnswer` 是 `unknown`）就拒绝，拒绝里列出算不出的格子，并写明数要在建表时写进行和列，后面的 set 加不上（数是隐藏参数）。同在 `validNew` 里，重放记下的事件不查（照旧画出来，答案是 ?）；`missing` 题不查（它问的就是没给的数）。`sample_space` 的答案总算得出来，不变。
 - 第二轮不做的（负责人 2026-12-14）：不加 `at_least_one` 题型（SS03 用上面两条修）；Learn 重新载入 authoring 课时照旧严格，不把重放时的读法扩到那里。
 
 ## 不做
