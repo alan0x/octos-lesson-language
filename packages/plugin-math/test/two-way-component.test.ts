@@ -14,6 +14,7 @@ import {
   twoWayTextWidth, type CountersPicture, type TwoWayPicture, type TwoWayPlan,
 } from "../src/index.js";
 import { twoWayAnswerText } from "../src/two-way-view.js";
+import { EVENT_ROW } from "../src/event-words.js";
 
 const ID = "math/two_way@1";
 const failing = (path: string, message: string): never => { throw new Error(`${path}: ${message}`); };
@@ -109,7 +110,7 @@ test("the two-way table arrives in math 0.26.0, as a counters picture 560 wide",
   assert.equal(TWO_WAY_WIDTH, 560);
 });
 
-test("the signature is the frozen v6 one: names, types, required, defaults, allowed, access, program and model", () => {
+test("the signature is the frozen v7 one (§20: join has no default): names, types, required, defaults, allowed, access, program and model", () => {
   const shape = (parameter: (typeof TWO_WAY_COMPONENT.signature)[number]): unknown => ({
     name: parameter.name, type: parameter.type, required: parameter.required, default: parameter.default, allowed: parameter.allowed, access: parameter.access,
     program: parameter.program, model: parameter.model, rows: parameter.rows?.fields.map(shape),
@@ -122,7 +123,7 @@ test("the signature is the frozen v6 one: names, types, required, defaults, allo
     { name: "rows", type: "rows", required: true, allowed: { min_rows: 2, max_rows: 3 }, access: "hidden", rows: [label, count("first"), count("second"), count("third"), count("total"), mark("event"), mark("given")] },
     { name: "columns", type: "rows", required: true, allowed: { min_rows: 2, max_rows: 3 }, access: "hidden", rows: [label, count("total"), mark("event"), mark("given")] },
     count("total"),
-    { name: "join", type: "choice", required: false, default: "and", allowed: { choices: ["and", "or"] }, access: "hidden" },
+    { name: "join", type: "choice", required: false, allowed: { choices: ["and", "or"] }, access: "hidden" },
     { name: "not", type: "boolean", required: false, default: false, access: "hidden" },
     { name: "view", type: "choice", required: false, default: "table", allowed: { choices: ["table", "venn"] }, access: "hidden" },
     { name: "whole", type: "choice", required: false, allowed: { choices: ["table", "given"] }, access: "adjustable", program: true, model: "none" },
@@ -215,15 +216,24 @@ test("free table: a way with no marks under and takes every category; or takes t
   assert.equal(factsOf(call({ question: "probability", ...rowOnly })).probability!.text, "15/30 = 1/2 = 0.5 = 50%");
   assert.deepEqual(pictureOf(call({ question: "probability", ...rowOnly, join: "or" })).event, [[true, true], [false, false]], "or: the Boys row only, never the whole table");
   const both = { rows: [{ ...FULL[0]!, event: true }, FULL[1]!], columns: [{ label: "Cats", event: true }, { label: "Dogs" }] };
-  assert.deepEqual(pictureOf(call({ question: "probability", ...both })).event, [[true, false], [false, false]]);
-  assert.equal(factsOf(call({ question: "probability", ...both })).probability!.text, "8/30 = 4/15 ≈ 0.267 ≈ 26.7%");
-  assert.equal(factsOf(call({ question: "probability", ...both })).event!.meaning, "the event's count: Boys and Cats");
+  // A row and a column both marked: join decides, and a call without it is refused by name (§20, no default).
+  assert.throws(() => call({ question: "probability", ...both }), /join: 'join' is required here: a row and a column both carry event marks/);
+  assert.throws(() => call({ question: "given", ...both }), /'join' is required here/);
+  assert.deepEqual(pictureOf(call({ question: "probability", ...both, join: "and" })).event, [[true, false], [false, false]]);
+  assert.equal(factsOf(call({ question: "probability", ...both, join: "and" })).probability!.text, "8/30 = 4/15 ≈ 0.267 ≈ 26.7%");
+  assert.equal(factsOf(call({ question: "probability", ...both, join: "and" })).event!.meaning, "the event's count: Boys and Cats");
+  assert.equal(factsOf(call({ question: "probability", ...both, join: "and" })).event_in_words!.text, "Boys and Cats");
+  assert.equal(factsOf(call({ question: "probability", ...both, join: "or" })).event_in_words!.text, "Boys or Cats");
+  // One way marked, given marks, or missing: join decides nothing and is never required.
+  call({ question: "probability", ...rowOnly });
+  call({ question: "missing", ...both });
+  call({ question: "given", rows: [{ ...FULL[0]!, given: true }, FULL[1]!], columns: [{ label: "Cats", event: true, given: true }, { label: "Dogs" }] });
   assert.deepEqual(pictureOf(call({ question: "probability", ...both, join: "or" })).event, [[true, true], [true, false]]);
   assert.equal(factsOf(call({ question: "probability", ...both, join: "or" })).probability!.text, "24/30 = 4/5 = 0.8 = 80%");
-  assert.deepEqual(pictureOf(call({ question: "probability", ...both, not: true })).event, [[false, true], [true, true]]);
-  assert.equal(factsOf(call({ question: "probability", ...both, not: true })).event!.meaning, "the event's count: not (Boys and Cats)");
+  assert.deepEqual(pictureOf(call({ question: "probability", ...both, join: "and", not: true })).event, [[false, true], [true, true]]);
+  assert.equal(factsOf(call({ question: "probability", ...both, join: "and", not: true })).event!.meaning, "the event's count: not (Boys and Cats)");
   // Several rows marked: their union, in the and of the columns.
-  const many = call({ question: "probability", rows: [{ label: "A", first: 1, second: 2, event: true }, { label: "B", first: 3, second: 4, event: true }, { label: "C", first: 5, second: 6 }], columns: [{ label: "X" }, { label: "Y", event: true }] });
+  const many = call({ question: "probability", join: "and", rows: [{ label: "A", first: 1, second: 2, event: true }, { label: "B", first: 3, second: 4, event: true }, { label: "C", first: 5, second: 6 }], columns: [{ label: "X" }, { label: "Y", event: true }] });
   assert.deepEqual(pictureOf(many).event, [[false, true], [false, true], [false, false]]);
   assert.equal(factsOf(many).event!.text, "6");
 });
@@ -305,7 +315,7 @@ test("the share's count from the totals when cells are not known; not written wh
   const not = call({ question: "probability", rows: [{ label: "Boys" }, { label: "Girls" }], columns: [{ label: "Cats", total: 12, event: true }, { label: "Dogs" }], total: 30, not: true });
   assert.equal(factsOf(not).probability!.text, "18/30 = 3/5 = 0.6 = 60%");
   // Boys and Cats with no cell known: not written.
-  const unknown = call({ question: "probability", rows: [{ label: "Boys", total: 15, event: true }, { label: "Girls" }], columns: [{ label: "Cats", total: 12, event: true }, { label: "Dogs" }], total: 30 });
+  const unknown = call({ question: "probability", join: "and", rows: [{ label: "Boys", total: 15, event: true }, { label: "Girls" }], columns: [{ label: "Cats", total: 12, event: true }, { label: "Dogs" }], total: 30 });
   assert.equal(pictureOf(unknown).answer.kind, "unknown");
   assert.equal(factsOf(unknown).probability!.value, null);
   assert.match(factsOf(unknown).probability!.meaning, /not enough counts/);
@@ -388,9 +398,14 @@ test("the card's size comes from the lesson only: every control at every value, 
   }
   assert.ok(count >= 30, `${count} states`);
   assert.ok(heights.size >= 3, "a 2-row table, a 3-row table and the venn are different sizes, each fixed");
-  // The size follows rows and view only: never the counts, the marks or the question.
+  // The size follows rows, view and whether the question names an event (§20: probability and given keep the event row):
+  // never the counts, the marks or the words.
   const size = (args: JsonObject) => sizeOf(call(args));
-  assert.equal(size({ question: "missing", ...PETS(FULL) }), size({ question: "given", rows: [{ label: "A", total: 100000, given: true }, { label: "B" }], columns: [{ label: "X", event: true }, { label: "Y" }, { label: "Z" }] }));
+  assert.equal(size({ question: "probability", ...PETS(FULL) }), size({ question: "given", rows: [{ label: "A", total: 100000, given: true }, { label: "B" }], columns: [{ label: "X", event: true }, { label: "Y" }, { label: "Z" }] }));
+  const long = "W".repeat(24);
+  const three = (label: (k: number) => string, more: JsonObject = {}) => size({ question: "probability", rows: [0, 1, 2].map((k) => ({ label: label(k), first: k, event: k < 2 })), columns: [0, 1, 2].map((k) => ({ label: label(k + 3), event: k > 0 })), join: "and", ...more });
+  assert.equal(three((k) => `${long.slice(1)}${k}`, { join: "or", not: true }), three((k) => String(k)), "the words (long labels, or, not) never change the height");
+  assert.equal(Number(size({ question: "missing", ...PETS(FULL) }).split("×")[1]) + EVENT_ROW.height, Number(size({ question: "probability", ...PETS(FULL) }).split("×")[1]));
 });
 
 // --- Facts ---
@@ -398,7 +413,8 @@ test("the card's size comes from the lesson only: every control at every value, 
 test("the facts are the card's own writing of the lesson's values", () => {
   const card = call({ question: "given", rows: [{ ...FULL[0]!, given: true }, FULL[1]!], columns: [{ label: "Cats", event: true }, { label: "Dogs" }] });
   const facts = factsOf(card);
-  assert.deepEqual(Object.keys(facts), ["table", "worked", "event", "whole_count", "probability"]);
+  assert.deepEqual(Object.keys(facts), ["table", "worked", "event", "event_in_words", "whole_count", "probability"]);
+  assert.equal(facts.event_in_words!.text, "Cats");
   assert.equal(facts.table!.text, "Boys: Cats 8, Dogs 7, total 15; Girls: Cats 9, Dogs 6, total 15; column totals: Cats 17, Dogs 13; table total 30");
   assert.equal(facts.probability!.text, twoWayAnswerText(pictureOf(card), fill).replace(/^P = /u, ""), "the fact is what the card writes");
   assert.equal(facts.probability!.value, 8 / 15);

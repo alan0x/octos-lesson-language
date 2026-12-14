@@ -1,0 +1,161 @@
+/**
+ * The event named in words on the sample space and the two-way table cards (decision 0043 §20, owner 2026-12-14): the
+ * marked outcomes or categories, the connective that joins them (and / or), `not` around the whole, or a number rule.
+ * The picture carries the event as data (language-free); this module writes it in the board's language through the
+ * runtime's translator (the connectives and frame words are source texts the runtime localizes; the labels are the
+ * lesson's own) and fits it in the card's fixed event row: one line, else two, at the row's size or a little smaller;
+ * when that still does not fit, the longest groups are written by how many are marked ("one of 5 marked") until it does.
+ * The row is the same height whatever is written, so the card's size never depends on the words.
+ */
+import { element, textAt, words as localized, type CountersViewContext, type Text } from "./counters-svg.js";
+
+/** The event as data: groups joined by `join` (null with one group), `not` around the whole. */
+export interface EventGroup {
+  /** The stage (1, 2, 3) a sample space group belongs to; the axis a two-way group belongs to. */
+  stage?: number;
+  axis?: "rows" | "columns";
+  labels: string[];
+}
+export type EventWords =
+  | { kind: "marks"; not: boolean; join: "and" | "or" | null; groups: EventGroup[] }
+  | { kind: "rule"; not: boolean; combine: "sum" | "product" | "difference"; condition: string; number?: number }
+  | { kind: "none"; not: boolean };
+
+/** The words, as source texts the runtime localizes (en-US in `ui-localization.ts`). */
+export const EVENT_WORDS = {
+  event: "事件：{event}",
+  or: "{a} 或 {b}",
+  and: "{a} 且 {b}",
+  not: "不是（{event}）",
+  stage: "第{stage}次是{labels}",
+  stageShort: "第{stage}次是标出的 {n} 种之一",
+  rowsShort: "标出的 {n} 行之一",
+  columnsShort: "标出的 {n} 列之一",
+  none: "没有标出的结果",
+  noneTable: "整张表",
+  sum: "前两次的和{condition}",
+  product: "前两次的积{condition}",
+  difference: "前两次的差{condition}",
+  equal: " = {n}",
+  at_least: " ≥ {n}",
+  at_most: " ≤ {n}",
+  more_than: " > {n}",
+  less_than: " < {n}",
+  multiple_of: "是 {n} 的倍数",
+  even: "是偶数",
+  odd: "是奇数",
+  prime: "是质数",
+} as const;
+
+/** A label cut to `cut` characters with … (the grid or the table writes it whole). */
+const cutLabel = (label: string, cut?: number) => (cut !== undefined && [...label].length > cut ? `${[...label].slice(0, Math.max(1, cut - 1)).join("")}…` : label);
+
+/**
+ * The event's words in the board's language; `short` lists the groups written by their count, `cut` the most characters a
+ * label is written with.
+ */
+export function eventWordsText(words: EventWords, text: Text, short: ReadonlySet<number> = new Set(), table = false, cut?: number): string {
+  let body: string;
+  if (words.kind === "none") body = text(table ? EVENT_WORDS.noneTable : EVENT_WORDS.none);
+  else if (words.kind === "rule") {
+    const condition = (EVENT_WORDS as Record<string, string>)[words.condition] ?? EVENT_WORDS.equal;
+    body = text(EVENT_WORDS[words.combine], { condition: text(condition, { n: words.number ?? "?" }) });
+  } else {
+    const alternatives = (labels: string[]) => labels.map((label) => cutLabel(label, cut)).reduce((a, b) => text(EVENT_WORDS.or, { a, b }));
+    const parts = words.groups.map((group, index) => {
+      if (short.has(index)) {
+        if (group.stage !== undefined) return text(EVENT_WORDS.stageShort, { stage: group.stage, n: group.labels.length });
+        return text(group.axis === "columns" ? EVENT_WORDS.columnsShort : EVENT_WORDS.rowsShort, { n: group.labels.length });
+      }
+      const listed = alternatives(group.labels);
+      const part = group.stage !== undefined ? text(EVENT_WORDS.stage, { stage: group.stage, labels: listed }) : listed;
+      // A group of alternatives beside another group is bracketed, so the connective between groups reads apart.
+      return words.groups.length > 1 && group.labels.length > 1 ? `(${part})` : part;
+    });
+    const glue = words.join === "or" ? EVENT_WORDS.or : EVENT_WORDS.and;
+    body = parts.reduce((a, b) => text(glue, { a, b }));
+  }
+  if (words.not) body = text(EVENT_WORDS.not, { event: body });
+  return text(EVENT_WORDS.event, { event: body });
+}
+
+/** A text's width at `size`, on the safe side: a Chinese character a full size, capitals and digits wider than lower case. */
+export function eventTextWidth(value: string, size: number): number {
+  let width = 0;
+  for (const char of value) width += /[⺀-鿿　-〿＀-￯]/u.test(char) ? size : char === " " ? size * 0.3 : /[A-Z0-9MWmw%≥≤]/u.test(char) ? size * 0.72 : size * 0.6;
+  return width;
+}
+
+/** The event row: its size and least size (in the picture's units) and the room it keeps (two lines). */
+export const EVENT_ROW = Object.freeze({ height: 42, size: 16, least: 15, lines: 2 });
+
+/** Two lines of a text, split at the space nearest its middle (a connective sits between spaces in both languages). */
+function split(value: string): [string, string] | undefined {
+  const chars = [...value];
+  const middle = chars.length / 2;
+  const spaces = chars.map((char, index) => (char === " " ? index : -1)).filter((index) => index > 0 && index < chars.length - 1);
+  if (!spaces.length) return undefined;
+  const cut = spaces.reduce((best, index) => (Math.abs(index - middle) < Math.abs(best - middle) ? index : best));
+  return [chars.slice(0, cut).join("").trim(), chars.slice(cut).join("").trim()];
+}
+
+/** How one text fits `width`: one line or two, at a size from `EVENT_ROW.size` down to `least`; undefined when it does not. */
+function fit(value: string, width: number, least: number): { lines: string[]; size: number } | undefined {
+  const at = (lines: string[]) => {
+    const natural = Math.max(...lines.map((line) => eventTextWidth(line, EVENT_ROW.size)));
+    const size = natural <= width ? EVENT_ROW.size : Math.floor(((EVENT_ROW.size * width) / natural) * 10) / 10;
+    return size >= least ? { lines, size } : undefined;
+  };
+  const one = at([value]);
+  if (one) return one;
+  const two = split(value);
+  return two ? at(two) : undefined;
+}
+
+/**
+ * The event's lines and size for a row `width` wide: as written when it fits; else the groups with the most text written
+ * by their count, one at a time; then the longest labels cut with …, a character less each time down to 6, until it
+ * fits. Only past all of that would it be drawn smaller than the row's least size (never below 9; the tests show it does
+ * not happen for labels of at most 24 characters).
+ */
+export function eventWordsLines(words: EventWords, text: Text, width: number, table = false): { lines: string[]; size: number; short: number[]; cut?: number } {
+  const short = new Set<number>();
+  const order = words.kind === "marks"
+    ? words.groups.map((group, index) => ({ index, length: group.labels.join("").length, many: group.labels.length > 1 }))
+      .filter((each) => each.many).sort((a, b) => b.length - a.length || a.index - b.index).map((each) => each.index)
+    : [];
+  const longest = words.kind === "marks" ? Math.max(...words.groups.flatMap((group) => group.labels.map((label) => [...label].length))) : 0;
+  let cut: number | undefined;
+  for (let k = 0; ; k += 1) {
+    const value = eventWordsText(words, text, short, table, cut);
+    const fitted = fit(value, width, EVENT_ROW.least);
+    if (fitted) return { ...fitted, short: [...short], ...(cut !== undefined ? { cut } : {}) };
+    if (k < order.length) short.add(order[k]!);
+    else if ((cut ?? longest) > 6) cut = (cut ?? longest) - 1;
+    else {
+      const last = fit(value, width, 9) ?? { lines: split(value) ?? [value], size: 9 };
+      return { ...last, short: [...short], ...(cut !== undefined ? { cut } : {}) };
+    }
+  }
+}
+
+/** The event row drawn in `box` (the card's fixed row): two text lines (the second empty for one line), centred; the whole text on the group for tests. */
+export function drawEventRow(svg: SVGSVGElement, words: EventWords, box: { x: number; y: number; width: number; height: number }, context: CountersViewContext, className: string, table = false): void {
+  const group = element("g", {}, `${className} event-row`);
+  svg.append(group);
+  const nodes = [0, 1].map(() => textAt(group, box.x + box.width / 2, box.y + box.height / 2, EVENT_ROW.size, `${className}-line`));
+  localized(context, group, (text) => {
+    const fitted = eventWordsLines(words, text, box.width - 32, table);
+    group.setAttribute("data-text", fitted.lines.join(" "));
+    group.setAttribute("data-size", String(fitted.size));
+    group.setAttribute("data-short", fitted.short.join(","));
+    group.setAttribute("data-cut", fitted.cut === undefined ? "" : String(fitted.cut));
+    const step = fitted.size * 1.2;
+    nodes.forEach((node, index) => {
+      const line = fitted.lines[index] ?? "";
+      node.textContent = line;
+      node.setAttribute("font-size", String(fitted.size));
+      node.setAttribute("y", String(Math.round((box.y + box.height / 2 + (index - (fitted.lines.length - 1) / 2) * step) * 100) / 100));
+    });
+  });
+}

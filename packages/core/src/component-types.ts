@@ -199,6 +199,14 @@ export interface ComponentDefinition {
   /** The component's only validity rule: a combination the lesson itself could set (owner 2026-12-06). */
   valid(args: JsonObject): true | { reason: string };
   /**
+   * The optional parameters these arguments need written, each with why (decision 0043 §20, owner 2026-12-14: the sample
+   * space's and the two-way table's `join`, only where it decides the event). A call (and a recorded call replayed) that
+   * leaves one out is refused by that parameter's name, as a required one is, so the refusal names what to write. Read on
+   * the arguments as written: it reads only values fixed once the component is called, never a learner's. Undefined (every
+   * other component): nothing more is required.
+   */
+  required?(args: JsonObject): ReadonlyArray<{ parameter: string; reason: string }>;
+  /**
    * The frame for these arguments: `previous` kept, widened where a value leaves it. Never changes an argument
    * (spec D2), so it takes none back. `lesson` is the lesson's own arguments after its set (`args` may carry the
    * learner's values): what the frame keeps for the lesson's sake (a table's room, decision 0034 §2) is read from it,

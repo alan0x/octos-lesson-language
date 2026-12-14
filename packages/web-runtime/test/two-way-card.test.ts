@@ -83,7 +83,7 @@ const CHINESE = /[一-鿿]/u;
 const CALLS: Record<string, Record<string, unknown>> = {
   missing: { question: "missing", rows: [{ label: "Boys", first: 8, total: 15 }, { label: "Girls", second: 6 }], columns: [{ label: "Cats" }, { label: "Dogs" }], total: 30, reveal: false },
   short: { question: "missing", rows: [{ label: "Boys", first: 8, total: 15 }, { label: "Girls" }, { label: "Teachers", first: 2, second: 1, third: 0 }], columns: [{ label: "Cats" }, { label: "Dogs" }, { label: "Fish" }] },
-  probability: { question: "probability", rows: [{ label: "Boys", first: 8, second: 7, event: true }, { label: "Girls", first: 9, second: 6 }], columns: [{ label: "Cats", event: true }, { label: "Dogs" }] },
+  probability: { question: "probability", join: "and", rows: [{ label: "Boys", first: 8, second: 7, event: true }, { label: "Girls", first: 9, second: 6 }], columns: [{ label: "Cats", event: true }, { label: "Dogs" }] },
   given: { question: "given", rows: [{ label: "Boys", first: 8, second: 7, given: true }, { label: "Girls", first: 9, second: 6 }], columns: [{ label: "Cats", event: true }, { label: "Dogs" }], reveal: false },
   venn: { question: "given", rows: [{ label: "Plays football", first: 8, second: 7, given: true }, { label: "No football", first: 9, second: 6 }], columns: [{ label: "Plays tennis", event: true }, { label: "No tennis" }], view: "venn" },
   disagree: { question: "probability", rows: [{ label: "Boys", first: 3, second: 4, total: 8, event: true }, { label: "Girls", first: 9, second: 6 }], columns: [{ label: "Cats" }, { label: "Dogs" }], total: 31 },

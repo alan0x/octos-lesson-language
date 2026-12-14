@@ -15,6 +15,7 @@
 import type { ComponentDefinition, ComponentFact, ComponentParameter, ParameterAddress, ParameterLimits, SettleRecord } from "../../core/src/component-types.js";
 import type { JsonObject } from "../../core/src/types.js";
 import { EVENT_CONDITIONS, PROBABILITY_SETS_PLUGIN_VERSION, SETTLED_ABOVE } from "./chance-component.js";
+import type { EventWords } from "./event-words.js";
 
 export const SAMPLE_SPACE_COMPONENT_ID = "math/sample_space";
 export const SAMPLE_SPACE_COMPONENT_FEATURE = "plugin:math/sample-space@1";
@@ -39,7 +40,7 @@ const SIGNATURE: readonly ComponentParameter[] = [
   stage("second", "the second stage's outcomes", true),
   stage("third", "a third stage's outcomes, when there is one", false),
   { name: "replace", meaning: "false: the stages are draws from one bag, not put back", type: "boolean", required: false, default: true, access: "hidden" },
-  { name: "join", meaning: "how the stages' marked outcomes make the event: and (each marked stage's), or (any one)", type: "choice", required: false, default: "and", allowed: { choices: ["and", "or"] }, access: "hidden" },
+  { name: "join", meaning: "how two or more stages with event marks make the event: and (every marked stage gives a marked outcome: first red and second red) or or (any one does: at least one red); written when two or more stages carry event marks and combine is none; it decides the event there", type: "choice", required: false, allowed: { choices: ["and", "or"] }, access: "hidden" },
   { name: "not", meaning: "the event is every outcome the marks (or the number rule) do not make", type: "boolean", required: false, default: false, access: "hidden" },
   { name: "combine", meaning: "the event by a number: none (the marks), or the first two stages' sum, product or difference (the larger less the smaller)", type: "choice", required: false, default: "none", allowed: { choices: ["none", "sum", "product", "difference"] }, access: "hidden" },
   { name: "condition", meaning: "with combine: the rule on that number", type: "choice", required: false, default: "equal", allowed: { choices: EVENT_CONDITIONS.filter((each) => each !== "marked") }, access: "hidden" },
@@ -102,6 +103,27 @@ function stagesOf(args: JsonObject): SampleSpaceRow[][] {
   if (replaceOf(args)) return written;
   const bag = written[0]!;
   return written.map((rows, s) => (s === 0 ? bag : bag.map((row, index) => ({ ...row, event: rows[index]?.event === true, given: rows[index]?.given === true }))));
+}
+
+/** The stages (1, 2, 3) whose outcomes carry an event mark, as the card reads them (without replacement, by row place). */
+export function sampleSpaceMarkedStages(args: JsonObject): number[] {
+  return stagesOf(args).flatMap((rows, s) => (rows.some((row) => row.event) ? [s + 1] : []));
+}
+
+/**
+ * Whether `join` decides the event (decision 0043 §20, owner 2026-12-14): the question is probability or given, the event
+ * is the marks (combine none), and two or more stages carry event marks. Given marks never count (the given stages always
+ * meet); count asks no event.
+ */
+export function sampleSpaceJoinDecides(args: JsonObject): boolean {
+  return questionOf(args) !== "count" && combineOf(args) === "none" && sampleSpaceMarkedStages(args).length >= 2;
+}
+
+/** `join` needed: where it decides the event, the call writes it (no default; §20). */
+function required(args: JsonObject): Array<{ parameter: string; reason: string }> {
+  if (!sampleSpaceJoinDecides(args)) return [];
+  const stages = sampleSpaceMarkedStages(args).map((stage) => STAGES[stage - 1]).join(", ");
+  return [{ parameter: "join", reason: `the ${stages} stages carry event marks, so the event is and (each of them marked) or or (any one of them marked)` }];
 }
 
 // --- Exact fractions (integers only) ---
@@ -232,6 +254,8 @@ export function sampleSpaceModel(args: JsonObject): SampleSpaceModel {
     return a === undefined || b === undefined ? null : combined(combine, a, b);
   });
   const markedStages = stages.map((rows, s) => s).filter((s) => stages[s]!.some((row) => row.event));
+  // Two or more marked stages: `join` decides, and core refuses a call without it (`sampleSpaceRequired`, §20). With one
+  // marked stage, and and or take the same outcomes.
   const join = args.join === "or" ? "or" : "and";
   const not = args.not === true;
   const ruleWithoutNumber = NUMBER_CONDITIONS.includes(condition) && number === undefined;
@@ -438,8 +462,47 @@ export interface SampleSpacePicture {
     hidden: boolean;
   };
   reveal: boolean;
+  /** The event in words (probability and given; §20): the card's event row writes it. */
+  event_words?: EventWords;
   /** The card's heading (the board writes it above the picture). */
   label?: string;
+}
+
+/** The event as data (§20): the marked labels by stage (the bag's, without replacement), the connective, not; or the rule. */
+export function sampleSpaceEventWords(args: JsonObject, model: SampleSpaceModel = sampleSpaceModel(args)): EventWords {
+  const not = args.not === true;
+  if (model.combine !== "none") {
+    const number = numberOf(args);
+    return { kind: "rule", not, combine: model.combine, condition: conditionOf(args), ...(number !== undefined && NUMBER_CONDITIONS.includes(conditionOf(args)) ? { number } : {}) };
+  }
+  const groups = model.stages.flatMap((rows, s) => {
+    const labels = rows.filter((row) => row.event).map((row) => row.label);
+    return labels.length ? [{ stage: s + 1, labels }] : [];
+  });
+  if (!groups.length) return { kind: "none", not };
+  return { kind: "marks", not, join: groups.length > 1 ? (args.join === "or" ? "or" : "and") : null, groups };
+}
+
+const STAGE_WORDS = ["first", "second", "third"];
+const CONDITION_WORDS: Record<string, string> = {
+  equal: "is {n}", at_least: "is at least {n}", at_most: "is at most {n}", more_than: "is more than {n}", less_than: "is less than {n}",
+  multiple_of: "is a multiple of {n}", even: "is even", odd: "is odd", prime: "is prime",
+};
+/** The event in words for the facts (English): "first: Red or second: Red", "not (the first two stages' sum is 7)". */
+export function sampleSpaceEventText(words: EventWords): string {
+  let body: string;
+  if (words.kind === "none") body = "no outcome is marked";
+  else if (words.kind === "rule") {
+    const name = words.combine === "difference" ? "difference (the larger less the smaller)" : words.combine;
+    body = `the first two stages' ${name} ${(CONDITION_WORDS[words.condition] ?? CONDITION_WORDS.equal!).replace("{n}", String(words.number ?? "?"))}`;
+  } else {
+    const parts = words.groups.map((group) => {
+      const part = `${STAGE_WORDS[(group.stage ?? 1) - 1]}: ${group.labels.join(" or ")}`;
+      return words.groups.length > 1 && group.labels.length > 1 ? `(${part})` : part;
+    });
+    body = parts.join(words.join === "or" ? " or " : " and ");
+  }
+  return words.not ? `not (${body})` : body;
 }
 
 export function deriveSampleSpace(args: JsonObject, frame: JsonObject): SampleSpacePicture {
@@ -462,6 +525,7 @@ export function deriveSampleSpace(args: JsonObject, frame: JsonObject): SampleSp
     outlined, greyed, outcomes: view === "collapsed" ? [] : outcomes, listed, total,
     answer: { question: model.question, total, event: model.eventCount, given: model.givenCount, both: model.bothCount, p: sampleSpaceProbability(model), hidden: !reveal, uniform: model.uniform },
     reveal,
+    ...(model.question !== "count" ? { event_words: sampleSpaceEventWords(args, model) } : {}),
     ...(typeof args.title === "string" && args.title.trim() ? { label: args.title } : {}),
   };
   const head = (row: SampleSpaceRow): SampleSpaceHead => ({ label: row.label, count: row.count });
@@ -533,6 +597,8 @@ function facts(args: JsonObject, _frame: JsonObject): ComponentFact[] {
     return out;
   }
   out.push({ name: "event", value: model.eventCount, text: String(model.eventCount), meaning: "how many outcomes the event takes" });
+  const named = sampleSpaceEventText(sampleSpaceEventWords(args, model));
+  out.push({ name: "event_in_words", value: named, text: named, meaning: "the event as the card names it in words" });
   out.push({ name: "probability", value: model.pEvent[0] / model.pEvent[1], text: sampleSpaceProbabilityText(model.pEvent), meaning: model.uniform ? "the event's probability: its outcomes over every outcome (all equally likely)" : "the event's probability: each outcome's probability (multiplied along its path) added up" });
   if (model.question === "given") {
     out.push({ name: "given", value: model.givenCount, text: String(model.givenCount), meaning: model.givenMarked ? "how many outcomes the given whole takes" : "no given mark: the whole is every outcome" });
@@ -556,6 +622,7 @@ export const SAMPLE_SPACE_COMPONENT: ComponentDefinition = {
   meaning: "the outcomes of two or three stages as a grid or a tree: every outcome listed and counted, an event's outcomes marked, its probability, conditional",
   signature: SIGNATURE, labels: { steps: "步骤", whole: "整体", "whole:all": "全部结果", "whole:given": "已知的结果", reveal: "写出答案" },
   valid: () => true,
+  required,
   settle,
   limits,
   unset,

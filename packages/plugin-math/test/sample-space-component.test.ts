@@ -174,7 +174,7 @@ test("free table: a stage with no marks under and takes any outcome; or takes an
   const and = call({ question: "probability", first: coin({ H: { event: true } }), second: die() });
   assert.equal(pictureOf(and).answer.event, 6, "H with any face");
   assert.deepEqual(pictureOf(and).answer.p, [1, 2]);
-  const both = call({ question: "probability", first: coin({ H: { event: true } }), second: die({ 6: { event: true } }) });
+  const both = call({ question: "probability", join: "and", first: coin({ H: { event: true } }), second: die({ 6: { event: true } }) });
   assert.equal(pictureOf(both).answer.event, 1, "H and 6");
   const or = call({ question: "probability", first: coin({ H: { event: true } }), second: die({ 6: { event: true } }), join: "or" });
   assert.equal(pictureOf(or).answer.event, 7, "H, or 6: 6 + 1");
@@ -214,7 +214,7 @@ test("free table: combine with no number for a rule that takes one: no outcome m
 });
 
 test("free table: replace false: every stage draws from the first stage's bag less what was drawn; 3 red 2 blue, both red is 3/5 × 2/4 = 3/10", () => {
-  const card = call({ question: "probability", first: bag(3, 2, { red: { event: true } }), second: bag(3, 2, { red: { event: true } }), replace: false, view: "tree" });
+  const card = call({ question: "probability", join: "and", first: bag(3, 2, { red: { event: true } }), second: bag(3, 2, { red: { event: true } }), replace: false, view: "tree" });
   const picture = pictureOf(card), facts = factsOf(card);
   assert.equal(picture.total, 4, "red red, red blue, blue red, blue blue");
   assert.deepEqual(picture.answer.p, [3, 10]);
@@ -284,7 +284,7 @@ test("free table: three stages with view grid: the tree (fact); two stages with 
 });
 
 test("free table: over 36 leaves the tree draws the first stage with × n each: three dice (216), and a 12 × 12 tree (144)", () => {
-  const dice = call({ question: "probability", first: die({ 6: { event: true } }), second: die({ 6: { event: true } }), third: die({ 6: { event: true } }) });
+  const dice = call({ question: "probability", join: "and", first: die({ 6: { event: true } }), second: die({ 6: { event: true } }), third: die({ 6: { event: true } }) });
   const picture = pictureOf(dice);
   assert.equal(picture.view, "collapsed");
   assert.equal(picture.total, 216);
@@ -443,9 +443,10 @@ test("the card's size never follows the learner: steps, whole and reveal over th
 });
 
 test("the facts are the card's own writing, and the frame holds only lesson values", () => {
-  const card = call({ question: "probability", first: coin({ H: { event: true } }), second: coin({ H: { event: true } }) });
+  const card = call({ question: "probability", join: "and", first: coin({ H: { event: true } }), second: coin({ H: { event: true } }) });
   const facts = factsOf(card);
-  assert.deepEqual(Object.keys(facts), ["outcomes", "answer", "event", "probability", "decimal", "percent", "event_outcomes", "view"]);
+  assert.deepEqual(Object.keys(facts), ["outcomes", "answer", "event", "event_in_words", "probability", "decimal", "percent", "event_outcomes", "view"]);
+  assert.equal(facts.event_in_words!.text, "first: H and second: H");
   assert.equal(facts.answer!.text, "1/4");
   assert.equal(facts.answer!.value, 0.25);
   assert.equal(facts.decimal!.text, "0.25");

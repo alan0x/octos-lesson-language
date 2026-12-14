@@ -883,6 +883,7 @@
 .sample-space-muted { opacity: 0.4; }
 .sample-space-each { fill: #1d2433; font-weight: 600; font-variant-numeric: tabular-nums; }
 .sample-space-answer { fill: #1d2433; font-weight: 700; font-variant-numeric: tabular-nums; }
+.sample-space-words-line, .two-way-words-line { fill: #3b4457; font-weight: 600; }
 /* sample_space end */
 /* venn start */
 .venn-universe, .venn-table-frame { fill: #fffdf7; stroke: #1d2433; stroke-width: 2; }

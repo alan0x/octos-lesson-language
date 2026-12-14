@@ -274,6 +274,12 @@ export function checkComponentArgs(definition: ComponentDefinition, args: unknow
     const counts = rule.parameters.map((name) => Number(checked[name] ?? definition.signature.find((each) => each.name === name)?.default ?? 0));
     if (counts.every((count) => !(count >= 1))) fail(path, `'${parameter.name}' is ${String(checked[parameter.name])}: ${rule.parameters.join(" or ")} is 1 or more`);
   }
+  // An optional parameter these arguments need (decision 0043 §20): refused by its name, as a required one is.
+  for (const need of definition.required?.(checked) ?? []) {
+    if (checked[need.parameter] !== undefined) continue;
+    const parameter = definition.signature.find((each) => each.name === need.parameter);
+    fail(`${path}/${need.parameter}`, `'${need.parameter}' is required here: ${need.reason}${parameter ? `; ${parameter.meaning}` : ""}`);
+  }
   const verdict = definition.valid(checked);
   if (verdict !== true) fail(path, verdict.reason);
   return checked;
