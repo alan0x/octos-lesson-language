@@ -149,3 +149,22 @@ test("a grid writes its cells' probabilities in every cell or in none, each whol
     if (n <= 8) assert.equal(p.length, n * n, `${n}×${n}: written`);
   }
 });
+
+test("long labels of digits: shortened like words when too wide even at 5, never crossing", () => {
+  const digits = (n: number, last: string) => Array.from({ length: n }, (_, i) => ({ label: "9".repeat(23) + String.fromCharCode(65 + i) + last, ...(i === 0 ? { event: true } : {}) }));
+  const pure = (n: number) => Array.from({ length: n }, (_, i) => ({ label: `${"9".repeat(20)}${1000 + i}`, ...(i === 0 ? { event: true } : {}) }));
+  const cases: JsonObject[] = [
+    { question: "probability", join: "and", first: pure(2), second: pure(2) },
+    { question: "probability", join: "and", first: pure(4), second: pure(4) },
+    { question: "probability", join: "and", first: pure(12), second: pure(12) },
+    { question: "probability", join: "and", view: "tree", first: pure(3), second: pure(3), third: pure(3) },
+    { question: "probability", join: "and", first: digits(2, ""), second: digits(2, "") },
+    { question: "probability", join: "and", first: Array.from({ length: 4 }, (_, i) => ({ label: `1,000,000,00${i}`, ...(i === 0 ? { event: true } : {}) })), second: Array.from({ length: 4 }, (_, i) => ({ label: `2024.12.1${i}` })) },
+  ];
+  for (const args of cases) {
+    const words = written(call(SS, args));
+    const plan = planCounters(call(SS, args).derived as unknown as CountersPicture) as { width: number };
+    for (const word of words) assert.ok(word.left >= -0.5 && word.right <= plan.width + 0.5, `${word.text} inside the card`);
+    assert.deepEqual(crossing(words), [], JSON.stringify(args).slice(0, 80));
+  }
+});

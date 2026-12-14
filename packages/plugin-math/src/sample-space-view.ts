@@ -63,11 +63,13 @@ const NUMBER = /^[−-]?\d[\d.,]*(\/\d[\d.,]*)?$/u;
 const LEAST_NUMBER = 5;
 /**
  * Words fitted to a width: the size that keeps them inside, at most `size`; below 7, written at 7 and shortened with "…"
- * (the whole text kept in `data-text`). A number is never shortened: below 7 it is written whole, smaller (down to 5).
+ * (the whole text kept in `data-text`). A number is written whole below 7, smaller, down to 5; only one too wide even
+ * there (a long label of digits) is shortened.
  */
 function fitted(parent: Element, x: number, y: number, size: number, width: number, value: string, className: string, anchor = "middle"): SVGTextElement {
   const room = Math.max(1, width - 4);
-  const number = NUMBER.test(value);
+  // A number that fits at 5 is written whole; one that does not even there (a long label of digits) is shortened like words.
+  const number = NUMBER.test(value) && sampleSpaceTextWidth(value, LEAST_NUMBER) <= room;
   let fits = cardFitSize(value, room, size, number ? LEAST_NUMBER : LEAST);
   let shown = value;
   if (!number && sampleSpaceTextWidth(value, fits) > room) {
