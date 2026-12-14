@@ -143,6 +143,28 @@ CHANCE、OUTCOMES、VENN（Carroll 画法时是 CARROLL）、TWO-WAY TABLE。
 8. 韦恩图一个区域放不下：选 (a)，见第 3 条。VN-CROWDED 的图高 441（列出 20 个数要两行，加区域的名字一行），没到 400，字都是 14 以上。
 9. Learn 的 `learning-stack-bom.json`：选 (a)，Learn 的 PR 里把 BOM 的 OLL 版本改成钉的版本，Coach 那一项不动。
 
+### 18. 付费检查之后负责人定下的（2026-12-14）
+
+schema 探测 14/18，Jev 检查规则 1–4 通过、5 和 6 没过（handoff `schema-probe-2b7b/RESULTS.md`、`cross/jev-components/probability-sets-2026-12-13/RESULTS.md`）。负责人定下：
+
+1. 卡片高度（CH-DRAW、VN-CROWDED）和「摸出」一个主控件照现在的样子。
+2. Jev：VT 和 CS 里第一个是对的卡片时，另一张卡片也在里面可以接受；JC-092 里 `chance` 排在 `share`、`fraction_parts` 后面可以接受。JC-090（质数）不算合适：100 以内的 25 个质数放不进 20 个物品的韦恩图。只改 `venn` 给 Jev 的说明：去掉 primes，写「up to twenty given items」（用词，不用数字或括号，第 10 条）。`prime` 规则本身不变。
+3. C3：每个结果都写 `event`（真或假），schema 要求（第 19 条）。
+4. C4：`trials` 的意思写出「the run has 200 results」；超过 200 照样画成全部并记下。Coach 里「计划了却没写的板书要重写」这条不改（Coach 全体的行为，不在这一阶段）。
+5. K1：`sample_space` 的 `question` 写出「创建时定下，所以写题目最后问的那个」。
+6. T4：`two_way` 的 schema 先不改；先免费比较按标签写格子的做法，报告了再写代码。
+
+### 19. 每个结果都写 `event`
+
+C3 里模型把红色写成摸出 2 个，却没有标红色是事件，卡片画出概率 0。原因：`event` 是每个结果上的标记，默认是假，模型不用写。现在每个结果都要写 `event`（`required: true`），schema 要求：
+
+- 不可能事件是全部写假，照样画出概率 0（记下「the event takes no outcome」）。
+- `compare`：两个装置的结果都写，各自算各自的。
+- 数的规则（`condition` 是 even、at_least 等）：规则决定事件；和规则不一样的标记记下并点名（事实 `marks_unused`），不拒绝。和规则一样的不记。
+- 少写 `event` 的结果按名字拒绝（`Each row of 'outcomes' has 'event'`），和别的必写的字段一样；schema 不让模型这样写。
+- 这不只是 probability 和 draw：四种问题都有事件，而 OLL 的行里字段不能按顶层的 `question` 决定要不要写（`required_when` 只在顶层）。所以四种问题都要写，这是建造时的理解；字节数在 handoff 的表里。
+- 负责人说的「检查行的引用」是按 `event: ["r1"]` 这种写法说的；这里用的是每行一个真假，不引用别的行，所以没有引用会落空。
+
 ## 不做
 
 - 拖动物品分类、手放筹码（统一的拖动以后做）。

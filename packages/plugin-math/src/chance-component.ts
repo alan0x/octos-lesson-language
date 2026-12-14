@@ -35,7 +35,7 @@ const OUTCOME_FIELDS: ComponentParameter[] = [
   { name: "colour", meaning: "a counter's or section's colour, when the question gives one", type: "choice", required: false, allowed: { choices: OUTCOME_COLOURS }, access: "hidden" },
   { name: "number", meaning: "the outcome's number, when it has one (a die's face, a numbered section)", type: "integer", required: false, allowed: { min: -1000, max: 1000 }, access: "hidden" },
   { name: "count", meaning: "how many of it: a bag's counters of this colour, a spinner's equal sections", type: "integer", required: false, default: 1, allowed: { min: 1, max: CHANCE_LIMITS.count }, access: "hidden" },
-  { name: "event", meaning: "the event takes this outcome", type: "boolean", required: false, default: false, access: "hidden" },
+  { name: "event", meaning: "whether the event takes this outcome, stated for every outcome (all false: an impossible event)", type: "boolean", required: true, access: "hidden" },
   { name: "device", meaning: "compare: 2 for the second device's outcomes", type: "integer", required: false, default: 1, allowed: { min: 1, max: 2, values: [1, 2] }, access: "hidden" },
   { name: "drawn", meaning: "draw: how many of it the question takes out", type: "integer", required: false, default: 0, allowed: { min: 0, max: CHANCE_LIMITS.count }, access: "hidden" },
 ];
@@ -52,10 +52,10 @@ const SIGNATURE: readonly ComponentParameter[] = [
   { name: "device", meaning: "spinner, bag (of counters), die or coin", type: "choice", required: true, allowed: { choices: DEVICES }, access: "hidden" },
   { name: "outcomes", meaning: "every outcome of the device, one row each: a die's faces, a coin's two sides, each colour in the bag, each label on the spinner; compare: the second device's too", type: "rows", required: true, allowed: { min_rows: 2, max_rows: 2 * CHANCE_LIMITS.outcomes }, access: "hidden", rows: { fields: OUTCOME_FIELDS } },
   { name: "second_device", meaning: "compare: the second device, when it is another kind", type: "choice", required: false, allowed: { choices: DEVICES }, access: "hidden" },
-  { name: "condition", meaning: "the event: marked (the outcomes with event), or a rule on the outcomes' numbers", type: "choice", required: false, default: "marked", allowed: { choices: EVENT_CONDITIONS }, access: "hidden" },
+  { name: "condition", meaning: "the event: marked (the outcomes whose event is true), or a rule on the outcomes' numbers", type: "choice", required: false, default: "marked", allowed: { choices: EVENT_CONDITIONS }, access: "hidden" },
   { name: "number", meaning: "the rule's number (at least 5: 5)", type: "integer", required: false, allowed: { min: -1000, max: 1000 }, access: "hidden" },
   { name: "take", meaning: "the learner's: on a draw, the colour (a row's name) of one more counter taken out of the bag, or none", type: "choice", required: false, default: CHANCE_TAKE_NONE, allowed: { choices: TAKE_CHOICES }, access: "adjustable", program: true, model: "none" },
-  { name: "trials", meaning: "the program's: how many results of the fixed run are shown", type: "integer", required: false, default: 0, allowed: { min: 0, max: SETTLED_ABOVE }, access: "adjustable", program: true, model: "sets" },
+  { name: "trials", meaning: `the program's: how many results of the fixed run are shown; the run has ${CHANCE_LIMITS.run} results`, type: "integer", required: false, default: 0, allowed: { min: 0, max: SETTLED_ABOVE }, access: "adjustable", program: true, model: "sets" },
   { name: "reveal", meaning: "the answer written under the picture; off, it is ?", type: "boolean", required: false, default: true, access: "adjustable" },
   { name: "title", meaning: "the picture's title", type: "text", required: false, allowed: { max_length: 120 }, access: "hidden" },
 ];
@@ -354,14 +354,16 @@ function notesOf(args: JsonObject): ChanceNote[] {
   };
   if (condition === "marked") {
     const drawn = devices.flatMap((device) => device.rows);
-    if (!drawn.some((row) => row.event)) note("unmarked", "outcomes", { event: false }, { probability: 0 }, "no outcome is marked: the event is empty, probability 0", { name: "unmarked", value: "no outcome is marked", text: "no outcome is marked" });
+    if (!drawn.some((row) => row.event)) note("unmarked", "outcomes", { event: false }, { probability: 0 }, "the event takes no outcome: probability 0", { name: "unmarked", value: "the event takes no outcome", text: "the event takes no outcome" });
     if (ruleNumber(args) !== undefined) note("number_unused", "number", { number: ruleNumber(args)! }, { number: null }, "the event is the marked outcomes: number is not used");
   } else {
     const missing = rows.filter((row) => row.number === undefined);
     if (missing.length) note("no_number", "outcomes", { number: null }, { event: false }, `the rule is on the outcomes' numbers: ${rowNames(missing)} ${missing.length === 1 ? "has" : "have"} no number and ${missing.length === 1 ? "is" : "are"} outside the event`, { name: "no_number", value: rowNames(missing), text: rowNames(missing) });
     if (NUMBER_RULES.includes(condition) && ruleNumber(args) === undefined) note("rule_without_number", "number", { condition }, { probability: 0 }, `the rule ${condition.replace("_", " ")} has no number: no outcome meets it, probability 0`, { name: "rule_without_number", value: condition, text: `${condition.replace("_", " ")} with no number` });
     if (!NUMBER_RULES.includes(condition) && ruleNumber(args) !== undefined) note("number_unused", "number", { number: ruleNumber(args)! }, { number: null }, `the rule ${condition} takes no number: number is not used`);
-    if (rows.some((row) => row.event)) note("marks_unused", "outcomes", { event: true }, { condition }, `the rule ${condition.replace("_", " ")} decides the event: the marks are not used`, { name: "marks_unused", value: condition, text: "the marks are not used" });
+    // Every outcome states event (owner 2026-12-14, 0043 §19): the rule decides; a mark that differs from it is recorded.
+    const differ = rows.filter((row) => row.event !== chanceInEvent(args, row));
+    if (differ.length) note("marks_unused", "outcomes", { event: differ.map((row) => `${row.label || row.name} ${row.event}`).join(", ") }, { condition }, `the rule ${condition.replace("_", " ")} decides the event: the marks of ${rowNames(differ)} differ and are not used`, { name: "marks_unused", value: rowNames(differ), text: "the rule decides the event" });
   }
   if (question !== "compare") {
     const second = rows.filter((row) => row.device === 2);

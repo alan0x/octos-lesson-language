@@ -34,7 +34,7 @@ const stage = (name: string, meaning: string, required: boolean): ComponentParam
   ] },
 });
 const SIGNATURE: readonly ComponentParameter[] = [
-  { name: "question", meaning: "what the question asks: count (how many outcomes), probability (the event's) or given (the event's, with the given outcomes as the whole)", type: "choice", required: true, allowed: { choices: QUESTIONS }, access: "hidden" },
+  { name: "question", meaning: "what the question asks: count (how many outcomes), probability (the event's) or given (the event's, with the given outcomes as the whole); fixed when the card is created, so the one the problem finally asks", type: "choice", required: true, allowed: { choices: QUESTIONS }, access: "hidden" },
   stage("first", "the first stage's outcomes, one row each (a coin, a die, a spinner, a bag or a list of choices)", true),
   stage("second", "the second stage's outcomes", true),
   stage("third", "a third stage's outcomes, when there is one", false),

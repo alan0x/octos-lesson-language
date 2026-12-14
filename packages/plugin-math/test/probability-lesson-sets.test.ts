@@ -6,12 +6,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { applyLearnerSet, callComponent, parameterLimits, planLessonSet, type ComponentCardState, type JsonObject } from "../../core/src/index.js";
 import { CHANCE_COMPONENT, SAMPLE_SPACE_COMPONENT, VENN_COMPONENT, SETTLED_ABOVE } from "../src/index.js";
+import { stated } from "./chance-fixtures.js";
 
 const failing = (path: string, message: string): never => { throw new Error(`${path}: ${message}`); };
 const coin = () => [{ label: "H", event: true }, { label: "T" }];
 const die = () => [1, 2, 3, 4, 5, 6].map((number) => ({ label: String(number), number }));
 const numbers = (n: number) => Array.from({ length: n }, (_u, i) => ({ label: String(i + 1), number: i + 1 }));
-const call = (component: string, args: JsonObject) => callComponent({ component, args }) as ComponentCardState;
+const call = (component: string, args: JsonObject) => callComponent({ component, args: stated(args) }) as ComponentCardState;
 const reasons = (card: ComponentCardState) => (card.settled ?? []).map((record) => record.reason);
 
 test("the three are a lesson's sets only, never the model's call or a practice target", () => {

@@ -4,6 +4,7 @@
 // draw from a bag, its options the lesson's words; the picture in English and Chinese with the answer hidden and shown,
 // no word under 14 units in either.
 import test from "node:test";
+import { stated } from "../../plugin-math/test/chance-fixtures.js";
 import assert from "node:assert/strict";
 import { normalizeAuthoringLesson, type AuthoringLesson, type ComponentCardState } from "../../core/src/index.js";
 import type { PlaybackCheckpoint } from "../../player-core/src/index.js";
@@ -39,7 +40,7 @@ const lesson = (content: Record<string, unknown>): AuthoringLesson => ({
   close: { summary: "Done.", focus: ["card"] },
 } as unknown as AuthoringLesson);
 const played = (name: string, args: Record<string, unknown>) => {
-  const session = new BrowserLessonSession(normalizeAuthoringLesson(lesson({ component: "math/chance@1", args }), { lessonId: name, boardId: "b", baseRevision: 0, regionIntent: "new_topic" }), new MemoryStore(), name, { reducedMotion: true });
+  const session = new BrowserLessonSession(normalizeAuthoringLesson(lesson({ component: "math/chance@1", args: stated(args) }), { lessonId: name, boardId: "b", baseRevision: 0, regionIntent: "new_topic" }), new MemoryStore(), name, { reducedMotion: true });
   for (let index = 0; index < 50 && session.projection.status !== "completed"; index += 1) session.advance();
   return session;
 };

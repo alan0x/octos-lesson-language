@@ -9,14 +9,16 @@ import {
   type ComponentCardState, type JsonObject,
 } from "../../core/src/index.js";
 import {
-  CHANCE_COMPONENT, CHANCE_LIMITS, chanceProbabilityOf, chanceRun, chanceShareLine, planCounters, renderCounters,
+  CHANCE_COMPONENT, CHANCE_LIMITS, chanceProbabilityOf, chanceRun as rawRun, chanceShareLine, planCounters, renderCounters,
   type ChancePicture, type ChancePlan, type CountersPicture,
 } from "../src/index.js";
 import { CHANCE_WORDS, chanceAnswer } from "../src/chance-view.js";
+import { stated } from "./chance-fixtures.js";
 
 const ID = "math/chance@1";
 const failing = (path: string, message: string): never => { throw new Error(`${path}: ${message}`); };
-const call = (args: JsonObject) => callComponent({ component: ID, args }, "content", failing);
+const call = (args: JsonObject) => callComponent({ component: ID, args: stated(args) }, "content", failing);
+const chanceRun = (args: JsonObject) => rawRun(stated(args));
 const pictureOf = (card: ComponentCardState) => card.derived as unknown as ChancePicture;
 const planOf = (card: ComponentCardState) => planCounters(card.derived as unknown as CountersPicture) as ChancePlan;
 const sizeOf = (card: ComponentCardState) => { const plan = planOf(card); return `${plan.width}×${plan.height}`; };
@@ -82,13 +84,13 @@ test("a probability is written as a fraction in lowest terms, a decimal, a perce
 
 // --- The free table, row by row ---
 
-test("free table: probability, no row marked (condition marked): the event is empty, 0, impossible; fact", () => {
+test("free table: probability, every row stated outside the event (condition marked): an impossible event, 0; fact", () => {
   const card = call(die());
   const facts = factsOf(card);
   assert.equal(facts.probability!.text, "0");
   assert.equal(facts.likelihood!.text, "impossible");
-  assert.equal(facts.unmarked!.text, "no outcome is marked");
-  assert.ok(reasons(card).some((reason) => /no outcome is marked/u.test(reason)));
+  assert.equal(facts.unmarked!.text, "the event takes no outcome");
+  assert.ok(reasons(card).includes("the event takes no outcome: probability 0"));
   assert.equal(answerOf(card), fill(CHANCE_WORDS.answer, { line: "0 = 0%", word: CHANCE_WORDS.impossible }));
 });
 
@@ -116,11 +118,28 @@ test("free table: a rule that compares with a number, none given: no outcome mee
   }
 });
 
-test("free table: a rule and rows also marked: the rule decides; fact: the marks are not used", () => {
+test("free table: a rule and marks that differ from it: the rule decides; the rows that differ recorded and named", () => {
   const card = call(die({ outcomes: DIE.map((row) => ({ ...row, event: row.number === 1 })), condition: "at_least", number: 5 }));
   assert.equal(factsOf(card).event!.text, "5, 6");
   assert.equal(factsOf(card).probability!.text, "1/3");
-  assert.equal(factsOf(card).marks_unused!.text, "the marks are not used");
+  assert.equal(factsOf(card).marks_unused!.text, "the rule decides the event");
+  assert.equal(factsOf(card).marks_unused!.value, "1, 5, 6");
+  // Marks that agree with the rule, as every outcome now states one (owner 2026-12-14): nothing recorded.
+  const agree = call(die({ outcomes: DIE.map((row) => ({ ...row, event: row.number >= 5 })), condition: "at_least", number: 5 }));
+  assert.equal(factsOf(agree).marks_unused, undefined);
+  assert.deepEqual(reasons(agree), []);
+});
+
+test("every outcome states event (owner 2026-12-14, §19): a row without it is refused by name; all false is an impossible event", () => {
+  assert.throws(() => callComponent({ component: ID, args: { question: "probability", device: "coin", outcomes: [{ label: "H", event: true }, { label: "T" }] } }, "content", failing), /Each row of 'outcomes' has 'event'/u);
+  const none = call({ question: "draw", device: "bag", outcomes: [{ label: "red", count: 2, event: false, drawn: 1 }, { label: "blue", count: 3, event: false }] });
+  assert.equal(factsOf(none).probability!.text, "0");
+  // compare: both devices' rows state it; the event on each device is its own rows'.
+  const both = call({ question: "compare", device: "die", second_device: "coin", outcomes: [...DIE.map((row) => ({ ...row, event: row.number === 6 })), { label: "H", event: true, device: 2 }, { label: "T", event: false, device: 2 }] });
+  assert.equal(factsOf(both).first_probability!.text, "1/6");
+  assert.equal(factsOf(both).second_probability!.text, "1/2");
+  assert.deepEqual(reasons(both), []);
+  assert.equal(CHANCE_COMPONENT.signature.find((p) => p.name === "outcomes")!.rows!.fields.find((f) => f.name === "event")!.required, true);
 });
 
 test("free table: compare with no device 2 row is refused (empty required content); so is one with no device 1 row", () => {

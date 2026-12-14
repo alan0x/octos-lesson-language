@@ -98,7 +98,7 @@ export const MATH_COMPONENT_LINES: Readonly<Record<string, string>> = {
   // Probability and sets (decision 0043 §10): asked after every earlier line, so none moves.
   chance: "A spinner, bag of counters, die or coin: an event's probability as a fraction, two devices compared, a draw without replacement, or repeated trials.",
   sample_space: "Outcomes of two or three stages as a grid or a tree: every outcome listed and counted, an event's outcomes marked, its probability, conditional.",
-  venn: "A Venn or Carroll diagram sorting items into one to three sets, overlapping or nested: numbers by factors, multiples or primes, shapes by properties.",
+  venn: "A Venn or Carroll diagram sorting up to twenty given items into one to three overlapping or nested sets: numbers by factors or multiples, shapes by properties.",
   two_way: "A two-way table, or a two-circle Venn, of counts: missing counts filled in; the probability of and, or, not, or of one row or column as the whole.",
 };
 

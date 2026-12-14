@@ -101,10 +101,12 @@ test("the Jev component question is the 2026-11-28 probe's question plus the fig
   // area_model's and algebra_tiles' after that check (owner 2026-12-12: tile products went to algebra_tiles); re-measured by
   // a confirming Jev check before hosts take it (paid, the owner's go-ahead first): 11212 characters (sha256 915e7c1b…40e9f0).
   // This one adds the probability and sets lines after every other (decision 0043 §10); to be measured by the Jev check
-  // before hosts take it (paid, the owner's go-ahead first): 11852 characters (sha256 e042558a…48c9c8).
+  // before hosts take it (paid, the owner's go-ahead first): 11852 characters (sha256 e042558a…48c9c8). Measured by that
+  // check (2026-12-14); this one rewords venn's (owner 2026-12-14: up to twenty given items, no primes: the primes question
+  // drew it); to be re-measured by a Jev check (paid, the owner's go-ahead first): 11862 characters (sha256 afcb68d7…9456c).
   const json = JSON.stringify(question);
-  assert.equal(json.length, 11852);
-  assert.equal(createHash("sha256").update(json).digest("hex"), "e042558a8309bba43876e13fa8a75857405995a9e5705d047b2b7a6fb448c9c8");
+  assert.equal(json.length, 11862);
+  assert.equal(createHash("sha256").update(json).digest("hex"), "afcb68d7e0e2ec2cdb42ada26112fc749d24bc53fb6e35143c2a6f5ff039456c");
 });
 
 test("the component question is the same for every lesson language: the lines stay English", () => {
