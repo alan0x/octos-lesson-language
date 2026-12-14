@@ -9,6 +9,7 @@
 import { element, textAt, words, type CountersViewContext, type Text } from "./counters-svg.js";
 import type { Box } from "./counters-plan.js";
 import { sampleSpaceProbabilityText, type SampleSpaceFraction, type SampleSpaceOutcome, type SampleSpacePicture } from "./sample-space-component.js";
+import { CARD_LINE_PITCH, cardFitSize } from "./card-text.js";
 import { sampleSpaceTextWidth, type SampleSpacePlan } from "./sample-space-plan.js";
 import { drawEventRow } from "./event-words.js";
 
@@ -62,9 +63,9 @@ const LEAST = 7;
  */
 function fitted(parent: Element, x: number, y: number, size: number, width: number, value: string, className: string, anchor = "middle"): SVGTextElement {
   const room = Math.max(1, width - 4);
-  let fits = Math.min(size, (size * room) / Math.max(1, sampleSpaceTextWidth(value, size)));
+  let fits = cardFitSize(value, room, size, LEAST);
   let shown = value;
-  if (fits < LEAST) {
+  if (sampleSpaceTextWidth(value, fits) > room) {
     fits = LEAST;
     const chars = [...value];
     while (chars.length > 1 && sampleSpaceTextWidth(`${chars.join("")}…`, LEAST) > room) chars.pop();
@@ -90,17 +91,17 @@ function halves(value: string): string[] {
  * written at 8 or more.
  */
 /** The size a text is written at on one line in a width, at most `size`. */
-const oneLine = (value: string, size: number, width: number) => Math.min(size, (size * (width - 4)) / Math.max(1, sampleSpaceTextWidth(value, size)));
+const oneLine = (value: string, size: number, width: number) => cardFitSize(value, width - 4, size);
 function block(parent: Element, box: Box, value: string, lines: string[] | undefined, size: number, className: string, extra?: { value: string; className: string }, stack = false): void {
   const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
   const parts = !stack && oneLine(value, size, box.width) >= 10 ? [value] : lines && lines.length > 1 ? lines : halves(value);
   const stacked = parts.length > 1 && box.height >= 2 * 10 ? parts : [value];
-  const withExtra = extra && (box.height - 4) / (stacked.length + 1) >= 8.5;
+  const withExtra = extra && (box.height - 4) / (stacked.length + 1) >= LEAST * CARD_LINE_PITCH;
   const count = stacked.length + (withExtra ? 1 : 0);
-  const lineH = count > 1 ? Math.min(size * 1.15, (box.height - 4) / count) : box.height;
+  const lineH = count > 1 ? Math.min(size * CARD_LINE_PITCH, (box.height - 4) / count) : box.height;
   const top = cy - (lineH * (count - 1)) / 2;
-  stacked.forEach((part, k) => fitted(parent, cx, top + k * lineH, count > 1 ? Math.min(size, lineH / 1.15) : size, box.width, part, className));
-  if (withExtra) fitted(parent, cx, top + stacked.length * lineH, Math.min(10, lineH / 1.15), box.width, extra.value, extra.className);
+  stacked.forEach((part, k) => fitted(parent, cx, top + k * lineH, count > 1 ? Math.min(size, lineH / CARD_LINE_PITCH) : size, box.width, part, className));
+  if (withExtra) fitted(parent, cx, top + stacked.length * lineH, Math.min(10, lineH / CARD_LINE_PITCH), box.width, extra.value, extra.className);
 }
 /** An outcome's classes: filled for the event, outlined for the given, greyed outside the whole, empty until listed. */
 function outcomeClasses(base: string, outcome: SampleSpaceOutcome): string {
@@ -211,6 +212,6 @@ export function drawSampleSpace(svg: SVGSVGElement, picture: SampleSpacePicture,
   words(context, row, (text) => {
     const value = sampleSpaceAnswer(text, picture);
     row.textContent = value;
-    row.setAttribute("font-size", String(Math.round(Math.min(18, 18 * (box.width - 16) / Math.max(1, sampleSpaceTextWidth(value, 18))) * 10) / 10));
+    row.setAttribute("font-size", String(cardFitSize(value, box.width - 16, 18)));
   });
 }

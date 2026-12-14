@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Long labels fit sample_space and two_way cards** (Track B, owner 2026-12-14; view only: no schema, signature, fact or card-size change):
+  - **Cause:** both cards fitted words with a rough width per character (sample_space 0.6 em for any Latin glyph, two_way 0.58 / 0.72), so wide glyphs (W 0.95–1.04 em in Learn's board font) and long labels ran past their cells and over their neighbours. Learn's browser check counted 70 such overlaps on its stress labels (24 characters, W or 红).
+  - **Glyph widths:** a new shared `cardTextWidth` (`plugin-math/src/card-text.ts`) gives each glyph's width measured in Learn's board font with every card text class at sizes 7–20. Small sizes write every glyph a little wider (0.046 em at 7), added per glyph. `cardFitSize` solves the largest size that fits, since width is no longer proportional to size below 14. `sampleSpaceTextWidth` and `twoWayTextWidth` now return it.
+  - **Stacked lines:** two-line labels are pitched at 1.25 em (the text box is up to 1.214 em tall; before, 1.15 em), so the lines' boxes no longer cross.
+  - **two_way names:** fitted to their row's height too, and below 7 written at 7 with "…" (the whole name kept on the group's `data-text`), as sample_space already did.
+  - **Impact:** 123 real saved sample_space and two_way cards drawn by main and this branch: 119 identical; in the other 4, 90 texts are slightly larger (no longer shrunk), none smaller, shortened or re-wrapped. The 34 components' 84 sample calls give identical cards, nodes, drawings and controls.
+  - Test `card-text.test.ts`: every measured glyph at every measured size is within its width (fixture `fixtures/card-text/widths.json`); the browser check's long cases draw every word inside the card and no two words crossing; ordinary labels keep their full size.
+
 - **Probability and sets: `math/chance@1`, `math/sample_space@1`, `math/venn@1` and `math/two_way@1`** (decision 0043; Phase 2B-7b, owner 2026-12-13; math 0.26.0, their lessons require player 0.26.0). Draft, unmerged.
   - **Signatures frozen against the 14,000 B schema budget (v6):** references are per-row marks (`event`, `given`, `in_first`/`in_second`/`in_third`, `asked`), numbers are whole-number fields (`number`), compare's second device is rows with `device: 2`; no `required_when`. The DESIGN table as written measured 14,784 B with 6 triples over; v6's largest triple with a new card is 13,031 B (handoff `phase2b7/2b7b-checks/`).
   - **The program's controls:** `take`, `whole` and `labels` are `program: true, model: "none"` (the owner's "teacher: false", the learner's alone); `trials`, `steps` and `placed` are `model: "sets"` (owner 2026-12-13: a lesson moves them to demonstrate; never a practice target); `reveal` stays a lesson's control. Controls never appear or vanish: greyed with `limits.disabled`.

@@ -5,6 +5,7 @@
  * leaves). What the learner changes (the outcomes listed, the whole, the answer shown) never reaches this plan, and the
  * answer's row is always kept.
  */
+import { cardTextWidth } from "./card-text.js";
 import type { Box } from "./counters-plan.js";
 import type { SampleSpacePicture, SampleSpaceView } from "./sample-space-component.js";
 import { EVENT_ROW } from "./event-words.js";
@@ -157,7 +158,5 @@ export function planSampleSpace(picture: Shape): SampleSpacePlan {
 
 /** About how wide a text is at a size: a Chinese character a full em, anything else a little over half. */
 export function sampleSpaceTextWidth(text: string, size: number): number {
-  let width = 0;
-  for (const char of text) width += /[⺀-鿿　-〿＀-￯]/u.test(char) ? 1 : 0.6;
-  return width * size;
+  return cardTextWidth(text, size);
 }
