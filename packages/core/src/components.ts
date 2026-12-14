@@ -418,7 +418,8 @@ export interface ComponentCardState {
 
 /**
  * How a call is checked. `recorded`: a call played back from a lesson's recorded events (decision 0043 §20), never a
- * new one: a parameter a component came to require later is read as the value the call was drawn with.
+ * new one: a parameter a component came to require later is read as the value the call was drawn with, and what only a
+ * new card must have (`validNew`) is not asked.
  */
 export interface ComponentCallOptions { recorded?: boolean }
 
@@ -429,6 +430,11 @@ export function callComponent(content: JsonObject, path = "content", fail: Fail 
   const checked = checkComponentArgs(definition, content.args, `${path}/args`, fail, omitted, options);
   // Numbers written as text are read by the component (decision 0039 §2).
   const read = definition.written ? checkComponentArgs(definition, definition.written.read(checked, fail, `${path}/args`), `${path}/args`, fail, undefined, options) : checked;
+  // A new card only (decision 0043 §20): a call played back from recorded events draws as it was drawn.
+  if (!options.recorded) {
+    const verdict = definition.validNew?.(read) ?? true;
+    if (verdict !== true) fail(`${path}/args`, verdict.reason);
+  }
   const followed = dependentsOf(definition, read, undefined);
   const args = followed.args;
   const settled = definition.settle(args, undefined, args);

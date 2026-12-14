@@ -18,6 +18,8 @@ import { sampleSpaceAnswer } from "../src/sample-space-view.js";
 const ID = "math/sample_space@1";
 const failing = (path: string, message: string): never => { throw new Error(`${path}: ${message}`); };
 const call = (args: JsonObject) => callComponent({ component: ID, args }, "content", failing);
+// A call played back from recorded events (§20): a card a new call may no longer write (no event marked) still draws.
+const recorded = (args: JsonObject) => callComponent({ component: ID, args }, "content", failing, undefined, { recorded: true });
 const pictureOf = (card: ComponentCardState) => card.derived as unknown as SampleSpacePicture;
 const planOf = (card: ComponentCardState) => planCounters(card.derived as unknown as CountersPicture) as SampleSpacePlan;
 const sizeOf = (card: ComponentCardState) => { const plan = planOf(card); return `${plan.width}×${plan.height}`; };
@@ -143,8 +145,18 @@ test("difference is the larger less the smaller; product; even, odd, prime and m
 });
 
 test("free table: probability or given with nothing marked and combine none: the event is empty, count 0, probability 0; fact", () => {
+  // A new call marks its event (§20, owner 2026-12-14): refused by name, with reveal for holding the answer back; a number
+  // rule (combine) is its event, and count asks none.
   for (const question of ["probability", "given"]) {
-    const card = call({ question, first: coin(), second: coin() });
+    assert.throws(() => call({ question, first: coin(), second: coin() }), /content\/args: question is \w+ and no outcome carries event: true \(combine is none\): .*marked event: true when the card is created.*reveal: false/);
+    assert.throws(() => call({ question, first: coin(), second: coin(), not: true }), /no outcome carries event: true/);
+    call({ question, first: die(), second: die(), combine: "sum", condition: "equal", number: 7 });
+  }
+  // Without replacement the marks are read by row place: a mark past the bag's rows marks nothing.
+  assert.throws(() => call({ question: "probability", first: [{ label: "A" }, { label: "B" }], second: [{ label: "A" }, { label: "B" }, { label: "C", event: true }], replace: false }), /no outcome carries event: true/);
+  // A card recorded before (played back) draws as it was drawn.
+  for (const question of ["probability", "given"]) {
+    const card = recorded({ question, first: coin(), second: coin() });
     const picture = pictureOf(card), facts = factsOf(card);
     assert.equal(picture.answer.event, 0, question);
     assert.deepEqual(picture.answer.p, [0, 1], question);
@@ -153,7 +165,7 @@ test("free table: probability or given with nothing marked and combine none: the
     assert.match(String(facts.notes!.text), /the event has no outcome/u, question);
   }
   // Not of nothing marked: every outcome, said so.
-  const all = call({ question: "probability", first: coin(), second: coin(), not: true });
+  const all = recorded({ question: "probability", first: coin(), second: coin(), not: true });
   assert.deepEqual(pictureOf(all).answer.p, [1, 1]);
   assert.ok(reasons(all).some((reason) => /not takes every outcome/u.test(reason)));
   // count asks no event: nothing to say.
@@ -192,7 +204,9 @@ test("free table: combine decides by the number rule; marks are not used (fact);
   assert.equal(picture.answer.event, 3);
   const said = reasons(card);
   assert.ok(said.some((reason) => /event marks are not used/u.test(reason)), "marks not used");
-  assert.ok(said.some((reason) => /join is not used/u.test(reason)));
+  // join with a number rule is read as nothing, with no note (owner 2026-12-14: Coach asks every create for join).
+  assert.ok(!said.some((reason) => /join/u.test(reason)), "no note on join");
+  assert.doesNotMatch(String(factsOf(card).notes!.text), /join/u);
   assert.ok(said.some((reason) => /a row with no number is outside the event \(first: joker\)/u.test(reason)));
   assert.match(String(factsOf(card).notes!.text), /joker/u);
   const svg = drawn(card);
@@ -425,7 +439,7 @@ test("the card's size never follows the learner: steps, whole and reveal over th
     ["bag tree", { question: "probability", first: bag(3, 2, { red: { event: true } }), second: bag(3, 2), replace: false, view: "tree" }],
     ["three coins", { question: "probability", first: coin({ H: { event: true } }), second: coin(), third: coin({ T: { given: true } }) }],
     ["three dice", { question: "given", first: die({ 1: { given: true } }), second: die(), third: die({ 6: { event: true } }) }],
-    ["12 × 12 tree", { question: "given", first: twelve, second: twelve, view: "tree" }],
+    ["12 × 12 tree", { question: "given", first: twelve, second: twelve.map((row, index) => (index === 11 ? { ...row, event: true } : row)), view: "tree" }],
     ["12 × 12 grid", { question: "given", first: twelve, second: twelve, combine: "sum", condition: "prime" }],
     ["bag empties", { question: "count", first: [{ label: "A" }, { label: "B" }], second: [{ label: "A" }, { label: "B" }], third: [{ label: "A" }, { label: "B" }], replace: false }],
   ];

@@ -15,6 +15,9 @@ import { uiText } from "../../web-runtime/src/ui-localization.js";
 const failing = (path: string, message: string): never => { throw new Error(`${path}: ${message}`); };
 const space = (args: JsonObject) => callComponent({ component: "math/sample_space@1", args }, "content", failing);
 const table = (args: JsonObject) => callComponent({ component: "math/two_way@1", args }, "content", failing);
+// Played back from recorded events: a card a new call may no longer write (no event marked, §20) still draws.
+const recordedSpace = (args: JsonObject) => callComponent({ component: "math/sample_space@1", args }, "content", failing, undefined, { recorded: true });
+const recordedTable = (args: JsonObject) => callComponent({ component: "math/two_way@1", args }, "content", failing, undefined, { recorded: true });
 const facts = (card: ComponentCardState) => Object.fromEntries(componentCardFacts(card).map((fact) => [fact.name, fact.text]));
 const english = (source: string, values: Record<string, string | number> = {}) => uiText("en-US", source, values);
 const chinese = (source: string, values: Record<string, string | number> = {}) => uiText("zh-CN", source, values);
@@ -46,12 +49,48 @@ test("sample_space: join is never required for count, a number rule, one marked 
     ["combine sum with marks on two stages", { question: "probability", first: die([6]), second: die([6]), combine: "sum", condition: "equal", number: 7 }],
     ["one marked stage", { question: "probability", first: coin({ H: { event: true } }), second: coin() }],
     ["given marks on two stages, the event on one", { question: "given", first: die([6, 5], "given"), second: die([1], "given"), third: die([6]) }],
-    ["nothing marked", { question: "probability", first: coin(), second: coin() }],
   ];
   for (const [name, args] of cases) {
     assert.equal(sampleSpaceJoinDecides(args), false, name);
     space(args);
   }
+  // Nothing marked: join decides nothing; a new call is refused for its missing event (not for join), a recorded one draws.
+  assert.equal(sampleSpaceJoinDecides({ question: "probability", first: coin(), second: coin() }), false);
+  assert.throws(() => space({ question: "probability", first: coin(), second: coin() }), (error: Error) => /no outcome carries event: true/.test(error.message) && !/'join'/.test(error.message));
+  recordedSpace({ question: "probability", first: coin(), second: coin() });
+});
+
+// Coach asks every create of these two cards for join (owner 2026-12-14). Where it decides nothing, and or or changes
+// nothing: the picture, the facts (the event in words among them) and the settle records are those of no join at all.
+test("join written where it decides nothing changes nothing drawn, no fact, no event words and no note", () => {
+  const without = (args: JsonObject) => { const { join: _join, ...rest } = args; return rest; };
+  const seen = (card: ComponentCardState) => JSON.stringify({ derived: card.derived, frame: card.frame, settled: card.settled ?? [], facts: componentCardFacts(card) });
+  const cases: Array<[string, (args: JsonObject) => ComponentCardState, JsonObject]> = [
+    ["sample_space count, nothing marked", space, { question: "count", first: coin(), second: coin() }],
+    ["sample_space combine sum, marks on two stages", space, { question: "probability", first: die([6]), second: die([6]), combine: "sum", condition: "equal", number: 7 }],
+    ["sample_space combine product, given", space, { question: "given", first: die([6], "given"), second: die(), combine: "product", condition: "prime" }],
+    ["sample_space one marked stage", space, { question: "probability", first: coin({ H: { event: true } }), second: coin() }],
+    ["sample_space one marked stage, not", space, { question: "probability", first: coin({ H: { event: true } }), second: die(), not: true }],
+    ["sample_space one marked stage of three", space, { question: "probability", first: coin(), second: coin(), third: coin({ T: { event: true } }) }],
+    ["sample_space given marks on two stages, the event on one", space, { question: "given", first: die([6, 5], "given"), second: die([1], "given"), third: die([6]) }],
+    ["sample_space without replacement, one marked stage", space, { question: "probability", first: bag({ red: { event: true } }), second: bag(), replace: false }],
+    ["two_way missing, a row and a column marked", table, { question: "missing", ...PETS([{ ...BOYS, event: true }, GIRLS], [{ label: "Cats", event: true }, { label: "Dogs" }]) }],
+    ["two_way one row marked", table, { question: "probability", ...PETS([{ ...BOYS, event: true }, GIRLS], [{ label: "Cats" }, { label: "Dogs" }]) }],
+    ["two_way two rows marked", table, { question: "probability", ...PETS([{ ...BOYS, event: true }, { ...GIRLS, event: true }], [{ label: "Cats" }, { label: "Dogs" }]) }],
+    ["two_way one column marked, given row", table, { question: "given", ...PETS([{ ...BOYS, given: true }, GIRLS], [{ label: "Cats", event: true, given: true }, { label: "Dogs" }]) }],
+  ];
+  for (const [name, call, args] of cases) {
+    const base = seen(call(without(args)));
+    for (const join of ["and", "or"]) assert.equal(seen(call({ ...args, join })), base, `${name}, join ${join}`);
+  }
+  // count with marks on two stages: the count, the facts and the notes are the same; the marked outcomes the grid
+  // highlights follow join (and: both marked; or: either), as they followed the default and in 0.46.0.
+  const count = { question: "count", first: coin({ H: { event: true } }), second: coin({ H: { event: true } }) };
+  const facts = (card: ComponentCardState) => JSON.stringify({ settled: card.settled ?? [], facts: componentCardFacts(card) });
+  const highlighted = (card: ComponentCardState) => (card.derived as unknown as SampleSpacePicture).outcomes.filter((outcome) => outcome.event).length;
+  assert.equal(facts(space({ ...count, join: "or" })), facts(space(count)));
+  assert.equal(facts(space({ ...count, join: "and" })), facts(space(count)));
+  assert.deepEqual([highlighted(space(count)), highlighted(space({ ...count, join: "and" })), highlighted(space({ ...count, join: "or" }))], [1, 1, 3]);
 });
 
 test("two_way: a marked row and a marked column need join; one way, given marks or missing never do", () => {
@@ -98,12 +137,12 @@ test("the event in words, both languages, on the card and in the facts", () => {
   assert.equal(facts(rule).event_in_words, "the first two stages' sum is at least 10");
   const prime = space({ question: "probability", first: die(), second: die(), combine: "product", condition: "prime" });
   assert.equal(eventWordsText(wordsOf(prime), english), "Event: the product of the first two is prime");
-  assert.equal(eventWordsText(wordsOf(space({ question: "probability", first: coin(), second: coin() })), english), "Event: no outcome marked");
+  assert.equal(eventWordsText(wordsOf(recordedSpace({ question: "probability", first: coin(), second: coin() })), english), "Event: no outcome marked");
   // The two-way table: rows and columns, the whole table when nothing is marked.
   const piano = table({ question: "probability", join: "or", ...PETS([{ ...BOYS, event: true }, GIRLS], [{ label: "Cats", event: true }, { label: "Dogs" }]) });
   assert.equal(eventWordsText(wordsOf(piano), english, new Set(), true), "Event: Boys or Cats");
   assert.equal(eventWordsText(wordsOf(piano), chinese, new Set(), true), "事件：Boys 或 Cats");
-  assert.equal(eventWordsText(wordsOf(table({ question: "probability", ...PETS([BOYS, GIRLS], [{ label: "Cats" }, { label: "Dogs" }]) })), english, new Set(), true), "Event: the whole table");
+  assert.equal(eventWordsText(wordsOf(recordedTable({ question: "probability", ...PETS([BOYS, GIRLS], [{ label: "Cats" }, { label: "Dogs" }]) })), english, new Set(), true), "Event: the whole table");
   // count and missing name no event.
   assert.equal((space({ question: "count", first: coin(), second: coin() }).derived as unknown as SampleSpacePicture).event_words, undefined);
   assert.equal((table({ question: "missing", ...PETS([BOYS, GIRLS], [{ label: "Cats" }, { label: "Dogs" }]) }).derived as unknown as TwoWayPicture).event_words, undefined);
@@ -206,6 +245,25 @@ test("a recorded call played back without join reads it as and (as it was drawn)
     assert.match(facts(played!.content).event_in_words!, / and /u, content.component);
     // Only playback reads it so: the same call made new is still refused.
     assert.throws(() => callComponent(content as JsonObject), /'join' is required here/u);
+  }
+});
+
+// A new probability or given card marks its event (owner 2026-12-14); a recorded one played back draws as it was drawn.
+/** The recorded events with every event mark taken out, as a lesson recorded before the check could hold them. */
+const withoutMarks = (events: unknown[]) => JSON.parse(JSON.stringify(events), (key, value) => (key === "event" && value === true ? undefined : value));
+
+test("a new probability or given card with no event marked is refused, in the call and the lesson's own check; a recorded one plays back", () => {
+  const marked = [{ ...TWO_HEADS, args: { ...TWO_HEADS.args, join: "and" } }, { ...PIANO, args: { ...PIANO.args, join: "and" } }];
+  for (const content of marked) {
+    const unmarked = withoutMarks([content])[0] as JsonObject;
+    assert.equal(JSON.stringify(unmarked).includes("\"event\":true"), false);
+    assert.throws(() => callComponent(unmarked), /carries event: true.*when the card is created.*reveal: false/u, content.component);
+    assert.throws(() => normalized(unmarked), /carries event: true.*when the card is created/u, `${content.component}: authoring`);
+    const old = withoutMarks(normalized(content as JsonObject) as unknown[]);
+    assert.equal(JSON.stringify(old).includes("\"event\":true"), false, `${content.component}: the recorded call has no event mark`);
+    const played = cardOf(reduceCanonicalEvents(old as never));
+    assert.ok(played, `${content.component}: played back`);
+    assert.ok((played!.content.settled ?? []).some((record) => /no outcome is marked event|no category is marked/u.test(record.reason)), `${content.component}: drawn as before, with its note`);
   }
 });
 

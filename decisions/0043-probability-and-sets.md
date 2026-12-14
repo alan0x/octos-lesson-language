@@ -174,10 +174,13 @@ C3 里模型把红色写成摸出 2 个，却没有标红色是事件，卡片�
   - `two_way`：问题是 probability 或 given，而且行和列都有标了 `event` 的类别。
   - `given` 的标记不算（已知的几次总是同时成立，已知的行和列是合起来的）；count 和 missing 不问事件，从来不要求 `join`。
 - 少写时按名字拒绝：组件新加的 `required(args)`（`core` 的 `ComponentDefinition` 里可选，只有这两个组件有）列出这些参数现在必写，`checkComponentArgs` 像必写的参数一样拒绝（`'join' is required here: …`），所以 Coach 能只问这一个参数。别的组件没有这个函数，什么都不变。写在 choices 以外的值照旧按 choices 拒绝。规则只读创建时定下的值，学习者的控件改不了它。
-- schema 不分支：`join` 还是可选的一个 choice，意思写出它在什么时候决定事件（字节数在 handoff 的表里）。
+- schema 不分支：OLL 的签名里 `join` 还是可选的一个 choice。第二次付费检查之前（负责人 2026-12-14 第二轮）：意思回到 0.46.0 的短写法（只说 and 和 or），Coach 给模型的 schema 在这两张卡上把 `join` 列为必写（只是 Coach 的 schema 和说明，OLL 照旧只在它决定事件时拒绝）。`join` 不决定事件时写了什么都一样：画法、事实、事件文字和记录都不变（`combine` 不是 none 时不再记 `join_unused`），只有一个例外：count 卡上两次或更多次标了 `event` 时，格子里高亮的结果按 `join` 算（0.46.0 按默认的 and 算），数和事实不变。
 - 卡片上写出事件：probability 和 given 的卡片在答案上面多一行（两行高，42），写「事件：第1次是H 或 第2次是H」「事件：不是（(第1次是1 或 2) 且 第2次是6）」「事件：前两次的和 ≥ 10」「事件：Boys 或 Cats」。连接词（或、且、不是）是运行时翻译的源文字，标签是课自己的。不放回时用袋里的标签。写成两行时只在连接词前换行（先在括号外，事件自己的连接词先），所以标签不会被断开（没有连接词的文字，比如按和的规则，在空格处换行）。放不下时：先把标签最多的组写成「标出的 n 种之一」，再把最长的标签截短加 …（格子和表里写全）。这一行的高度不随文字变，卡片的大小只由课定下的值决定（问题是 count 或 missing 时没有这一行）。
 - 事实里加 `event_in_words`（英文）：`sample_space` 自己写（不靠超过 36 个结果就不写的 `event_outcomes`），`two_way` 用原来的 `eventText`。
 - 已经存下来的课（负责人 2026-12-14 决定）：新的调用照旧必写 `join`（课的检查、Coach 编译、把课变成事件，都按名字拒绝）；只有重放已经记下的事件时，没写 `join` 的旧调用读作 `and`（画出来时用的就是它），写了的照原样（`or` 还是 `or`）。做法：`required(args)` 的每一项可以带 `recorded`（记下的调用读成的值），`callComponent` 只在 `applyCanonicalAction` 里用 `{ recorded: true }`。
+
+- 新卡必须标出事件（负责人 2026-12-14 第二轮）：问题是 probability 或 given 的新卡，没有标事件就拒绝——`two_way` 至少一行或一列标 `event: true`；`sample_space` 至少一次的一个结果标 `event: true`（按卡片读标记的方法，不放回时按行的位置），或者 `combine` 不是 none。`event` 是隐藏参数，后面的 set 加不上，所以拒绝里写明：建卡时就标好，想晚些给答案就写 `reveal: false`（答案写成 ?）。做法：`ComponentDefinition` 多一个可选的 `validNew(args)`，只在新的调用里查（`callComponent` 没有 `recorded` 时）；重放记下的事件不查，没有标事件的旧卡照旧画出来（事件为空或整张表，有记录）。别的组件没有这个函数，什么都不变。
+- 第二轮不做的（负责人 2026-12-14）：不加 `at_least_one` 题型（SS03 用上面两条修）；Learn 重新载入 authoring 课时照旧严格，不把重放时的读法扩到那里。
 
 ## 不做
 

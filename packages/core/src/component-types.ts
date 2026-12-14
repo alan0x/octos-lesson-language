@@ -208,6 +208,13 @@ export interface ComponentDefinition {
    */
   required?(args: JsonObject): ReadonlyArray<{ parameter: string; reason: string; recorded?: JsonValue }>;
   /**
+   * What a new card must have that a recorded one played back may lack (decision 0043 §20, owner 2026-12-14: a sample
+   * space's or a two-way table's probability or given question with no event marked). Checked at a new call only, never
+   * on a call played back from a lesson's recorded events, which draws as it was drawn. Undefined (every other
+   * component): a new call is checked as a recorded one is.
+   */
+  validNew?(args: JsonObject): true | { reason: string };
+  /**
    * The frame for these arguments: `previous` kept, widened where a value leaves it. Never changes an argument
    * (spec D2), so it takes none back. `lesson` is the lesson's own arguments after its set (`args` may carry the
    * learner's values): what the frame keeps for the lesson's sake (a table's room, decision 0034 §2) is read from it,

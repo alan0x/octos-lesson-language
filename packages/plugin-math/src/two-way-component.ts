@@ -37,7 +37,7 @@ const SIGNATURE: readonly ComponentParameter[] = [
       count("total", "the column's total, when given"), ...marks(),
     ] } },
   count("total", "the whole table's total, when given"),
-  { name: "join", meaning: "how marked rows and marked columns make the event: and (the cells in both: girls who play piano) or or (the cells in either: piano or violin); written when both a row and a column carry event marks; it decides the event there", type: "choice", required: false, allowed: { choices: ["and", "or"] }, access: "hidden" },
+  { name: "join", meaning: "probability: and (the marked row's and column's cell) or or (either)", type: "choice", required: false, allowed: { choices: ["and", "or"] }, access: "hidden" },
   { name: "not", meaning: "the event is every count the marks do not take", type: "boolean", required: false, default: false, access: "hidden" },
   { name: "view", meaning: "table, or venn (two yes-or-no variables: two circles of counts)", type: "choice", required: false, default: "table", allowed: { choices: ["table", "venn"] }, access: "hidden" },
   { name: "whole", meaning: "the learner's: the table, or the given row or column, as the whole; unset, the question's own (given: the given row or column; else the table)", type: "choice", required: false, allowed: { choices: ["table", "given"] }, access: "adjustable", program: true, model: "none" },
@@ -277,6 +277,17 @@ function required(args: JsonObject): Array<{ parameter: string; reason: string; 
   return twoWayJoinDecides(args)
     ? [{ parameter: "join", recorded: "and", reason: "a row and a column both carry event marks, so the event is and (the cells in both) or or (the cells in either)" }]
     : [];
+}
+
+/**
+ * A new card's event (decision 0043 §20, owner 2026-12-14): a probability or given question marks its event's row or
+ * column when the card is created (event marks are hidden: no later set can add them). A recorded call played back is
+ * never asked, and draws the whole table as before.
+ */
+function validNew(args: JsonObject): true | { reason: string } {
+  const question = questionOf(args);
+  if (question === "missing" || hasEvent(args)) return true;
+  return { reason: `question is ${question} and no row or column carries event: true: the event's row or column is marked event: true when the card is created, as a later set cannot mark it; reveal: false writes the answer as ? until a later section turns it on` };
 }
 
 /** The event as data (§20): the marked rows' and columns' labels, the connective (with both marked), not. */
@@ -533,6 +544,7 @@ export const TWO_WAY_COMPONENT: ComponentDefinition = {
   signature: SIGNATURE, labels: { whole: "整体", "whole:table": "整个表", "whole:given": "已知的一行或一列", reveal: "写出答案" },
   valid: () => true,
   required,
+  validNew,
   settle,
   limits,
   unset: (args, address) => (address.parameter.name === "whole" ? twoWayWholeChoice(args) : undefined),

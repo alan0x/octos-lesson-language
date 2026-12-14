@@ -40,7 +40,7 @@ const SIGNATURE: readonly ComponentParameter[] = [
   stage("second", "the second stage's outcomes", true),
   stage("third", "a third stage's outcomes, when there is one", false),
   { name: "replace", meaning: "false: the stages are draws from one bag, not put back", type: "boolean", required: false, default: true, access: "hidden" },
-  { name: "join", meaning: "how two or more stages with event marks make the event: and (every marked stage gives a marked outcome: first red and second red) or or (any one does: at least one red); written when two or more stages carry event marks and combine is none; it decides the event there", type: "choice", required: false, allowed: { choices: ["and", "or"] }, access: "hidden" },
+  { name: "join", meaning: "how the stages' marked outcomes make the event: and (each marked stage's), or (any one)", type: "choice", required: false, allowed: { choices: ["and", "or"] }, access: "hidden" },
   { name: "not", meaning: "the event is every outcome the marks (or the number rule) do not make", type: "boolean", required: false, default: false, access: "hidden" },
   { name: "combine", meaning: "the event by a number: none (the marks), or the first two stages' sum, product or difference (the larger less the smaller)", type: "choice", required: false, default: "none", allowed: { choices: ["none", "sum", "product", "difference"] }, access: "hidden" },
   { name: "condition", meaning: "with combine: the rule on that number", type: "choice", required: false, default: "equal", allowed: { choices: EVENT_CONDITIONS.filter((each) => each !== "marked") }, access: "hidden" },
@@ -124,6 +124,17 @@ function required(args: JsonObject): Array<{ parameter: string; reason: string; 
   if (!sampleSpaceJoinDecides(args)) return [];
   const stages = sampleSpaceMarkedStages(args).map((stage) => STAGES[stage - 1]).join(", ");
   return [{ parameter: "join", recorded: "and", reason: `the ${stages} stages carry event marks, so the event is and (each of them marked) or or (any one of them marked)` }];
+}
+
+/**
+ * A new card's event (decision 0043 §20, owner 2026-12-14): a probability or given question marks its event when the card
+ * is created (event marks are hidden: no later set can add them), unless the event is a number rule (combine). Marks are
+ * read as the card reads them (without replacement, by row place). A recorded call played back is never asked.
+ */
+function validNew(args: JsonObject): true | { reason: string } {
+  const question = questionOf(args);
+  if (question === "count" || combineOf(args) !== "none" || sampleSpaceMarkedStages(args).length > 0) return true;
+  return { reason: `question is ${question} and no outcome carries event: true (combine is none): the event's outcomes are marked event: true when the card is created, as a later set cannot mark them; reveal: false writes the answer as ? until a later section turns it on` };
 }
 
 // --- Exact fractions (integers only) ---
@@ -311,7 +322,7 @@ function notesOf(args: JsonObject, model: SampleSpaceModel = sampleSpaceModel(ar
   if (question !== "given" && anyGiven) note("given_unused", "given", { question }, { given: null }, "the question is not given: the given marks are not used");
   if (combine !== "none") {
     if (anyEvent) note("marks_unused", "event", { combine }, { event: null }, `the event is the ${combine}'s rule: the event marks are not used`);
-    if (args.join !== undefined) note("join_unused", "join", { join: String(args.join) }, { join: null }, "the event is a rule on a number: join is not used");
+    // join with a number rule is read as nothing, with no note (owner 2026-12-14): Coach asks every create for it.
     const lacking = model.stages.slice(0, 2).flatMap((rows, s) => rows.filter((row) => row.number === undefined).map((row) => `${STAGES[s]}: ${row.label}`));
     if (lacking.length) note("no_number_rows", "number", { rows: lacking.join("; ") }, { outside: true }, `a row with no number is outside the event${args.not === true ? ", with not as well" : ""} (${lacking.join("; ")})`);
     if (NUMBER_CONDITIONS.includes(condition) && number === undefined) note("no_rule_number", "number", { condition }, { event: "no outcome" }, `${condition} needs the rule's number, and none is written: no outcome is in the event${args.not === true ? ", with not as well" : ""}`);
@@ -623,6 +634,7 @@ export const SAMPLE_SPACE_COMPONENT: ComponentDefinition = {
   signature: SIGNATURE, labels: { steps: "步骤", whole: "整体", "whole:all": "全部结果", "whole:given": "已知的结果", reveal: "写出答案" },
   valid: () => true,
   required,
+  validNew,
   settle,
   limits,
   unset,

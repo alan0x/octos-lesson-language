@@ -19,6 +19,8 @@ import { EVENT_ROW } from "../src/event-words.js";
 const ID = "math/two_way@1";
 const failing = (path: string, message: string): never => { throw new Error(`${path}: ${message}`); };
 const call = (args: JsonObject) => callComponent({ component: ID, args }, "content", failing);
+// A call played back from recorded events (§20): a card a new call may no longer write (no event marked) still draws.
+const recorded = (args: JsonObject) => callComponent({ component: ID, args }, "content", failing, undefined, { recorded: true });
 const pictureOf = (card: ComponentCardState) => card.derived as unknown as TwoWayPicture;
 const planOf = (card: ComponentCardState) => planCounters(card.derived as unknown as CountersPicture) as TwoWayPlan;
 const sizeOf = (card: ComponentCardState) => { const plan = planOf(card); return `${plan.width}×${plan.height}`; };
@@ -200,14 +202,20 @@ test("free table: a third count with two columns is not used; fact", () => {
 });
 
 test("free table: probability, nothing marked: the whole table, probability 1; fact", () => {
-  const card = call({ question: "probability", ...PETS(FULL) });
+  // A new call marks its event (§20, owner 2026-12-14): refused by name, with reveal for holding the answer back.
+  for (const question of ["probability", "given"]) {
+    assert.throws(() => call({ question, ...PETS(FULL) }), /content\/args: question is \w+ and no row or column carries event: true: .*marked event: true when the card is created.*reveal: false/);
+  }
+  assert.throws(() => call({ question: "probability", ...PETS(FULL), not: true }), /no row or column carries event: true/);
+  // A card recorded before (played back) draws as it was drawn.
+  const card = recorded({ question: "probability", ...PETS(FULL) });
   assert.deepEqual(pictureOf(card).event, [[true, true], [true, true]]);
   assert.equal(factsOf(card).probability!.text, "30/30 = 1 = 100%");
   assert.equal(factsOf(card).probability!.value, 1);
   assert.match(factsOf(card).event!.meaning, /no category is marked: the event is the whole table/);
   assert.ok(reasons(card).includes("no category is marked: the event is the whole table"));
   // With not, nothing marked is no cell: 0.
-  assert.equal(factsOf(call({ question: "probability", ...PETS(FULL), not: true })).probability!.text, "0/30 = 0 = 0%");
+  assert.equal(factsOf(recorded({ question: "probability", ...PETS(FULL), not: true })).probability!.text, "0/30 = 0 = 0%");
 });
 
 test("free table: a way with no marks under and takes every category; or takes the marked ways only; not is every other cell", () => {
@@ -257,7 +265,7 @@ test("free table: given on a whole of 0: the share is not written; fact: the who
   assert.equal(answerText(card), TWO_WAY_WORDS.zero);
   assert.equal(answerText(applyLearnerSet(TWO_WAY_COMPONENT, card, "reveal", false, failing)), "P = ?");
   // The same for probability on a table of 0.
-  const empty = call({ question: "probability", ...PETS([{ label: "Boys", first: 0, second: 0 }, { label: "Girls", first: 0, second: 0 }]) });
+  const empty = recorded({ question: "probability", ...PETS([{ label: "Boys", first: 0, second: 0 }, { label: "Girls", first: 0, second: 0 }]) });
   assert.equal(pictureOf(empty).answer.kind, "zero");
   assert.match(factsOf(empty).probability!.meaning, /table's total is 0/);
 });
@@ -337,7 +345,7 @@ test("the share's writing: counts, lowest terms, decimal and percent, = when exa
 // --- Controls ---
 
 test("limits: whole is a choice, greyed (never hidden) when no category is given; reveal a switch; nothing else", () => {
-  const plain = call({ question: "probability", ...PETS(FULL) });
+  const plain = recorded({ question: "probability", ...PETS(FULL) });
   assert.deepEqual(parameterLimits(TWO_WAY_COMPONENT, plain, "whole"), { type: "choice", choices: ["table", "given"], disabled: true });
   assert.deepEqual(parameterLimits(TWO_WAY_COMPONENT, plain, "reveal"), { type: "boolean" });
   const given = call({ question: "given", rows: [{ ...FULL[0]!, given: true }, FULL[1]!], columns: [{ label: "Cats", event: true }, { label: "Dogs" }] });
@@ -376,7 +384,7 @@ test("the learner's whole: given greys every count outside the given rows and co
   const within = applyLearnerSet(TWO_WAY_COMPONENT, marked, "whole", "given", failing);
   assert.equal(answerText(within), answerText(card));
   // No given mark: the learner's given changes nothing.
-  const plain = call({ question: "probability", ...PETS(FULL) });
+  const plain = recorded({ question: "probability", ...PETS(FULL) });
   assert.equal(pictureOf(applyLearnerSet(TWO_WAY_COMPONENT, plain, "whole", "given", failing)).grey, false);
 });
 
@@ -384,7 +392,7 @@ test("the card's size comes from the lesson only: every control at every value, 
   let count = 0;
   const shapes: JsonObject[] = [
     { question: "missing", ...PETS([{ label: "Boys", first: 8, total: 15 }, { label: "Girls", second: 6 }]), total: 30 },
-    { question: "probability", ...PETS(FULL), view: "venn" },
+    { question: "probability", ...PETS([{ ...FULL[0]!, event: true }, FULL[1]!]), view: "venn" },
     { question: "given", rows: [{ ...FULL[0]!, given: true }, FULL[1]!], columns: [{ label: "Cats", event: true }, { label: "Dogs" }] },
     { question: "given", rows: [{ ...FULL[0]!, given: true }, FULL[1]!], columns: [{ label: "Cats", event: true }, { label: "Dogs", given: true }], view: "venn", reveal: false },
     { question: "given", rows: [{ label: "A", first: 1, second: 2, third: 3, given: true }, { label: "B", first: 4, second: 5, third: 6 }, { label: "C", first: 7, second: 8, third: 9 }], columns: [{ label: "X", event: true }, { label: "Y" }, { label: "Z", given: true }] },
@@ -401,11 +409,11 @@ test("the card's size comes from the lesson only: every control at every value, 
   // The size follows rows, view and whether the question names an event (§20: probability and given keep the event row):
   // never the counts, the marks or the words.
   const size = (args: JsonObject) => sizeOf(call(args));
-  assert.equal(size({ question: "probability", ...PETS(FULL) }), size({ question: "given", rows: [{ label: "A", total: 100000, given: true }, { label: "B" }], columns: [{ label: "X", event: true }, { label: "Y" }, { label: "Z" }] }));
+  assert.equal(sizeOf(recorded({ question: "probability", ...PETS(FULL) })), size({ question: "given", rows: [{ label: "A", total: 100000, given: true }, { label: "B" }], columns: [{ label: "X", event: true }, { label: "Y" }, { label: "Z" }] }));
   const long = "W".repeat(24);
   const three = (label: (k: number) => string, more: JsonObject = {}) => size({ question: "probability", rows: [0, 1, 2].map((k) => ({ label: label(k), first: k, event: k < 2 })), columns: [0, 1, 2].map((k) => ({ label: label(k + 3), event: k > 0 })), join: "and", ...more });
   assert.equal(three((k) => `${long.slice(1)}${k}`, { join: "or", not: true }), three((k) => String(k)), "the words (long labels, or, not) never change the height");
-  assert.equal(Number(size({ question: "missing", ...PETS(FULL) }).split("×")[1]) + EVENT_ROW.height, Number(size({ question: "probability", ...PETS(FULL) }).split("×")[1]));
+  assert.equal(Number(size({ question: "missing", ...PETS(FULL) }).split("×")[1]) + EVENT_ROW.height, Number(sizeOf(recorded({ question: "probability", ...PETS(FULL) })).split("×")[1]));
 });
 
 // --- Facts ---
