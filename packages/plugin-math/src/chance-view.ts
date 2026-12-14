@@ -2,13 +2,15 @@
  * The chance card (decision 0043) as SVG, drawn on a `counters` card from a component card's derived picture and its
  * plan: a spinner (sections sized by their counts, angles exact), a bag of counters, a die's faces (pips when every
  * face is 1 to 6) or a coin; the event's outcomes marked (a heavy outline, ✓ in the legend). draw sets the counters
- * taken out aside in a tray, each leaving its place in the bag empty; a live draw card marks each counter left for a
- * tap (`data-oll-tap`: `take:<row place>`). trials draws the 200 results' cells, the first n filled, and the event's
- * share against its probability. Words are source texts the runtime localizes; the answer is ? while hidden.
+ * taken out aside in a tray (the question's plain, the learner's one ringed), each leaving its place in the bag empty; a
+ * live draw card marks for a tap each counter left of a colour Draw does not name (`data-oll-tap`: `take:<row place>`).
+ * trials draws the 200 results' cells in four blocks of 50, the first n filled, and the event's share against its
+ * probability. Every word is at least 14 units (`CHANCE_TEXT`) unless a long label must shrink to fit. Words are source
+ * texts the runtime localizes; the answer is ? while hidden.
  */
 import { element, round, textAt, words, type CountersViewContext, type Text } from "./counters-svg.js";
 import type { ChanceDeviceKind, ChanceDevicePicture, ChanceLikelihood, ChanceOutcomePicture, ChancePicture } from "./chance-component.js";
-import { chanceTextLength, type ChanceDevicePlan, type ChancePlan } from "./chance-plan.js";
+import { CHANCE_TEXT, chanceTextLength, type ChanceDevicePlan, type ChancePlan } from "./chance-plan.js";
 import type { Box } from "./counters-plan.js";
 
 /** The card's own words, as source texts the runtime localizes. */
@@ -194,7 +196,7 @@ function drawDie(parent: Element, device: ChanceDevicePicture, box: Box): void {
     if (device.pips && outcome.number !== undefined) {
       for (const [px, py] of PIPS[outcome.number] ?? []) group.append(element("circle", { cx: x + px * side, cy: y + py * side, r: side * 0.085 }, "chance-pip"));
     } else fitted(group, x + side / 2, y + side / 2, Math.min(20, side * 0.4), side - 6, outcome.label, "chance-face-label");
-    if (outcome.count > 1) fitted(group, x + side - 3, y + side - side * 0.13, Math.min(12, side * 0.22), side * 0.5, `×${outcome.count}`, "chance-face-count", "end");
+    if (outcome.count > 1) fitted(group, x + side - 3, y + side - side * 0.13, Math.min(CHANCE_TEXT, side * 0.32), side * 0.5, `×${outcome.count}`, "chance-face-count", "end");
   });
   parent.append(group);
 }
@@ -218,7 +220,7 @@ function drawLegend(parent: Element, picture: ChancePicture, device: ChanceDevic
   const { legend } = place;
   const { columns, row } = legend;
   const group = element("g", {}, "chance-legend");
-  const size = row >= 24 ? 14 : 12;
+  const size = CHANCE_TEXT;
   const trials = picture.question === "trials";
   const header = legend.y + row / 2;
   fittedWords(group, columns.label, header, size, columns.count - columns.label, "chance-legend-head", context, (text) => text(CHANCE_WORDS.outcome), "start");
@@ -235,10 +237,10 @@ function drawLegend(parent: Element, picture: ChancePicture, device: ChanceDevic
     if (value) fitted(group, columns.value + 32, y, size, 64, value, "chance-legend-number");
   });
   const footer = legend.y + (device.outcomes.length + 1.5) * row;
-  fittedWords(group, columns.mark, footer, size - 1, (columns.end - columns.mark) / 2, "chance-legend-foot", context, (text) => text(CHANCE_WORDS.event), "start");
+  fittedWords(group, columns.mark, footer, size, (columns.end - columns.mark) / 2, "chance-legend-foot", context, (text) => text(CHANCE_WORDS.event), "start");
   if (picture.question === "draw" && picture.draw) {
     const left = picture.draw.left;
-    fittedWords(group, columns.end, footer, size - 1, (columns.end - columns.mark) / 2, "chance-legend-foot", context, (text) => text(CHANCE_WORDS.left, { n: left }), "end");
+    fittedWords(group, columns.end, footer, size, (columns.end - columns.mark) / 2, "chance-legend-foot", context, (text) => text(CHANCE_WORDS.left, { n: left }), "end");
   }
   parent.append(group);
 }
@@ -280,9 +282,11 @@ function drawResults(svg: SVGSVGElement, picture: ChancePicture, plan: ChancePla
   results.cells.forEach((cell, k) => {
     const index = trials.run[k];
     const outcome = index === undefined ? undefined : device.outcomes[index];
-    if (!outcome) { group.append(element("rect", { x: cell.x + 2, y: cell.y + 2, width: cell.width - 4, height: cell.height - 4, rx: 3 }, "chance-cell-empty")); return; }
-    group.append(element("rect", { x: cell.x + 2, y: cell.y + 2, width: cell.width - 4, height: cell.height - 4, rx: 3 }, `chance-cell ${colourClass(outcome)}`));
-    if (outcome.event) group.append(element("circle", { cx: cell.x + cell.width / 2, cy: cell.y + cell.height / 2, r: cell.width * 0.14 }, "chance-cell-event"));
+    const inset = 1.5;
+    const square = { x: cell.x + inset, y: cell.y + inset, width: cell.width - 2 * inset, height: cell.height - 2 * inset, rx: 2.5 };
+    if (!outcome) { group.append(element("rect", square, "chance-cell-empty")); return; }
+    group.append(element("rect", square, `chance-cell ${colourClass(outcome)}`));
+    if (outcome.event) group.append(element("circle", { cx: cell.x + cell.width / 2, cy: cell.y + cell.height / 2, r: cell.width * 0.22 }, "chance-cell-event"));
   });
   // The share bar, 0 to 1: the event's share filled, its probability a mark; both left out while hidden.
   const { bar } = results;
@@ -295,7 +299,7 @@ function drawResults(svg: SVGSVGElement, picture: ChancePicture, plan: ChancePla
   for (const [at, value] of [[0, "0"], [0.5, "1/2"], [1, "1"]] as const) {
     const x = bar.x + bar.width * at;
     group.append(element("line", { x1: x, y1: bar.y + bar.height, x2: x, y2: bar.y + bar.height + 4 }, "chance-bar-tick"));
-    textAt(group, x, bar.y + bar.height + 12, 11, "chance-bar-number").textContent = value;
+    textAt(group, x, bar.y + bar.height + 13, CHANCE_TEXT, "chance-bar-number").textContent = value;
   }
   svg.append(group);
 }
