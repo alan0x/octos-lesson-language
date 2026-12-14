@@ -103,3 +103,26 @@ test("ordinary labels keep their full size", () => {
   assert.deepEqual([...new Set(table.filter((word) => word.classes.includes("two-way-head") || word.classes.includes("two-way-label")).map((word) => word.size))], [16]);
   assert.deepEqual(crossing(table), []);
 });
+
+test("numbers are never split across lines or shortened: the densest grid, tree and table of numbers", () => {
+  const nums = (n: number, at: (i: number) => JsonObject = () => ({})) => Array.from({ length: n }, (_, i) => ({ label: String(i + 1), ...at(i) }));
+  const bag = (n: number) => Array.from({ length: n }, (_, i) => ({ label: ["red", "blue", "green", "yellow", "white", "black", "pink", "grey", "gold", "teal", "navy", "plum"][i]!, count: 20 - i, ...(i < 2 ? { event: true } : {}) }));
+  const dense: Array<[string, JsonObject]> = [
+    [SS, { question: "probability", combine: "product", number: 36, first: nums(12, (i) => ({ number: (i + 1) * 83 })), second: nums(12, (i) => ({ number: (i + 1) * 79 })) }],
+    [SS, { question: "probability", combine: "sum", number: 13, first: nums(12, (i) => ({ number: i + 1 })), second: nums(12, (i) => ({ number: i + 1 })) }],
+    [SS, { question: "probability", join: "or", replace: false, first: bag(12), second: bag(12) }],
+    [SS, { question: "probability", join: "or", replace: false, view: "tree", first: bag(6), second: bag(6) }],
+    [TW, { question: "probability", join: "or", rows: [{ label: "Year 7", first: 99999, second: 88888, third: 77777, event: true }, { label: "Year 8", first: 66666, second: 55555, third: 44444 }, { label: "Year 9", first: 33333, second: 22222, third: 11111 }], columns: [{ label: "Walk", event: true }, { label: "Bus" }, { label: "Car" }] }],
+  ];
+  for (const [component, args] of dense) {
+    const words = written(call(component, args));
+    const plan = planCounters(call(component, args).derived as unknown as CountersPicture) as { width: number };
+    for (const word of words) {
+      assert.ok(!/\d…$/u.test(word.text), `${word.text}: a number is never shortened`);
+      assert.ok(word.left >= -0.5 && word.right <= plan.width + 0.5, `${word.text} inside the card`);
+    }
+    // Every product written whole: 83·79 = 6557 up to 996·948.
+    if (args.combine === "product") for (const k of [1, 2, 12]) assert.ok(words.some((word) => word.text === String(k * 83 * k * 79)), `${k * 83 * k * 79} written whole`);
+    assert.deepEqual(crossing(words), [], JSON.stringify(args).slice(0, 60));
+  }
+});

@@ -76,19 +76,23 @@ function fitted(parent: Element, x: number, y: number, size: number, width: numb
   if (shown !== value) text.setAttribute("data-text", value);
   return text;
 }
-/** A text in two parts: at the space nearest its middle, else at its middle. */
+/**
+ * A text in two parts: at the space nearest its middle, else at its middle; never between two digits (a number read as
+ * two), which stays whole on one line.
+ */
 function halves(value: string): string[] {
   const chars = [...value];
   const middle = chars.length / 2;
   let at = -1;
   chars.forEach((char, index) => { if (/[\s,]/u.test(char) && (at < 0 || Math.abs(index - middle) < Math.abs(at - middle))) at = index; });
   if (at <= 0 || at >= chars.length - 1) at = Math.ceil(middle);
+  if (/\d/u.test(chars[at - 1] ?? "") && /\d/u.test(chars[at] ?? "")) return [value];
   return [chars.slice(0, at).join("").trim().replace(/,$/u, ""), chars.slice(at).join("").trim().replace(/^,/u, "").trim()].filter(Boolean);
 }
 /**
  * Lines centred in a box: on one line when it is written at 10 or more (or the box has no room for more), else each part
  * on its own line (`lines`, or the text in two halves), each fitted; `extra` (a probability) under them while it can be
- * written at 8 or more.
+ * written whole at 7 or more, else left out.
  */
 /** The size a text is written at on one line in a width, at most `size`. */
 const oneLine = (value: string, size: number, width: number) => cardFitSize(value, width - 4, size);
@@ -96,7 +100,8 @@ function block(parent: Element, box: Box, value: string, lines: string[] | undef
   const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
   const parts = !stack && oneLine(value, size, box.width) >= 10 ? [value] : lines && lines.length > 1 ? lines : halves(value);
   const stacked = parts.length > 1 && box.height >= 2 * 10 ? parts : [value];
-  const withExtra = extra && (box.height - 4) / (stacked.length + 1) >= LEAST * CARD_LINE_PITCH;
+  // The probability only whole: room for its line at the least size, and its width there (a number is never cut with "…").
+  const withExtra = extra && (box.height - 4) / (stacked.length + 1) >= LEAST * CARD_LINE_PITCH && sampleSpaceTextWidth(extra.value, LEAST) <= box.width - 4;
   const count = stacked.length + (withExtra ? 1 : 0);
   const lineH = count > 1 ? Math.min(size * CARD_LINE_PITCH, (box.height - 4) / count) : box.height;
   const top = cy - (lineH * (count - 1)) / 2;
