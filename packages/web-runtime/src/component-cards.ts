@@ -337,6 +337,8 @@ export interface ComponentControlModel {
   choices?: readonly string[];
   /** Each option's words, a source text, where the component gives them (`<name>:<choice>` in its labels, decision 0043 §14). */
   choiceLabels?: Readonly<Record<string, string>>;
+  /** Each option's words taken from the lesson (a bag colour's label), shown as written, never localized; ahead of `choiceLabels`. */
+  choiceTexts?: Readonly<Record<string, string>>;
   /** Under the picture, or in the section the learner opens (a bar chart's row values). */
   section: "main" | "rows";
   /** The rows section's name, from the component's words (a bar chart's "Bar values"); on its row controls. */
@@ -427,7 +429,7 @@ export function componentControlModels(board: SemanticBoardState | null, options
         value: (value ?? fallback) as number | boolean | string,
         ...(limits?.type === "number" ? { min: limits.min, max: limits.max, step: limits.step } : {}),
         ...(limits?.type === "integer" ? { min: limits.min, max: limits.max, step: 1 } : {}),
-        ...(limits?.type === "choice" ? { choices: limits.choices, ...choiceLabelsOf(definition, address.parameter.name, limits.choices) } : {}),
+        ...(limits?.type === "choice" ? { choices: limits.choices, ...choiceLabelsOf(definition, address.parameter.name, limits.choices), ...(limits.texts ? { choiceTexts: { ...limits.texts } } : {}) } : {}),
         section: address.row ? "rows" : "main",
         ...(address.row ? { sectionLabel: componentRowsSectionLabel(definition, address.parameter.name) } : {}),
         disabled: locked || limits?.disabled === true,
@@ -677,8 +679,10 @@ export class ComponentControlsView {
       }
       const or = this.words("或");
       for (const option of input.options) {
+        // The lesson's own words for the option as written; else the component's, localized; else the value.
+        const own = model.choiceTexts?.[option.value];
         const words = model.choiceLabels?.[option.value];
-        const text = words ? this.words(words) : formatSolutionForm(option.value, or);
+        const text = own !== undefined ? own : words ? this.words(words) : formatSolutionForm(option.value, or);
         if (option.textContent !== text) option.textContent = text;
       }
       input.value = String(model.value);

@@ -122,13 +122,15 @@ export interface ParameterAddress {
 /**
  * What a control may set a parameter to now (decision 0032 §5), from the card's current arguments and frame.
  * `disabled`: the control is shown but cannot be used now (greyed, never hidden), so a card whose controls are fixed
- * for the lesson keeps its size; left out, the control is usable.
+ * for the lesson keeps its size; left out, the control is usable. A choice's `texts`: an option's words taken from the
+ * lesson (a bag colour's label as written), shown as they are, never localized; an option with none is named by the
+ * component's `<name>:<choice>` words, else its value (decision 0043 §17.4 (c)).
  */
 export type ParameterLimits = (
   | { type: "number"; min: number; max: number; step: number; written?: { min: string; max: string; step: string } }
   | { type: "integer"; min: number; max: number }
   | { type: "boolean" }
-  | { type: "choice"; choices: readonly string[] }
+  | { type: "choice"; choices: readonly string[]; texts?: Readonly<Record<string, string>> }
 ) & { disabled?: boolean };
 
 /** A harmless change of bounds or layout `settle` made, recorded (spec D2): never a question fact. */
