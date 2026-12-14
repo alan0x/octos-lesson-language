@@ -49,7 +49,7 @@ const SIGNATURE: readonly ComponentParameter[] = [
   { name: "condition", meaning: "the event: marked (the outcomes with event), or a rule on the outcomes' numbers", type: "choice", required: false, default: "marked", allowed: { choices: EVENT_CONDITIONS }, access: "hidden" },
   { name: "number", meaning: "the rule's number (at least 5: 5)", type: "integer", required: false, allowed: { min: -1000, max: 1000 }, access: "hidden" },
   { name: "take", meaning: "the learner's: on a draw, the colour (a row's name) of one more counter taken out of the bag, or none", type: "choice", required: false, default: CHANCE_TAKE_NONE, allowed: { choices: TAKE_CHOICES }, access: "adjustable", program: true, model: "none" },
-  { name: "trials", meaning: "the learner's: how many results of the fixed run are shown", type: "integer", required: false, default: 0, allowed: { min: 0, max: CHANCE_LIMITS.run }, access: "adjustable", program: true, model: "none" },
+  { name: "trials", meaning: "the program's: how many results of the fixed run are shown", type: "integer", required: false, default: 0, allowed: { min: 0, max: CHANCE_LIMITS.run }, access: "adjustable", program: true, model: "sets" },
   { name: "reveal", meaning: "the answer written under the picture; off, it is ?", type: "boolean", required: false, default: true, access: "adjustable" },
   { name: "title", meaning: "the picture's title", type: "text", required: false, allowed: { max_length: 120 }, access: "hidden" },
 ];
