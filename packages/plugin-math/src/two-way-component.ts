@@ -273,9 +273,9 @@ export function twoWayJoinDecides(args: JsonObject): boolean {
 }
 
 /** `join` needed: where it decides the event, the call writes it (no default; §20). */
-function required(args: JsonObject): Array<{ parameter: string; reason: string }> {
+function required(args: JsonObject): Array<{ parameter: string; reason: string; recorded: string }> {
   return twoWayJoinDecides(args)
-    ? [{ parameter: "join", reason: "a row and a column both carry event marks, so the event is and (the cells in both) or or (the cells in either)" }]
+    ? [{ parameter: "join", recorded: "and", reason: "a row and a column both carry event marks, so the event is and (the cells in both) or or (the cells in either)" }]
     : [];
 }
 

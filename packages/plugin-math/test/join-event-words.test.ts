@@ -5,7 +5,7 @@
 // replacement, a stage's alternatives grouped, not around the whole, a number rule in words.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { applyLearnerSet, callComponent, componentCardFacts, type ComponentCardState, type JsonObject } from "../../core/src/index.js";
+import { applyLearnerSet, callComponent, componentCardFacts, normalizeAuthoringLesson, reduceCanonicalEvents, type ComponentCardState, type JsonObject } from "../../core/src/index.js";
 import { SAMPLE_SPACE_COMPONENT, TWO_WAY_COMPONENT, planCounters, renderCounters, type CountersPicture } from "../src/index.js";
 import { sampleSpaceJoinDecides, type SampleSpacePicture } from "../src/sample-space-component.js";
 import { twoWayJoinDecides, type TwoWayPicture } from "../src/two-way-component.js";
@@ -167,6 +167,45 @@ test("a label is never split across the two lines; the row fits at its least siz
         }
       }
     }
+  }
+});
+
+// --- Recorded lessons (owner 2026-12-14): a new call needs join; a recorded call played back reads it as and ---
+
+const lessonWith = (content: JsonObject) => ({
+  dsl: "octos.lesson", version: "0.1", profile: "authoring", lesson: { mode: "explain", language: "en-US", title: "Join", goals: ["Look"] },
+  steps: [{ key: "s", purpose: "Look", beats: [{ key: "b", say: "Here it is.", actions: [{ do: "write", as: "card", kind: "component", role: "main_visual", content, place: { relation: "new_region" } }] }] }],
+  close: { summary: "Done.", focus: ["card"] },
+});
+const normalized = (content: JsonObject) => normalizeAuthoringLesson(lessonWith(content) as never, { lessonId: "recorded", boardId: "b", baseRevision: 0, regionIntent: "new_topic" });
+/** The recorded events with the card's join taken out, as a lesson recorded before §20 holds them. */
+const withoutJoin = (events: unknown[]) => JSON.parse(JSON.stringify(events), (key, value) => (value && typeof value === "object" && !Array.isArray(value) && typeof value.component === "string" && value.args && typeof value.args === "object" ? { ...value, args: Object.fromEntries(Object.entries(value.args).filter(([name]) => name !== "join")) } : value));
+const cardOf = (state: ReturnType<typeof reduceCanonicalEvents>) => Object.values(state.nodes).find((node) => (node as { kind?: string }).kind === "component") as { content: ComponentCardState } | undefined;
+const TWO_HEADS = { component: "math/sample_space@1", args: { question: "probability", first: coin({ H: { event: true } }), second: coin({ H: { event: true } }) } };
+const PIANO = { component: "math/two_way@1", args: { question: "probability", ...PETS([{ ...BOYS, label: "Piano", event: true }, { ...GIRLS, label: "No piano" }], [{ label: "Violin", event: true }, { label: "No violin" }]) } };
+
+test("a new call without join where it decides is refused: the call, the lesson's own check and its events all name join", () => {
+  for (const content of [TWO_HEADS, PIANO]) {
+    assert.throws(() => callComponent(content as JsonObject), /'join' is required here/u, content.component);
+    assert.throws(() => normalized(content as JsonObject), /'join' is required here/u, `${content.component}: authoring`);
+  }
+});
+
+test("a recorded call played back without join reads it as and (as it was drawn); a recorded join is kept, or stays or", () => {
+  for (const content of [TWO_HEADS, PIANO]) {
+    for (const join of ["and", "or"] as const) {
+      const events = normalized({ ...content, args: { ...content.args, join } } as JsonObject) as unknown[];
+      const kept = cardOf(reduceCanonicalEvents(events as never));
+      assert.equal(kept?.content.args.join, join, `${content.component} ${join}: recorded join kept`);
+      if (join === "or") assert.match(facts(kept!.content).event_in_words!, / or /u, content.component);
+    }
+    const old = withoutJoin(normalized({ ...content, args: { ...content.args, join: "and" } } as JsonObject) as unknown[]);
+    assert.equal(JSON.stringify(old).includes("\"join\":"), false, `${content.component}: the recorded call has no join`);
+    const played = cardOf(reduceCanonicalEvents(old as never));
+    assert.equal(played?.content.args.join, "and", `${content.component}: read as and`);
+    assert.match(facts(played!.content).event_in_words!, / and /u, content.component);
+    // Only playback reads it so: the same call made new is still refused.
+    assert.throws(() => callComponent(content as JsonObject), /'join' is required here/u);
   }
 });
 

@@ -120,10 +120,10 @@ export function sampleSpaceJoinDecides(args: JsonObject): boolean {
 }
 
 /** `join` needed: where it decides the event, the call writes it (no default; §20). */
-function required(args: JsonObject): Array<{ parameter: string; reason: string }> {
+function required(args: JsonObject): Array<{ parameter: string; reason: string; recorded: string }> {
   if (!sampleSpaceJoinDecides(args)) return [];
   const stages = sampleSpaceMarkedStages(args).map((stage) => STAGES[stage - 1]).join(", ");
-  return [{ parameter: "join", reason: `the ${stages} stages carry event marks, so the event is and (each of them marked) or or (any one of them marked)` }];
+  return [{ parameter: "join", recorded: "and", reason: `the ${stages} stages carry event marks, so the event is and (each of them marked) or or (any one of them marked)` }];
 }
 
 // --- Exact fractions (integers only) ---

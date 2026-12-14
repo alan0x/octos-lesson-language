@@ -237,7 +237,7 @@ export function writtenOnlyWhenText(parameter: ComponentParameter): string {
  * has a value (decision 0035 §2) is required then and refused otherwise: a call that writes the other set's fields is
  * refused, never quietly ignored. Returns the arguments with each row named; nothing else is filled in.
  */
-export function checkComponentArgs(definition: ComponentDefinition, args: unknown, path: string, fail: Fail = throwing, omitted?: SettleRecord[]): JsonObject {
+export function checkComponentArgs(definition: ComponentDefinition, args: unknown, path: string, fail: Fail = throwing, omitted?: SettleRecord[], options: ComponentCallOptions = {}): JsonObject {
   if (!args || typeof args !== "object" || Array.isArray(args)) fail(path, "The arguments are an object");
   let record = args as JsonObject;
   // An optional text written empty is read as left out, with a record (owner 2026-12-12): before the `required_when`
@@ -274,9 +274,11 @@ export function checkComponentArgs(definition: ComponentDefinition, args: unknow
     const counts = rule.parameters.map((name) => Number(checked[name] ?? definition.signature.find((each) => each.name === name)?.default ?? 0));
     if (counts.every((count) => !(count >= 1))) fail(path, `'${parameter.name}' is ${String(checked[parameter.name])}: ${rule.parameters.join(" or ")} is 1 or more`);
   }
-  // An optional parameter these arguments need (decision 0043 §20): refused by its name, as a required one is.
+  // An optional parameter these arguments need (decision 0043 §20): refused by its name, as a required one is. A recorded
+  // call played back (written before it was required) reads it as the value it was drawn with, when the need names one.
   for (const need of definition.required?.(checked) ?? []) {
     if (checked[need.parameter] !== undefined) continue;
+    if (options.recorded && need.recorded !== undefined) { checked[need.parameter] = structuredClone(need.recorded); continue; }
     const parameter = definition.signature.find((each) => each.name === need.parameter);
     fail(`${path}/${need.parameter}`, `'${need.parameter}' is required here: ${need.reason}${parameter ? `; ${parameter.meaning}` : ""}`);
   }
@@ -414,13 +416,19 @@ export interface ComponentCardState {
   settled?: SettleRecord[];
 }
 
+/**
+ * How a call is checked. `recorded`: a call played back from a lesson's recorded events (decision 0043 §20), never a
+ * new one: a parameter a component came to require later is read as the value the call was drawn with.
+ */
+export interface ComponentCallOptions { recorded?: boolean }
+
 /** A card for a call (decision 0032 §2): the arguments checked, the frame planned, the picture derived. */
-export function callComponent(content: JsonObject, path = "content", fail: Fail = throwing, components?: readonly ComponentDefinition[]): ComponentCardState {
+export function callComponent(content: JsonObject, path = "content", fail: Fail = throwing, components?: readonly ComponentDefinition[], options: ComponentCallOptions = {}): ComponentCardState {
   const definition = componentDefinition(content.component, `${path}/component`, fail, components);
   const omitted: SettleRecord[] = [];
-  const checked = checkComponentArgs(definition, content.args, `${path}/args`, fail, omitted);
+  const checked = checkComponentArgs(definition, content.args, `${path}/args`, fail, omitted, options);
   // Numbers written as text are read by the component (decision 0039 §2).
-  const read = definition.written ? checkComponentArgs(definition, definition.written.read(checked, fail, `${path}/args`), `${path}/args`, fail) : checked;
+  const read = definition.written ? checkComponentArgs(definition, definition.written.read(checked, fail, `${path}/args`), `${path}/args`, fail, undefined, options) : checked;
   const followed = dependentsOf(definition, read, undefined);
   const args = followed.args;
   const settled = definition.settle(args, undefined, args);

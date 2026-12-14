@@ -3534,7 +3534,8 @@ export function applyCanonicalAction(state: SemanticBoardState, action: Canonica
     const node = structuredClone(action.node);
     // A component card (decision 0032): its frame and picture come from the call; lesson numbers do not reach it.
     node.content = node.kind === COMPONENT_KIND
-      ? callComponent(node.content, "action.node.content", (path, message) => fail("OLL_INVALID_EVENT", path, message)) as unknown as JsonObject
+      // A recorded call (decision 0043 §20): one written before a parameter was required is read as it was drawn.
+      ? callComponent(node.content, "action.node.content", (path, message) => fail("OLL_INVALID_EVENT", path, message), undefined, { recorded: true }) as unknown as JsonObject
       : evaluateContentBindings(node.content, bindingValues(state));
     state.nodes[action.node.id] = node;
     if (action.node.placement?.relation === "replaces") {

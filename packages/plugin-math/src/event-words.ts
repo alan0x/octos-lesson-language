@@ -138,8 +138,8 @@ function fit(value: string, width: number, least: number, prefer: readonly strin
 /**
  * The event's lines and size for a row `width` wide: as written when it fits; else the groups with the most text written
  * by their count, one at a time; then the longest labels cut with …, a character less each time down to 6, until it
- * fits. Only past all of that would it be drawn smaller than the row's least size (never below 9; the tests show it does
- * not happen for labels of at most 24 characters).
+ * fits. Only past all of that is it drawn under the row's least size (never below 9). The one case the tests find:
+ * three stages of twelve marked each, all written by their count, nothing left to cut (14.6 in English).
  */
 export function eventWordsLines(words: EventWords, text: Text, width: number, table = false): { lines: string[]; size: number; short: number[]; cut?: number } {
   const short = new Set<number>();
