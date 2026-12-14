@@ -4,7 +4,9 @@
  * from what the lesson fixes: the view, the loops' layout, the sets' labels, the items (labels, shapes, regions) and
  * the question's asked items. The learner's `placed` and `labels` and the answer switch only choose which of an item's
  * two places (its spot in its region, its slot in the waiting row) is drawn and whether a label reads ?, so they never
- * reach this plan's sizes.
+ * reach this plan's sizes. Every text is planned at the readable size or larger (VENN_MIN_TEXT_SIZE, 14): a region whose
+ * items do not fit at it shows a count instead, its items listed under the picture (0043 §17.8 (a)); a longer label is
+ * squeezed, never drawn smaller.
  */
 import type { VennLayout, VennPicture } from "./venn-component.js";
 
@@ -21,8 +23,15 @@ export interface VennText { x: number; y: number; size: number; width: number; s
  * written on two lines (split at a space) to fit a crowded region.
  */
 export interface VennChip extends VennBox { size: number; squeeze: boolean; lines?: [string, string] }
-/** A region whose items do not all fit even at the smallest text size: drawn overlapping, every item still in it. */
-export interface VennCrowded { region: number; items: number; overlapping: number }
+/** A region whose items do not all fit at the readable size (0043 §17.8 (a)): a count in it, its items listed. */
+export interface VennCrowded { region: number; items: number }
+/**
+ * A crowded region as drawn: its count chip in the region (room for all its items' count, and a word), and its row of
+ * the list under the picture: the region's words on a line (`heading`, placed by its left end), then each item (by place
+ * in the list) at its own place, room kept for all of them. Only the items placed are written, so the learner never
+ * moves anything.
+ */
+export interface VennList { region: number; count: VennChip; heading: VennText; entries: Array<VennText & { item: number }> }
 
 export interface VennPlan {
   picture: "venn";
@@ -36,12 +45,18 @@ export interface VennPlan {
   /** Carroll: the table's cells by region code, its header cells (columns, then rows) and its lines. */
   cells?: Array<{ region: number; box: VennBox; empty: boolean }>;
   heads?: Array<{ set: number; inside: boolean; box: VennBox; text: VennText }>;
-  /** Regions drawn overlapping (loops only; a Carroll cell grows instead). */
+  /** Regions too crowded for their items at the readable size (loops only; a Carroll cell grows instead). */
   crowded: VennCrowded[];
-  /** Each item at its spot in its region (its region's size), and in its slot in the waiting row (the normal size). */
+  /** Each crowded region's count and list row, in region order; the list's box under the picture (none: no height). */
+  lists: VennList[];
+  list: VennBox;
+  /**
+   * Each item at its spot in its region (its region's size; an item of a crowded region: the region's count chip), and
+   * in its slot in the waiting row (the normal size).
+   */
   spots: VennChip[];
   slots: VennChip[];
-  /** The waiting row (its caption above the chips). */
+  /** The waiting row (its caption above the chips): under the picture, or at its right (three loops, when it fits). */
   tray: VennBox;
   caption: VennText;
   /** place: one line per asked item, in order. */
@@ -70,7 +85,7 @@ export function vennTextWidth(text: string, size: number): number {
   return share * size;
 }
 
-/** A text's size to fit `width`: `size`, smaller down to `min`, then squeezed (never cut). */
+/** A text's size to fit `width`: `size`, smaller down to `min`, then squeezed (never cut, never below `min`). */
 function fitText(text: string, width: number, size: number, min: number): { size: number; squeeze: boolean } {
   const natural = vennTextWidth(text, size);
   if (natural <= width) return { size, squeeze: false };
@@ -81,10 +96,15 @@ function fitText(text: string, width: number, size: number, min: number): { size
 // --- Chips ---
 
 export const VENN_TEXT_SIZE = 15;
-/** The smallest text a crowded region's items are drawn at (the floor other cards use). */
-export const VENN_MIN_TEXT_SIZE = 7;
+/**
+ * The smallest text the card writes (0043 §17.5, §17.8: the owner's 2026-12-13 choice (a)): the board draws a tall card
+ * at about 340 / its height on a 1366-wide screen, so 14 units on a card about 370 high read at 12.8 px. A region whose
+ * items do not fit at it is drawn as a count, its items listed under the picture.
+ */
+export const VENN_MIN_TEXT_SIZE = 14;
 /** The sizes a region's chips are tried at, largest first, the same for every item of the region. */
-const VENN_SIZES = [VENN_TEXT_SIZE, 14, 13, 12, 11, 10, 9, 8, VENN_MIN_TEXT_SIZE];
+const VENN_SIZES = [VENN_TEXT_SIZE, VENN_MIN_TEXT_SIZE];
+const FLOOR = VENN_MIN_TEXT_SIZE;
 /** A chip is at most this many times its text size wide (168 at 15): a long label is drawn smaller in a small region. */
 const CHIP_SHARE = 11.2;
 const PAD = 7;
@@ -112,35 +132,47 @@ function chipOf(item: VennPicture["items"][number], size: number, wrap = false):
   const room = most - 2 * PAD - icon;
   const lines = wrap ? splitLabel(item.label) : undefined;
   if (lines) {
-    const fitted = lines.map((line) => fitText(line, room, size, Math.min(10, size)));
+    const fitted = lines.map((line) => fitText(line, room, size, Math.min(FLOOR, size)));
     const text = { size: Math.min(fitted[0]!.size, fitted[1]!.size), squeeze: fitted.some((each) => each.squeeze) };
     const widest = Math.max(...lines.map((line) => vennTextWidth(line, text.size)));
     return { width: Math.min(most, Math.ceil(2 * PAD + icon + Math.min(room, widest))), height: Math.round(size * 2.9), ...text, lines };
   }
-  const text = fitText(item.label, room, size, Math.min(10, size));
+  const text = fitText(item.label, room, size, Math.min(FLOOR, size));
   const width = Math.min(most, Math.ceil(2 * PAD + icon + Math.min(room, vennTextWidth(item.label, text.size))));
   return { width, height: chipHeight(size), ...text };
 }
 
-// --- The loops' layouts (a 540-wide box; y from the universe's top) ---
+// --- The loops' layouts (a 540-wide box, or `width` wide; y from the universe's top) ---
 
-/** A loop's label: above or below the loop, moved `dx` from its centre, at most `room` wide (so labels never meet). */
-interface LabelPlace { at: "above" | "below"; dx: number; room: number }
-interface Geometry { height: number; circles: Array<{ cx: number; cy: number; r: number }>; labels: LabelPlace[] }
+/**
+ * A loop's label: above or below the loop, moved `dx` from its centre, or at a place `x`, `y` in the box (beside the
+ * loop, clear of every line); at most `room` wide (so labels never meet).
+ */
+type LabelPlace = { at: "above" | "below"; dx: number; room: number } | { at: "at"; x: number; y: number; room: number };
+/**
+ * A layout: its box's height, and its width when narrower than the card (the waiting row may then stand at its right,
+ * 0043 §17.5); the circles and their labels in the box.
+ */
+interface Geometry { height: number; width?: number; circles: Array<{ cx: number; cy: number; r: number }>; labels: LabelPlace[] }
 
 const T3 = Math.sqrt(3);
 const above = (dx: number, room: number): LabelPlace => ({ at: "above", dx, room });
 const GEOMETRY: Record<VennLayout, Geometry> = {
   one: { height: 262, circles: [{ cx: 220, cy: 140, r: 108 }], labels: [above(0, 200)] },
-  two: { height: 296, circles: [{ cx: 200, cy: 158, r: 125 }, { cx: 340, cy: 158, r: 125 }], labels: [above(-45, 210), above(45, 210)] },
+  // The overlap 130 wide: a shape item's chip ("rectangle" with its figure) fits it at 15.
+  two: { height: 296, circles: [{ cx: 210, cy: 158, r: 125 }, { cx: 330, cy: 158, r: 125 }], labels: [above(-55, 210), above(55, 210)] },
   two_nested: { height: 340, circles: [{ cx: 215, cy: 178, r: 150 }, { cx: 265, cy: 190, r: 85 }], labels: [above(0, 240), above(0, 150)] },
+  // 380 wide and 355 high (0043 §17.5), the waiting row at its right: the centres a little nearer than the radius, so a
+  // pair's own region holds three or four numbers at 15 (1 to 20 in even, multiples of 3 and of 5 all at 15); the lower
+  // loop's label at its lower right, clear of its line.
   three: {
-    height: 422, circles: [{ cx: 202, cy: 150, r: 120 }, { cx: 338, cy: 150, r: 120 }, { cx: 270, cy: 150 + (136 * T3) / 2, r: 120 }],
-    labels: [above(-50, 200), above(50, 200), { at: "below", dx: 0, room: 220 }],
+    height: 355, width: 380, circles: [{ cx: 138, cy: 145, r: 113 }, { cx: 242, cy: 145, r: 113 }, { cx: 190, cy: 145 + 52 * T3, r: 113 }],
+    labels: [above(-50, 170), above(50, 170), { at: "at", x: 317, y: 341, room: 112 }],
   },
   three_pair: { height: 340, circles: [{ cx: 195, cy: 178, r: 150 }, { cx: 225, cy: 188, r: 75 }, { cx: 385, cy: 188, r: 125 }], labels: [above(-20, 220), above(0, 120), above(30, 190)] },
-  three_chain: { height: 418, circles: [{ cx: 250, cy: 218, r: 190 }, { cx: 280, cy: 230, r: 135 }, { cx: 306, cy: 240, r: 82 }], labels: [above(0, 280), above(0, 200), above(0, 130)] },
-  three_two_in_one: { height: 418, circles: [{ cx: 270, cy: 218, r: 190 }, { cx: 210, cy: 236, r: 100 }, { cx: 330, cy: 236, r: 100 }], labels: [above(0, 280), above(-22, 110), above(22, 110)] },
+  // The big loop 380 across: 392 wide, the waiting row at the right when it fits (0043 §17.5).
+  three_chain: { height: 418, width: 392, circles: [{ cx: 196, cy: 218, r: 190 }, { cx: 226, cy: 230, r: 135 }, { cx: 252, cy: 240, r: 82 }], labels: [above(0, 280), above(0, 200), above(0, 130)] },
+  three_two_in_one: { height: 418, width: 392, circles: [{ cx: 196, cy: 218, r: 190 }, { cx: 136, cy: 236, r: 100 }, { cx: 256, cy: 236, r: 100 }], labels: [above(0, 280), above(-22, 110), above(22, 110)] },
   three_one_in_two: { height: 340, circles: [{ cx: 190, cy: 178, r: 150 }, { cx: 350, cy: 178, r: 150 }, { cx: 270, cy: 188, r: 60 }], labels: [above(-50, 210), above(50, 210), above(0, 110)] },
 };
 /** The layouts' circles and heights, for the tests. */
@@ -185,13 +217,22 @@ const boxAt = (point: { x: number; y: number }, chip: ChipShape): VennBox => ({ 
 const spotOf = (box: VennBox, chip: ChipShape): VennChip => ({ ...box, size: chip.size, squeeze: chip.squeeze, ...(chip.lines ? { lines: chip.lines } : {}) });
 
 /**
- * Every item's spot in its region (§3), region by region: the deepest free place first, the widest chips first (ties by
- * place in the list), all of a region's items at one size: 15, then smaller step by step down to 7, a word item on two
- * lines when one line does not fit at a size. A region whose items still do not fit at 7 is placed last, each item where
- * it overlaps least, and named in `crowded` (the card records it and states it as a fact). No item is ever dropped, and
- * each is always drawn in its own region.
+ * A crowded region's count chip at `size`: room for the most items the region holds and a word after it, whichever
+ * language the board writes ("20 items" is the longer of "20 items" and "20 个").
  */
-function packLoops(picture: VennPicture, loops: VennLoop[], universe: VennBox, obstacles: VennBox[]): { spots: VennChip[]; crowded: VennCrowded[] } {
+function countChip(count: number, size: number): ChipShape {
+  const text = Math.max(vennTextWidth(`${count} items`, size), vennTextWidth(`${count} 个`, size));
+  return { width: Math.ceil(2 * PAD + text), height: chipHeight(size), size, squeeze: false };
+}
+
+/**
+ * Every item's spot in its region (§3), region by region: the deepest free place first, the widest chips first (ties by
+ * place in the list), all of a region's items at one size: 15, else 14 (VENN_MIN_TEXT_SIZE), a word item on two lines
+ * when one line does not fit at a size. A region whose items do not fit at 14 is crowded (0043 §17.8 (a)): one chip in
+ * it for its count, at its deepest free place (15, else 14), and each of its items' spot is that chip; the plan lists
+ * them under the picture. No item is ever dropped, and every chip is in its own region.
+ */
+function packLoops(picture: VennPicture, loops: VennLoop[], universe: VennBox, obstacles: VennBox[]): { spots: VennChip[]; counts: Array<{ region: number; chip: VennChip }> } {
   const regions = new Map<number, Candidate[]>();
   for (let y = universe.y + STEP; y < universe.y + universe.height; y += STEP) {
     for (let x = universe.x + STEP; x < universe.x + universe.width; x += STEP) {
@@ -211,10 +252,13 @@ function packLoops(picture: VennPicture, loops: VennLoop[], universe: VennBox, o
   // Regions never meet (each chip keeps off every loop's line), so a region that fits needs only the labels kept clear.
   for (const code of codes) {
     const indices = members(code);
-    const list = regions.get(code) ?? [];
+    const deepest = regions.get(code) ?? [];
+    // The deepest place first; else from the region's bottom, or its top, up or down row by row (a narrow curved
+    // region holds more in rows than around its middle).
+    const orders = [deepest, [...deepest].sort((a, b) => b.y - a.y || b.depth - a.depth || a.x - b.x), [...deepest].sort((a, b) => a.y - b.y || b.depth - a.depth || a.x - b.x)];
     let fitted = false;
     for (const size of VENN_SIZES) {
-      for (const wrap of [false, true]) {
+      for (const [wrap, list] of [false, true].flatMap((wrap) => orders.map((list) => [wrap, list] as const))) {
         if (wrap && !indices.some((index) => wrappable(picture.items[index]!))) continue;
         const chips = new Map(indices.map((index) => [index, chipOf(picture.items[index]!, size, wrap)]));
         const placed: VennBox[] = [...obstacles];
@@ -237,52 +281,38 @@ function packLoops(picture: VennPicture, loops: VennLoop[], universe: VennBox, o
     }
     if (!fitted) failing.push(code);
   }
-  // The crowded regions last, at the smallest size (two lines where that is narrower): a free place when there is one,
-  // else the least overlap with everything placed.
-  const crowded: VennCrowded[] = [];
+  // The crowded regions last: a count chip at the deepest free place (else the deepest place: a region always has one).
+  const counts: Array<{ region: number; chip: VennChip }> = [];
   const placed: VennBox[] = [...obstacles, ...spots.filter(Boolean)];
   for (const code of failing) {
     const indices = members(code);
     const list = regions.get(code) ?? [];
-    const points = list.length ? list : [{ x: universe.x + universe.width / 2, y: universe.y + universe.height / 2, depth: 0 }];
-    const chips = new Map(indices.map((index) => [index, chipOf(picture.items[index]!, VENN_MIN_TEXT_SIZE, wrappable(picture.items[index]!))]));
-    const own: number[] = [];
-    for (const index of widestFirst(indices, chips)) {
-      const chip = chips.get(index)!;
-      const free = list.find((each) => { const box = boxAt(each, chip); return !placed.some((other) => overlaps(box, other, 3)) && boxIn(loops, universe, box, code); });
-      let box: VennBox;
-      if (free) box = boxAt(free, chip);
-      else {
-        let best: { box: VennBox; cost: number } | undefined;
-        for (const point of points) {
-          const candidate = boxAt(point, chip);
-          const cost = placed.reduce((sum, other) => sum + overlapArea(candidate, other), 0) - point.depth;
-          if (!best || cost < best.cost) best = { box: candidate, cost };
-        }
-        box = best!.box;
-      }
-      placed.push(box);
-      spots[index] = spotOf(box, chip);
-      own.push(index);
+    let chip: VennChip | undefined;
+    for (const size of VENN_SIZES) {
+      const shape = countChip(indices.length, size);
+      const point = list.find((each) => { const box = boxAt(each, shape); return !placed.some((other) => overlaps(box, other, 3)) && boxIn(loops, universe, box, code); });
+      if (point) { chip = spotOf(boxAt(point, shape), shape); break; }
     }
-    // How many of the region's items cross a loop's line or the rectangle's edge, or meet another chip or a label.
-    const overlapping = own.filter((index) => {
-      const box = spots[index]!;
-      return !boxIn(loops, universe, box, code, 1) || spots.some((other, k) => k !== index && other && overlaps(box, other, 0)) || obstacles.some((other) => overlaps(box, other, 0));
-    }).length;
-    // Placed close but clear of each other (nearer than the usual gap) is no overlap: only a real one is named.
-    if (overlapping > 0) crowded.push({ region: code, items: indices.length, overlapping });
+    if (!chip) {
+      const shape = countChip(indices.length, FLOOR);
+      chip = spotOf(boxAt(list[0] ?? { x: universe.x + universe.width / 2, y: universe.y + universe.height / 2 }, shape), shape);
+    }
+    placed.push(chip);
+    counts.push({ region: code, chip });
+    for (const index of indices) spots[index] = chip;
   }
-  return { spots, crowded };
+  return { spots, counts };
 }
-const overlapArea = (a: VennBox, b: VennBox) => Math.max(0, Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y));
 
-/** Chips in rows from the top left of `box`, in the order given; rows grow down. Returns each chip's box and the height used. */
-function flow(chips: ReadonlyArray<{ width: number; height: number }>, box: VennBox, gap = 6): { boxes: VennBox[]; height: number } {
+/**
+ * Chips in rows from the top left of `box`, in the order given, `gap` apart (rows `rowGap` apart); rows grow down. Returns
+ * each chip's box and the height used.
+ */
+function flow(chips: ReadonlyArray<{ width: number; height: number }>, box: VennBox, gap = 6, rowGap = gap): { boxes: VennBox[]; height: number } {
   const boxes: VennBox[] = [];
   let x = box.x, y = box.y, row = 0;
   for (const chip of chips) {
-    if (x > box.x && x + chip.width > box.x + box.width) { x = box.x; y += row + gap; row = 0; }
+    if (x > box.x && x + chip.width > box.x + box.width) { x = box.x; y += row + rowGap; row = 0; }
     boxes.push({ x, y, width: chip.width, height: chip.height });
     x += chip.width + gap;
     row = Math.max(row, chip.height);
@@ -311,27 +341,49 @@ export function planVenn(picture: VennPicture): VennPlan {
 
 const TOP = 8;
 
+const SIDE_GAP = 10;
+
+/**
+ * The waiting row at the loops' right (0043 §17.5): when the layout's box is narrower than the card and every item's
+ * slot fits a column beside it, as high as the box. Read from the items' labels only.
+ */
+function sideTray(picture: VennPicture, boxWidth: number, height: number): VennBox | undefined {
+  const width = INNER - boxWidth - SIDE_GAP;
+  if (width <= 0) return undefined;
+  const chips = picture.items.map((item) => chipOf(item, VENN_TEXT_SIZE));
+  if (chips.some((chip) => chip.width > width - 16)) return undefined;
+  const used = CAPTION + 4 + flow(chips, { x: 0, y: 0, width: width - 16, height: 0 }).height + 8;
+  return used <= height ? { x: MARGIN + boxWidth + SIDE_GAP, y: TOP, width, height } : undefined;
+}
+
 function planLoops(picture: VennPicture): VennPlan {
   const geometry = GEOMETRY[picture.layout] ?? GEOMETRY.one;
-  const universe: VennBox = { x: MARGIN, y: TOP, width: INNER, height: geometry.height };
-  const loops: VennLoop[] = geometry.circles.map((circle, role) => ({ set: picture.roles[role] ?? role, cx: universe.x + circle.cx, cy: universe.y + circle.cy, r: circle.r }));
-  // Each label above (or below) its loop, as wide as the loop's chord there allows, inside the rectangle.
+  const boxWidth = Math.min(INNER, geometry.width ?? INNER);
+  // A narrower layout with the waiting row under it is drawn in the middle of the full-width rectangle.
+  const side = boxWidth < INNER ? sideTray(picture, boxWidth, geometry.height) : undefined;
+  const shift = side ? 0 : (INNER - boxWidth) / 2;
+  const universe: VennBox = { x: MARGIN, y: TOP, width: side ? boxWidth : INNER, height: geometry.height };
+  const loops: VennLoop[] = geometry.circles.map((circle, role) => ({ set: picture.roles[role] ?? role, cx: universe.x + shift + circle.cx, cy: universe.y + circle.cy, r: circle.r }));
+  // Each label above (or below, or beside) its loop, as wide as its room allows, inside the rectangle.
   const setLabels: VennText[] = new Array(picture.sets.length);
   const obstacles: VennBox[] = [];
   loops.forEach((loop, role) => {
     const set = picture.sets[loop.set];
     if (!set) return;
     const place = geometry.labels[role] ?? above(0, 1.6 * loop.r);
-    const y = place.at === "below" ? Math.min(universe.y + universe.height - LABEL_ROW / 2 - 2, loop.cy + loop.r + LABEL_ROW / 2 + 2) : loop.cy - loop.r - LABEL_ROW / 2 - 1;
-    const room = Math.min(place.room, INNER - 12);
-    const fitted = fitText(set.label, room, LABEL_SIZE, 11);
+    const y = place.at === "at" ? universe.y + place.y
+      : place.at === "below" ? Math.min(universe.y + universe.height - LABEL_ROW / 2 - 2, loop.cy + loop.r + LABEL_ROW / 2 + 2) : loop.cy - loop.r - LABEL_ROW / 2 - 1;
+    const room = Math.min(place.room, universe.width - 12);
+    const fitted = fitText(set.label, room, LABEL_SIZE, FLOOR);
     const width = Math.min(room, vennTextWidth(set.label, fitted.size));
-    const x = Math.min(universe.x + universe.width - width / 2 - 6, Math.max(universe.x + width / 2 + 6, loop.cx + place.dx));
+    const want = place.at === "at" ? universe.x + shift + place.x : loop.cx + place.dx;
+    const x = Math.min(universe.x + universe.width - width / 2 - 6, Math.max(universe.x + width / 2 + 6, want));
     setLabels[loop.set] = { x, y, size: fitted.size, width, squeeze: fitted.squeeze };
     obstacles.push({ x: x - width / 2 - 2, y: y - LABEL_ROW / 2, width: width + 4, height: LABEL_ROW });
   });
-  const { spots, crowded } = packLoops(picture, loops, universe, obstacles);
-  const rest = afterBody(picture, universe.y + universe.height);
+  const { spots, counts } = packLoops(picture, loops, universe, obstacles);
+  const crowded = counts.map(({ region }) => ({ region, items: picture.items.filter((item) => item.region === region).length }));
+  const rest = afterBody(picture, universe.y + universe.height, counts, side);
   return { picture: "venn", width: VENN_WIDTH, universe, loops, setLabels, crowded, spots, ...rest };
 }
 
@@ -382,7 +434,7 @@ function planCarroll(picture: VennPicture): VennPlan {
     const label = picture.sets[set]?.label ?? "";
     // "Not …" is written by the view; room for it is kept whatever the language (about 4 more characters).
     const room = box.width - 12;
-    const fitted = fitText(inside ? label : `${label}    `, room, LABEL_SIZE, 11);
+    const fitted = fitText(inside ? label : `${label}    `, room, LABEL_SIZE, FLOOR);
     heads.push({ set, inside, box, text: { x: box.x + box.width / 2, y: box.y + box.height / 2, size: fitted.size, width: Math.min(room, vennTextWidth(inside ? label : `${label}    `, fitted.size)), squeeze: fitted.squeeze } });
   };
   head(0, true, { x: left, y: universe.y, width: column, height: HEAD });
@@ -392,27 +444,58 @@ function planCarroll(picture: VennPicture): VennPlan {
     head(1, false, { x: MARGIN, y: universe.y + HEAD + heights[0]!, width: ROW_HEAD, height: heights[1]! });
   }
   const setLabels = picture.sets.map((_set, k) => heads.find((each) => each.set === k && each.inside)!.text);
-  const rest = afterBody(picture, universe.y + universe.height);
+  const rest = afterBody(picture, universe.y + universe.height, []);
   return { picture: "venn", width: VENN_WIDTH, universe, loops: [], setLabels, cells, heads, crowded: [], spots, ...rest };
 }
 
 const CAPTION = 18;
 const ANSWER_ROW = 24;
+/** The list under the picture: a crowded region's words, then its items (one gap of a letter's width apart). */
+const HEADING_SIZE = FLOOR;
+const LIST_SIZE = VENN_TEXT_SIZE;
+const LIST_ROW = 20;
+const LIST_GAP = 14;
 
-/** The waiting row under the body (every item's slot, in order) and place's answer lines, then the card's height. */
-function afterBody(picture: VennPicture, bottom: number): Pick<VennPlan, "height" | "slots" | "tray" | "caption" | "answers"> {
+/**
+ * Under the body: the list of each crowded region's items (0043 §17.8 (a)), the waiting row (every item's slot, in
+ * order; or at the loops' right, `side`) and place's answer lines, then the card's height. The list keeps room for every
+ * item of each crowded region (the lesson's), whichever are placed; its words line is written in the board's language
+ * and squeezed to the line when longer.
+ */
+function afterBody(picture: VennPicture, bottom: number, counts: ReadonlyArray<{ region: number; chip: VennChip }>, side?: VennBox): Pick<VennPlan, "height" | "lists" | "list" | "slots" | "tray" | "caption" | "answers"> {
+  const left = MARGIN + 8, width = INNER - 16;
+  let y = bottom + (counts.length ? 6 : 0);
+  const listTop = y;
+  const lists: VennList[] = counts.map(({ region, chip }) => {
+    const heading: VennText = { x: left, y: y + LIST_ROW / 2, size: HEADING_SIZE, width, squeeze: false };
+    y += LIST_ROW;
+    // An entry at most as wide as its text in a chip (a longer label squeezed, as in its chip).
+    const most = Math.round(CHIP_SHARE * LIST_SIZE) - 2 * PAD;
+    const placed = flow(picture.items.flatMap((item) => (item.region === region ? [{ width: Math.min(most, vennTextWidth(item.label, LIST_SIZE)), height: LIST_ROW }] : [])), { x: left, y, width, height: 0 }, LIST_GAP, 0);
+    const members = picture.items.flatMap((item, index) => (item.region === region ? [index] : []));
+    const entries = members.map((item, at) => {
+      const box = placed.boxes[at]!;
+      return { item, x: box.x + box.width / 2, y: box.y + LIST_ROW / 2, size: LIST_SIZE, width: box.width, squeeze: box.width < vennTextWidth(picture.items[item]!.label, LIST_SIZE) };
+    });
+    y += placed.height + 4;
+    return { region, count: chip, heading, entries };
+  });
+  const list: VennBox = { x: MARGIN, y: listTop, width: INNER, height: y - listTop };
   const chips = picture.items.map((item) => chipOf(item, VENN_TEXT_SIZE));
-  const top = bottom + 10;
-  const inner: VennBox = { x: MARGIN + 8, y: top + CAPTION + 4, width: INNER - 16, height: 0 };
+  const top = side ? side.y : y + 10;
+  const tray: VennBox = side ?? { x: MARGIN, y: top, width: INNER, height: 0 };
+  const inner: VennBox = { x: tray.x + 8, y: top + CAPTION + 4, width: tray.width - 16, height: 0 };
   const placed = flow(chips, inner);
-  const tray: VennBox = { x: MARGIN, y: top, width: INNER, height: CAPTION + 4 + placed.height + 8 };
+  if (!side) tray.height = CAPTION + 4 + placed.height + 8;
   const slots = placed.boxes.map((box, index) => ({ ...box, size: chips[index]!.size, squeeze: chips[index]!.squeeze }));
-  const caption: VennText = { x: MARGIN + 8, y: top + CAPTION / 2 + 2, size: 12, width: INNER - 16, squeeze: false };
-  let y = tray.y + tray.height + 6;
+  const caption: VennText = { x: tray.x + 8, y: top + CAPTION / 2 + 2, size: FLOOR, width: tray.width - 16, squeeze: false };
+  // Under the waiting row (or the list, or the loops, when the row is at their right): place's answer lines.
+  if (!side) y = tray.y + tray.height;
+  if (picture.answers.length) y += 6;
   const answers: VennText[] = picture.answers.map(() => {
     const line = { x: VENN_WIDTH / 2, y: y + ANSWER_ROW / 2, size: 16, width: INNER, squeeze: false };
     y += ANSWER_ROW;
     return line;
   });
-  return { height: y + 6, slots, tray, caption, answers };
+  return { height: y + (side ? 8 : 6 + (picture.answers.length ? 0 : 6)), lists, list, slots, tray, caption, answers };
 }

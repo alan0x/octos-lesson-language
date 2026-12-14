@@ -105,11 +105,11 @@ function spotsInRegions(card: ComponentCardState, at: string, whole = true): voi
 function sweep(card: ComponentCardState, at: string): number {
   let states = 0;
   const size = sizeOf(card), frame = JSON.stringify(card.frame), facts = JSON.stringify(componentCardFacts(card));
-  const places = JSON.stringify([planOf(card).spots, planOf(card).slots]);
+  const places = JSON.stringify([planOf(card).spots, planOf(card).slots, planOf(card).lists, planOf(card).list, planOf(card).tray]);
   const visit = (moved: ComponentCardState, label: string) => {
     assert.equal(JSON.stringify(moved.frame), frame, `${label}: the frame stays`);
     assert.equal(sizeOf(moved), size, `${label}: the card keeps its size`);
-    assert.equal(JSON.stringify([planOf(moved).spots, planOf(moved).slots]), places, `${label}: every item keeps its two places`);
+    assert.equal(JSON.stringify([planOf(moved).spots, planOf(moved).slots, planOf(moved).lists, planOf(moved).list, planOf(moved).tray]), places, `${label}: every item keeps its two places, the list its room`);
     assert.equal(JSON.stringify(componentCardFacts(moved)), facts, `${label}: the facts read the lesson's values`);
     for (const address of adjustableAddresses(VENN_COMPONENT, moved.args)) assert.ok(parameterLimits(VENN_COMPONENT, moved, address.path), `${label}: ${address.path} is never hidden`);
     states += 1;
@@ -374,9 +374,12 @@ test("the shape catalogue: every property is the drawn figure's; the inclusions 
   assert.equal(pictureOf(card).layout, "three_chain");
   assert.deepEqual(pictureOf(card).roles, [0, 1, 2]);
   assert.match(factsOf(card).shapes!.text, /(^|; )kite: exactly four sides, at least one line of symmetry(;|$)/u);
-  spotsInRegions(card, "shapes chain");
-  const svg = drawn(card);
-  assert.equal(withClass(svg, "venn-shape").length, VENN_SHAPES.length, "each shape item drawn with its shape");
+  // Shape chips are wide: the rings that cannot hold theirs at 14 show a count, the items listed.
+  clearOrCrowded(card, "shapes chain");
+  const listed = new Set(planOf(card).crowded.map((each) => each.region));
+  assert.equal(withClass(drawn(card), "venn-shape").length, pictureOf(card).items.filter((item) => !listed.has(item.region)).length, "each shape item in the loops drawn with its shape");
+  const waiting = drawn({ ...card, derived: VENN_COMPONENT.derive({ ...card.args, placed: 0 }, card.frame) });
+  assert.equal(withClass(waiting, "venn-shape").length, VENN_SHAPES.length, "each shape item drawn with its shape while it waits");
 });
 
 test("each catalogue figure as drawn has exactly its catalogue properties, with clear margins (no near-right angle, no near-equal sides)", () => {
@@ -455,6 +458,13 @@ test("every three-set layout up to relabelling, and the two-set ones, draw exact
       const box = (k: number) => ({ x: plan.setLabels[k]!.x - plan.setLabels[k]!.width / 2, y: plan.setLabels[k]!.y - 11, width: plan.setLabels[k]!.width, height: 22 });
       assert.ok(!meets(box(a), box(b)), `${layout}: labels ${a} and ${b} apart`);
     }
+    // Each label clear of every loop's line (the lower loop's label of three beside it).
+    for (const label of plan.setLabels) {
+      for (const t of [0, 0.25, 0.5, 0.75, 1]) for (const dy of [-8, 0, 8]) {
+        const x = label.x - label.width / 2 + t * label.width, y = label.y + dy;
+        for (const loop of plan.loops) assert.ok(Math.abs(Math.hypot(x - loop.cx, y - loop.cy) - loop.r) > 2, `${layout}: label clear of a loop's line at ${x}, ${y}`);
+      }
+    }
     assert.deepEqual(possibleRegions(sets.length, vennStructure(sets.map((each) => ({ label: String(each.label), rule: each.rule as never, ...(each.number !== undefined ? { number: each.number as number } : {}) }))).inside), picture.regions);
     spotsInRegions(card, layout);
   }
@@ -462,64 +472,159 @@ test("every three-set layout up to relabelling, and the two-set ones, draw exact
 });
 
 /**
- * A region's items fit (each chip wholly in its region, no two meeting, no fact) or the region is crowded: drawn at the
- * smallest size, every item's centre still in its region, and named in the frame, a settle record and the `crowded` fact.
- * Either way every item of a region is drawn at one size, never below 7, and none is dropped.
+ * A region's items fit at 14 or 15 (each chip wholly in its region, no two meeting, no fact) or the region is crowded
+ * (0043 §17.8 (a)): one count chip wholly in it (every item's spot), its items in the list under the picture (an entry
+ * each, inside the card, under the loops), named in the frame, a settle record and the `crowded` fact. Either way every
+ * item of a region is drawn at one size, never below 14, and none is dropped.
  */
 function clearOrCrowded(card: ComponentCardState, at: string): "clear" | "crowded" {
   const picture = pictureOf(card), plan = planOf(card);
-  assert.equal(plan.spots.filter(Boolean).length, picture.items.length, `${at}: every item drawn`);
+  assert.equal(plan.spots.filter(Boolean).length, picture.items.length, `${at}: every item has a spot`);
   for (const code of new Set(picture.items.map((item) => item.region))) {
     const sizes = new Set(picture.items.flatMap((item, index) => (item.region === code ? [plan.spots[index]!.size] : [])));
     if (picture.view === "loops") assert.equal(sizes.size, 1, `${at}: region ${code} at one size`);
-    for (const size of sizes) assert.ok(size >= 7, `${at}: never below 7`);
+    for (const size of sizes) assert.ok(size >= 14, `${at}: never below 14`);
   }
   const facts = factsOf(card);
   if (!plan.crowded.length) {
     spotsInRegions(card, at);
     assert.equal(facts.crowded, undefined, `${at}: nothing crowded`);
     assert.equal(card.frame.crowded, undefined);
+    assert.deepEqual([plan.lists, plan.list.height], [[], 0], `${at}: no list`);
     return "clear";
   }
-  spotsInRegions(card, at, false);
   assert.deepEqual(card.frame.crowded, plan.crowded, `${at}: the frame names the crowded regions`);
+  assert.deepEqual(plan.lists.map((list) => list.region), plan.crowded.map((each) => each.region));
   const labels = picture.sets.map((each) => each.label);
-  for (const each of plan.crowded) {
-    assert.ok(each.overlapping > 0 && each.overlapping <= each.items, `${at}: a count of overlapping items`);
-    assert.ok(picture.items.filter((item) => item.region === each.region).every((_item, k, list) => plan.spots[picture.items.indexOf(list[k]!)]!.size === 7), `${at}: crowded at 7`);
+  for (const list of plan.lists) {
+    const members = picture.items.flatMap((item, index) => (item.region === list.region ? [index] : []));
+    assert.equal(plan.crowded.find((each) => each.region === list.region)!.items, members.length);
+    assert.ok(members.length > 0);
+    for (const index of members) assert.equal(plan.spots[index], list.count, `${at}: ${picture.items[index]!.label}'s spot is its region's count`);
+    for (const [x, y] of [[list.count.x, list.count.y], [list.count.x + list.count.width, list.count.y + list.count.height], centre(list.count)] as const) assert.equal(codeAt(plan, x, y), list.region, `${at}: the count chip in its region`);
+    assert.ok(list.count.size >= 14);
+    assert.deepEqual(list.entries.map((entry) => entry.item), members, `${at}: every item of the region listed, in order`);
+    for (const text of [list.heading, ...list.entries]) {
+      assert.ok(text.size >= 14 && text.y > plan.universe.y + plan.universe.height && text.y < plan.height, `${at}: the list under the loops, inside the card`);
+      assert.ok(inside({ x: text.x - (text === list.heading ? 0 : text.width / 2), y: text.y - 10, width: text.width, height: 20 }, plan.list), `${at}: in the list's room`);
+    }
   }
-  assert.equal(facts.crowded!.text, plan.crowded.map((each) => `${regionText(labels, each.region)}: ${each.items} items, ${each.overlapping} overlapping`).join("; "));
-  assert.ok(reasons(card).some((reason) => reason.startsWith("more items in a region than fit at the smallest text size (7)")), `${at}: recorded`);
+  // The other regions' items fit as usual.
+  const crowdedCodes = new Set(plan.crowded.map((each) => each.region));
+  picture.items.forEach((item, index) => {
+    if (crowdedCodes.has(item.region)) return;
+    const spot = plan.spots[index]!;
+    for (const [px, py] of [[spot.x, spot.y], [spot.x + spot.width, spot.y + spot.height]] as const) assert.equal(codeAt(plan, px, py), item.region, `${at}: ${item.label} wholly in its region`);
+  });
+  assert.equal(facts.crowded!.text, plan.crowded.map((each) => `${regionText(labels, each.region)}: ${each.items} items, listed under the picture`).join("; "));
+  assert.ok(reasons(card).some((reason) => reason.startsWith("more items in a region than fit at the readable text size (14): the region shows a chip with the count of its items placed")), `${at}: recorded`);
   return "crowded";
 }
 
-test("a crowded region is shrunk step by step to 7 (a word on two lines when that fits better); past that it is drawn overlapping, recorded and stated, never dropped", () => {
+test("a region whose items do not fit at 14 (15 first; a word on two lines when that fits) shows a count chip, its items listed under the picture; recorded and stated, never dropped", () => {
   // Two loops, their overlap: 24-character words (one space) and 2-digit numbers.
   const word = (k: number) => `${String(k).padStart(2, "0")}abcdefghij klmnopqrstu`.slice(0, 24);
   const lens = (count: number, label: (k: number) => string) => call({ question: "sort", sets: [EVEN, THREE], items: range(1, count).map((k) => ({ label: label(k), number: 6 * k })) });
-  assert.equal(clearOrCrowded(lens(5, word), "5 words in the overlap"), "clear");
-  assert.ok(planOf(lens(5, word)).spots.every((spot) => spot.size === 7 && !spot.lines), "five words fit on one line at 7");
-  assert.equal(clearOrCrowded(lens(2, word), "2 words in the overlap"), "clear");
-  const two = planOf(lens(2, word));
-  assert.ok(two.spots.every((spot) => spot.size < 15 && spot.lines), "two words: shrunk and on two lines");
-  assert.equal(clearOrCrowded(lens(20, word), "20 words in the overlap"), "crowded");
-  assert.equal(clearOrCrowded(lens(20, (k) => String(10 + k)), "20 numbers in the overlap"), "clear");
+  assert.equal(clearOrCrowded(lens(1, word), "1 word in the overlap"), "clear");
+  assert.ok(planOf(lens(1, word)).spots.every((spot) => spot.size >= 14 && spot.lines), "one word: on two lines");
+  assert.equal(clearOrCrowded(lens(5, word), "5 words in the overlap"), "crowded");
+  assert.equal(clearOrCrowded(lens(10, (k) => String(10 + k)), "10 numbers in the overlap"), "clear");
+  assert.equal(clearOrCrowded(lens(20, (k) => String(10 + k)), "20 numbers in the overlap"), "crowded");
   // Three loops, the centre: multiples of 30 are even, multiples of 3 and of 5.
   const centre = (count: number) => call({ question: "sort", sets: [EVEN, THREE, set("Multiples of 5", "multiple_of", 5)], items: numbers(range(1, count).map((k) => 30 * k)) });
   assert.ok(pictureOf(centre(20)).items.every((item) => item.region === 7));
-  assert.equal(clearOrCrowded(centre(8), "8 numbers in the centre"), "clear");
+  assert.equal(clearOrCrowded(centre(4), "4 numbers in the centre"), "clear");
   const crowded = centre(20);
   assert.equal(clearOrCrowded(crowded, "20 numbers in the centre"), "crowded");
-  assert.equal(factsOf(crowded).crowded!.text.split(": ")[0], "in Even, Multiples of 3 and Multiples of 5");
+  assert.equal(factsOf(crowded).crowded!.text, "in Even, Multiples of 3 and Multiples of 5: 20 items, listed under the picture");
   // The card's size never follows the learner, crowded or not; the record is written once.
   for (const card of [lens(20, word), crowded, lens(5, word)]) sweep(card, "crowded");
   const again = planLessonSet(VENN_COMPONENT, crowded, "reveal", false, failing).card;
   assert.equal((again.settled ?? []).length, (crowded.settled ?? []).length);
   // Nothing crowded in an ordinary lesson.
   assert.equal(factsOf(call({ question: "sort", sets: [EVEN, THREE], items: numbers(range(1, 12)) })).crowded, undefined);
-  // The two lines are drawn, split at the space.
-  const lines = withClass(drawn(lens(2, word)), "venn-item-text").map((node) => node.textContent);
-  assert.deepEqual(lines.slice(0, 4).sort(), ["01abcdefghij", "02abcdefghij", "klmnopqrstu", "klmnopqrstu"]);
+  // A word on two lines is drawn so, split at the space.
+  assert.deepEqual(withClass(drawn(lens(1, word)), "venn-item-text").map((node) => node.textContent).slice(0, 2), ["01abcdefghij", "klmnopqrstu"]);
+});
+
+/** A drawn crowded card's count chips and list rows, as written (source words, the default translator). */
+function listDrawn(svg: FakeNode): { counts: string[]; headings: string[]; entries: string[]; chips: string[] } {
+  return {
+    counts: withClass(svg, "venn-count-text").map((node) => node.textContent),
+    headings: withClass(svg, "venn-list-heading").map((node) => node.textContent),
+    entries: withClass(svg, "venn-list-item").map((node) => node.textContent),
+    chips: withClass(svg, "venn-item-placed").map((node) => node.all().filter((child) => child.tagName === "text").map((child) => child.textContent).join(" ")),
+  };
+}
+
+test("VN-CROWDED: the centre's count chip and the list under the picture follow the items placed, one at a time; the answer and the labels kept back stay kept back", () => {
+  const args = { question: "sort", sets: [set("even", "even"), set("multiple of 3", "multiple_of", 3), set("multiple of 5", "multiple_of", 5)], items: numbers(range(1, 20).map((k) => 30 * k)) };
+  const card = call(args);
+  const plan = planOf(card);
+  assert.deepEqual(plan.crowded, [{ region: 7, items: 20 }]);
+  const at = (more: JsonObject) => listDrawn(drawn({ ...card, derived: VENN_COMPONENT.derive({ ...card.args, ...more }, card.frame) }));
+  const heading = "在even、multiple of 3和multiple of 5里：";
+  assert.deepEqual(at({}), { counts: ["20 个"], headings: [heading], entries: range(1, 20).map((k) => String(30 * k)), chips: [] });
+  assert.deepEqual(at({ placed: 0 }), { counts: [], headings: [], entries: [], chips: [] }, "none placed: nothing in the region or the list (the room kept)");
+  assert.deepEqual(at({ placed: 1 }), { counts: ["1 个"], headings: [heading], entries: ["30"], chips: [] });
+  assert.deepEqual(at({ placed: 3 }), { counts: ["3 个"], headings: [heading], entries: ["30", "60", "90"], chips: [] });
+  // The items not placed wait in the row as chips.
+  const svg = drawn({ ...card, derived: VENN_COMPONENT.derive({ ...card.args, placed: 3 }, card.frame) });
+  assert.equal(withClass(svg, "venn-item-waiting").length, 17);
+  for (const node of withClass(svg, "venn-list-item")) assert.equal(node.getAttribute("data-region"), "7");
+  // sort with the answer kept back: every item waits, nothing counted or listed.
+  assert.deepEqual(at({ reveal: false }), { counts: [], headings: [], entries: [], chips: [] });
+  // rule with the labels kept back: the list's words keep them back too, until the Labels switch.
+  const rule = call({ ...args, question: "rule", reveal: false });
+  const ruled = (more: JsonObject) => listDrawn(drawn({ ...rule, derived: VENN_COMPONENT.derive({ ...rule.args, ...more }, rule.frame) }));
+  assert.deepEqual(ruled({}).headings, ["在?、?和?里："]);
+  assert.ok(!ruled({}).headings.join("").includes("even"));
+  assert.deepEqual(ruled({ labels: true }).headings, [heading]);
+  // The size and every place come from the lesson only.
+  sweep(card, "VN-CROWDED");
+  sweep(rule, "VN-CROWDED rule");
+});
+
+test("place in a crowded region: an asked item waits with ? until reveal, then is listed, marked as asked", () => {
+  const card = call({ question: "place", sets: [EVEN, THREE, set("Multiples of 5", "multiple_of", 5)], items: numbers(range(1, 20).map((k) => 30 * k), (n) => ({ asked: n === 90 })), reveal: false });
+  assert.equal(planOf(card).crowded.length, 1);
+  let svg = drawn(card);
+  assert.deepEqual(withClass(svg, "venn-item-asked").map((node) => [node.tagName, node.getAttribute("data-region")]), [["g", "waiting"]]);
+  assert.ok(!listDrawn(svg).entries.includes("90"));
+  assert.equal(listDrawn(svg).counts[0], "19 个");
+  svg = drawn({ ...card, derived: VENN_COMPONENT.derive({ ...card.args, reveal: true }, card.frame) });
+  assert.deepEqual(withClass(svg, "venn-item-asked").map((node) => [node.tagName, node.textContent, node.getAttribute("data-region")]), [["text", "90", "7"]]);
+  assert.equal(listDrawn(svg).counts[0], "20 个");
+});
+
+/** The smallest font size a drawn card writes. */
+const smallestText = (svg: FakeNode) => Math.min(...svg.all().filter((node) => node.tagName === "text").map((node) => Number(node.getAttribute("font-size"))));
+
+test("the review lessons at 1366 (0043 §17.5): VN-THREE about 370 high with the waiting row at the right; none of the others taller; every text 14 or more, whatever the learner does", () => {
+  const evenSet = set("even", "even"), three = set("multiple of 3", "multiple_of", 3), five = set("multiple of 5", "multiple_of", 5);
+  const lessons: Record<string, JsonObject> = {
+    "VN-THREE": { question: "sort", sets: [evenSet, three, five], items: numbers(range(1, 20)) },
+    "VN-NUMBERS": { question: "sort", sets: [evenSet, three], items: numbers(range(1, 12)) },
+    "VN-SHAPES": { question: "sort", sets: [set("four sides", "four_sides"), set("right angle", "right_angle")], items: ["square", "rectangle", "kite", "right_triangle", "pentagon", "rhombus"].map((shape) => ({ label: shape.replace("_", " "), shape })) },
+    "VN-CARROLL": { question: "rule", view: "carroll", sets: [evenSet, set("prime", "prime")], items: numbers([2, 3, 4, 5, 8, 9, 11, 15]) },
+    "VN-CROWDED": { question: "sort", sets: [evenSet, three, five], items: numbers(range(1, 20).map((k) => 30 * k)) },
+  };
+  const heights: Record<string, number> = {};
+  for (const [name, args] of Object.entries(lessons)) {
+    const card = call(args);
+    heights[name] = planOf(card).height;
+    assert.equal(clearOrCrowded(card, name), name === "VN-CROWDED" ? "crowded" : "clear");
+    const count = pictureOf(card).items.length;
+    for (const reveal of [true, false]) for (const labels of [false, true]) for (let placed = 0; placed <= count; placed += 1) {
+      const svg = drawn({ ...card, derived: VENN_COMPONENT.derive({ ...card.args, reveal, labels, placed }, card.frame) });
+      assert.ok(smallestText(svg) >= 14, `${name} reveal ${reveal} labels ${labels} placed ${placed}: smallest text ${smallestText(svg)}`);
+    }
+  }
+  // Before (2fc1c8d): 540, 382, 414, 248, 540.
+  assert.deepEqual(heights, { "VN-THREE": 371, "VN-NUMBERS": 382, "VN-SHAPES": 414, "VN-CARROLL": 248, "VN-CROWDED": 441 });
+  const side = planOf(call(lessons["VN-THREE"]!));
+  assert.ok(side.tray.x > side.universe.x + side.universe.width && side.tray.y === side.universe.y, "the waiting row at the loops' right");
+  assert.ok(inside(side.tray, { x: 0, y: 0, width: side.width, height: side.height }));
 });
 
 test("drawn as a table, the card is named a Carroll diagram", () => {

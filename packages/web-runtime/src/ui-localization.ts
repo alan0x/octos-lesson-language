@@ -156,6 +156,7 @@ const EN: Readonly<Record<string, string>> = {
   "不是{label}": "Not {label}", "还没放入": "Not placed yet", "{item}：{region}": "{item}: {region}",
   "在{a}里": "In {a}", "不在{a}里": "Not in {a}", "只在{a}里": "Only in {a}", "在{a}和{b}里": "In {a} and {b}",
   "只在{a}和{b}里": "Only in {a} and {b}", "在{a}、{b}和{c}里": "In {a}, {b} and {c}", "不在任何一组里": "In no set", "卡罗尔图": "Carroll diagram",
+  "{n} 个": "{n} items", "1 个": "1 item", "{region}：": "{region}:",
   // venn end
   // two_way (0043 §4) start
   // 总数 and 总数 {n} (Total) are above.
