@@ -10,6 +10,7 @@ import { element, textAt, words, type CountersViewContext, type Text } from "./c
 import type { Box } from "./counters-plan.js";
 import { sampleSpaceProbabilityText, type SampleSpaceFraction, type SampleSpaceOutcome, type SampleSpacePicture } from "./sample-space-component.js";
 import { sampleSpaceTextWidth, type SampleSpacePlan } from "./sample-space-plan.js";
+import { drawEventRow } from "./event-words.js";
 
 /** The card's own words, as source texts the runtime localizes. */
 export const SAMPLE_SPACE_WORDS = {
@@ -204,6 +205,7 @@ export function drawSampleSpace(svg: SVGSVGElement, picture: SampleSpacePicture,
   if (plan.grid && picture.grid) drawGrid(svg, picture, plan, context);
   else if (plan.tree && picture.tree) drawTree(svg, picture, plan, context);
   else if (plan.branches && picture.branches) drawBranches(svg, picture, plan, context);
+  if (plan.event && picture.event_words) drawEventRow(svg, picture.event_words, plan.event, context, "sample-space-words");
   const box = plan.answer;
   const row = textAt(svg, box.x + box.width / 2, box.y + box.height / 2, 18, "sample-space-answer");
   words(context, row, (text) => {

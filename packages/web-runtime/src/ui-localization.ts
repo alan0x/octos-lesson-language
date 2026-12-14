@@ -149,6 +149,13 @@ const EN: Readonly<Record<string, string>> = {
   "共 {count} 种结果": "{count} outcomes", "事件 {event} 种 / 共 {total} 种，P = {p}": "Event: {event} of {total} outcomes, P = {p}",
   "已知 {given} 种中，事件 {both} 种，P = {p}": "Given: {both} of {given} outcomes in the event, P = {p}", "已知的结果都不会发生": "The given outcomes cannot happen",
   "事件的概率 P = {p}": "Event: P = {p}", "已知时事件的概率 P = {p}": "Given: P(event) = {p}",
+  "事件：{event}": "Event: {event}", "{a} 或 {b}": "{a} or {b}", "{a} 且 {b}": "{a} and {b}", "不是（{event}）": "not ({event})",
+  "第{stage}次是{labels}": "stage {stage} is {labels}", "第{stage}次是标出的 {n} 种之一": "stage {stage} is one of {n} marked",
+  "标出的 {n} 行之一": "one of {n} marked rows", "标出的 {n} 列之一": "one of {n} marked columns",
+  "没有标出的结果": "no outcome marked", "整张表": "the whole table",
+  "前两次的和{condition}": "the sum of the first two{condition}", "前两次的积{condition}": "the product of the first two{condition}",
+  "前两次的差{condition}": "the difference of the first two{condition}", " = {n}": " = {n}", " ≥ {n}": " ≥ {n}", " ≤ {n}": " ≤ {n}", " > {n}": " > {n}", " < {n}": " < {n}",
+  "是 {n} 的倍数": " is a multiple of {n}", "是偶数": " is even", "是奇数": " is odd", "是质数": " is prime",
   // The Whole choice's options (decision 0043 §14).
   "全部结果": "All outcomes", "已知的结果": "Given outcomes",
   // sample_space end

@@ -56,7 +56,7 @@ const CALLS: Record<string, Record<string, unknown>> = {
   count: { question: "count", first: coin(), second: die() },
   sum: { question: "probability", first: die(), second: die(), combine: "sum", condition: "equal", number: 7 },
   given: { question: "given", first: die({ 6: { given: true } }), second: die(), combine: "sum", condition: "at_least", number: 10, reveal: false },
-  bag: { question: "probability", first: [{ label: "red", count: 3, event: true }, { label: "blue", count: 2 }], second: [{ label: "red", count: 3, event: true }, { label: "blue", count: 2 }], replace: false, view: "tree", title: "Two counters, not put back" },
+  bag: { question: "probability", join: "and", first: [{ label: "red", count: 3, event: true }, { label: "blue", count: 2 }], second: [{ label: "red", count: 3, event: true }, { label: "blue", count: 2 }], replace: false, view: "tree", title: "Two counters, not put back" },
   coins: { question: "probability", first: [{ label: "H", event: true }, { label: "T" }], second: [{ label: "H", event: true }, { label: "T" }], third: [{ label: "H", event: true }, { label: "T" }], join: "or" },
   dice: { question: "count", first: die(), second: die(), third: die(), view: "grid", reveal: false },
 };

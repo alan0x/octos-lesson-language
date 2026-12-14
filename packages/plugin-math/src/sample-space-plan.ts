@@ -7,6 +7,7 @@
  */
 import type { Box } from "./counters-plan.js";
 import type { SampleSpacePicture, SampleSpaceView } from "./sample-space-component.js";
+import { EVENT_ROW } from "./event-words.js";
 
 export const SAMPLE_SPACE_WIDTH = 560;
 const PAD = 8;
@@ -59,11 +60,13 @@ export interface SampleSpacePlan {
     each: Box[];
     row: number;
   };
+  /** The event in words (probability and given, a question the lesson fixes; §20): above the answer, always two lines' room. */
+  event?: Box;
   /** The answer's row: always kept. */
   answer: Box;
 }
 
-type Shape = Pick<SampleSpacePicture, "view" | "stages" | "grid" | "tree" | "branches" | "total">;
+type Shape = Pick<SampleSpacePicture, "view" | "stages" | "grid" | "tree" | "branches" | "total"> & Partial<Pick<SampleSpacePicture, "question">>;
 
 const clamp = (value: number, least: number, most: number) => Math.max(least, Math.min(most, value));
 
@@ -147,8 +150,9 @@ export function planSampleSpace(picture: Shape): SampleSpacePlan {
   if (picture.view === "grid") { const grid = planGrid(picture, top); plan.grid = grid.grid; bottom = grid.bottom; }
   else if (picture.view === "tree") { const tree = planTree(picture, top); plan.tree = tree.tree; bottom = tree.bottom; }
   else { const branches = planBranches(picture, top); plan.branches = branches.branches; bottom = branches.bottom; }
-  const answer = { x: 0, y: bottom + 10, width: SAMPLE_SPACE_WIDTH, height: ANSWER };
-  return { picture: "sample_space", width: SAMPLE_SPACE_WIDTH, height: answer.y + answer.height + PAD, view: picture.view, ...plan, answer };
+  const event = picture.question === "probability" || picture.question === "given" ? { x: 0, y: bottom + 10, width: SAMPLE_SPACE_WIDTH, height: EVENT_ROW.height } : undefined;
+  const answer = { x: 0, y: (event ? event.y + event.height : bottom + 10), width: SAMPLE_SPACE_WIDTH, height: ANSWER };
+  return { picture: "sample_space", width: SAMPLE_SPACE_WIDTH, height: answer.y + answer.height + PAD, view: picture.view, ...plan, ...(event ? { event } : {}), answer };
 }
 
 /** About how wide a text is at a size: a Chinese character a full em, anything else a little over half. */

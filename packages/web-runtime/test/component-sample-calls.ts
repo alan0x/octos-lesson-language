@@ -125,7 +125,7 @@ export const CALLS: Record<string, JsonObject[]> = {
     { question: "count", first: [{ label: "H" }, { label: "T" }], second: rows(6, (index) => ({ label: String(index + 1), number: index + 1 })) },
     // given with a given mark (whole usable), a bag not put back as a tree with the answer kept back, and three dice past 36 leaves.
     { question: "given", first: rows(6, (index) => ({ label: String(index + 1), number: index + 1, given: index === 5 })), second: rows(6, (index) => ({ label: String(index + 1), number: index + 1 })), combine: "sum", condition: "at_least", number: 10 },
-    { question: "probability", first: [{ label: "red", count: 3, event: true }, { label: "blue", count: 2 }], second: [{ label: "red", count: 3, event: true }, { label: "blue", count: 2 }], replace: false, view: "tree", reveal: false },
+    { question: "probability", join: "and", first: [{ label: "red", count: 3, event: true }, { label: "blue", count: 2 }], second: [{ label: "red", count: 3, event: true }, { label: "blue", count: 2 }], replace: false, view: "tree", reveal: false },
     { question: "count", first: rows(6, (index) => ({ label: String(index + 1) })), second: rows(6, (index) => ({ label: String(index + 1) })), third: rows(6, (index) => ({ label: String(index + 1) })) },
   ],
   // sample_space end
@@ -143,7 +143,8 @@ export const CALLS: Record<string, JsonObject[]> = {
     { question: "missing", rows: [{ label: "Boys", first: 8, total: 15 }, { label: "Girls", second: 6 }], columns: [{ label: "Cats" }, { label: "Dogs" }], total: 30 },
     { question: "probability", rows: [{ label: "Boys", first: 8, second: 7, event: true }, { label: "Girls", first: 9, second: 6 }], columns: [{ label: "Cats", event: true }, { label: "Dogs" }], join: "or", reveal: false },
     { question: "given", rows: [{ label: "Boys", first: 8, second: 7, given: true }, { label: "Girls", first: 9, second: 6 }], columns: [{ label: "Cats", event: true }, { label: "Dogs" }], view: "venn" },
-    { question: "given", rows: [{ label: "Walk", first: 12, second: 8, third: 5 }, { label: "Bus", first: 6, total: 20 }, { label: "Car", total: 15 }], columns: [{ label: "Year 7", event: true }, { label: "Year 8", given: true }, { label: "Year 9", total: 20 }], total: 60 },
+    // §20: a new given table gives the counts that work out its answer (here Walk within Year 8; other cells stay ?).
+    { question: "given", rows: [{ label: "Walk", first: 12, second: 8, third: 5, event: true }, { label: "Bus", first: 6, total: 20 }, { label: "Car", total: 15 }], columns: [{ label: "Year 7" }, { label: "Year 8", given: true, total: 20 }, { label: "Year 9", total: 20 }], total: 60 },
   ],
   // two_way end
 };

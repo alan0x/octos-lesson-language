@@ -4,6 +4,7 @@
  * the categories each way. The learner's `whole` and `reveal` never reach this plan.
  */
 import type { TwoWayPicture } from "./two-way-component.js";
+import { EVENT_ROW } from "./event-words.js";
 
 interface Box { x: number; y: number; width: number; height: number }
 interface Point { x: number; y: number }
@@ -52,11 +53,13 @@ export interface TwoWayPlan {
   xs?: number[];
   ys?: number[];
   venn?: TwoWayVennPlan;
+  /** The event in words (probability and given, a question the lesson fixes; §20): above the answer, two lines' room. */
+  event?: Box;
   answer: Box;
   legend: Box;
 }
 
-export function planTwoWay(picture: Pick<TwoWayPicture, "view" | "rows" | "columns">): TwoWayPlan {
+export function planTwoWay(picture: Pick<TwoWayPicture, "view" | "rows" | "columns"> & Partial<Pick<TwoWayPicture, "question">>): TwoWayPlan {
   const R = picture.rows.length, C = picture.columns.length;
   let bodyBottom: number;
   let xs: number[] | undefined, ys: number[] | undefined, venn: TwoWayVennPlan | undefined;
@@ -82,11 +85,12 @@ export function planTwoWay(picture: Pick<TwoWayPicture, "view" | "rows" | "colum
     for (let r = 0; r <= R; r += 1) ys.push(ys.at(-1)! + ROW);
     bodyBottom = ys.at(-1)!;
   }
-  const answer = { x: 0, y: bodyBottom + GAP, width: TWO_WAY_WIDTH, height: ANSWER_ROW };
+  const event = picture.question === "probability" || picture.question === "given" ? { x: 0, y: bodyBottom + GAP, width: TWO_WAY_WIDTH, height: EVENT_ROW.height } : undefined;
+  const answer = { x: 0, y: event ? event.y + event.height : bodyBottom + GAP, width: TWO_WAY_WIDTH, height: ANSWER_ROW };
   const legend = { x: 0, y: answer.y + answer.height, width: TWO_WAY_WIDTH, height: LEGEND_ROW };
   return {
     picture: "two_way", width: TWO_WAY_WIDTH, height: legend.y + legend.height + BOTTOM,
-    ...(xs ? { xs } : {}), ...(ys ? { ys } : {}), ...(venn ? { venn } : {}), answer, legend,
+    ...(xs ? { xs } : {}), ...(ys ? { ys } : {}), ...(venn ? { venn } : {}), ...(event ? { event } : {}), answer, legend,
   };
 }
 

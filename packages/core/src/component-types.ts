@@ -2,7 +2,7 @@
  * Component calls (decision 0032): the types a first-party component definition is written in. This file holds
  * types only, so a plugin can import it while the core imports the plugin's definition.
  */
-import type { JsonObject } from "./types.js";
+import type { JsonObject, JsonValue } from "./types.js";
 
 /**
  * `exact` (decision 0039 §2, owner 2026-12-09): a number the model writes as text, exactly as the question writes it
@@ -198,6 +198,22 @@ export interface ComponentDefinition {
   rowLabel?(args: JsonObject, parameter: string, index: number, field?: string): { key: string; values?: Readonly<Record<string, string | number>> } | undefined;
   /** The component's only validity rule: a combination the lesson itself could set (owner 2026-12-06). */
   valid(args: JsonObject): true | { reason: string };
+  /**
+   * The optional parameters these arguments need written, each with why (decision 0043 §20, owner 2026-12-14: the sample
+   * space's and the two-way table's `join`, only where it decides the event). A new call that leaves one out is refused
+   * by that parameter's name, as a required one is, so the refusal names what to write. A recorded call played back
+   * (`recorded`: written before the parameter was required) reads it as `recorded`, the value it was drawn with. Read on
+   * the arguments as written: it reads only values fixed once the component is called, never a learner's. Undefined (every
+   * other component): nothing more is required.
+   */
+  required?(args: JsonObject): ReadonlyArray<{ parameter: string; reason: string; recorded?: JsonValue }>;
+  /**
+   * What a new card must have that a recorded one played back may lack (decision 0043 §20, owner 2026-12-14: a sample
+   * space's or a two-way table's probability or given question with no event marked). Checked at a new call only, never
+   * on a call played back from a lesson's recorded events, which draws as it was drawn. Undefined (every other
+   * component): a new call is checked as a recorded one is.
+   */
+  validNew?(args: JsonObject): true | { reason: string };
   /**
    * The frame for these arguments: `previous` kept, widened where a value leaves it. Never changes an argument
    * (spec D2), so it takes none back. `lesson` is the lesson's own arguments after its set (`args` may carry the

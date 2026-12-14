@@ -8,6 +8,7 @@
  */
 import { element, textAt, words, type CountersViewContext } from "./counters-svg.js";
 import type { TwoWayCount, TwoWayPicture } from "./two-way-component.js";
+import { drawEventRow } from "./event-words.js";
 import {
   TWO_WAY_LABEL_SIZE, TWO_WAY_REGIONS, TWO_WAY_REGION_EDGES, TWO_WAY_TEXT_SIZE, twoWayEdgePath, twoWayOutlineEdges, twoWayRegionPath, twoWayFitLines, twoWayFitSize,
   type TwoWayPlan, type TwoWayRegion, type TwoWayVennPlan,
@@ -165,6 +166,7 @@ export function twoWayAnswerText(picture: TwoWayPicture, text: (source: string, 
 export function drawTwoWay(svg: SVGSVGElement, picture: TwoWayPicture, plan: TwoWayPlan, context: CountersViewContext = {}): void {
   if (picture.view === "venn" && plan.venn) drawVenn(svg, picture, plan.venn, context);
   else drawTable(svg, picture, plan, context);
+  if (plan.event && picture.event_words) drawEventRow(svg, picture.event_words, plan.event, context, "two-way-words", true);
   const answer = textAt(svg, plan.width / 2, plan.answer.y + plan.answer.height / 2, TWO_WAY_TEXT_SIZE, "two-way-answer");
   words(context, answer, (text) => {
     const written = twoWayAnswerText(picture, text);

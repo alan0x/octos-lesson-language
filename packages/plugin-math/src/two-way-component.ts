@@ -12,6 +12,7 @@
 import type { ComponentDefinition, ComponentFact, ComponentParameter, ParameterAddress, ParameterLimits, SettleRecord } from "../../core/src/component-types.js";
 import type { JsonObject } from "../../core/src/types.js";
 import { PROBABILITY_SETS_PLUGIN_VERSION } from "./chance-component.js";
+import type { EventWords } from "./event-words.js";
 
 export const TWO_WAY_COMPONENT_ID = "math/two_way";
 export const TWO_WAY_COMPONENT_FEATURE = "plugin:math/two-way@1";
@@ -36,7 +37,7 @@ const SIGNATURE: readonly ComponentParameter[] = [
       count("total", "the column's total, when given"), ...marks(),
     ] } },
   count("total", "the whole table's total, when given"),
-  { name: "join", meaning: "probability: and (the marked row's and column's cell) or or (either)", type: "choice", required: false, default: "and", allowed: { choices: ["and", "or"] }, access: "hidden" },
+  { name: "join", meaning: "probability: and (the marked row's and column's cell) or or (either)", type: "choice", required: false, allowed: { choices: ["and", "or"] }, access: "hidden" },
   { name: "not", meaning: "the event is every count the marks do not take", type: "boolean", required: false, default: false, access: "hidden" },
   { name: "view", meaning: "table, or venn (two yes-or-no variables: two circles of counts)", type: "choice", required: false, default: "table", allowed: { choices: ["table", "venn"] }, access: "hidden" },
   { name: "whole", meaning: "the learner's: the table, or the given row or column, as the whole; unset, the question's own (given: the given row or column; else the table)", type: "choice", required: false, allowed: { choices: ["table", "given"] }, access: "adjustable", program: true, model: "none" },
@@ -263,6 +264,47 @@ const hasGiven = (args: JsonObject) => [...marked(rowsOf(args), "given"), ...mar
 const hasEvent = (args: JsonObject) => [...marked(rowsOf(args), "event"), ...marked(columnsOf(args), "event")].some(Boolean);
 
 /**
+ * Whether `join` decides the event (decision 0043 §20, owner 2026-12-14): the question is probability or given and both a
+ * row and a column carry event marks. Given marks never count (the given rows and columns are always together); missing
+ * asks no event.
+ */
+export function twoWayJoinDecides(args: JsonObject): boolean {
+  return questionOf(args) !== "missing" && marked(rowsOf(args), "event").some(Boolean) && marked(columnsOf(args), "event").some(Boolean);
+}
+
+/** `join` needed: where it decides the event, the call writes it (no default; §20). */
+function required(args: JsonObject): Array<{ parameter: string; reason: string; recorded: string }> {
+  return twoWayJoinDecides(args)
+    ? [{ parameter: "join", recorded: "and", reason: "a row and a column both carry event marks, so the event is and (the cells in both) or or (the cells in either)" }]
+    : [];
+}
+
+/**
+ * A new card's event and counts (decision 0043 §20, owner 2026-12-14): a probability or given question marks its event's
+ * row or column, and gives the counts that work out its answer, when the card is created (event marks and counts are
+ * hidden: no later set can add them). A recorded call played back is never asked, and draws as before (the whole table;
+ * the answer ?). A missing question is never asked: its counts are what the question leaves out.
+ */
+function validNew(args: JsonObject): true | { reason: string } {
+  const question = questionOf(args);
+  if (question === "missing") return true;
+  if (!hasEvent(args)) return { reason: `question is ${question} and no row or column carries event: true: the event's row or column is marked event: true when the card is created, as a later set cannot mark it; reveal: false writes the answer as ? until a later section turns it on` };
+  if (twoWayAnswer(args).kind !== "unknown") return true;
+  return { reason: `question is ${question} and the counts given do not work out the answer (unknown: ${unknownNames(solveTwoWay(args)).join("; ")}): the counts are written in rows and columns when the table is created, as a later set cannot add them; reveal: false writes the answer as ? until a later section turns it on` };
+}
+
+/** The event as data (§20): the marked rows' and columns' labels, the connective (with both marked), not. */
+export function twoWayEventWords(args: JsonObject): EventWords {
+  const not = args.not === true;
+  const groups = ([["rows", rowsOf(args)], ["columns", columnsOf(args)]] as const).flatMap(([axis, list]) => {
+    const labels = list.filter((row) => row.event === true).map(labelOf);
+    return labels.length ? [{ axis, labels }] : [];
+  });
+  if (!groups.length) return { kind: "none", not };
+  return { kind: "marks", not, join: groups.length > 1 ? twoWayJoin(args) : null, groups };
+}
+
+/**
  * The event's cells (§4): `and`, the cells in the marked rows and the marked columns (a way with no marks takes every
  * category); `or`, the cells in a marked row or a marked column; nothing marked, the whole table; `not`, every other cell.
  */
@@ -407,6 +449,8 @@ export interface TwoWayPicture {
   grey: boolean;
   answer: TwoWayAnswer & { hidden: boolean };
   reveal: boolean;
+  /** The event in words (probability and given; §20): the card's event row writes it. */
+  event_words?: EventWords;
   /** The card's heading (the board writes it above the picture). */
   label?: string;
 }
@@ -436,6 +480,7 @@ export function deriveTwoWay(args: JsonObject, frame: JsonObject): TwoWayPicture
     grey: given && twoWayWholeChoice(args) === "given",
     answer: { ...answer, hidden: !reveal },
     reveal,
+    ...(question !== "missing" ? { event_words: twoWayEventWords(args) } : {}),
     ...(typeof args.title === "string" ? { label: args.title } : {}),
   };
 }
@@ -481,6 +526,8 @@ function facts(args: JsonObject): ComponentFact[] {
   const event = twoWayEventCells(args);
   const eventCount = twoWayCellsCount(table, event);
   out.push({ name: "event", value: eventCount ?? null, text: eventCount === undefined ? "" : twoWayCountText(eventCount), meaning: `the event's count: ${eventText(args)}${hasEvent(args) ? "" : " (no category is marked: the event is the whole table)"}` });
+  const named = eventText(args);
+  out.push({ name: "event_in_words", value: named, text: named, meaning: "the event as the card names it in words" });
   if (question === "given") {
     const whole = twoWayWholeCells(args);
     const wholeCount = twoWayCellsCount(table, whole);
@@ -499,6 +546,8 @@ export const TWO_WAY_COMPONENT: ComponentDefinition = {
   meaning: "a two-way table of counts: missing counts filled in; the probability of a cell, a row or a column, and, or, not, or of one row or column as the whole",
   signature: SIGNATURE, labels: { whole: "整体", "whole:table": "整个表", "whole:given": "已知的一行或一列", reveal: "写出答案" },
   valid: () => true,
+  required,
+  validNew,
   settle,
   limits,
   unset: (args, address) => (address.parameter.name === "whole" ? twoWayWholeChoice(args) : undefined),
