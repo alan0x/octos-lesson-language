@@ -31,7 +31,9 @@ export interface VennCrowded { region: number; items: number }
  * in the list) at its own place, room kept for all of them. Only the items placed are written, so the learner never
  * moves anything.
  */
-export interface VennList { region: number; count: VennChip; heading: VennText; entries: Array<VennText & { item: number }> }
+export interface VennList { region: number; count: VennChip; heading: VennText; entries: VennEntry[] }
+/** An item in the list: its text, and a shape item's figure at its left (`icon`). */
+export type VennEntry = VennText & { item: number; icon?: VennBox };
 
 export interface VennPlan {
   picture: "venn";
@@ -455,6 +457,7 @@ const HEADING_SIZE = FLOOR;
 const LIST_SIZE = VENN_TEXT_SIZE;
 const LIST_ROW = 20;
 const LIST_GAP = 14;
+const LIST_ICON = 16;
 
 /**
  * Under the body: the list of each crowded region's items (0043 §17.8 (a)), the waiting row (every item's slot, in
@@ -469,13 +472,19 @@ function afterBody(picture: VennPicture, bottom: number, counts: ReadonlyArray<{
   const lists: VennList[] = counts.map(({ region, chip }) => {
     const heading: VennText = { x: left, y: y + LIST_ROW / 2, size: HEADING_SIZE, width, squeeze: false };
     y += LIST_ROW;
-    // An entry at most as wide as its text in a chip (a longer label squeezed, as in its chip).
+    // An entry's text at most as wide as in a chip (a longer label squeezed, as in its chip); a shape item's figure first.
     const most = Math.round(CHIP_SHARE * LIST_SIZE) - 2 * PAD;
-    const placed = flow(picture.items.flatMap((item) => (item.region === region ? [{ width: Math.min(most, vennTextWidth(item.label, LIST_SIZE)), height: LIST_ROW }] : [])), { x: left, y, width, height: 0 }, LIST_GAP, 0);
     const members = picture.items.flatMap((item, index) => (item.region === region ? [index] : []));
-    const entries = members.map((item, at) => {
+    const icon = (index: number) => (picture.items[index]!.shape ? LIST_ICON + 4 : 0);
+    const text = (index: number) => Math.min(most, vennTextWidth(picture.items[index]!.label, LIST_SIZE));
+    const placed = flow(members.map((index) => ({ width: icon(index) + text(index), height: LIST_ROW })), { x: left, y, width, height: 0 }, LIST_GAP, 0);
+    const entries = members.map((item, at): VennEntry => {
       const box = placed.boxes[at]!;
-      return { item, x: box.x + box.width / 2, y: box.y + LIST_ROW / 2, size: LIST_SIZE, width: box.width, squeeze: box.width < vennTextWidth(picture.items[item]!.label, LIST_SIZE) };
+      const shift = icon(item);
+      return {
+        item, x: box.x + shift + text(item) / 2, y: box.y + LIST_ROW / 2, size: LIST_SIZE, width: text(item), squeeze: text(item) < vennTextWidth(picture.items[item]!.label, LIST_SIZE),
+        ...(shift ? { icon: { x: box.x, y: box.y + (LIST_ROW - LIST_ICON) / 2, width: LIST_ICON, height: LIST_ICON } } : {}),
+      };
     });
     y += placed.height + 4;
     return { region, count: chip, heading, entries };

@@ -102,7 +102,8 @@ function writeText(parent: Element, place: VennText, className: string, written:
 
 /**
  * A crowded region (0043 §17.8 (a)): its chip with the count of its items placed, and its row of the list under the
- * picture, its words (the sets' labels, ? while kept back) then each item placed; nothing while none is placed. The room
+ * picture, its words (the sets' labels, ? while kept back) then each item placed (a shape item with its figure);
+ * nothing while none is placed. The room
  * is the plan's, kept for every item, so placing one never moves anything.
  */
 function drawList(svg: SVGSVGElement, picture: VennPicture, list: VennList, context: CountersViewContext): void {
@@ -128,6 +129,7 @@ function drawList(svg: SVGSVGElement, picture: VennPicture, list: VennList, cont
   });
   for (const entry of shown) {
     const item = picture.items[entry.item]!;
+    if (item.shape && entry.icon) drawShape(row, item.shape, entry.icon);
     const node = textAt(row, entry.x, entry.y, entry.size, `venn-list-item${item.asked ? " venn-item-asked" : ""}`);
     node.setAttribute("data-item", String(entry.item));
     node.setAttribute("data-region", String(item.region));

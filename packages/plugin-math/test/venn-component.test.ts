@@ -375,9 +375,10 @@ test("the shape catalogue: every property is the drawn figure's; the inclusions 
   assert.deepEqual(pictureOf(card).roles, [0, 1, 2]);
   assert.match(factsOf(card).shapes!.text, /(^|; )kite: exactly four sides, at least one line of symmetry(;|$)/u);
   // Shape chips are wide: the rings that cannot hold theirs at 14 show a count, the items listed.
-  clearOrCrowded(card, "shapes chain");
-  const listed = new Set(planOf(card).crowded.map((each) => each.region));
-  assert.equal(withClass(drawn(card), "venn-shape").length, pictureOf(card).items.filter((item) => !listed.has(item.region)).length, "each shape item in the loops drawn with its shape");
+  assert.equal(clearOrCrowded(card, "shapes chain"), "crowded");
+  assert.equal(withClass(drawn(card), "venn-shape").length, VENN_SHAPES.length, "each shape item drawn with its shape, a listed one too");
+  const listed = planOf(card).lists.flatMap((list) => list.entries);
+  assert.ok(listed.length > 0 && listed.every((entry) => entry.icon && entry.icon.x + entry.icon.width <= entry.x - entry.width / 2), "a listed shape item's figure at its left");
   const waiting = drawn({ ...card, derived: VENN_COMPONENT.derive({ ...card.args, placed: 0 }, card.frame) });
   assert.equal(withClass(waiting, "venn-shape").length, VENN_SHAPES.length, "each shape item drawn with its shape while it waits");
 });
@@ -612,8 +613,12 @@ test("the review lessons at 1366 (0043 §17.5): VN-THREE about 370 high with the
   const heights: Record<string, number> = {};
   for (const [name, args] of Object.entries(lessons)) {
     const card = call(args);
-    heights[name] = planOf(card).height;
+    const plan = planOf(card);
+    heights[name] = plan.height;
     assert.equal(clearOrCrowded(card, name), name === "VN-CROWDED" ? "crowded" : "clear");
+    // Never squeezed either: every text has its room at its size.
+    const planned = [...plan.spots, ...plan.slots, ...plan.setLabels, ...(plan.heads ?? []).map((head) => head.text), ...plan.lists.flatMap((list) => [list.count, list.heading, ...list.entries]), plan.caption];
+    assert.deepEqual(planned.filter((text) => text.squeeze).length, 0, `${name}: nothing squeezed`);
     const count = pictureOf(card).items.length;
     for (const reveal of [true, false]) for (const labels of [false, true]) for (let placed = 0; placed <= count; placed += 1) {
       const svg = drawn({ ...card, derived: VENN_COMPONENT.derive({ ...card.args, reveal, labels, placed }, card.frame) });
