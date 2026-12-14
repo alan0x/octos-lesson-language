@@ -57,6 +57,8 @@ const CALLS: Record<string, Record<string, unknown>> = {
   rule: { question: "rule", sets: [{ label: "Four sides", rule: "four_sides" }, { label: "Line of symmetry", rule: "symmetry" }, { label: "A right angle", rule: "right_angle" }], items: [{ label: "square", shape: "square" }, { label: "kite", shape: "kite" }, { label: "scalene", shape: "scalene" }, { label: "circle", shape: "circle" }], reveal: false },
   carroll: { question: "place", view: "carroll", sets: [{ label: "Odd", rule: "odd" }, { label: "Prime", rule: "prime" }], items: numbers([1, 2, 3, 4, 7, 9], (n) => ({ asked: n === 9 })), reveal: false },
   carrollThree: { question: "sort", view: "carroll", sets: [{ label: "A", rule: "stated" }, { label: "B", rule: "stated" }, { label: "C", rule: "stated" }], items: [{ label: "x", in_first: true, in_third: true }, { label: "y" }] },
+  // VN-CROWDED (0043 §17.8): all 20 in the centre, a count chip there and the items listed under the picture.
+  crowded: { question: "sort", sets: [{ label: "even", rule: "even" }, { label: "multiple of 3", rule: "multiple_of", number: 3 }, { label: "multiple of 5", rule: "multiple_of", number: 5 }], items: numbers(Array.from({ length: 20 }, (_, k) => 30 * (k + 1))) },
 };
 
 /** Just enough SVG DOM to draw the card and read back its words. */
@@ -92,7 +94,7 @@ test("a counters card tagged VENN, or CARROLL when drawn as a table; three sets 
     assert.equal(node.kind, "counters", name);
     return [name, tapeCardTag(node.content)!.toUpperCase()];
   }));
-  assert.deepEqual(tags, { sort: "VENN", sortHidden: "VENN", place: "VENN", rule: "VENN", carroll: "CARROLL", carrollThree: "VENN" });
+  assert.deepEqual(tags, { sort: "VENN", sortHidden: "VENN", place: "VENN", rule: "VENN", carroll: "CARROLL", carrollThree: "VENN", crowded: "VENN" });
 });
 
 test("its size never follows the learner: every value of every control as the runtime offers it, each question", () => {
@@ -184,6 +186,27 @@ test("its words in Chinese and English: the name, the waiting row, the regions, 
   const picture = pictureOf(played("place", CALLS.place!));
   assert.equal(vennAnswerLine(say("en-US"), picture, 3), "12: ?");
   assert.equal(withClass(drawn(played("sort", CALLS.sort!)), "venn-tray-caption")[0]!.textContent, "Not placed yet");
-  for (const source of Object.values(VENN_WORDS) as string[]) assert.doesNotMatch(uiText("en-US", source, { label: "x", item: "1", region: "y", a: "a", b: "b", c: "c" }), /[一-鿿（）：、]/u, source);
+  for (const source of Object.values(VENN_WORDS) as string[]) assert.doesNotMatch(uiText("en-US", source, { label: "x", item: "1", region: "y", a: "a", b: "b", c: "c", n: 20 }), /[一-鿿（）：、]/u, source);
+  assert.deepEqual([uiText("en-US", VENN_WORDS.count, { n: 20 }), uiText("en-US", VENN_WORDS.countOne), uiText("en-US", VENN_WORDS.listed, { region: "In A" })], ["20 items", "1 item", "In A:"]);
   for (const source of Object.values(VENN_COMPONENT.labels!)) assert.doesNotMatch(uiText("en-US", source), /[一-鿿]/u, source);
+});
+
+test("a crowded region in English: its count chip (singular for one) and its row of the list under the picture, following Items; the card keeps its size", () => {
+  const session = played("crowded", CALLS.crowded!);
+  const id = idOf(session), size = sizeOf(session);
+  const read = (locale = "en-US") => {
+    const svg = drawn(session, locale);
+    return [withClass(svg, "venn-count-text").map((node) => node.textContent), withClass(svg, "venn-list-heading").map((node) => node.textContent), withClass(svg, "venn-list-item").map((node) => node.textContent).join(" ")];
+  };
+  const all = Array.from({ length: 20 }, (_, k) => String(30 * (k + 1)));
+  assert.deepEqual(read(), [["20 items"], ["In even, multiple of 3 and multiple of 5:"], all.join(" ")]);
+  assert.deepEqual(read("zh-CN"), [["20 个"], ["在even、multiple of 3和multiple of 5里："], all.join(" ")]);
+  session.changeStudentParameter(id, "placed", 1, "mouse");
+  assert.deepEqual(read(), [["1 item"], ["In even, multiple of 3 and multiple of 5:"], "30"]);
+  assert.equal(sizeOf(session), size);
+  session.changeStudentParameter(id, "placed", 0, "mouse");
+  assert.deepEqual(read(), [[], [], ""]);
+  assert.equal(sizeOf(session), size);
+  const facts = Object.fromEntries(componentCardFacts(cardOf(session)).map((fact) => [fact.name, fact]));
+  assert.equal(facts.crowded!.text, "in even, multiple of 3 and multiple of 5: 20 items, listed under the picture");
 });

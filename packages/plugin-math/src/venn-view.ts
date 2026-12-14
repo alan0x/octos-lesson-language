@@ -2,12 +2,13 @@
  * The venn card (decision 0043 §3) as SVG, drawn on a `counters` card from a component card's derived picture and
  * its plan. Loops: a universal rectangle, each set's loop (an empty overlap drawn as any other region), its label (?
  * while kept back), each item at its spot in its region or in its slot in the waiting row. Carroll: the same items in a
- * table's cells (in / not in each set). The words are source texts the runtime localizes; a set's or an item's label is
- * the lesson's own text, drawn as written.
+ * table's cells (in / not in each set). A region too crowded for its items (0043 §17.8 (a)) shows a chip with the count
+ * of its items placed, and those items are written in a list under the picture after the region's words. The words are
+ * source texts the runtime localizes; a set's or an item's label is the lesson's own text, drawn as written.
  */
 import { element, textAt, words, type CountersViewContext, type Text } from "./counters-svg.js";
 import type { VennPicture, VennShape } from "./venn-component.js";
-import { vennTextWidth, type VennBox, type VennChip, type VennPlan, type VennText } from "./venn-plan.js";
+import { vennTextWidth, type VennBox, type VennChip, type VennList, type VennPlan, type VennText } from "./venn-plan.js";
 
 /** The card's own words, as source texts the runtime localizes. */
 export const VENN_WORDS = {
@@ -27,6 +28,11 @@ export const VENN_WORDS = {
   onlyTwo: "只在{a}和{b}里",
   all: "在{a}、{b}和{c}里",
   none: "不在任何一组里",
+  /** A crowded region's count chip: how many of its items are placed (one: its own words, for the English singular). */
+  count: "{n} 个",
+  countOne: "1 个",
+  /** A crowded region's row of the list under the picture, before its items. */
+  listed: "{region}：",
 } as const;
 
 /** A region in the board's words, from the sets' labels: "只在{a}里", "在{a}和{b}里", "不在任何一组里"; one set: in or not in it. */
@@ -92,6 +98,45 @@ function writeText(parent: Element, place: VennText, className: string, written:
   node.textContent = written;
   fitTo(node, written, place.size, place.width);
   return node;
+}
+
+/**
+ * A crowded region (0043 §17.8 (a)): its chip with the count of its items placed, and its row of the list under the
+ * picture, its words (the sets' labels, ? while kept back) then each item placed (a shape item with its figure);
+ * nothing while none is placed. The room
+ * is the plan's, kept for every item, so placing one never moves anything.
+ */
+function drawList(svg: SVGSVGElement, picture: VennPicture, list: VennList, context: CountersViewContext): void {
+  const shown = list.entries.filter((entry) => picture.items[entry.item]!.placed);
+  if (!shown.length) return;
+  const group = element("g", { "data-region": list.region }, "venn-count");
+  const chip = list.count;
+  group.append(element("rect", { x: chip.x, y: chip.y, width: chip.width, height: chip.height, rx: chip.height / 2 }, "venn-count-chip"));
+  const count = textAt(group, chip.x + chip.width / 2, chip.y + chip.height / 2, chip.size, "venn-count-text");
+  words(context, count, (text) => {
+    const written = shown.length === 1 ? text(VENN_WORDS.countOne) : text(VENN_WORDS.count, { n: shown.length });
+    count.textContent = written;
+    fitTo(count, written, chip.size, chip.width - 14);
+  });
+  svg.append(group);
+  const row = element("g", { "data-region": list.region }, "venn-list");
+  const heading = textAt(row, list.heading.x, list.heading.y, list.heading.size, "venn-list-heading", "start");
+  words(context, heading, (text) => {
+    const labels = picture.sets.map((set) => (set.hidden ? "?" : set.label));
+    const written = text(VENN_WORDS.listed, { region: vennRegionWords(text, labels, list.region) });
+    heading.textContent = written;
+    fitTo(heading, written, list.heading.size, list.heading.width);
+  });
+  for (const entry of shown) {
+    const item = picture.items[entry.item]!;
+    if (item.shape && entry.icon) drawShape(row, item.shape, entry.icon);
+    const node = textAt(row, entry.x, entry.y, entry.size, `venn-list-item${item.asked ? " venn-item-asked" : ""}`);
+    node.setAttribute("data-item", String(entry.item));
+    node.setAttribute("data-region", String(item.region));
+    node.textContent = item.label;
+    fitTo(node, item.label, entry.size, entry.width);
+  }
+  svg.append(row);
 }
 
 function drawItem(parent: Element, picture: VennPicture, index: number, chip: VennChip): void {
@@ -170,9 +215,15 @@ export function drawVenn(svg: SVGSVGElement, picture: VennPicture, plan: VennPla
   svg.append(element("rect", { x: plan.tray.x, y: plan.tray.y, width: plan.tray.width, height: plan.tray.height, rx: 8 }, "venn-tray"));
   const caption = textAt(svg, plan.caption.x, plan.caption.y, plan.caption.size, "venn-tray-caption", "start");
   words(context, caption, (text) => { caption.textContent = text(VENN_WORDS.waiting); });
+  // An item placed in a crowded region is written in the list (and counted on its chip), not drawn as a chip.
+  const crowded = new Set(plan.lists.map((list) => list.region));
   const items = element("g", {}, "venn-items");
-  picture.items.forEach((item, index) => drawItem(items, picture, index, item.placed ? plan.spots[index]! : plan.slots[index]!));
+  picture.items.forEach((item, index) => {
+    if (item.placed && crowded.has(item.region)) return;
+    drawItem(items, picture, index, item.placed ? plan.spots[index]! : plan.slots[index]!);
+  });
   svg.append(items);
+  for (const list of plan.lists) drawList(svg, picture, list, context);
   picture.answers.forEach((index, line) => {
     const place = plan.answers[line]!;
     const node = textAt(svg, place.x, place.y, place.size, "venn-answer");

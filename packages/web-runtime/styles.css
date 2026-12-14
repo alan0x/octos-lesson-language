@@ -911,6 +911,11 @@
 .venn-ask { fill: #c0463c; }
 .venn-ask-mark { fill: #fff; font-weight: 700; }
 .venn-answer { fill: #1d2433; font-weight: 600; }
+.venn-count-chip { fill: #fdf3dc; stroke: #1d2433; stroke-width: 1.4; }
+.venn-count-text { fill: #1d2433; font-weight: 700; font-variant-numeric: tabular-nums; pointer-events: none; }
+.venn-list-heading { fill: #6b7385; font-weight: 700; }
+.venn-list-item { fill: #1d2433; font-weight: 600; font-variant-numeric: tabular-nums; }
+.venn-list-item.venn-item-asked { fill: #c0463c; }
 /* venn end */
 /* two_way start */
 /* The two-way table (decision 0043 §4): given counts plain and dark, worked-out ones blue and italic, the answer's ?
