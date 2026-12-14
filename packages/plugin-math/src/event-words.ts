@@ -82,7 +82,12 @@ export function eventWordsText(words: EventWords, text: Text, short: ReadonlySet
 /** A text's width at `size`, on the safe side: a Chinese character a full size, capitals and digits wider than lower case. */
 export function eventTextWidth(value: string, size: number): number {
   let width = 0;
-  for (const char of value) width += /[⺀-鿿　-〿＀-￯]/u.test(char) ? size : char === " " ? size * 0.3 : /[A-Z0-9MWmw%≥≤]/u.test(char) ? size * 0.72 : size * 0.6;
+  // At or above the board's sans-serif at weight 600 (measured in Learn, 2026-12-14: W 0.98, M 0.88, m 0.89, w 0.80,
+  // % 0.98, … 0.89, a Han character 0.96, capitals up to 0.75, digits 0.65, lower case up to 0.59, in ems).
+  for (const char of value) {
+    width += /[⺀-鿿　-〿＀-￯]/u.test(char) ? size : char === " " ? size * 0.3 : /[WMm%]/u.test(char) ? size : /[w…]/u.test(char) ? size * 0.9
+      : /[A-Z0-9≥≤]/u.test(char) ? size * 0.76 : size * 0.6;
+  }
   return width;
 }
 
