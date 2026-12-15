@@ -420,6 +420,12 @@ export interface ComponentCardState {
    * switches in `hides` are off, and the controls in `masks` write "?" beside their slider. Gone once it is answered.
    */
   answering?: { fact: string; hides: string[]; masks: string[] };
+  /**
+   * A target on the card is open with a held-back answer after it on the same card (decision 0044 待定 5): the
+   * switches that answer turns off are off already, and the learner cannot set them, so the picture never writes the
+   * value on the way to the target (the ten frame's "Left 6" a tap before 5, the fraction card's 2/4 on the way to 4/8).
+   */
+  holding?: string[];
 }
 
 /**
@@ -546,6 +552,7 @@ function withinLimits(limits: ParameterLimits, value: unknown, parameter?: Compo
 export function learnerCanSet(definition: ComponentDefinition, card: ComponentCardState, path: string, value: unknown): boolean {
   // A held-back answer is open (decision 0044): nothing changes the picture under it.
   if (card.answering) return false;
+  if (card.holding?.includes(path)) return false;
   let address: ParameterAddress;
   try { address = parameterAddress(definition.signature, card.args, path); } catch { return false; }
   if (!parameterApplies(definition, card.args, address.parameter)) return false;
@@ -562,6 +569,7 @@ export function learnerCanSet(definition: ComponentDefinition, card: ComponentCa
 export function applyLearnerSet(definition: ComponentDefinition, card: ComponentCardState, path: string, value: unknown, fail: Fail = throwing): ComponentCardState {
   const address = parameterAddress(definition.signature, card.args, path, "target", fail);
   if (card.answering) fail("target", `The card holds an answer back: '${path}' cannot change until it is answered`);
+  if (card.holding?.includes(path)) fail("target", `A later answer on this card holds '${path}' off until it is answered`);
   const limits = parameterApplies(definition, card.args, address.parameter) ? definition.limits(card.args, card.frame, address) : undefined;
   if (!limits) fail("target", `The learner cannot change '${path}' now`);
   if (!withinLimits(limits, value, address.row?.field ?? address.parameter)) fail("value", `'${path}' cannot be set to ${JSON.stringify(value)} here`);
@@ -665,8 +673,8 @@ export interface PracticeStep {
  */
 export function componentPracticeStart(card: ComponentCardState, steps: ReadonlyArray<PracticeStep>, components: readonly ComponentDefinition[] = FIRST_PARTY_COMPONENTS, fail: Fail = throwing): ComponentCardState {
   const definition = componentDefinition(card.component, "component", fail, components);
-  const { answering: _answering, ...rest } = card;
-  void _answering;
+  const { answering: _answering, holding: _holding, ...rest } = card;
+  void _answering; void _holding;
   let start: ComponentCardState = { ...rest, args: structuredClone(card.lesson_args), moved: [] };
   for (const step of steps) {
     if (step.opens_with?.length) start = withPracticeOpening(definition, start, step.opens_with, fail);
@@ -756,6 +764,19 @@ export function componentAnswerStart(card: ComponentCardState, steps: ReadonlyAr
     card: { ...start, args, derived: definition.derive(args, start.frame), moved: [], answering: { fact, hides: [...answer.hides], masks } },
     expected: { answer: value.text, form: answer.form, label: answer.label },
   };
+}
+
+/**
+ * The switches the held-back answers named turn off (decision 0044 待定 5), off on a card whose target opens before
+ * them, and held so: none the target itself moves (that target could not be met otherwise).
+ */
+export function componentHoldSwitches(card: ComponentCardState, facts: readonly string[], target: string | undefined, components: readonly ComponentDefinition[] = FIRST_PARTY_COMPONENTS, fail: Fail = throwing): ComponentCardState {
+  const definition = componentDefinition(card.component, "component", fail, components);
+  const holds = [...new Set(facts.flatMap((fact) => definition.answers?.find((answer) => answer.fact === fact)?.hides ?? []))].filter((name) => name !== target);
+  if (!holds.length) return card;
+  let args = card.args;
+  for (const name of holds) args = { ...args, [name]: false };
+  return { ...card, args, derived: definition.derive(args, card.frame), holding: holds };
 }
 
 /** A held-back answer answered (decision 0044): its switches on, so the card writes the value, and the card free again. */

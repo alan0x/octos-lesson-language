@@ -22,7 +22,7 @@ import { MAKE_TEN_KIND, MAKE_TEN_PART_FIELDS, validateMakeTenContent } from "../
 import { PLACE_VALUE_TIMES_TEN_KIND, validatePlaceValueTimesTenContent } from "../../plugin-math/src/place-value-times-ten.js";
 import { PLACE_VALUE_COMPARE_KIND, validatePlaceValueCompareContent } from "../../plugin-math/src/place-value-compare.js";
 import { DATA_CHART_KIND, validateDataChartContent } from "../../plugin-shared/src/data-chart.js";
-import { COMPONENT_KIND, SET_ACTION_OP, applyLearnerSet, callComponent, checkComponentArgs, checkComponentTarget, componentAnswerStart, componentDefinition, componentPracticeStart, componentTaskStart, parameterAddress, planLessonSet, revealComponentAnswer, withPracticeOpening, type ComponentCardState, type PracticeStep } from "./components.js";
+import { COMPONENT_KIND, SET_ACTION_OP, applyLearnerSet, callComponent, checkComponentArgs, checkComponentTarget, componentAnswerStart, componentDefinition, componentHoldSwitches, componentPracticeStart, componentTaskStart, parameterAddress, planLessonSet, revealComponentAnswer, withPracticeOpening, type ComponentCardState, type PracticeStep } from "./components.js";
 import { BASE_TEN_TRADE_CARD, TAP_CARD_KIND_NAMES, TAP_CARD_KINDS, lessonTapCardKindList, tapCardKind, tapCardKindList, type TapCardKind } from "./cards.js";
 import {
   bindingCapabilitiesForNodeKind,
@@ -3753,7 +3753,7 @@ export function setComponentParameter(state: SemanticBoardState, nodeId: string,
  * A practice task on a component card opens (decision 0032 amendment 3): the card's arguments become these (the
  * lesson's last values with the earlier targets applied), nothing counts as moved by the learner, the frame stays.
  */
-export function openComponentTask(state: SemanticBoardState, nodeId: string, earlierSteps: ReadonlyArray<PracticeStep | { parameter: string; value: unknown }>, opening?: ReadonlyArray<{ parameter: string; value: number | boolean | string }>): SemanticBoardState {
+export function openComponentTask(state: SemanticBoardState, nodeId: string, earlierSteps: ReadonlyArray<PracticeStep | { parameter: string; value: unknown }>, opening?: ReadonlyArray<{ parameter: string; value: number | boolean | string }>, later?: { facts: readonly string[]; target?: string }): SemanticBoardState {
   const node = state.nodes[nodeId];
   if (!node || node.kind !== COMPONENT_KIND) fail("OLL_REFERENCE_NOT_FOUND", "nodeId", `'${nodeId}' is not a component card`);
   const updated = structuredClone(state);
@@ -3762,6 +3762,8 @@ export function openComponentTask(state: SemanticBoardState, nodeId: string, ear
   const steps = earlierSteps.map((step): PracticeStep => ("parameter" in step ? { target: step } : step));
   let start = componentPracticeStart(card, steps);
   if (opening?.length) start = withPracticeOpening(componentDefinition(card.component), start, opening);
+  // Held-back answers after this task on the card hold their switches off from here (decision 0044 待定 5).
+  if (later?.facts.length) start = componentHoldSwitches(start, later.facts, later.target);
   updated.nodes[nodeId]!.content = start as unknown as JsonObject;
   return updated;
 }

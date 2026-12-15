@@ -344,6 +344,8 @@ export interface ComponentControlModel {
   /** The rows section's name, from the component's words (a bar chart's "Bar values"); on its row controls. */
   sectionLabel?: ComponentControlLabel;
   /** Locked while the lesson changes this card. */
+  /** A held-back answer is open and this control's value would give it away (decision 0044): "?", no thumb. */
+  masked?: true;
   disabled: boolean;
   /** No control now (a one-bound form's b): kept, so a host's controls keep their places. */
   hidden: boolean;
@@ -423,7 +425,7 @@ export function componentControlModels(board: SemanticBoardState | null, options
       const fallback = type === "boolean" ? false : type === "choice" ? "" : 0;
       // The component's own writing of the value (decision 0040 §13: a clock's 3:45, ? for a hidden answer); "?" while a
       // held-back answer is open and this readout would give it away (decision 0044).
-      const masked = card.answering?.masks.includes(address.path) || card.answering?.masks.includes(address.parameter.name);
+      const masked = card.answering?.masks.includes(address.path) === true || card.answering?.masks.includes(address.parameter.name) === true;
       const valueText = masked ? "?" : definition.valueText?.(card.args, card.frame, address, value ?? fallback);
       return {
         key: `${node.id}|${address.path}`, nodeId: node.id, path: address.path, component: card.component, type,
@@ -435,7 +437,10 @@ export function componentControlModels(board: SemanticBoardState | null, options
         section: address.row ? "rows" : "main",
         ...(address.row ? { sectionLabel: componentRowsSectionLabel(definition, address.parameter.name) } : {}),
         // A held-back answer is open (decision 0044): the card is fixed, every control greyed, never hidden.
-        disabled: locked || limits?.disabled === true || card.answering !== undefined,
+        // A switch a later answer on the card holds off (待定 5) is greyed too, while the target before it is open.
+        disabled: locked || limits?.disabled === true || card.answering !== undefined || card.holding?.includes(address.path) === true,
+        // A masked slider shows no position either: its thumb would place the value (decision 0044).
+        ...(masked ? { masked: true as const } : {}),
         hidden: limits === undefined,
         ...(valueText !== undefined ? { valueText } : {}),
       };
@@ -695,8 +700,16 @@ export class ComponentControlsView {
       input.min = String(model.min ?? 0);
       input.max = String(model.max ?? 0);
       input.step = String(model.step ?? 1);
-      // A value the learner is dragging is the input's own; set it only when it differs.
-      if (Number(input.value) !== model.value) input.value = String(model.value);
+      // A masked slider (decision 0044) sits at its start with no thumb and reads "?": no position gives the value away.
+      element.classList.toggle("masked", model.masked === true);
+      if (model.masked) {
+        input.value = input.min;
+        input.setAttribute("aria-valuetext", "?");
+      } else {
+        if (input.getAttribute?.("aria-valuetext") != null) input.removeAttribute("aria-valuetext");
+        // A value the learner is dragging is the input's own; set it only when it differs.
+        if (Number(input.value) !== model.value) input.value = String(model.value);
+      }
       // A component that writes its own value (decision 0040 §13) is shown so, its day marks in the host's words.
       const text = model.valueText !== undefined
         ? withTileStepWords(withUnitWords(withScaleUnitWords(withDurationWords(withTimeWords(model.valueText, { nextDay: this.words(COMPONENT_PLOT_WORDS.nextDay), dayBefore: this.words(COMPONENT_PLOT_WORDS.dayBefore), am: this.words(COMPONENT_PLOT_WORDS.am), pm: this.words(COMPONENT_PLOT_WORDS.pm), noonTime: this.words(COMPONENT_PLOT_WORDS.noonTime), midnightTime: this.words(COMPONENT_PLOT_WORDS.midnightTime), earlyTime: this.words(COMPONENT_PLOT_WORDS.earlyTime) }),

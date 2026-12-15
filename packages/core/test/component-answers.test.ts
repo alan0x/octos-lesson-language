@@ -4,7 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  applyLearnerSet, callComponent, checkComponentAnswer, componentAnswerStart, componentPracticeStart, deriveExecutionRequirements,
+  applyLearnerSet, callComponent, checkComponentAnswer, componentAnswerStart, componentHoldSwitches, componentPracticeStart, deriveExecutionRequirements,
   learnerCanSet, componentDefinition, normalizeAuthoringLesson, openComponentAnswer, reduceCanonicalEvents, revealAnsweredComponent,
   validateAuthoringLesson, validateAuthoringSchema, withPracticeOpening, type AuthoringLesson, type ComponentCardState,
 } from "../src/index.js";
@@ -166,4 +166,16 @@ test("the validator refuses an answer the card cannot give where the task opens"
   assert.match(refusal(lesson(tenCall, [target("t", "crossed", 2, [{ parameter: "frame_size", value: "5" }])])), /fixed once the component is called/);
   assert.equal(refusal(lesson(tenCall, [target("t", "crossed", 4, [{ parameter: "first", value: 9 }]), target("u", "crossed", 8)])), "accepted");
   assert.match(refusal(lesson(tenCall, [target("t", "crossed", 4, [{ parameter: "first", value: 3 }])])), /./);
+});
+
+test("a target before a held-back answer holds that answer's switches off; never the switch the target moves", () => {
+  const ten = callComponent({ component: "math/ten_frame@1", args: { first: 6, show_count: true } });
+  const held = componentHoldSwitches(ten, ["left"], "crossed");
+  assert.deepEqual([held.args.show_count, held.holding], [false, ["show_count"]]);
+  assert.equal(learnerCanSet(componentDefinition("math/ten_frame@1"), held, "show_count", true), false);
+  assert.equal(learnerCanSet(componentDefinition("math/ten_frame@1"), held, "crossed", 2), true);
+  // A target on the switch itself could not be met if held: it is not held.
+  assert.equal(componentHoldSwitches(ten, ["left"], "show_count"), ten);
+  // The next task starts from the lesson's values, with nothing held.
+  assert.equal(componentPracticeStart(held, []).holding, undefined);
 });

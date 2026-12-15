@@ -423,9 +423,9 @@ export class HeadlessLessonPlayer {
   }
 
   /** A practice task on a component card opens (decision 0032 amendment 3): the card as the author's check saw it. */
-  openComponentTask(nodeId: string, earlierSteps: ReadonlyArray<PracticeStep | { parameter: string; value: unknown }>, opening?: ReadonlyArray<{ parameter: string; value: number | boolean | string }>): SemanticBoardState {
+  openComponentTask(nodeId: string, earlierSteps: ReadonlyArray<PracticeStep | { parameter: string; value: unknown }>, opening?: ReadonlyArray<{ parameter: string; value: number | boolean | string }>, later?: { facts: readonly string[]; target?: string }): SemanticBoardState {
     if (!this.projection.board) playbackFail("OLL_PLAYBACK_NOT_OPEN", "player", "Cannot open a task before lesson.open");
-    this.projection.board = openComponentTask(this.projection.board, nodeId, earlierSteps, opening);
+    this.projection.board = openComponentTask(this.projection.board, nodeId, earlierSteps, opening, later);
     return structuredClone(this.projection.board);
   }
 

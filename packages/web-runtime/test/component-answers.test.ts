@@ -66,10 +66,22 @@ test("K2N-08: the frame opens on 9, four taps cross four out, the box opens with
   assert.deepEqual([cardOf(played).args.first, cardOf(played).args.crossed ?? 0], [9, 0], "the target opens on the question's 9");
   const size = sizeOf(played);
   console.log(`# k2n08 card size: lesson end ${lessonEndSizes.get("k2n08")}, opened ${size}`);
+  // The answer after it holds the counts off from the target's start (待定 5): no "Left 6" a tap before 5, and the
+  // learner cannot switch them on; the counters still tap.
+  assert.deepEqual([cardOf(played).args.show_count, cardOf(played).holding], [false, ["show_count"]]);
+  const showCount = () => componentControlModels(played.projection.board).find((model) => model.path === "show_count")!;
+  assert.equal(showCount().disabled, true);
+  assert.equal(componentControlModels(played.projection.board).find((model) => model.path === "crossed")!.disabled, false);
+  assert.equal(played.changeStudentParameter(id, "show_count", true, "mouse"), undefined);
+  assert.equal(cardOf(played).args.show_count, false, "the held switch cannot be set");
   // Four taps on the last counters cross them out: the target is met by taps alone.
-  for (const place of [8, 7, 6, 5]) {
+  for (const [index, place] of [8, 7, 6, 5].entries()) {
     const tapped = played.tapStudentCard(id, { kind: "counter", place });
     assert.ok("operation" in tapped, `tap ${place}`);
+    if (index === 2) {
+      const words = JSON.stringify(presentComponentNode(played.projection.board!.nodes[id]!, { noSolution: "" }));
+      assert.ok(!/Left|剩下/u.test(words), "the counts stay off on the way to the target");
+    }
   }
   assert.equal(played.studentTasks[0]!.status, "succeeded");
   // The box opens on the frame where the target left it: the counts are off, every control greyed, taps inert.
@@ -130,6 +142,45 @@ test("FR-05: 12/3 opens with the fraction off and the numerator's readout '?'; 4
   assert.equal(cardOf(played).args.reveal, true);
   assert.equal(sizeOf(played), size);
   assert.notEqual(componentControlModels(played.projection.board).find((model) => model.path === "numerator")!.valueText, "?");
+});
+
+test("FR-06 chain: the cut's target opens with the answer held off; a reload mid-target and a retry keep it held", () => {
+  const partsCall = { component: "math/fraction_parts@1", args: { numerator: 3, denominator: 4 } };
+  const cut = {
+    as: "cut", prompt: "Cut each half into 4.", availability: { kind: "after_lesson" }, opens_with: [{ parameter: "numerator", value: 1 }, { parameter: "denominator", value: 2 }],
+    allowed_operations: [{ kind: "parameter_change", node: "card", parameter: "split" }], completion: { kind: "component_target", node: "card", parameter: "split", value: 4 },
+  };
+  const recut = { as: "recut", prompt: "What fraction is shaded now?", availability: { kind: "after_lesson" }, anchor: "card", allowed_operations: [{ kind: "answer_entry" }], completion: { kind: "component_answer", node: "card", fact: "recut" } };
+  const store = new MemoryStore();
+  const played = session("fr06", lesson(partsCall, [cut, recut]), store);
+  const id = idOf(played);
+  assert.deepEqual([cardOf(played).args.reveal, cardOf(played).holding], [false, ["reveal"]]);
+  const model = (path: string) => componentControlModels(played.projection.board).find((each) => each.path === path)!;
+  assert.deepEqual([model("reveal").disabled, model("split").disabled], [true, false]);
+  // On the way to 4: the card writes no 2/4.
+  played.changeStudentParameter(id, "split", 2, "mouse");
+  assert.equal(cardOf(played).args.split, 2);
+  assert.equal(cardOf(played).args.reveal, false);
+  assert.equal(played.changeStudentParameter(id, "reveal", true, "mouse"), undefined);
+  assert.equal(cardOf(played).args.reveal, false);
+  // A reload mid-target: still held.
+  const midway = session("fr06", lesson(partsCall, [cut, recut]), store);
+  assert.deepEqual([cardOf(midway).args.reveal, cardOf(midway).holding], [false, ["reveal"]]);
+  // A retry opens the target again, held.
+  played.retryStudentTask("cut");
+  assert.deepEqual([cardOf(played).args.split ?? 1, cardOf(played).args.reveal, cardOf(played).holding], [1, false, ["reveal"]]);
+  played.changeStudentParameter(id, "split", 4, "mouse");
+  assert.equal(played.studentTasks[0]!.status, "succeeded");
+  // The box opens: split masked with no position; the held switch now the answer's own.
+  assert.ok(cardOf(played).answering);
+  assert.equal(cardOf(played).holding, undefined);
+  assert.deepEqual([model("split").valueText, model("split").masked], ["?", true]);
+  assert.equal(model("numerator").masked, undefined);
+  played.submitStudentAnswer("recut", "1/2");
+  assert.equal(played.studentTasks[1]!.attempts.at(-1)!.succeeded, false);
+  played.submitStudentAnswer("recut", "4/8");
+  assert.equal(played.studentTasks[1]!.status, "succeeded");
+  assert.deepEqual([cardOf(played).args.reveal, model("split").masked], [true, undefined]);
 });
 
 test("K2N-20: 10 and 3 open on a second frame within the card's room: the card keeps the lesson's size through the answer", () => {

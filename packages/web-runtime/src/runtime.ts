@@ -1688,6 +1688,13 @@ export class BrowserLessonSession {
     });
   }
 
+  /** The held-back answers after this task on the same card (decision 0044 待定 5): their switches stay off from here. */
+  private laterComponentAnswers(task: AuthoringComponentStudentTask): string[] {
+    const node = task.completion.node;
+    return this.studentTaskDefinitions.slice(this.studentTaskDefinitions.indexOf(task) + 1).flatMap((candidate) =>
+      candidate.completion.kind === "component_answer" && candidate.completion.node === node ? [(candidate as AuthoringComponentAnswerStudentTask).completion.fact] : []);
+  }
+
   /** Whether the open task lets the learner move this card count's slider (decision 0023 amendment 4). */
   private cardSliderLive(alias: string): boolean {
     if (this.failureState || !this.studentTaskWindowOpen || !cardSliderTarget(this.player.snapshot.board, alias)) return false;
@@ -2034,7 +2041,7 @@ export class BrowserLessonSession {
     for (const pending of [...this.pendingParameterOperations.keys()]) if (pending.startsWith(`${task.completion.node}|`)) this.logParameterOperation(pending);
     if (this.phaseState.ready.includes(key)) return;
     try {
-      this.player.openComponentTask(task.completion.node, earlier, task.opens_with);
+      this.player.openComponentTask(task.completion.node, earlier, task.opens_with, { facts: this.laterComponentAnswers(task), target: task.completion.parameter });
     } catch (error) {
       this.reportFailure("animation", error);
       return;

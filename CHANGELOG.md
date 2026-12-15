@@ -8,6 +8,8 @@
   - **The card is fixed while the box is open** (`answering` on the card state): core refuses every learner set, the web runtime greys every control, writes "?" on masked readouts and makes taps inert; a right answer switches the value back on.
   - **Not the lesson's own numbers:** an answer is refused when every fact the card states reads as at the lesson's last values (a default written out or a switch flipped is no new question).
   - **Pilots:** `ten_frame` (left, to_ten, total; hides show_count) and `fraction_parts` (fraction, recut, as drawn; hides reveal; fraction masks the numerator, recut masks the split, the owner's table). No other component changes.
+  - **Held before the box:** a target followed on the same card by a held-back answer opens with that answer's switches off and held (`holding`; the learner cannot set them; never the target's own parameter), so the card never writes the answer on the way (the ten frame's "Left 6" a tap before 5; 2/4 on the way to 4/8). Kept across a reload and a retry; changes no fact (468 card states).
+  - **Masked sliders** show no thumb and stay at their start, with `aria-valuetext` "?": no position gives the value away.
   - **Card size** (measured): the same while the box is open and once answered. An opening may widen the frame as a lesson's set would: FR-05's 12/3 grows the fraction card 598 × 184 → 598 × 382; the ten frame keeps 598 × 182 (its room, decision 0035).
   - Authoring schema: `opens_with` and the `component_answer` completion. Tests `component-answers.test.ts` (core, web runtime); free table 20,895 openings, 0 crashes (handoff `track-c-practice/build-checks/`).
 
