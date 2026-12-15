@@ -34,9 +34,14 @@ const lesson = (call: unknown, tasks: unknown[]): AuthoringLesson => ({
   ] }],
   close: { summary: "Done.", focus: ["card"] },
 } as unknown as AuthoringLesson);
+/** The card's measured size as the lesson leaves it, before any practice opens (the last size before completion). */
+const lessonEndSizes = new Map<string, string>();
 const session = (name: string, authored: AuthoringLesson, store = new MemoryStore()) => {
   const played = new BrowserLessonSession(normalizeAuthoringLesson(authored, { lessonId: name, boardId: "b", baseRevision: 0, regionIntent: "new_topic" }), store, name, { reducedMotion: true });
-  for (let index = 0; index < 50 && played.projection.status !== "completed"; index += 1) played.advance();
+  for (let index = 0; index < 50 && played.projection.status !== "completed"; index += 1) {
+    if (Object.values(played.projection.board?.nodes ?? {}).some((node) => node.kind === "component")) lessonEndSizes.set(name, sizeOf(played));
+    played.advance();
+  }
   return played;
 };
 const idOf = (played: BrowserLessonSession) => Object.keys(played.projection.board!.nodes).find((key) => played.projection.board!.nodes[key]!.kind === "component")!;
@@ -60,6 +65,7 @@ test("K2N-08: the frame opens on 9, four taps cross four out, the box opens with
   const id = idOf(played);
   assert.deepEqual([cardOf(played).args.first, cardOf(played).args.crossed ?? 0], [9, 0], "the target opens on the question's 9");
   const size = sizeOf(played);
+  console.log(`# k2n08 card size: lesson end ${lessonEndSizes.get("k2n08")}, opened ${size}`);
   // Four taps on the last counters cross them out: the target is met by taps alone.
   for (const place of [8, 7, 6, 5]) {
     const tapped = played.tapStudentCard(id, { kind: "counter", place });
@@ -104,6 +110,12 @@ test("FR-05: 12/3 opens with the fraction off and the numerator's readout '?'; 4
     anchor: "card", allowed_operations: [{ kind: "answer_entry" }], completion: { kind: "component_answer", node: "card", fact: "fraction" },
   };
   const played = session("fr05", lesson(partsCall, [task]));
+  // The opening widens the frame as a lesson's set of 12/3 would (decision 0044 待定 1): one whole at the lesson's end,
+  // four once the task opens; then the size holds while the box is open and once it is answered.
+  const lessonEnd = JSON.parse(lessonEndSizes.get("fr05")!) as { width: number; height: number };
+  const opened = JSON.parse(sizeOf(played)) as { width: number; height: number };
+  assert.ok(opened.width >= lessonEnd.width && opened.height >= lessonEnd.height, `${JSON.stringify(lessonEnd)} -> ${JSON.stringify(opened)}`);
+  console.log(`# fr05 card size: lesson end ${JSON.stringify(lessonEnd)}, opened ${JSON.stringify(opened)}`);
   const models = componentControlModels(played.projection.board);
   assert.deepEqual([cardOf(played).args.numerator, cardOf(played).args.denominator, cardOf(played).args.reveal], [12, 3, false]);
   assert.equal(models.find((model) => model.path === "numerator")!.valueText, "?");
@@ -118,6 +130,22 @@ test("FR-05: 12/3 opens with the fraction off and the numerator's readout '?'; 4
   assert.equal(cardOf(played).args.reveal, true);
   assert.equal(sizeOf(played), size);
   assert.notEqual(componentControlModels(played.projection.board).find((model) => model.path === "numerator")!.valueText, "?");
+});
+
+test("K2N-20: 10 and 3 open on a second frame within the card's room: the card keeps the lesson's size through the answer", () => {
+  const twoColours = { ...crossTask, opens_with: [{ parameter: "first", value: 10 }, { parameter: "second", value: 3 }] };
+  const played = session("k2n20", lesson(tenCall, [twoColours, leftTask]));
+  const id = idOf(played);
+  const opened = sizeOf(played);
+  console.log(`# k2n20 card size: lesson end ${lessonEndSizes.get("k2n20")}, opened ${opened}`);
+  assert.equal(cardOf(played).frame.frames, 2, "13 counters fill a second frame");
+  assert.equal(opened, lessonEndSizes.get("k2n20"), "a counters card keeps its room (decision 0035): the second frame does not grow it");
+  for (const place of [12, 11, 10, 9]) played.tapStudentCard(id, { kind: "counter", place });
+  assert.equal(played.studentTasks[0]!.status, "succeeded");
+  assert.equal(sizeOf(played), opened);
+  played.submitStudentAnswer("left", "9");
+  assert.equal(played.studentTasks[1]!.status, "succeeded");
+  assert.equal(sizeOf(played), opened);
 });
 
 test("the words beside each pilot's box have English", () => {

@@ -124,12 +124,14 @@ function facts(args: JsonObject): ComponentFact[] {
 
 /**
  * The values the card holds back for a learner to type (decision 0044): the fraction it writes when `reveal` is on, as
- * drawn (12/3 is not 4: the parts are the idea), and the recut. The numerator's control writes the shaded count, and the
- * cut's writes how many pieces each part becomes: both give the answer away, so they write "?" while it is open.
+ * drawn (12/3 is not 4: the parts are the idea), and the recut. For the fraction, the numerator's control writes the
+ * shaded count, the answer's own numerator; for the recut, the cut's control writes how many pieces each part becomes,
+ * the recut's numerator when one part is shaded (1/2 cut into 4: 4/8). Each writes "?" while its answer is open; the
+ * fraction the recut starts from is the question's own, so it stays written (owner's approved table, FR-06).
  */
 const FRACTION_PARTS_ANSWERS = [
   { fact: "fraction", meaning: "the fraction shaded, written as the card draws it: shaded parts over the parts in one whole", label: "涂色部分是几分之几", form: "as_drawn", hides: ["reveal"], masks: ["numerator"] },
-  { fact: "recut", meaning: "the same amount once each part is cut into split pieces, written as the card draws it", label: "每份再切开后是几分之几", form: "as_drawn", hides: ["reveal"], masks: ["numerator", "split"] },
+  { fact: "recut", meaning: "the same amount once each part is cut into split pieces, written as the card draws it", label: "每份再切开后是几分之几", form: "as_drawn", hides: ["reveal"], masks: ["split"] },
 ] as const satisfies readonly ComponentAnswer[];
 
 export const FRACTION_PARTS_COMPONENT: ComponentDefinition = {

@@ -740,7 +740,12 @@ export function componentAnswerStart(card: ComponentCardState, steps: ReadonlyAr
   }
   let start = componentPracticeStart(card, steps, components, fail);
   if (opening?.length) start = withPracticeOpening(definition, start, opening, fail);
-  if (sameJson(start.args, card.lesson_args)) fail("opens_with", "The card would open on the lesson's own last values: the lesson worked those numbers");
+  // The question is the lesson's own when every fact the card states reads as it did at the lesson's last values: a
+  // default written out (second 0), a switch flipped (show_count) or a value the facts do not read changes nothing.
+  const factsAt = (args: JsonObject, frame: JsonObject) => JSON.stringify((definition.facts?.(args, frame) ?? []).map((each) => [each.name, each.text ?? null]));
+  if (factsAt(start.args, start.frame) === factsAt(card.lesson_args, card.frame)) {
+    fail("opens_with", "The card would open on the lesson's own numbers (every fact it states reads as at the lesson's last values): the lesson worked those numbers");
+  }
   const value = definition.facts?.(start.args, start.frame).find((candidate) => candidate.name === fact);
   if (!value || value.value === null || !value.text) fail("fact", `The card gives '${fact}' no value where the task opens`);
   if (!parseNumericAnswer(value.text)) fail("fact", `'${fact}' is written '${value.text}', which a learner cannot type as a number`);
@@ -776,14 +781,6 @@ export function checkComponentAnswer(expected: { answer: string; form: Component
   return same ? check : { readable: true, value: check.value, succeeded: false, reason: "form" };
 }
 
-function sameJson(left: unknown, right: unknown): boolean {
-  return JSON.stringify(canonicalJson(left)) === JSON.stringify(canonicalJson(right));
-}
-function canonicalJson(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(canonicalJson);
-  if (!value || typeof value !== "object") return value;
-  return Object.fromEntries(Object.keys(value as Record<string, unknown>).sort().map((key) => [key, canonicalJson((value as Record<string, unknown>)[key])]));
-}
 
 /**
  * A practice target checked on the card where its task opens (decision 0032 amendment 3): an adjustable parameter,

@@ -426,7 +426,7 @@ Lesson 可以声明供多个白板节点共同读取的数值变量：
 ```
 
 - `fact` 是组件在 `answers` 里声明的一个（这一版只有 `ten_frame` 的 `left`、`to_ten`、`total` 和 `fraction_parts` 的 `fraction`、`recut`）；`anchor` 就是 `completion.node`；`hints` 可以不写；
-- 答案由 OLL 在题开始的地方从卡片的事实读出，规范化写进 `answer`、`form`、`label`；作者写的必须和 OLL 的一样。卡片会开在课最后的数上、事实在那里没有值、或者组件没声明这个答案时拒绝；
+- 答案由 OLL 在题开始的地方从卡片的事实读出，规范化写进 `answer`、`form`、`label`；作者写的必须和 OLL 的一样。卡片写的每个事实都和课最后的数时一样（写出默认值、只翻开关都不算新的数）、事实在那里没有值、或者组件没声明这个答案时拒绝；
 - 判断：先按数字答案读和比值；`form: "as_drawn"` 还要分数照卡片画的写（12/3 对，4 和 24/6 是形式错，`reason: "form"`）；
 - 框打开时卡片固定（卡片状态上有 `answering`）：核心的 `learnerCanSet` / `applyLearnerSet` 拒绝任何改动，Web Runtime 把控件都灰掉，`masks` 的读数写「?」，点按不起作用；`hides` 的开关关掉。答对以后开关打开，卡片又能动；
 - 宿主用 `submitStudentAnswer(taskId, text)` 提交，和填数任务一样；框旁边写 `completion.label`（源文字，按控件名的方法本地化）。

@@ -90,12 +90,12 @@ test("FR-05: the card opens on 12/3, the box expects 12/3 as drawn, the numerato
   assert.deepEqual(checkComponentAnswer({ answer: "5", form: "number" }, "10/2"), { readable: true, value: 5, succeeded: true });
 });
 
-test("FR-06: 1/2 opened, cut into 4 by the learner, the box expects 4/8; numerator and split readouts are masked", () => {
+test("FR-06: 1/2 opened, cut into 4 by the learner, the box expects 4/8; the split readout is masked, the question's 1/2 stays", () => {
   const card = callComponent(partsCall);
   const steps = [{ opens_with: [{ parameter: "numerator", value: 1 }, { parameter: "denominator", value: 2 }], target: { parameter: "split", value: 4 } }];
   const { card: open, expected } = componentAnswerStart(card, steps, undefined, "recut");
   assert.equal(expected.answer, "4/8");
-  assert.deepEqual(open.answering?.masks, ["numerator", "split"]);
+  assert.deepEqual(open.answering?.masks, ["split"]);
 });
 
 test("an opening is one state: written together, checked as the lesson's set would be, refused when settling changes a value", () => {
@@ -144,8 +144,13 @@ test("a component_answer validates, normalizes with OLL's answer, form and words
 });
 
 test("the validator refuses an answer the card cannot give where the task opens", () => {
-  // The lesson's own last values: the lesson worked those numbers.
-  assert.match(refusal(lesson(tenCall, [answer("a", "left")])), /lesson's own last values/);
+  // The lesson's own numbers: the lesson worked them. Also when a default is written out, a switch flipped, or a value
+  // the facts do not read written: every fact reads as at the lesson's last values.
+  assert.match(refusal(lesson(tenCall, [answer("a", "left")])), /lesson's own numbers/);
+  for (const opening of [[{ parameter: "second", value: 0 }], [{ parameter: "crossed", value: 0 }], [{ parameter: "show_count", value: false }], [{ parameter: "first", value: 6 }]]) {
+    assert.match(refusal(lesson(tenCall, [answer("a", "left", opening)])), /lesson's own numbers/, JSON.stringify(opening));
+  }
+  assert.match(refusal(lesson(partsCall, [answer("a", "fraction", [{ parameter: "as_mixed", value: true }])])), /lesson's own numbers/);
   // A fact the component does not hold back, on this card or at all.
   assert.match(refusal(lesson(tenCall, [answer("a", "fraction", [{ parameter: "first", value: 8 }])])), /not an answer math\/ten_frame holds back/);
   assert.match(refusal(lesson({ component: "shared/bar_chart@1", args: { value_label: "Votes", rows: [{ label: "a", value: 3 }] } }, [answer("a", "total", [{ parameter: "rows.r1.value", value: 4 }])])), /holds no answer back/);
