@@ -3,6 +3,7 @@
  * and the tests check a picture without a browser. The card's size comes only from what the lesson fixes: the view and
  * the categories each way. The learner's `whole` and `reveal` never reach this plan.
  */
+import { CARD_LINE_PITCH, cardFitSize, cardTextWidth } from "./card-text.js";
 import type { TwoWayPicture } from "./two-way-component.js";
 import { EVENT_ROW } from "./event-words.js";
 
@@ -94,25 +95,24 @@ export function planTwoWay(picture: Pick<TwoWayPicture, "view" | "rows" | "colum
   };
 }
 
-/** A text's width at `size`, roughly: a Chinese character a full size, any other about half. */
+/** A text's width at `size`, never below what the board font writes (`cardTextWidth`). */
 export function twoWayTextWidth(text: string, size: number): number {
-  let width = 0;
-  // Capitals and wide letters are wider than lower case at the card's weights.
-  for (const char of text) width += /[一-鿿　-〿＀-￯]/u.test(char) ? size : char === " " ? size * 0.3 : /[A-Z0-9MWmw%]/u.test(char) ? size * 0.72 : size * 0.58;
-  return width;
+  return cardTextWidth(text, size);
 }
 
 /** The size a text is written at to fit `width`: `size`, smaller until it fits (never below 9). */
 export function twoWayFitSize(text: string, width: number, size: number): number {
-  const natural = twoWayTextWidth(text, size);
-  return natural <= width ? size : Math.max(9, Math.floor(((size * width) / natural) * 10) / 10);
+  return cardFitSize(text, width, size, 9);
 }
 
+/** The smallest size a name is written at: a line that does not fit at it is shortened with "…" (the whole name kept). */
+const LEAST_NAME = 7;
 /**
  * A name written in its box: on one line at `size` or a little smaller (down to `least`); else on two lines, split at the
- * space nearest the middle (or the middle character), both at the size the longer line fits (never below 7).
+ * space nearest the middle (or the middle character), both at the size the longer line fits and two lines fit `height`
+ * at `CARD_LINE_PITCH`; below 7, at 7 with each line too long shortened with "…".
  */
-export function twoWayFitLines(text: string, width: number, size: number, least = 12): { lines: string[]; size: number } {
+export function twoWayFitLines(text: string, width: number, size: number, least = 12, height = Infinity): { lines: string[]; size: number } {
   const one = twoWayFitSize(text, width, size);
   if (one >= least || [...text].length < 2) return { lines: [text], size: one };
   const chars = [...text];
@@ -120,10 +120,17 @@ export function twoWayFitLines(text: string, width: number, size: number, least 
   let cut = Math.round(middle);
   const spaces = chars.map((char, index) => (char === " " ? index : -1)).filter((index) => index > 0);
   if (spaces.length) cut = spaces.reduce((best, index) => (Math.abs(index - middle) < Math.abs(best - middle) ? index : best));
-  const lines = [chars.slice(0, cut).join("").trim(), chars.slice(cut).join("").trim()].filter(Boolean);
-  const natural = Math.max(...lines.map((line) => twoWayTextWidth(line, size)));
-  const fitted = natural <= width ? size : Math.floor(((size * width) / natural) * 10) / 10;
-  return { lines, size: Math.max(7, Math.min(size, fitted)) };
+  // Never inside a number (between its digits, at its point or after its minus): such a name stays whole on one line.
+  const lines = /[\d.−-]/u.test(chars[cut - 1] ?? "") && /[\d.]/u.test(chars[cut] ?? "") ? [text] : [chars.slice(0, cut).join("").trim(), chars.slice(cut).join("").trim()].filter(Boolean);
+  const fitted = Math.min(...lines.map((line) => cardFitSize(line, width, size, LEAST_NAME)), Math.floor((height / (lines.length * CARD_LINE_PITCH)) * 10) / 10);
+  if (fitted >= LEAST_NAME && lines.every((line) => twoWayTextWidth(line, fitted) <= width)) return { lines, size: Math.min(size, fitted) };
+  const shortened = lines.map((line) => {
+    if (twoWayTextWidth(line, LEAST_NAME) <= width) return line;
+    const kept = [...line];
+    while (kept.length > 1 && twoWayTextWidth(`${kept.join("")}…`, LEAST_NAME) > width) kept.pop();
+    return `${kept.join("")}…`;
+  });
+  return { lines: shortened, size: LEAST_NAME };
 }
 
 // --- The venn's regions and edges (pure, so the tests read them) ---

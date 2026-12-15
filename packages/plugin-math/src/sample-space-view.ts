@@ -9,6 +9,7 @@
 import { element, textAt, words, type CountersViewContext, type Text } from "./counters-svg.js";
 import type { Box } from "./counters-plan.js";
 import { sampleSpaceProbabilityText, type SampleSpaceFraction, type SampleSpaceOutcome, type SampleSpacePicture } from "./sample-space-component.js";
+import { CARD_LINE_PITCH, cardFitSize } from "./card-text.js";
 import { sampleSpaceTextWidth, type SampleSpacePlan } from "./sample-space-plan.js";
 import { drawEventRow } from "./event-words.js";
 
@@ -56,15 +57,22 @@ function rect(parent: Element, box: Box, className: string, extra: Record<string
 }
 /** The smallest size a word is written at: a text that does not fit at it is shortened with "…", never left out. */
 const LEAST = 7;
+/** A number (an outcome's number, sum, product or difference, or a fraction): never shortened, since a cut number reads as another. */
+const NUMBER = /^[−-]?\d[\d.,]*(\/\d[\d.,]*)?$/u;
+/** The least size a number is written at, whole, when it does not fit at the least size for words. */
+const LEAST_NUMBER = 5;
 /**
  * Words fitted to a width: the size that keeps them inside, at most `size`; below 7, written at 7 and shortened with "…"
- * (the whole text kept in `data-text`).
+ * (the whole text kept in `data-text`). A number is written whole below 7, smaller, down to 5; only one too wide even
+ * there (a long label of digits) is shortened.
  */
 function fitted(parent: Element, x: number, y: number, size: number, width: number, value: string, className: string, anchor = "middle"): SVGTextElement {
   const room = Math.max(1, width - 4);
-  let fits = Math.min(size, (size * room) / Math.max(1, sampleSpaceTextWidth(value, size)));
+  // A number that fits at 5 is written whole; one that does not even there (a long label of digits) is shortened like words.
+  const number = NUMBER.test(value) && sampleSpaceTextWidth(value, LEAST_NUMBER) <= room;
+  let fits = cardFitSize(value, room, size, number ? LEAST_NUMBER : LEAST);
   let shown = value;
-  if (fits < LEAST) {
+  if (!number && sampleSpaceTextWidth(value, fits) > room) {
     fits = LEAST;
     const chars = [...value];
     while (chars.length > 1 && sampleSpaceTextWidth(`${chars.join("")}…`, LEAST) > room) chars.pop();
@@ -75,32 +83,45 @@ function fitted(parent: Element, x: number, y: number, size: number, width: numb
   if (shown !== value) text.setAttribute("data-text", value);
   return text;
 }
-/** A text in two parts: at the space nearest its middle, else at its middle. */
+/**
+ * A text in two parts: at the space nearest its middle, else at its middle; never inside a number (between its digits,
+ * at its point or after its minus: a number read as two), which stays whole on one line.
+ */
 function halves(value: string): string[] {
   const chars = [...value];
   const middle = chars.length / 2;
   let at = -1;
   chars.forEach((char, index) => { if (/[\s,]/u.test(char) && (at < 0 || Math.abs(index - middle) < Math.abs(at - middle))) at = index; });
   if (at <= 0 || at >= chars.length - 1) at = Math.ceil(middle);
+  if (/[\d.−-]/u.test(chars[at - 1] ?? "") && /[\d.]/u.test(chars[at] ?? "")) return [value];
   return [chars.slice(0, at).join("").trim().replace(/,$/u, ""), chars.slice(at).join("").trim().replace(/^,/u, "").trim()].filter(Boolean);
 }
 /**
  * Lines centred in a box: on one line when it is written at 10 or more (or the box has no room for more), else each part
  * on its own line (`lines`, or the text in two halves), each fitted; `extra` (a probability) under them while it can be
- * written at 8 or more.
+ * written whole at 7 or more, else left out (a grid decides for all its cells at once).
  */
 /** The size a text is written at on one line in a width, at most `size`. */
-const oneLine = (value: string, size: number, width: number) => Math.min(size, (size * (width - 4)) / Math.max(1, sampleSpaceTextWidth(value, size)));
+const oneLine = (value: string, size: number, width: number) => cardFitSize(value, width - 4, size);
+/** The lines a block writes its text on (before any probability under them). */
+function stackedOf(box: Box, value: string, lines: string[] | undefined, size: number, stack: boolean): string[] {
+  const parts = !stack && oneLine(value, size, box.width) >= 10 ? [value] : lines && lines.length > 1 ? lines : halves(value);
+  return parts.length > 1 && box.height >= 2 * 10 ? parts : [value];
+}
+/** Whether a probability fits whole under `count` lines: room for its line at the least size, and its width there. */
+function extraFits(box: Box, count: number, value: string): boolean {
+  return (box.height - 4) / (count + 1) >= LEAST * CARD_LINE_PITCH && sampleSpaceTextWidth(value, LEAST) <= box.width - 4;
+}
 function block(parent: Element, box: Box, value: string, lines: string[] | undefined, size: number, className: string, extra?: { value: string; className: string }, stack = false): void {
   const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
-  const parts = !stack && oneLine(value, size, box.width) >= 10 ? [value] : lines && lines.length > 1 ? lines : halves(value);
-  const stacked = parts.length > 1 && box.height >= 2 * 10 ? parts : [value];
-  const withExtra = extra && (box.height - 4) / (stacked.length + 1) >= 8.5;
+  const stacked = stackedOf(box, value, lines, size, stack);
+  // The probability only whole (a number is never cut with "…").
+  const withExtra = extra && extraFits(box, stacked.length, extra.value);
   const count = stacked.length + (withExtra ? 1 : 0);
-  const lineH = count > 1 ? Math.min(size * 1.15, (box.height - 4) / count) : box.height;
+  const lineH = count > 1 ? Math.min(size * CARD_LINE_PITCH, (box.height - 4) / count) : box.height;
   const top = cy - (lineH * (count - 1)) / 2;
-  stacked.forEach((part, k) => fitted(parent, cx, top + k * lineH, count > 1 ? Math.min(size, lineH / 1.15) : size, box.width, part, className));
-  if (withExtra) fitted(parent, cx, top + stacked.length * lineH, Math.min(10, lineH / 1.15), box.width, extra.value, extra.className);
+  stacked.forEach((part, k) => fitted(parent, cx, top + k * lineH, count > 1 ? Math.min(size, lineH / CARD_LINE_PITCH) : size, box.width, part, className));
+  if (withExtra) fitted(parent, cx, top + stacked.length * lineH, Math.min(10, lineH / CARD_LINE_PITCH), box.width, extra.value, extra.className);
 }
 /** An outcome's classes: filled for the event, outlined for the given, greyed outside the whole, empty until listed. */
 function outcomeClasses(base: string, outcome: SampleSpaceOutcome): string {
@@ -125,6 +146,11 @@ function drawGrid(svg: SVGSVGElement, picture: SampleSpacePicture, plan: SampleS
   grid.rows.forEach((each, r) => head(at.rows[r]!, each.label, each.count));
   // The cells write their labels alike: each stage's on its own line in every cell when any pair does not fit on one.
   const stack = picture.combine === "none" && grid.cells.some((index, k) => index !== null && oneLine(sampleSpaceOutcomeText(picture, picture.outcomes[index]!, false), 14, at.cells[k]!.width) < 10);
+  // The probabilities in every cell or in none (decided once for every step): each written whole where all fit.
+  const cellText = (index: number) => sampleSpaceOutcomeText(picture, picture.outcomes[index]!, false);
+  const cellLines = (index: number) => picture.combine === "none" ? picture.outcomes[index]!.labels : undefined;
+  const probabilities = !picture.uniform && grid.cells.every((index, k) => index === null
+    || extraFits(at.cells[k]!, stackedOf(at.cells[k]!, cellText(index), cellLines(index), 14, stack).length, fractionOf(picture.outcomes[index]!.p)));
   grid.cells.forEach((index, k) => {
     const box = at.cells[k]!;
     if (index === null) {
@@ -138,8 +164,8 @@ function drawGrid(svg: SVGSVGElement, picture: SampleSpacePicture, plan: SampleS
     // Each stage's label on its own line when the pair does not fit on one; the probability under them when the outcomes
     // are not equally likely and there is room.
     const muted = outcome.muted ? " sample-space-muted" : "";
-    block(group, box, sampleSpaceOutcomeText(picture, outcome, false), picture.combine === "none" ? outcome.labels : undefined, 14, `sample-space-cell-text${muted}`,
-      picture.uniform ? undefined : { value: fractionOf(outcome.p), className: `sample-space-cell-p${muted}` }, stack);
+    block(group, box, cellText(index), cellLines(index), 14, `sample-space-cell-text${muted}`,
+      probabilities ? { value: fractionOf(outcome.p), className: `sample-space-cell-p${muted}` } : undefined, stack);
   });
   rect(group, at.body, "sample-space-frame");
   svg.append(group);
@@ -211,6 +237,6 @@ export function drawSampleSpace(svg: SVGSVGElement, picture: SampleSpacePicture,
   words(context, row, (text) => {
     const value = sampleSpaceAnswer(text, picture);
     row.textContent = value;
-    row.setAttribute("font-size", String(Math.round(Math.min(18, 18 * (box.width - 16) / Math.max(1, sampleSpaceTextWidth(value, 18))) * 10) / 10));
+    row.setAttribute("font-size", String(cardFitSize(value, box.width - 16, 18)));
   });
 }

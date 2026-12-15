@@ -6,6 +6,7 @@
  * highlighted, the given whole outlined, and with the learner's whole on the given one, everything outside it greyed.
  * The words are source texts the runtime localizes.
  */
+import { CARD_LINE_PITCH } from "./card-text.js";
 import { element, textAt, words, type CountersViewContext } from "./counters-svg.js";
 import type { TwoWayCount, TwoWayPicture } from "./two-way-component.js";
 import { drawEventRow } from "./event-words.js";
@@ -37,11 +38,11 @@ function rect(parent: Element, box: Box, className: string): SVGRectElement {
 }
 
 /** A category's name in its box, on one line or two (`twoWayFitLines`): a text element a line; the group carries the whole name. */
-function name(parent: Element, text: string, x: number, y: number, width: number, className: string, anchor: string): SVGGElement {
+function name(parent: Element, text: string, x: number, y: number, width: number, className: string, anchor: string, height = Infinity): SVGGElement {
   const group = element("g", { "data-text": text }, "two-way-name-group");
-  const fit = twoWayFitLines(text, width, TWO_WAY_LABEL_SIZE);
+  const fit = twoWayFitLines(text, width, TWO_WAY_LABEL_SIZE, 12, height);
   fit.lines.forEach((line, index) => {
-    const node = textAt(group, x, y + (index - (fit.lines.length - 1) / 2) * fit.size * 1.15, fit.size, className, anchor);
+    const node = textAt(group, x, y + (index - (fit.lines.length - 1) / 2) * fit.size * CARD_LINE_PITCH, fit.size, className, anchor);
     node.textContent = line;
   });
   parent.append(group);
@@ -75,11 +76,11 @@ function drawTable(svg: SVGSVGElement, picture: TwoWayPicture, plan: TwoWayPlan,
   // The header: each column's name, then Total; each row's name down the left, then Total.
   const head = (c: number, text: string, className: string) => {
     const width = xs[2 + c]! - xs[1 + c]! - 8;
-    return name(group, text, xs[1 + c]! + (xs[2 + c]! - xs[1 + c]!) / 2, (ys[0]! + ys[1]!) / 2, width, className, "middle");
+    return name(group, text, xs[1 + c]! + (xs[2 + c]! - xs[1 + c]!) / 2, (ys[0]! + ys[1]!) / 2, width, className, "middle", ys[1]! - ys[0]! - 2);
   };
   const side = (r: number, text: string, className: string) => {
     const width = xs[1]! - xs[0]! - 12;
-    return name(group, text, xs[0]! + 6, (ys[1 + r]! + ys[2 + r]!) / 2, width, className, "start");
+    return name(group, text, xs[0]! + 6, (ys[1 + r]! + ys[2 + r]!) / 2, width, className, "start", ys[2 + r]! - ys[1 + r]! - 2);
   };
   picture.columns.forEach((column, c) => head(c, column, "two-way-head"));
   picture.rows.forEach((row, r) => side(r, row, "two-way-label"));
