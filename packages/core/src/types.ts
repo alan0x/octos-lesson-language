@@ -329,6 +329,11 @@ export interface AuthoringComponentStudentTask extends Omit<AuthoringStudentTask
    * `[]` for hints left out, so a canonical task always has the array.
    */
   hints?: string[];
+  /**
+   * The question numbers the card opens on (decision 0044), written as a `set` writes them, all at once: this task's
+   * and every later task's on the same card start from them. Left out: the card opens where the earlier tasks left it.
+   */
+  opens_with?: Array<{ parameter: string; value: number | boolean | string }>;
   /** Exactly one: the learner changes this parameter on this card. */
   allowed_operations: Array<{ kind: "parameter_change"; node: Alias; parameter: string }>;
   completion: {
@@ -342,7 +347,36 @@ export interface AuthoringComponentStudentTask extends Omit<AuthoringStudentTask
   };
 }
 
+/**
+ * A value the card holds back, typed by the learner (decision 0044, player 0.30.0). The card opens where the earlier
+ * tasks on it left it, with this task's own opening; the switches that write the value are off and the card is fixed
+ * until it is answered. The program reads the expected answer from the card: an author never writes it.
+ */
+export interface AuthoringComponentAnswerStudentTask extends Omit<AuthoringStudentTaskBase, "hints"> {
+  /** Optional, as on a card target (decision 0032 amendment 5): the label beside the box says what to type. */
+  hints?: string[];
+  /** The component card (node alias; a canonical node ID after normalization): the answer box sits by it. */
+  anchor: Alias;
+  /** The question numbers the card opens on, as on a card target. */
+  opens_with?: Array<{ parameter: string; value: number | boolean | string }>;
+  allowed_operations: Array<{ kind: "answer_entry" }>;
+  completion: {
+    kind: "component_answer";
+    /** The card; the same as `anchor`. */
+    node: Alias;
+    /** One of the answers the card's component declares (`left`, `fraction`). */
+    fact: string;
+    /** Written by OLL from the card where the task opens (normalization): the fact as the card writes it. */
+    answer?: string;
+    /** Written by OLL: the component's form for the fact (`number`, `as_drawn`). */
+    form?: "number" | "as_drawn";
+    /** Written by OLL: the component's words beside the box, a source text the host localizes. */
+    label?: string;
+  };
+}
+
 export type AuthoringStudentTask =
+  | AuthoringComponentAnswerStudentTask
   | AuthoringRowStudentTask
   | AuthoringComponentStudentTask
   | AuthoringVariableStudentTask

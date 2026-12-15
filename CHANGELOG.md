@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **Held-back answers and practice openings** (decision 0044; Track C two pilots, owner 2026-12-14; player 0.30.0). Draft, unmerged.
+  - **`opens_with`** on any card task: the question's numbers, written as a set writes them, applied as one state (valid, no dependent change, the frame may widen, every adjustable value within its control's limits). Later tasks on the card open from it (`componentPracticeStart`). Requires `student-tasks:opens_with`.
+  - **`component_answer`**: the learner types a value the card holds back. A component declares its answers (`answers`: fact, meaning, label, form, hides, masks); OLL reads the expected answer from the card's facts where the task opens and writes `answer`, `form` and `label` at normalization. `as_drawn` judges the fraction as the card draws it (12/3; 4 is a mistake of form). Requires `student-tasks:component_answer`.
+  - **The card is fixed while the box is open** (`answering` on the card state): core refuses every learner set, the web runtime greys every control, writes "?" on masked readouts and makes taps inert; a right answer switches the value back on.
+  - **Not the lesson's own numbers:** an answer is refused when every fact the card states reads as at the lesson's last values (a default written out or a switch flipped is no new question).
+  - **Pilots:** `ten_frame` (left, to_ten, total; hides show_count) and `fraction_parts` (fraction, recut, as drawn; hides reveal; fraction masks the numerator, recut masks the split, the owner's table). No other component changes.
+  - **Held before the box:** a target followed on the same card by a held-back answer opens with that answer's switches off and held (`holding`; the learner cannot set them; never the target's own parameter), so the card never writes the answer on the way (the ten frame's "Left 6" a tap before 5; 2/4 on the way to 4/8). Kept across a reload and a retry; changes no fact (468 card states).
+  - **No question without an answer** (owner ruling, open item 3): `ComponentAnswer.nonzero` refuses an opening where the value is 0; `to_ten` declares it (a whole number of tens, or no counters, has none to make), and its line states that fact.
+  - **Masked sliders** show no thumb and stay at their start, with `aria-valuetext` "?": no position gives the value away.
+  - **Card size** (measured): the same while the box is open and once answered. An opening may widen the frame as a lesson's set would: FR-05's 12/3 grows the fraction card 598 × 184 → 598 × 382; the ten frame keeps 598 × 182 (its room, decision 0035).
+  - Authoring schema: `opens_with` and the `component_answer` completion. Tests `component-answers.test.ts` (core, web runtime); free table 20,895 openings, 0 crashes (handoff `track-c-practice/build-checks/`).
+
 - **Long labels fit sample_space and two_way cards** (Track B, owner 2026-12-14; view only: no schema, signature, fact or card-size change):
   - **Cause:** both cards fitted words with a rough width per character (sample_space 0.6 em for any Latin glyph, two_way 0.58 / 0.72), so wide glyphs (W 0.95–1.04 em in Learn's board font) and long labels ran past their cells and over their neighbours. Learn's browser check counted 70 such overlaps on its stress labels (24 characters, W or 红).
   - **Glyph widths:** a new shared `cardTextWidth` (`plugin-math/src/card-text.ts`) gives each glyph's width measured in Learn's board font with every card text class at sizes 7–20. Small sizes write every glyph a little wider (0.046 em at 7), added per glyph. `cardFitSize` solves the largest size that fits, since width is no longer proportional to size below 14. `sampleSpaceTextWidth` and `twoWayTextWidth` now return it.

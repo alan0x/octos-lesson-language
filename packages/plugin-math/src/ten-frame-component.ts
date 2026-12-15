@@ -6,7 +6,7 @@
  * total past that room draws more frames, smaller, in the same room. Taps on the picture change the same parameters
  * as the controls (§5).
  */
-import type { ComponentDefinition, ComponentFact, ComponentParameter, ParameterAddress, SettleRecord } from "../../core/src/component-types.js";
+import type { ComponentAnswer, ComponentDefinition, ComponentFact, ComponentParameter, ParameterAddress, SettleRecord } from "../../core/src/component-types.js";
 import type { JsonObject } from "../../core/src/types.js";
 import { COUNTERS_COMPONENTS_PLUGIN_VERSION, COUNTERS_LABEL_LENGTH, countText, settleBounds, settleDependent } from "./counters-common.js";
 
@@ -121,6 +121,16 @@ function tap(args: JsonObject, _frame: JsonObject, piece: { kind: string; place:
   return undefined;
 }
 
+/**
+ * The values the frame holds back for a learner to type (decision 0044): the counts it writes under the frames when
+ * `show_count` is on. Each is a whole number, judged as any number is.
+ */
+const TEN_FRAME_ANSWERS = [
+  { fact: "left", meaning: "how many counters are left when the crossed-out ones are taken away", label: "剩下几个", form: "number", hides: ["show_count"] },
+  { fact: "to_ten", meaning: "how many more counters make the next ten; a whole number of tens (10, 20) has none to make", label: "再放几个凑满十", form: "number", hides: ["show_count"], nonzero: true },
+  { fact: "total", meaning: "how many counters there are, both colours together", label: "一共几个", form: "number", hides: ["show_count"] },
+] as const satisfies readonly ComponentAnswer[];
+
 export const TEN_FRAME_COMPONENT: ComponentDefinition = {
   id: TEN_FRAME_COMPONENT_ID,
   major: 1,
@@ -129,6 +139,7 @@ export const TEN_FRAME_COMPONENT: ComponentDefinition = {
   meaning: "counters in ten frames (or five frames) for one or two numbers up to 20 each, in two colours, the last ones crossed out",
   signature: SIGNATURE,
   labels: { first: "红", second: "蓝", crossed: "划掉", show_count: "写出个数" },
+  answers: TEN_FRAME_ANSWERS,
   // Everything within the signature's allowed values is drawn (§1); more crossed out than there are counters is settled.
   valid: () => true,
   settle,

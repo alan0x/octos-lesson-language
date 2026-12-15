@@ -1,10 +1,12 @@
 import {
+  checkComponentAnswer,
   checkNumericAnswer,
   checkNumericRow,
   evaluateMathExpression,
   parseNumericAnswer,
   scene3dViewTargetScore,
   type AuthoringAnswerStudentTask,
+  type AuthoringComponentAnswerStudentTask,
   type AuthoringScene3dStudentTask,
   type AuthoringStudentTask,
   type AuthoringVariableStudentTask,
@@ -166,6 +168,14 @@ function attemptMatchesDefinition(definition: AuthoringStudentTask, attempt: Stu
       && attempt.target === parseNumericAnswer(completion.answer)!.value
       && attempt.succeeded === check.succeeded;
   }
+  if (completion.kind === "component_answer") {
+    if (typeof attempt.answer !== "string" || attempt.answers !== undefined || typeof completion.answer !== "string") return false;
+    const check = checkComponentAnswer({ answer: completion.answer, form: completion.form ?? "number" }, attempt.answer);
+    return check.readable
+      && attempt.actual === check.value
+      && attempt.target === parseNumericAnswer(completion.answer)!.value
+      && attempt.succeeded === check.succeeded;
+  }
   if (completion.kind === "numeric_row") {
     if (attempt.answer !== undefined || !attempt.answers || typeof attempt.answers !== "object") return false;
     const check = checkNumericRow(completion, attempt.answers);
@@ -241,6 +251,16 @@ export function evaluateStudentTaskOperation(
     if (!check.readable) return false;
     actual = check.value;
     target = parseNumericAnswer(task.completion.answer)!.value;
+    succeeded = check.succeeded;
+    answer = operation.answer;
+  } else if (task.completion.kind === "component_answer") {
+    // Decision 0044: the answer OLL read from the card where the task opened, judged in the component's form.
+    if (operation.kind !== "answer_submit" || operation.target.task_id !== task.as) return false;
+    const completion = (task as AuthoringComponentAnswerStudentTask).completion;
+    const check = checkComponentAnswer({ answer: completion.answer!, form: completion.form ?? "number" }, operation.answer);
+    if (!check.readable) return false;
+    actual = check.value;
+    target = parseNumericAnswer(completion.answer!)!.value;
     succeeded = check.succeeded;
     answer = operation.answer;
   } else if (task.completion.kind === "numeric_row") {

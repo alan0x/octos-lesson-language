@@ -60,6 +60,9 @@ const EN: Readonly<Record<string, string>> = {
   "空格": "Empty cell", "圆片": "Counter", "划掉的圆片": "Crossed-out counter",
   "十格框": "Ten frames", "五格框": "Five frames", "部分与整体": "Part-whole diagram", "相等的组": "Equal groups", "平均分": "Sharing",
   "红": "Red", "蓝": "Blue", "划掉": "Crossed out", "写出个数": "Show counts",
+  // Decision 0044: the words beside a held-back answer's box, each naming exactly what the card holds back.
+  "剩下几个": "Counters left", "再放几个凑满十": "More to make the next ten", "一共几个": "Counters in all",
+  "涂色部分是几分之几": "Fraction shaded", "每份再切开后是几分之几": "Fraction after each part is cut",
   "每个部分": "Parts", "第 {n} 部分": "Part {n}", "整体": "Whole", "部分": "Part", "写出答案": "Show answer", "写出算式": "Show facts",
   "组数": "Groups", "每组几个": "Group size", "转过来": "Turn", "画出的组数": "Groups shown", "写出总数": "Show total",
   "总数": "Total", "已分出": "Dealt", "涂色组数": "Groups shaded",

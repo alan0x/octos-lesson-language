@@ -22,7 +22,7 @@ import { MAKE_TEN_KIND, MAKE_TEN_PART_FIELDS, validateMakeTenContent } from "../
 import { PLACE_VALUE_TIMES_TEN_KIND, validatePlaceValueTimesTenContent } from "../../plugin-math/src/place-value-times-ten.js";
 import { PLACE_VALUE_COMPARE_KIND, validatePlaceValueCompareContent } from "../../plugin-math/src/place-value-compare.js";
 import { DATA_CHART_KIND, validateDataChartContent } from "../../plugin-shared/src/data-chart.js";
-import { COMPONENT_KIND, SET_ACTION_OP, applyLearnerSet, callComponent, checkComponentArgs, checkComponentTarget, componentDefinition, componentTaskStart, parameterAddress, planLessonSet, type ComponentCardState } from "./components.js";
+import { COMPONENT_KIND, SET_ACTION_OP, applyLearnerSet, callComponent, checkComponentArgs, checkComponentTarget, componentAnswerStart, componentDefinition, componentHoldSwitches, componentPracticeStart, componentTaskStart, parameterAddress, planLessonSet, revealComponentAnswer, withPracticeOpening, type ComponentCardState, type PracticeStep } from "./components.js";
 import { BASE_TEN_TRADE_CARD, TAP_CARD_KIND_NAMES, TAP_CARD_KINDS, lessonTapCardKindList, tapCardKind, tapCardKindList, type TapCardKind } from "./cards.js";
 import {
   bindingCapabilitiesForNodeKind,
@@ -37,6 +37,7 @@ import type {
   AuthoringLesson,
   AuthoringAnswerStudentTask,
   AuthoringCardStudentTask,
+  AuthoringComponentAnswerStudentTask,
   AuthoringComponentStudentTask,
   AuthoringRowStudentTask,
   AuthoringScene3dStudentTask,
@@ -802,7 +803,7 @@ function validateComponentStudentTask(
   path: string,
   componentCards: ReadonlyMap<string, ComponentCardState>,
   hiddenAliases: ReadonlySet<string>,
-  targets: Map<string, Array<{ parameter: string; value: unknown }>>,
+  targets: Map<string, PracticeStep[]>,
 ): void {
   requireObject(task.completion, `${path}/completion`);
   const { node, parameter, value } = task.completion;
@@ -817,14 +818,71 @@ function validateComponentStudentTask(
     fail("OLL_INVALID_STUDENT_TASK", `${path}/allowed_operations`, "A component_target task allows exactly one operation: parameter_change on its card and parameter");
   }
   const earlier = targets.get(node) ?? [];
-  const verdict = checkComponentTarget(componentTaskStart(card, earlier), parameter, value);
+  if (task.opens_with !== undefined) requireArray(task.opens_with, `${path}/opens_with`);
+  const opening = task.opens_with?.length ? task.opens_with : undefined;
+  let start: ComponentCardState;
+  try {
+    start = componentPracticeStart(card, opening ? [...earlier, { opens_with: opening }] : earlier);
+  } catch (error) {
+    fail("OLL_INVALID_STUDENT_TASK", `${path}/opens_with`, (error as Error).message);
+  }
+  const verdict = checkComponentTarget(start, parameter, value);
   if (verdict !== true) fail("OLL_INVALID_STUDENT_TASK", `${path}/completion`, verdict.reason);
-  targets.set(node, [...earlier, { parameter, value }]);
+  targets.set(node, [...earlier, { ...(opening ? { opens_with: opening } : {}), target: { parameter, value } }]);
   // A card task may write no hints (decision 0032 amendment 5): the program marks the target's control instead.
   if (task.hints === undefined && task.hint_after_attempts !== undefined) {
     fail("OLL_INVALID_STUDENT_TASK", `${path}/hint_after_attempts`, "hint_after_attempts needs hints; a card task without hints has neither");
   }
   validateTaskFeedback(task as AuthoringStudentTask, path, task.hints === undefined);
+}
+
+/**
+ * A value the card holds back, typed by the learner (decision 0044): an answer box by a component card the lesson
+ * writes, the card open where the earlier tasks on it left it with this task's own opening, a fact the component
+ * declares with a value there, and not the lesson's own last values. OLL writes the answer, its form and the words beside
+ * the box; one an author writes must be OLL's.
+ */
+function validateComponentAnswerTask(
+  task: AuthoringComponentAnswerStudentTask,
+  path: string,
+  componentCards: ReadonlyMap<string, ComponentCardState>,
+  hiddenAliases: ReadonlySet<string>,
+  targets: Map<string, PracticeStep[]>,
+): { answer: string; form: "number" | "as_drawn"; label: string } {
+  requireObject(task.completion, `${path}/completion`);
+  const { node, fact } = task.completion;
+  requireAlias(node, `${path}/completion/node`);
+  if (task.anchor !== node) fail("OLL_INVALID_STUDENT_TASK", `${path}/anchor`, "A component_answer sits by its own card: anchor is completion.node");
+  const card = componentCards.get(node);
+  if (!card) fail("OLL_INVALID_STUDENT_TASK", `${path}/completion/node`, `A component_answer reads a component card the lesson writes; '${node}' is not one`);
+  if (hiddenAliases.has(node)) fail("OLL_INVALID_STUDENT_TASK", `${path}/completion/node`, `'${node}' is hidden when the lesson ends`);
+  if (typeof fact !== "string" || !fact) fail("OLL_INVALID_STUDENT_TASK", `${path}/completion/fact`, "A component_answer names the fact the learner types");
+  requireArray(task.allowed_operations, `${path}/allowed_operations`);
+  if (task.allowed_operations.length !== 1 || (task.allowed_operations[0] as { kind?: unknown } | undefined)?.kind !== "answer_entry") {
+    fail("OLL_INVALID_STUDENT_TASK", `${path}/allowed_operations`, "A component_answer allows exactly one operation: answer_entry");
+  }
+  if (task.opens_with !== undefined) requireArray(task.opens_with, `${path}/opens_with`);
+  const opening = task.opens_with?.length ? task.opens_with : undefined;
+  const earlier = targets.get(node) ?? [];
+  let expected: { answer: string; form: "number" | "as_drawn"; label: string };
+  try {
+    expected = componentAnswerStart(card, earlier, opening, fact).expected;
+  } catch (error) {
+    const at = error instanceof Error && "path" in error && String((error as { path?: unknown }).path).startsWith("fact") ? "completion/fact" : "opens_with";
+    fail("OLL_INVALID_STUDENT_TASK", `${path}/${at}`, (error as Error).message);
+  }
+  for (const field of ["answer", "form", "label"] as const) {
+    const written = task.completion[field];
+    if (written !== undefined && written !== expected[field]) {
+      fail("OLL_INVALID_STUDENT_TASK", `${path}/completion/${field}`, `OLL writes a held-back answer's ${field} from the card: '${String(written)}' is not '${expected[field]}'`);
+    }
+  }
+  if (opening) targets.set(node, [...earlier, { opens_with: opening }]);
+  if (task.hints === undefined && task.hint_after_attempts !== undefined) {
+    fail("OLL_INVALID_STUDENT_TASK", `${path}/hint_after_attempts`, "hint_after_attempts needs hints; a card task without hints has neither");
+  }
+  validateTaskFeedback(task as unknown as AuthoringStudentTask, path, task.hints === undefined);
+  return expected;
 }
 
 function validateStudentTasks(
@@ -838,9 +896,14 @@ function validateStudentTasks(
   cardSliders: ReadonlyMap<string, CardSlider> = new Map(),
   componentCards: ReadonlyMap<string, ComponentCardState> = new Map(),
   hiddenAliases: ReadonlySet<string> = new Set(),
-): void {
-  /** Each component card's targets so far, in task order: a later task on the card opens from them (decision 0032 amendment 3). */
-  const componentTargets = new Map<string, Array<{ parameter: string; value: unknown }>>();
+): Map<string, { answer: string; form: "number" | "as_drawn"; label: string }> {
+  /** Each held-back answer's expected answer, form and words, by task (decision 0044): normalization writes them. */
+  const componentAnswers = new Map<string, { answer: string; form: "number" | "as_drawn"; label: string }>();
+  /**
+   * Each component card's openings and targets so far, in task order: a later task on the card opens from them (decision
+   * 0032 amendment 3; decision 0044).
+   */
+  const componentTargets = new Map<string, PracticeStep[]>();
   // Sliders on a card's count are the trading mat's own (amendment 4).
   const matContents = matCardContents(tapCards);
   const taskAliases = new Set<string>();
@@ -875,6 +938,10 @@ function validateStudentTasks(
     lastCardTask = undefined;
     if (task.completion.kind === "component_target") {
       validateComponentStudentTask(task as AuthoringComponentStudentTask, path, componentCards, hiddenAliases, componentTargets);
+      continue;
+    }
+    if (task.completion.kind === "component_answer") {
+      componentAnswers.set(task.as, validateComponentAnswerTask(task as AuthoringComponentAnswerStudentTask, path, componentCards, hiddenAliases, componentTargets));
       continue;
     }
     if (task.completion.kind === "numeric_answer") {
@@ -1023,6 +1090,7 @@ function validateStudentTasks(
     }
     validateTaskFeedback(task, path);
   }
+  return componentAnswers;
 }
 
 function splitBindingTarget(value: unknown, path: string): { alias: string; property: string } {
@@ -2445,7 +2513,7 @@ export function parseAuthoringLessonJson(
   return document;
 }
 
-export function validateAuthoringLesson(document: AuthoringLesson, resourceContext: ResourceContext | null = null): { registry: Registry } {
+export function validateAuthoringLesson(document: AuthoringLesson, resourceContext: ResourceContext | null = null): { registry: Registry; componentAnswers: ReadonlyMap<string, { answer: string; form: "number" | "as_drawn"; label: string }> } {
   requireObject(document, "");
   if (document.dsl !== "octos.lesson" || document.version !== "0.1" || document.profile !== "authoring") {
     fail("OLL_UNSUPPORTED_PROFILE", "", "Expected octos.lesson 0.1 Authoring Profile");
@@ -2953,7 +3021,7 @@ export function validateAuthoringLesson(document: AuthoringLesson, resourceConte
       }
     }
   }
-  validateStudentTasks(document, lessonVariables, availableStudentControls, scene3dCameras, registry, numberLineGrids, tapCards, cardSliders, componentCards, hidden);
+  const componentAnswers = validateStudentTasks(document, lessonVariables, availableStudentControls, scene3dCameras, registry, numberLineGrids, tapCards, cardSliders, componentCards, hidden);
   validateReflections(document, registry);
 
   if (document.close?.focus) {
@@ -2963,7 +3031,7 @@ export function validateAuthoringLesson(document: AuthoringLesson, resourceConte
     }
   }
 
-  return { registry };
+  return { registry, componentAnswers };
 }
 
 function stableId(host: NormalizationHost, type: string, alias: string): string {
@@ -3261,7 +3329,7 @@ function normalizeAction(
 }
 
 export function normalizeAuthoringLesson(document: AuthoringLesson, host: NormalizationHost): CanonicalEvent[] {
-  validateAuthoringLesson(document, host?.resourceContext);
+  const { componentAnswers } = validateAuthoringLesson(document, host?.resourceContext);
   requireObject(host, "host");
   for (const field of ["lessonId", "boardId", "baseRevision"]) {
     if (host[field] === undefined || host[field] === null) fail("OLL_MISSING_HOST_FIELD", `host/${field}`, `Missing host field '${field}'`);
@@ -3302,6 +3370,15 @@ export function normalizeAuthoringLesson(document: AuthoringLesson, host: Normal
       for (const operation of cardTask.allowed_operations) {
         if (operation.kind === "card_tap") operation.node = cardTask.completion.node;
       }
+      continue;
+    }
+    if (candidate.completion.kind === "component_answer") {
+      // Decision 0044: OLL writes the answer, its form and the words beside the box from the card where the task opens.
+      const answerTask = candidate as AuthoringComponentAnswerStudentTask;
+      Object.assign(answerTask.completion, componentAnswers.get(answerTask.as)!);
+      answerTask.completion.node = requireRegistryId(registry, answerTask.completion.node);
+      answerTask.anchor = answerTask.completion.node;
+      answerTask.hints ??= [];
       continue;
     }
     if (candidate.completion.kind === "component_target") {
@@ -3676,11 +3753,39 @@ export function setComponentParameter(state: SemanticBoardState, nodeId: string,
  * A practice task on a component card opens (decision 0032 amendment 3): the card's arguments become these (the
  * lesson's last values with the earlier targets applied), nothing counts as moved by the learner, the frame stays.
  */
-export function openComponentTask(state: SemanticBoardState, nodeId: string, earlierTargets: ReadonlyArray<{ parameter: string; value: unknown }>): SemanticBoardState {
+export function openComponentTask(state: SemanticBoardState, nodeId: string, earlierSteps: ReadonlyArray<PracticeStep | { parameter: string; value: unknown }>, opening?: ReadonlyArray<{ parameter: string; value: number | boolean | string }>, later?: { facts: readonly string[]; target?: string }): SemanticBoardState {
   const node = state.nodes[nodeId];
   if (!node || node.kind !== COMPONENT_KIND) fail("OLL_REFERENCE_NOT_FOUND", "nodeId", `'${nodeId}' is not a component card`);
   const updated = structuredClone(state);
-  updated.nodes[nodeId]!.content = componentTaskStart(node.content as unknown as ComponentCardState, earlierTargets) as unknown as JsonObject;
+  const card = node.content as unknown as ComponentCardState;
+  // Earlier targets written as before ({ parameter, value }) or as steps with an opening (decision 0044).
+  const steps = earlierSteps.map((step): PracticeStep => ("parameter" in step ? { target: step } : step));
+  let start = componentPracticeStart(card, steps);
+  if (opening?.length) start = withPracticeOpening(componentDefinition(card.component), start, opening);
+  // Held-back answers after this task on the card hold their switches off from here (decision 0044 待定 5).
+  if (later?.facts.length) start = componentHoldSwitches(start, later.facts, later.target);
+  updated.nodes[nodeId]!.content = start as unknown as JsonObject;
+  return updated;
+}
+
+/**
+ * A held-back answer's task opens (decision 0044): the card where the earlier tasks left it, with the task's own
+ * opening, its switches off and the card fixed until it is answered.
+ */
+export function openComponentAnswer(state: SemanticBoardState, nodeId: string, earlierSteps: ReadonlyArray<PracticeStep>, opening: ReadonlyArray<{ parameter: string; value: number | boolean | string }> | undefined, fact: string): SemanticBoardState {
+  const node = state.nodes[nodeId];
+  if (!node || node.kind !== COMPONENT_KIND) fail("OLL_REFERENCE_NOT_FOUND", "nodeId", `'${nodeId}' is not a component card`);
+  const updated = structuredClone(state);
+  updated.nodes[nodeId]!.content = componentAnswerStart(node.content as unknown as ComponentCardState, earlierSteps, opening, fact).card as unknown as JsonObject;
+  return updated;
+}
+
+/** A held-back answer answered (decision 0044): the card writes the value and is free again. */
+export function revealAnsweredComponent(state: SemanticBoardState, nodeId: string): SemanticBoardState {
+  const node = state.nodes[nodeId];
+  if (!node || node.kind !== COMPONENT_KIND) fail("OLL_REFERENCE_NOT_FOUND", "nodeId", `'${nodeId}' is not a component card`);
+  const updated = structuredClone(state);
+  updated.nodes[nodeId]!.content = revealComponentAnswer(node.content as unknown as ComponentCardState) as unknown as JsonObject;
   return updated;
 }
 

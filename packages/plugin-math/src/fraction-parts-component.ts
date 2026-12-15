@@ -4,7 +4,7 @@
  * wholes, which parts are shaded, the recut (each part cut into `split`, the area shaded unchanged) and the mixed
  * number. The card draws the wholes the lesson draws, never more or fewer under a learner's drag (§5).
  */
-import type { ComponentDefinition, ComponentFact, ComponentParameter, ParameterAddress, SettleRecord } from "../../core/src/component-types.js";
+import type { ComponentAnswer, ComponentDefinition, ComponentFact, ComponentParameter, ParameterAddress, SettleRecord } from "../../core/src/component-types.js";
 import type { JsonObject } from "../../core/src/types.js";
 import {
   FRACTION_COMPONENTS_PLUGIN_VERSION, FRACTION_LABEL_LENGTH, FRACTION_MAX_DENOMINATOR, FRACTION_MAX_PIECES, FRACTION_MAX_WHOLES,
@@ -122,6 +122,18 @@ function facts(args: JsonObject): ComponentFact[] {
   ];
 }
 
+/**
+ * The values the card holds back for a learner to type (decision 0044): the fraction it writes when `reveal` is on, as
+ * drawn (12/3 is not 4: the parts are the idea), and the recut. For the fraction, the numerator's control writes the
+ * shaded count, the answer's own numerator; for the recut, the cut's control writes how many pieces each part becomes,
+ * the recut's numerator when one part is shaded (1/2 cut into 4: 4/8). Each writes "?" while its answer is open; the
+ * fraction the recut starts from is the question's own, so it stays written (owner's approved table, FR-06).
+ */
+const FRACTION_PARTS_ANSWERS = [
+  { fact: "fraction", meaning: "the fraction shaded, written as the card draws it: shaded parts over the parts in one whole", label: "涂色部分是几分之几", form: "as_drawn", hides: ["reveal"], masks: ["numerator"] },
+  { fact: "recut", meaning: "the same amount once each part is cut into split pieces, written as the card draws it", label: "每份再切开后是几分之几", form: "as_drawn", hides: ["reveal"], masks: ["split"] },
+] as const satisfies readonly ComponentAnswer[];
+
 export const FRACTION_PARTS_COMPONENT: ComponentDefinition = {
   id: FRACTION_PARTS_COMPONENT_ID,
   major: 1,
@@ -130,6 +142,7 @@ export const FRACTION_PARTS_COMPONENT: ComponentDefinition = {
   meaning: "one fraction as equal parts of one to six wholes (bar, circle or rectangle) with some shaded; the program works out the wholes, the recut and the mixed number",
   signature: SIGNATURE,
   labels: { numerator: "分子", denominator: "分母", split: "每份再分", as_mixed: "写成带分数", reveal: "写出答案" },
+  answers: FRACTION_PARTS_ANSWERS,
   valid,
   settle,
   limits,

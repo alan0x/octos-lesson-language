@@ -413,6 +413,24 @@ Lesson 可以声明供多个白板节点共同读取的数值变量：
 - Web Runtime：`ComponentControlsView.reveal(nodeId, parameter)` 把这个参数的控件放到眼前（在可展开的一节里时打开那一节），返回控件的元素，宿主可以滚动到它；模型从不写控件；
 - 卡片任务可以不写 `hints`（决定 0032 修订 5）：不写时也不能写 `hint_after_attempts`，规范化后是 `hints: []`，需要能力 `student-tasks:component_target:no_hints`（播放器 0.28.0）；这样的任务不会进入 `needs_hint`。任务开着的时候宿主调用 `ComponentControlsView.mark({ nodeId, path })` 标出目标控件（紧贴行外的描边和浅色底，控件区大小不变，行列表左右和下边留 4px；视图记住它，每次 `render` 都重新标），任务关上时 `mark(undefined)`。其他任务仍然必须写 `hints`。
 
+练习的开局（`opens_with`，播放器 0.30.0，能力 `student-tasks:opens_with`，决定 0044）：卡片练习可以写题目的数，`[{"parameter": "first", "value": 9}]`，地址和值的写法和 `set` 一样。所有值一起写成一个状态；每个值是课可以设的参数，类型对，组合有效；`dependents` 要改任何值就拒绝；`settle` 可以把框加宽；开局以后每个可调的值都要在它的控件能显示的范围里。同一张卡上后面的题从这里开始：课最后的数，加上前面每题的开局和目标，按顺序（`componentPracticeStart`）。
+
+卡片藏起的答案（`component_answer`，播放器 0.30.0，能力 `student-tasks:component_answer`，决定 0044）：学生在卡片旁边的框里打出卡片藏起的值。
+
+```json
+{
+  "as": "left", "prompt": "还剩几个？", "availability": {"kind": "after_lesson"},
+  "anchor": "card", "allowed_operations": [{"kind": "answer_entry"}],
+  "completion": {"kind": "component_answer", "node": "card", "fact": "left"}
+}
+```
+
+- `fact` 是组件在 `answers` 里声明的一个（这一版只有 `ten_frame` 的 `left`、`to_ten`、`total` 和 `fraction_parts` 的 `fraction`、`recut`）；`anchor` 就是 `completion.node`；`hints` 可以不写；
+- 答案由 OLL 在题开始的地方从卡片的事实读出，规范化写进 `answer`、`form`、`label`；作者写的必须和 OLL 的一样。卡片写的每个事实都和课最后的数时一样（写出默认值、只翻开关都不算新的数）、事实在那里没有值、组件声明这个答案没有 0（`nonzero`：`to_ten`，整十或者一个都没有时没有要再放的）而它在那里是 0、或者组件没声明这个答案时拒绝；
+- 判断：先按数字答案读和比值；`form: "as_drawn"` 还要分数照卡片画的写（12/3 对，4 和 24/6 是形式错，`reason: "form"`）；
+- 框打开时卡片固定（卡片状态上有 `answering`）：核心的 `learnerCanSet` / `applyLearnerSet` 拒绝任何改动，Web Runtime 把控件都灰掉，`masks` 的读数写「?」、滑块没有滑块头，点按不起作用；`hides` 的开关关掉。答对以后开关打开，卡片又能动；同一张卡上目标后面跟着藏起的答案时，目标一开就关上那些开关并锁住（`holding`，目标自己的参数除外）；
+- 宿主用 `submitStudentAnswer(taskId, text)` 提交，和填数任务一样；框旁边写 `completion.label`（源文字，按控件名的方法本地化）。
+
 ### 5.6 学生笔迹资源不属于 OLL
 
 学生原稿不放进 `lesson.open`、Canonical Event 或 Semantic BoardState。浏览器宿主把它作为独立资源保存，最低记录如下：
