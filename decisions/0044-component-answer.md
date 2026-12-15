@@ -84,12 +84,12 @@
 - 已有的 `component_target` 练习：没有 `opens_with` 时开局和以前一样（测试 `component-targets.test.ts` 全过）；
 - authoring schema 多了 `opens_with` 和 `component_answer` 分支，已有的课仍然合法。
 
-## 已定（1、2、3、5 是负责人 2026-12-14 的裁定，原话引在后面；4 是照做好的样子，负责人没有裁定过）
+## 已定（1、2、3、5 是负责人 2026-12-14 的裁定，4 是负责人 2026-12-15 的裁定，原话引在后面）
 
 1. **开局让框变宽，卡片比课里大**（`fraction_parts` 开局 12/3：课结束 598 × 190，开局 598 × 388，之后不变；十格框不变）：接受，和课的 `set` 一样。负责人：“Item 1 (FR-05 opening height 190 → 388 px, then fixed): accept.”
 2. **重做一题时框可能比编译时宽**：接受，值一样，大小不跳。负责人：“Item 2 (retried task keeps wider frame): accept.”
 3. **`to_ten` 是 0 时不出这道题**（总数是整十，或者一个都没有）：`ComponentAnswer` 上的 `nonzero`，`componentAnswerStart` 拒绝这样的开局，Coach 把这题去掉并记下原因（`component_answer_fact`）；这题有开局的话，同一张卡上后面的题按第 4 条也去掉；`to_ten` 的一句话里写着「整十没有要再放的」，模型知道这个事实。负责人：“Item 3 (refuse a "how many more to make ten" question whose answer is 0): build this small guard cleanly in OLL #183 now.”
-4. **同一张卡上前面的题在编写时被去掉**（照做好的样子，负责人没有裁定过；“没开局的 `ask` 不算”这一条收窄是 2026-12-14 做第 3 条时加的）：Coach 把后面会算在别的状态上的 `ask` 也去掉并记录（`component_answer_after_dropped`）；只在去掉的是目标、或者有开局的 `ask` 时才算（没开局的 `ask` 不改卡片，去掉它不影响后面的题）。
+4. **同一张卡上前面的题在编写时被去掉**（负责人 2026-12-15 裁定）：只在会藏答案的卡片上（组件声明了 `answers`，现在是 `ten_frame`、`fraction_parts`），去掉的题如果会让卡片挪到别的状态（它的开局加目标合起来改了卡片上的数；说不清不会挪的也算），同一张卡上后面的练习题——`ask` 和目标都算——也去掉并记录（`component_answer_after_dropped`、`component_target_after_dropped`）。不挪卡片的不算：没开局的 `ask`、开局就是卡片当时那样的题、卡片已经是那个值的目标（它自己的开局没挪卡片）、开局加目标落在同一个状态的重复目标。只有目标的卡片（`hundred_grid`、`bar_chart` 等）不变：它接不了的目标照旧自己去掉，不连带后面的题。比较只看卡片上的数，不看答案框关掉的开关（`reveal`、`show_count`）。负责人：“OLL decision 0044 item 4: APPROVED (record that when a dropped task on a card would have moved the card — a target or a card-moving ask — subsequent practice tasks on that card, both asks and targets, are dropped and recorded).” 以及：“on answer-capable cards, when a dropped task would have moved the card's state — or an unresolved target/opening cannot be proven not to — subsequent practice tasks on that card, both asks and targets, are dropped and recorded; ordinary target-only cards are unchanged.”
 5. **目标做的路上卡片写出了后面的答案**（见 5a）：照做好的样子，目标一开就关上并锁住。负责人：“The hold during the preceding target: APPROVED — keep as built.”
 
 ## 不做
