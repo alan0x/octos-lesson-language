@@ -179,3 +179,15 @@ test("a target before a held-back answer holds that answer's switches off; never
   // The next task starts from the lesson's values, with nothing held.
   assert.equal(componentPracticeStart(held, []).holding, undefined);
 });
+
+test("open item 3 (owner): a 'how many more to make ten' question is refused where the answer is 0; asked elsewhere it holds", () => {
+  const ten = callComponent(tenCall);
+  // A whole number of tens (10, 20) and no counters at all: no counters make the next ten.
+  for (const opening of [[{ parameter: "first", value: 10 }], [{ parameter: "first", value: 20 }], [{ parameter: "first", value: 7 }, { parameter: "second", value: 3 }], [{ parameter: "first", value: 0 }]]) {
+    assert.throws(() => componentAnswerStart(ten, [], opening, "to_ten"), /'to_ten' is 0 where the task opens/u, JSON.stringify(opening));
+  }
+  assert.equal(componentAnswerStart(ten, [], [{ parameter: "first", value: 13 }], "to_ten").expected.answer, "7");
+  // Only the question that has no answer: left and total at 10 are asked as before.
+  assert.equal(componentAnswerStart(ten, [], [{ parameter: "first", value: 10 }], "total").expected.answer, "10");
+  assert.equal(componentAnswerStart(ten, [], [{ parameter: "first", value: 10 }, { parameter: "crossed", value: 3 }], "left").expected.answer, "7");
+});

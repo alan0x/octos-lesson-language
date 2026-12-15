@@ -84,14 +84,13 @@
 - 已有的 `component_target` 练习：没有 `opens_with` 时开局和以前一样（测试 `component-targets.test.ts` 全过）；
 - authoring schema 多了 `opens_with` 和 `component_answer` 分支，已有的课仍然合法。
 
-## 待定（给负责人看）
+## 已定（负责人 2026-12-14 的裁定，原话引在后面）
 
-1. **开局让框变宽，卡片比课里大**：`fraction_parts` 开局 12/3 从一个整体变成四个，卡片从 184 高到 382；十格框不变（13 个计数器的第二个框在卡片留的位置里）。原因：开局和课的 `set` 一样会加宽框。选项：(a) 接受，和课的 `set` 一样（框打开以后大小不变）；(b) 课一开始就按以后的开局预留框（课里的卡片会空出位置）。计划：(a)，1366 和 1920 的截图里看变大的卡片有没有压到旁边的东西和答案框。
-2. **重做一题时框可能比编译时宽**（前面的开局加宽过）。选项：(a) 接受并记下（建议，宽的框值一样）；(b) 重做时从课的框重新算。计划：(a)。
-3. **`to_ten` 在总数正好是整十时是 0**：可以打字，判断正常。是否出这样的题由 Coach 的请求说明决定，OLL 不拒绝。
-4. **同一张卡上前面的题在编写时被去掉，后面的 `ask` 算在别的状态上**（比如 [开局 9 划掉 4，这题被去掉，问剩下几个]：题目的话假定了划掉 4，答案却按课的数算）。原因：每题从前面留下的题开始，去掉的题不算。选项：(a) Coach 在同一张卡上前面有题被去掉时，后面的 `ask` 也去掉并记录（建议：答案一定对着题目的话）；(b) 照常算，靠题目的话自己写清楚。计划：(a)，Coach 的 PR 已这样做（`component_answer_after_dropped`）。
-
-5. **目标做的路上卡片写出了后面的答案**（见 5a）。原因：答案要关的开关只在框打开时才关。选项：(a) 目标一开就关上并锁住（程序定，不靠模型）；(b) 让模型在目标的开局里写关开关（靠模型的选择，模型不写就漏）；(c) 卡片只在框打开前一刻关（还是看得到中间的数）。计划：(a)，这次已做（`componentHoldSwitches`，`holding`），截图里有前后对比。
+1. **开局让框变宽，卡片比课里大**（`fraction_parts` 开局 12/3：课结束 598 × 190，开局 598 × 388，之后不变；十格框不变）：接受，和课的 `set` 一样。负责人：“Item 1 (FR-05 opening height 190 → 388 px, then fixed): accept.”
+2. **重做一题时框可能比编译时宽**：接受，值一样，大小不跳。负责人：“Item 2 (retried task keeps wider frame): accept.”
+3. **`to_ten` 是 0 时不出这道题**（总数是整十，或者一个都没有）：`ComponentAnswer` 上的 `nonzero`，`componentAnswerStart` 拒绝这样的开局，Coach 把这题去掉并记下原因（`component_answer_fact`）；`to_ten` 的一句话里写着「整十没有要再放的」，模型知道这个事实。负责人：“Item 3 (refuse a "how many more to make ten" question whose answer is 0): build this small guard cleanly in OLL #183 now.”
+4. **同一张卡上前面的题在编写时被去掉**：Coach 把后面会算在别的状态上的 `ask` 也去掉并记录（`component_answer_after_dropped`）；只在去掉的是目标、或者有开局的 `ask` 时才算（没开局的 `ask` 不改卡片，去掉它不影响后面的题）。
+5. **目标做的路上卡片写出了后面的答案**（见 5a）：照做好的样子，目标一开就关上并锁住。负责人：“The hold during the preceding target: APPROVED — keep as built.”
 
 ## 不做
 
@@ -104,4 +103,4 @@
 - 单元测试：`packages/core/test/component-answers.test.ts`（四个试点行 K2N-08、K2N-20、FR-05、FR-06，开局的规则，校验和规范化，schema，版本）；`packages/web-runtime/test/component-answers.test.ts`（十格框先点按再答、重新加载、`fraction_parts` 的形式判断、遮住的读数、答对以后写出、卡片大小不变、英文标签）；
 - 浏览器检查（Learn，1366 和 1920，中英文，K2N-08、K2N-20、FR-05、FR-06，和两课合在一张白板上）：handoff `track-c-practice/build-checks/learn-browser/`；
 - 回放（免费）：OLL main 和这个分支播放 288 节存下的课，153 节有练习，结果一样；34 个组件的 84 个样例调用，卡片、画面、中英文控件都一样；
-- 免费表（handoff `track-c-practice/build-checks/free-table.json`）：两个试点 20,895 种「课的卡片 × 前一题留下的 × 开局子集」（格子里有开关和课自己的数），0 次崩溃；接受的开局里每个给出的答案都能打字并且自己判断为对，开答案不改框；只写默认值或只翻开关的开局都被拒绝（十格框 146 种，分数卡 339 种）。
+- 免费表（handoff `track-c-practice/build-checks/free-table.json`）：两个试点 20,895 种「课的卡片 × 前一题留下的 × 开局子集」（格子里有开关和课自己的数），0 次崩溃；接受的开局里每个给出的答案都能打字并且自己判断为对，开答案不改框；只写默认值或只翻开关的开局都被拒绝（十格框 146 种，分数卡 339 种）；`to_ten` 是 0 的开局被拒绝 1,241 种。

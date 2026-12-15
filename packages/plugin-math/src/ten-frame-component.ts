@@ -127,7 +127,7 @@ function tap(args: JsonObject, _frame: JsonObject, piece: { kind: string; place:
  */
 const TEN_FRAME_ANSWERS = [
   { fact: "left", meaning: "how many counters are left when the crossed-out ones are taken away", label: "剩下几个", form: "number", hides: ["show_count"] },
-  { fact: "to_ten", meaning: "how many more counters make the next ten", label: "再放几个凑满十", form: "number", hides: ["show_count"] },
+  { fact: "to_ten", meaning: "how many more counters make the next ten; a whole number of tens (10, 20) has none to make", label: "再放几个凑满十", form: "number", hides: ["show_count"], nonzero: true },
   { fact: "total", meaning: "how many counters there are, both colours together", label: "一共几个", form: "number", hides: ["show_count"] },
 ] as const satisfies readonly ComponentAnswer[];
 

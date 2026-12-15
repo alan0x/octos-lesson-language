@@ -180,6 +180,11 @@ export interface ComponentAnswer {
   form: "number" | "as_drawn";
   /** Switches that write the value on the card: off while the task is open, on once it is answered. */
   hides: readonly string[];
+  /**
+   * The question has no answer when the value is 0 (decision 0044, owner ruling on open item 3: `to_ten` on a whole
+   * number of tens, where no counters make the next ten): an opening that leaves it 0 is refused.
+   */
+  nonzero?: true;
   /** Controls whose value beside the slider would give the answer away: "?" while the task is open. */
   masks?: readonly string[];
 }

@@ -757,6 +757,7 @@ export function componentAnswerStart(card: ComponentCardState, steps: ReadonlyAr
   const value = definition.facts?.(start.args, start.frame).find((candidate) => candidate.name === fact);
   if (!value || value.value === null || !value.text) fail("fact", `The card gives '${fact}' no value where the task opens`);
   if (!parseNumericAnswer(value.text)) fail("fact", `'${fact}' is written '${value.text}', which a learner cannot type as a number`);
+  if (answer.nonzero && value.value === 0) fail("fact", `'${fact}' is 0 where the task opens, and the question has no answer there (${answer.meaning})`);
   let args = start.args;
   for (const name of answer.hides) args = { ...args, [name]: false };
   const masks = [...(answer.masks ?? [])];
