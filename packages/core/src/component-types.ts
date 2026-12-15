@@ -160,6 +160,31 @@ export interface ComponentFact {
 }
 
 /**
+ * A value of the card a learner may type while the card holds it back (decision 0044): one of the component's
+ * `facts()`, by name. The program reads it from the card where the task opens; the model never writes it.
+ */
+export interface ComponentAnswer {
+  /** The fact's name, as `facts()` gives it (`left`, `fraction`). */
+  fact: string;
+  /** One line for the model: what the learner types. */
+  meaning: string;
+  /**
+   * The learner's words beside the answer box, in the runtime's source language (Chinese), localized as a control's
+   * words are (`componentControlWords`): exactly what the card holds back.
+   */
+  label: string;
+  /**
+   * How a typed answer is judged: `number`, any writing of the same value; `as_drawn`, the fraction exactly as the
+   * card draws it, its numerator and denominator (12/3, not 4 or 4/1).
+   */
+  form: "number" | "as_drawn";
+  /** Switches that write the value on the card: off while the task is open, on once it is answered. */
+  hides: readonly string[];
+  /** Controls whose value beside the slider would give the answer away: "?" while the task is open. */
+  masks?: readonly string[];
+}
+
+/**
  * A first-party component (decision 0032 §1). The frame is the card's own layout state (a bar chart's axis, a
  * solution line's range): planned when the component is called, widened only for a value the lesson sets, never
  * re-planned from a learner's values, so nothing rescales under a slider.
@@ -272,4 +297,9 @@ export interface ComponentDefinition {
    * without it): the number, as before.
    */
   valueText?(args: JsonObject, frame: JsonObject, address: ParameterAddress, value: unknown): string | undefined;
+  /**
+   * The values a learner may type while the card holds them back (decision 0044). Undefined (every component but those
+   * a decision declares): the card takes no held-back answer, and nothing about it changes.
+   */
+  answers?: readonly ComponentAnswer[];
 }

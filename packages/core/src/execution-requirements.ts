@@ -27,7 +27,7 @@ import type { ComponentDefinition } from "./component-types.js";
 import { FIRST_PARTY_COMPONENTS, SET_ACTION_OP, componentFeatures, componentParameterUses } from "./components.js";
 
 /** Executable feature versions, independent of the npm prerelease label. */
-export const OLL_PLAYER_EXECUTION_VERSION = "0.29.0";
+export const OLL_PLAYER_EXECUTION_VERSION = "0.30.0";
 export const OLL_EXECUTION_FEATURES: Readonly<Record<string, string>> = Object.freeze({
   "canonical:0.1": "0.1.0",
   ...Object.fromEntries(OLL_NODE_KINDS.map(kind => [`node:${kind}`, "0.1.0"])),
@@ -52,6 +52,10 @@ export const OLL_EXECUTION_FEATURES: Readonly<Record<string, string>> = Object.f
   "student-tasks:component_target:no_hints": "0.28.0",
   // Decision 0038: practice queues; an older player would open one task at a time across the whole board.
   "student-tasks:queue": "0.29.0",
+  // Decision 0044: a value the card holds back, typed by the learner and read from the card by the player; and a card
+  // task that opens the card on new question numbers. An older player has neither.
+  "student-tasks:component_answer": "0.30.0",
+  "student-tasks:opens_with": "0.30.0",
   // Decision 0023: the learner taps a card and says "done"; an older player has no taps or card facts.
   "student-tasks:card_fact": "0.14.0",
   // Decision 0023 amendment 5: a count the learner taps the card to; an older player knows only no_trade_left.
@@ -442,6 +446,7 @@ export function deriveExecutionRequirements(events: readonly CanonicalEvent[], o
       if (task.completion.kind === "card_fact" && task.completion.fact !== "no_trade_left") add(`student-tasks:card_fact:${String(task.completion.fact)}`, `${path}/lesson/tasks/${task.as}/completion/fact`);
       // A target or an allowed change on a component's parameter uses that parameter, as a set does.
       if (task.completion.kind === "component_target" && !(task.hints ?? []).length) add("student-tasks:component_target:no_hints", `${path}/lesson/tasks/${task.as}/hints`);
+      if ((task as { opens_with?: unknown[] }).opens_with?.length) add("student-tasks:opens_with", `${path}/lesson/tasks/${task.as}/opens_with`);
       if (task.completion.kind === "component_target") taskParameters.push({ node: String(task.completion.node), parameter: String(task.completion.parameter), path: `${path}/lesson/tasks/${task.as}/completion/parameter` });
       for (const [index, operation] of (task.allowed_operations as ReadonlyArray<{ kind: string; node?: unknown; parameter?: unknown }>).entries()) {
         if (operation.kind === "parameter_change") taskParameters.push({ node: String(operation.node), parameter: String(operation.parameter), path: `${path}/lesson/tasks/${task.as}/allowed_operations/${index}/parameter` });

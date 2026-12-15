@@ -171,7 +171,12 @@ against only the first unfinished task; the gesture that completes one task is
 not reused as an answer to the next task. Tasks that name a practice queue
 (`availability.queue`, decision 0038) are ordered within their queue only: each
 queue's first unfinished task is open, and an operation is an attempt at one
-open task at most (the first, in lesson order, that accepts it).
+open task at most (the first, in lesson order, that accepts it). A held-back
+answer (`component_answer`, decision 0044) is submitted with
+`submitStudentAnswer` like a numeric answer; while it is open its card is fixed
+(every control `disabled`, masked readouts `valueText: "?"`, taps inert) and the
+answer once right switches the card's value back on. Write `completion.label`
+beside the box, localized like control words.
 
 Use `requestStudentTaskHint(taskId)` to reveal the next planned hint and
 `retryStudentTask(taskId)` to restore the task variables to their initial

@@ -421,8 +421,10 @@ export function componentControlModels(board: SemanticBoardState | null, options
       // As the card shows it: set, else its default, else the body's rule for an unset one (a chart's `shown`: all).
       const value = componentParameterValue(card, address.path, options.components);
       const fallback = type === "boolean" ? false : type === "choice" ? "" : 0;
-      // The component's own writing of the value (decision 0040 §13: a clock's 3:45, ? for a hidden answer).
-      const valueText = definition.valueText?.(card.args, card.frame, address, value ?? fallback);
+      // The component's own writing of the value (decision 0040 §13: a clock's 3:45, ? for a hidden answer); "?" while a
+      // held-back answer is open and this readout would give it away (decision 0044).
+      const masked = card.answering?.masks.includes(address.path) || card.answering?.masks.includes(address.parameter.name);
+      const valueText = masked ? "?" : definition.valueText?.(card.args, card.frame, address, value ?? fallback);
       return {
         key: `${node.id}|${address.path}`, nodeId: node.id, path: address.path, component: card.component, type,
         label: labelOf(definition, card, address),
@@ -432,7 +434,8 @@ export function componentControlModels(board: SemanticBoardState | null, options
         ...(limits?.type === "choice" ? { choices: limits.choices, ...choiceLabelsOf(definition, address.parameter.name, limits.choices), ...(limits.texts ? { choiceTexts: { ...limits.texts } } : {}) } : {}),
         section: address.row ? "rows" : "main",
         ...(address.row ? { sectionLabel: componentRowsSectionLabel(definition, address.parameter.name) } : {}),
-        disabled: locked || limits?.disabled === true,
+        // A held-back answer is open (decision 0044): the card is fixed, every control greyed, never hidden.
+        disabled: locked || limits?.disabled === true || card.answering !== undefined,
         hidden: limits === undefined,
         ...(valueText !== undefined ? { valueText } : {}),
       };

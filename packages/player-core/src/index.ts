@@ -14,7 +14,10 @@ import {
   setLessonVariables,
   setComponentParameter,
   openComponentTask,
+  openComponentAnswer,
+  revealAnsweredComponent,
   type ActionPhase,
+  type PracticeStep,
   type CanonicalEvent,
   type SemanticBoardState,
 } from "../../core/src/index.js";
@@ -420,9 +423,23 @@ export class HeadlessLessonPlayer {
   }
 
   /** A practice task on a component card opens (decision 0032 amendment 3): the card as the author's check saw it. */
-  openComponentTask(nodeId: string, earlierTargets: ReadonlyArray<{ parameter: string; value: unknown }>): SemanticBoardState {
+  openComponentTask(nodeId: string, earlierSteps: ReadonlyArray<PracticeStep | { parameter: string; value: unknown }>, opening?: ReadonlyArray<{ parameter: string; value: number | boolean | string }>): SemanticBoardState {
     if (!this.projection.board) playbackFail("OLL_PLAYBACK_NOT_OPEN", "player", "Cannot open a task before lesson.open");
-    this.projection.board = openComponentTask(this.projection.board, nodeId, earlierTargets);
+    this.projection.board = openComponentTask(this.projection.board, nodeId, earlierSteps, opening);
+    return structuredClone(this.projection.board);
+  }
+
+  /** A held-back answer's task opens on its card (decision 0044). */
+  openComponentAnswer(nodeId: string, earlierSteps: ReadonlyArray<PracticeStep>, opening: ReadonlyArray<{ parameter: string; value: number | boolean | string }> | undefined, fact: string): SemanticBoardState {
+    if (!this.projection.board) playbackFail("OLL_PLAYBACK_NOT_OPEN", "player", "Cannot open a task before lesson.open");
+    this.projection.board = openComponentAnswer(this.projection.board, nodeId, earlierSteps, opening, fact);
+    return structuredClone(this.projection.board);
+  }
+
+  /** A held-back answer answered: its card writes the value (decision 0044). */
+  revealComponentAnswer(nodeId: string): SemanticBoardState {
+    if (!this.projection.board) playbackFail("OLL_PLAYBACK_NOT_OPEN", "player", "Cannot reveal an answer before lesson.open");
+    this.projection.board = revealAnsweredComponent(this.projection.board, nodeId);
     return structuredClone(this.projection.board);
   }
 

@@ -3,7 +3,8 @@
  * signature, parameter addresses, and how a `set` changes a card (P7). The reducer and the web runtime both use
  * these, so a lesson's change and a learner's control go through one entry.
  */
-import type { ComponentDefinition, ComponentFact, ComponentParameter, ParameterAddress, ParameterLimits, SettleRecord } from "./component-types.js";
+import type { ComponentAnswer, ComponentDefinition, ComponentFact, ComponentParameter, ParameterAddress, ParameterLimits, SettleRecord } from "./component-types.js";
+import { checkNumericAnswer, parseNumericAnswer, type NumericAnswerCheck } from "./numeric-answer.js";
 import { belongsToChoice, belongsToValues, requiredWhenText, requiredWhenValues } from "./component-types.js";
 import type { JsonObject } from "./types.js";
 import { BAR_CHART_COMPONENT } from "../../plugin-shared/src/bar-chart-component.js";
@@ -41,7 +42,7 @@ import { SAMPLE_SPACE_COMPONENT } from "../../plugin-math/src/sample-space-compo
 import { VENN_COMPONENT } from "../../plugin-math/src/venn-component.js";
 import { TWO_WAY_COMPONENT } from "../../plugin-math/src/two-way-component.js";
 
-export type { ComponentDefinition, ComponentFact, ComponentParameter, ParameterAddress, ParameterLimits, SettleRecord } from "./component-types.js";
+export type { ComponentAnswer, ComponentDefinition, ComponentFact, ComponentParameter, ParameterAddress, ParameterLimits, SettleRecord } from "./component-types.js";
 export { belongsToChoice, belongsToValues, requiredWhenText, requiredWhenValues } from "./component-types.js";
 
 export const COMPONENT_KIND = "component";
@@ -414,6 +415,11 @@ export interface ComponentCardState {
   moved: string[];
   /** What settle changed, oldest first. */
   settled?: SettleRecord[];
+  /**
+   * A held-back answer is open on the card (decision 0044): the card is fixed (no control or tap changes it), the
+   * switches in `hides` are off, and the controls in `masks` write "?" beside their slider. Gone once it is answered.
+   */
+  answering?: { fact: string; hides: string[]; masks: string[] };
 }
 
 /**
@@ -538,6 +544,8 @@ function withinLimits(limits: ParameterLimits, value: unknown, parameter?: Compo
  * asks first, so a value its own control should not have sent is left alone rather than failing the lesson.
  */
 export function learnerCanSet(definition: ComponentDefinition, card: ComponentCardState, path: string, value: unknown): boolean {
+  // A held-back answer is open (decision 0044): nothing changes the picture under it.
+  if (card.answering) return false;
   let address: ParameterAddress;
   try { address = parameterAddress(definition.signature, card.args, path); } catch { return false; }
   if (!parameterApplies(definition, card.args, address.parameter)) return false;
@@ -553,6 +561,7 @@ export function learnerCanSet(definition: ComponentDefinition, card: ComponentCa
  */
 export function applyLearnerSet(definition: ComponentDefinition, card: ComponentCardState, path: string, value: unknown, fail: Fail = throwing): ComponentCardState {
   const address = parameterAddress(definition.signature, card.args, path, "target", fail);
+  if (card.answering) fail("target", `The card holds an answer back: '${path}' cannot change until it is answered`);
   const limits = parameterApplies(definition, card.args, address.parameter) ? definition.limits(card.args, card.frame, address) : undefined;
   if (!limits) fail("target", `The learner cannot change '${path}' now`);
   if (!withinLimits(limits, value, address.row?.field ?? address.parameter)) fail("value", `'${path}' cannot be set to ${JSON.stringify(value)} here`);
@@ -637,10 +646,143 @@ export function componentTargetMet(card: ComponentCardState, path: string, value
  * lesson's last values, with each earlier task's target on the same card applied in order. The frame stays.
  */
 export function componentTaskStart(card: ComponentCardState, earlierTargets: ReadonlyArray<{ parameter: string; value: unknown }>, components: readonly ComponentDefinition[] = FIRST_PARTY_COMPONENTS): ComponentCardState {
+  return componentPracticeStart(card, earlierTargets.map((target) => ({ target })), components);
+}
+
+/** A question number a practice task opens the card on (decision 0044): an address and its value, as a `set` writes them. */
+export interface PracticeOpening { parameter: string; value: number | boolean | string }
+
+/** What an earlier practice task on the same card leaves for the later ones (decision 0044): its opening, then its target. */
+export interface PracticeStep {
+  opens_with?: readonly PracticeOpening[];
+  target?: { parameter: string; value: unknown };
+}
+
+/**
+ * Where a practice task on this card opens (decision 0032 amendment 3; decision 0044): the lesson's last values, then
+ * each earlier task's opening and target on the same card, in order. An opening may widen the frame, as the lesson's
+ * own set of those numbers would; nothing else changes it. Never a held-back answer: that is the task's own.
+ */
+export function componentPracticeStart(card: ComponentCardState, steps: ReadonlyArray<PracticeStep>, components: readonly ComponentDefinition[] = FIRST_PARTY_COMPONENTS, fail: Fail = throwing): ComponentCardState {
+  const definition = componentDefinition(card.component, "component", fail, components);
+  const { answering: _answering, ...rest } = card;
+  void _answering;
+  let start: ComponentCardState = { ...rest, args: structuredClone(card.lesson_args), moved: [] };
+  for (const step of steps) {
+    if (step.opens_with?.length) start = withPracticeOpening(definition, start, step.opens_with, fail);
+    if (step.target) {
+      const args = withWritten(definition, start.args, parameterAddress(definition.signature, start.args, step.target.parameter), step.target.value);
+      start = { ...start, args };
+    }
+  }
+  return { ...start, derived: definition.derive(start.args, start.frame) };
+}
+
+/**
+ * A practice task's opening (decision 0044 §2): every value written at once, as one state, then checked as the lesson's
+ * own set would be (the parameter one a set may change, its type, a valid combination), and the frame widened where a
+ * value leaves it. Refused when settling would change any value, stated or not: the card never opens on numbers the
+ * model did not state, and a value the lesson left stays as it was.
+ */
+export function withPracticeOpening(definition: ComponentDefinition, card: ComponentCardState, opening: ReadonlyArray<PracticeOpening>, fail: Fail = throwing): ComponentCardState {
+  let args = structuredClone(card.args);
+  const seen = new Set<string>();
+  for (const [index, each] of opening.entries()) {
+    const at = `opens_with/${index}`;
+    if (!each || typeof each !== "object" || typeof each.parameter !== "string") fail(at, "An opening names a parameter and its value");
+    if (seen.has(each.parameter)) fail(`${at}/parameter`, `'${each.parameter}' is written twice`);
+    seen.add(each.parameter);
+    const address = parameterAddress(definition.signature, args, each.parameter, `${at}/parameter`, fail);
+    const field = address.row?.field ?? address.parameter;
+    if (field.access !== "adjustable" || field.program || field.model === "none" || field.model === "target") {
+      fail(`${at}/parameter`, `'${each.parameter}' is not a number a lesson sets on this card`);
+    }
+    if (!parameterApplies(definition, args, address.parameter)) fail(`${at}/parameter`, writtenOnlyWhenText(address.parameter));
+    checkValue(field, each.value, `${at}/value`, fail);
+    args = withWritten(definition, args, address, each.value, fail, `${at}/value`);
+  }
+  const followed = dependentsOf(definition, args, undefined, card.args);
+  if (followed.records.length) {
+    fail("opens_with", `The opening would change ${followed.records.map((record) => `'${record.field}'`).join(", ")} (${followed.records[0]!.reason}): the card opens only on the numbers written`);
+  }
+  const verdict = definition.valid(args);
+  if (verdict !== true) fail("opens_with", verdict.reason);
+  const frame = definition.settle(args, card.frame, args).frame;
+  // Every value the learner's controls show lies where they could show it: an opening never leaves a value the card
+  // would draw as another (an earlier target's 4 crossed out, the opening's 3 counters).
+  for (const address of adjustableAddresses(definition, args)) {
+    if (!parameterApplies(definition, args, address.parameter)) continue;
+    const limits = definition.limits(args, frame, address);
+    const value = parameterValue(args, address);
+    if (!limits || (limits.type !== "integer" && limits.type !== "number") || typeof value !== "number") continue;
+    if (value < limits.min || value > limits.max) {
+      fail("opens_with", `The opening leaves '${address.path}' at ${value}, which the card cannot show there (${limits.min} to ${limits.max}): write it in the opening too`);
+    }
+  }
+  return { ...card, args, frame, derived: definition.derive(args, frame), moved: [] };
+}
+
+/** The value a held-back answer expects (decision 0044 §3): the fact, as the card writes it, where the task opens. */
+export interface ComponentAnswerExpected { answer: string; form: ComponentAnswer["form"]; label: string }
+
+/**
+ * A held-back answer's card where its task opens, and what it expects (decision 0044): the practice start with the
+ * task's own opening, its switches off, the card fixed. Refused when the component declares no such answer, when the
+ * card would open on the lesson's own last values (the lesson worked those numbers), or when the card gives the fact
+ * no value there.
+ */
+export function componentAnswerStart(card: ComponentCardState, steps: ReadonlyArray<PracticeStep>, opening: ReadonlyArray<PracticeOpening> | undefined, fact: string, components: readonly ComponentDefinition[] = FIRST_PARTY_COMPONENTS, fail: Fail = throwing): { card: ComponentCardState; expected: ComponentAnswerExpected } {
+  const definition = componentDefinition(card.component, "component", fail, components);
+  const answer = definition.answers?.find((candidate) => candidate.fact === fact);
+  if (!answer) {
+    const declared = (definition.answers ?? []).map((candidate) => candidate.fact);
+    fail("fact", declared.length ? `'${fact}' is not an answer ${definition.id} holds back; it holds back ${declared.join(", ")}` : `${definition.id} holds no answer back`);
+  }
+  let start = componentPracticeStart(card, steps, components, fail);
+  if (opening?.length) start = withPracticeOpening(definition, start, opening, fail);
+  if (sameJson(start.args, card.lesson_args)) fail("opens_with", "The card would open on the lesson's own last values: the lesson worked those numbers");
+  const value = definition.facts?.(start.args, start.frame).find((candidate) => candidate.name === fact);
+  if (!value || value.value === null || !value.text) fail("fact", `The card gives '${fact}' no value where the task opens`);
+  if (!parseNumericAnswer(value.text)) fail("fact", `'${fact}' is written '${value.text}', which a learner cannot type as a number`);
+  let args = start.args;
+  for (const name of answer.hides) args = { ...args, [name]: false };
+  const masks = [...(answer.masks ?? [])];
+  return {
+    card: { ...start, args, derived: definition.derive(args, start.frame), moved: [], answering: { fact, hides: [...answer.hides], masks } },
+    expected: { answer: value.text, form: answer.form, label: answer.label },
+  };
+}
+
+/** A held-back answer answered (decision 0044): its switches on, so the card writes the value, and the card free again. */
+export function revealComponentAnswer(card: ComponentCardState, components: readonly ComponentDefinition[] = FIRST_PARTY_COMPONENTS): ComponentCardState {
+  if (!card.answering) return card;
   const definition = componentDefinition(card.component, "component", throwing, components);
-  let args = structuredClone(card.lesson_args);
-  for (const target of earlierTargets) args = withWritten(definition, args, parameterAddress(definition.signature, args, target.parameter), target.value);
-  return { ...card, args, derived: definition.derive(args, card.frame), moved: [] };
+  const { answering, ...rest } = card;
+  let args = rest.args;
+  for (const name of answering.hides) args = { ...args, [name]: true };
+  return { ...rest, args, derived: definition.derive(args, rest.frame) };
+}
+
+/**
+ * A typed answer to a held-back value (decision 0044 §4): read as any numeric answer is, then the value; `as_drawn`
+ * also asks for the fraction exactly as the card draws it (12/3: not 4, 4/1 or 24/6), a mistake of form.
+ */
+export function checkComponentAnswer(expected: { answer: string; form: ComponentAnswer["form"] }, text: string): NumericAnswerCheck {
+  const check = checkNumericAnswer({ kind: "numeric_answer", answer: expected.answer }, text);
+  if (!check.readable || !check.succeeded || expected.form !== "as_drawn") return check;
+  const want = parseNumericAnswer(expected.answer)!, typed = parseNumericAnswer(text)!;
+  if (want.form !== "fraction") return check;
+  const same = typed.form === "fraction" && typed.numerator === want.numerator && typed.denominator === want.denominator;
+  return same ? check : { readable: true, value: check.value, succeeded: false, reason: "form" };
+}
+
+function sameJson(left: unknown, right: unknown): boolean {
+  return JSON.stringify(canonicalJson(left)) === JSON.stringify(canonicalJson(right));
+}
+function canonicalJson(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonicalJson);
+  if (!value || typeof value !== "object") return value;
+  return Object.fromEntries(Object.keys(value as Record<string, unknown>).sort().map((key) => [key, canonicalJson((value as Record<string, unknown>)[key])]));
 }
 
 /**

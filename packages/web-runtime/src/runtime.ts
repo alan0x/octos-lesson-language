@@ -1,6 +1,6 @@
-import { checkNumericAnswer, checkNumericRow, numericRowBlanks, scene3dViewForIntent, type AuthoringCardStudentTask, type AuthoringComponentStudentTask, type AuthoringStudentTask, type CanonicalEvent, type Delivery } from "../../core/src/index.js";
+import { checkComponentAnswer, checkNumericAnswer, checkNumericRow, numericRowBlanks, scene3dViewForIntent, type AuthoringCardStudentTask, type AuthoringComponentAnswerStudentTask, type AuthoringComponentStudentTask, type AuthoringStudentTask, type CanonicalEvent, type Delivery, type PracticeStep } from "../../core/src/index.js";
 import {
-  SET_ACTION_OP, componentCardAt, componentDefinition, componentParameterValue, componentTargetMet, componentTaskStart, learnerCanSet,
+  SET_ACTION_OP, componentCardAt, componentDefinition, componentParameterValue, componentPracticeStart, componentTargetMet, componentTaskStart, learnerCanSet,
   parameterAddress, parameterValue, planLessonSet, withParameter,
   type ComponentCardState, type ComponentDefinition,
 } from "../../core/src/components.js";
@@ -910,7 +910,7 @@ export class BrowserLessonSession {
         // A card task's practice pile is laid again when the lesson ends again (review of #87): after a
         // replay the board holds the lesson's pile, which the narration has already answered.
         // A component target's card opens again as the author's check saw it (decision 0032 amendment 3).
-        const cardPractice = this.studentTaskDefinitions.filter((task) => task.completion.kind === "card_fact" || task.completion.kind === "component_target" || this.tradesOnCard(task)).map((task) => `practice:${task.as}:`);
+        const cardPractice = this.studentTaskDefinitions.filter((task) => task.completion.kind === "card_fact" || task.completion.kind === "component_target" || task.completion.kind === "component_answer" || this.tradesOnCard(task)).map((task) => `practice:${task.as}:`);
         this.phaseState.ready = this.phaseState.ready.filter(key => !key.startsWith("playback:") && !cardPractice.some((prefix) => key.startsWith(prefix)));
       }
       this.freezeScheduledDelay();
@@ -1464,13 +1464,16 @@ export class BrowserLessonSession {
     const definition = this.studentTaskDefinitions.find((task) => task.as === taskId);
     const progress = this.studentTaskProgressLog.tasks.find((task) => task.task_id === taskId);
     if (!definition || !progress) throw new Error(`Unknown student task '${taskId}'`);
-    if (definition.completion.kind !== "numeric_answer") throw new Error(`Student task '${taskId}' does not take a typed answer`);
+    if (definition.completion.kind !== "numeric_answer" && definition.completion.kind !== "component_answer") throw new Error(`Student task '${taskId}' does not take a typed answer`);
     if (!this.studentTaskWindowOpen) throw new Error(`Student task '${taskId}' is not available before the lesson completes`);
     if (!this.studentTasks.find((task) => task.task_id === taskId)?.available) {
       throw new Error(`Student task '${taskId}' is not currently available`);
     }
     if (progress.status === "succeeded") return this.studentTasks.find((task) => task.task_id === taskId)!;
-    if (!checkNumericAnswer(definition.completion, text).readable) return { unreadable: true };
+    const readable = definition.completion.kind === "component_answer"
+      ? checkComponentAnswer({ answer: definition.completion.answer!, form: definition.completion.form ?? "number" }, text).readable
+      : checkNumericAnswer(definition.completion, text).readable;
+    if (!readable) return { unreadable: true };
     const sequence = this.nextStudentOperationSequence;
     this.nextStudentOperationSequence += 1;
     const operation: StudentAnswerOperation = {
@@ -1495,6 +1498,10 @@ export class BrowserLessonSession {
     this.studentOperationLog.operations.push(operation);
     this.persistStudentOperations();
     this.persistStudentTaskProgress();
+    // A held-back answer answered (decision 0044): its card writes the value and is free again.
+    if (definition.completion.kind === "component_answer" && this.studentTaskProgressLog.tasks.find((task) => task.task_id === taskId)?.status === "succeeded") {
+      try { this.player.revealComponentAnswer(definition.completion.node); } catch (error) { this.reportFailure("input", error); }
+    }
     // The next task may start from a practice pile of its own: lay it now, as the card's "done" does, or its
     // window stays shut until a reload (BT-31, base-ten check 4: a mat task after a typed answer never opened).
     this.activatePractice();
@@ -1522,7 +1529,11 @@ export class BrowserLessonSession {
   studentCardLive(nodeId: string): boolean {
     // A component the learner taps (decision 0035 §5: the ten frame) is live as its controls are: always, except while
     // the lesson plays its change of this card (P5), or the lesson has failed or is between phases.
-    if (this.tappableComponent(nodeId)) return !this.failureState && !this.phaseState.transition && !(this.parameterAnimation?.nodeId === nodeId && this.playing);
+    // A held-back answer open on it (decision 0044) fixes the card: no tap changes the picture under the typed answer.
+    if (this.tappableComponent(nodeId)) {
+      const answering = (this.player.snapshot.board!.nodes[nodeId]!.content as unknown as ComponentCardState).answering !== undefined;
+      return !answering && !this.failureState && !this.phaseState.transition && !(this.parameterAnimation?.nodeId === nodeId && this.playing);
+    }
     if (this.failureState || !this.studentTaskWindowOpen) return false;
     return this.openStudentTasks().some((definition) => definition.completion.kind === "card_fact"
       && (definition as AuthoringCardStudentTask).allowed_operations.some((operation) => operation.kind === "card_tap" && operation.node === nodeId));
@@ -1655,16 +1666,26 @@ export class BrowserLessonSession {
     if ([...this.pendingParameterOperations.keys()].some((key) => key.startsWith(`${node}|`))) return;
     const card = this.player.snapshot.board?.nodes?.[node]?.content as unknown as ComponentCardState | undefined;
     if (!card?.moved?.includes(parameter) || !componentTargetMet(card, parameter, value)) return;
-    const before = componentParameterValue(componentTaskStart(card, this.earlierComponentTargets(task)), parameter) as number | boolean | string;
+    const before = componentParameterValue(componentPracticeStart(card, task.opens_with?.length ? [...this.earlierComponentTargets(task), { opens_with: task.opens_with }] : this.earlierComponentTargets(task)), parameter) as number | boolean | string;
     this.pendingParameterOperations.set(`${node}|${parameter}`, { nodeId: node, path: parameter, before, input: "unknown" });
     this.logParameterOperation(`${node}|${parameter}`);
   }
 
-  /** The targets of the tasks before this one on the same card, in order: where this task opens from. */
-  private earlierComponentTargets(task: AuthoringComponentStudentTask): Array<{ parameter: string; value: unknown }> {
-    return this.studentTaskDefinitions.slice(0, this.studentTaskDefinitions.indexOf(task))
-      .filter((candidate): candidate is AuthoringComponentStudentTask => candidate.completion.kind === "component_target" && candidate.completion.node === task.completion.node)
-      .map((candidate) => ({ parameter: candidate.completion.parameter, value: candidate.completion.value }));
+  /** The openings and targets of the tasks before this one on the same card, in order: where this task opens from. */
+  private earlierComponentTargets(task: AuthoringComponentStudentTask | AuthoringComponentAnswerStudentTask): PracticeStep[] {
+    const node = task.completion.node;
+    return this.studentTaskDefinitions.slice(0, this.studentTaskDefinitions.indexOf(task)).flatMap((candidate): PracticeStep[] => {
+      // Decision 0044: an earlier task's opening, and its target, on the same card.
+      if (candidate.completion.kind === "component_target" && candidate.completion.node === node) {
+        const target = candidate as AuthoringComponentStudentTask;
+        return [{ ...(target.opens_with?.length ? { opens_with: target.opens_with } : {}), target: { parameter: target.completion.parameter, value: target.completion.value } }];
+      }
+      if (candidate.completion.kind === "component_answer" && candidate.completion.node === node) {
+        const answer = candidate as AuthoringComponentAnswerStudentTask;
+        return answer.opens_with?.length ? [{ opens_with: answer.opens_with }] : [];
+      }
+      return [];
+    });
   }
 
   /** Whether the open task lets the learner move this card count's slider (decision 0023 amendment 4). */
@@ -1857,14 +1878,14 @@ export class BrowserLessonSession {
     }
     // A task with a start, or on a component card (which reopens where its task opens; review of #158), is retried
     // through a new practice key.
-    if (definition.start || definition.completion.kind === "component_target") {
+    if (definition.start || definition.completion.kind === "component_target" || definition.completion.kind === "component_answer") {
       progress.status = "not_started";
       this.phaseState.practiceEpochs[taskId] = (this.phaseState.practiceEpochs[taskId] ?? 0) + 1;
       // The later tasks on the same component card open again from the retried one's target (review of #158, round 2).
-      if (definition.completion.kind === "component_target") {
+      if (definition.completion.kind === "component_target" || definition.completion.kind === "component_answer") {
         const node = definition.completion.node;
         for (const later of this.studentTaskDefinitions.slice(this.studentTaskDefinitions.indexOf(definition) + 1)) {
-          if (later.completion.kind === "component_target" && later.completion.node === node) {
+          if ((later.completion.kind === "component_target" || later.completion.kind === "component_answer") && later.completion.node === node) {
             this.phaseState.practiceEpochs[later.as] = (this.phaseState.practiceEpochs[later.as] ?? 0) + 1;
           }
         }
@@ -1969,6 +1990,10 @@ export class BrowserLessonSession {
       this.openComponentTask(definition as AuthoringComponentStudentTask);
       return;
     }
+    if (definition?.completion.kind === "component_answer") {
+      this.openComponentAnswer(definition as AuthoringComponentAnswerStudentTask);
+      return;
+    }
     let key: string;
     let values: Record<string, number>;
     if (definition?.start) {
@@ -2009,7 +2034,26 @@ export class BrowserLessonSession {
     for (const pending of [...this.pendingParameterOperations.keys()]) if (pending.startsWith(`${task.completion.node}|`)) this.logParameterOperation(pending);
     if (this.phaseState.ready.includes(key)) return;
     try {
-      this.player.openComponentTask(task.completion.node, earlier);
+      this.player.openComponentTask(task.completion.node, earlier, task.opens_with);
+    } catch (error) {
+      this.reportFailure("animation", error);
+      return;
+    }
+    this.phaseState.ready.push(key);
+    this.persist();
+  }
+
+  /**
+   * A held-back answer's task opens once per lesson ending (decision 0044): its card where the earlier tasks left it,
+   * with its own opening, the switches that write the value off, and the card fixed until the learner answers.
+   */
+  private openComponentAnswer(task: AuthoringComponentAnswerStudentTask): void {
+    const key = this.practiceKey(task.as);
+    if (this.phaseState.ready.includes(key)) return;
+    for (const pending of [...this.pendingParameterOperations.keys()]) if (pending.startsWith(`${task.completion.node}|`)) this.logParameterOperation(pending);
+    if (this.phaseState.ready.includes(key)) return;
+    try {
+      this.player.openComponentAnswer(task.completion.node, this.earlierComponentTargets(task), task.opens_with, task.completion.fact);
     } catch (error) {
       this.reportFailure("animation", error);
       return;
@@ -2609,7 +2653,7 @@ export class BrowserLessonSession {
 
   /** Whether a task's practice is laid: a task with a start, or on a component card, once its practice key is ready. */
   private studentTaskPracticeLaid(definition: AuthoringStudentTask): boolean {
-    return (!definition.start && definition.completion.kind !== "component_target") || this.phaseState.ready.includes(this.practiceKey(definition.as));
+    return (!definition.start && definition.completion.kind !== "component_target" && definition.completion.kind !== "component_answer") || this.phaseState.ready.includes(this.practiceKey(definition.as));
   }
 
   /** Every queue's first unfinished task whose practice is laid, in lesson order; none while the window is shut. */
