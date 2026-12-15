@@ -84,12 +84,12 @@
 - 已有的 `component_target` 练习：没有 `opens_with` 时开局和以前一样（测试 `component-targets.test.ts` 全过）；
 - authoring schema 多了 `opens_with` 和 `component_answer` 分支，已有的课仍然合法。
 
-## 已定（负责人 2026-12-14 的裁定，原话引在后面）
+## 已定（1、2、3、5 是负责人 2026-12-14 的裁定，原话引在后面；4 是照做好的样子，负责人没有裁定过）
 
 1. **开局让框变宽，卡片比课里大**（`fraction_parts` 开局 12/3：课结束 598 × 190，开局 598 × 388，之后不变；十格框不变）：接受，和课的 `set` 一样。负责人：“Item 1 (FR-05 opening height 190 → 388 px, then fixed): accept.”
 2. **重做一题时框可能比编译时宽**：接受，值一样，大小不跳。负责人：“Item 2 (retried task keeps wider frame): accept.”
-3. **`to_ten` 是 0 时不出这道题**（总数是整十，或者一个都没有）：`ComponentAnswer` 上的 `nonzero`，`componentAnswerStart` 拒绝这样的开局，Coach 把这题去掉并记下原因（`component_answer_fact`）；`to_ten` 的一句话里写着「整十没有要再放的」，模型知道这个事实。负责人：“Item 3 (refuse a "how many more to make ten" question whose answer is 0): build this small guard cleanly in OLL #183 now.”
-4. **同一张卡上前面的题在编写时被去掉**：Coach 把后面会算在别的状态上的 `ask` 也去掉并记录（`component_answer_after_dropped`）；只在去掉的是目标、或者有开局的 `ask` 时才算（没开局的 `ask` 不改卡片，去掉它不影响后面的题）。
+3. **`to_ten` 是 0 时不出这道题**（总数是整十，或者一个都没有）：`ComponentAnswer` 上的 `nonzero`，`componentAnswerStart` 拒绝这样的开局，Coach 把这题去掉并记下原因（`component_answer_fact`）；这题有开局的话，同一张卡上后面的题按第 4 条也去掉；`to_ten` 的一句话里写着「整十没有要再放的」，模型知道这个事实。负责人：“Item 3 (refuse a "how many more to make ten" question whose answer is 0): build this small guard cleanly in OLL #183 now.”
+4. **同一张卡上前面的题在编写时被去掉**（照做好的样子，负责人没有裁定过；“没开局的 `ask` 不算”这一条收窄是 2026-12-14 做第 3 条时加的）：Coach 把后面会算在别的状态上的 `ask` 也去掉并记录（`component_answer_after_dropped`）；只在去掉的是目标、或者有开局的 `ask` 时才算（没开局的 `ask` 不改卡片，去掉它不影响后面的题）。
 5. **目标做的路上卡片写出了后面的答案**（见 5a）：照做好的样子，目标一开就关上并锁住。负责人：“The hold during the preceding target: APPROVED — keep as built.”
 
 ## 不做
