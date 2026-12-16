@@ -3459,7 +3459,10 @@ export class InfiniteBoardView {
     const board = this.board;
     if (this.presentation !== "stage" || !board || !this.spotlight.length) return undefined;
     const lit = new Set(this.spotlight.filter((target) => board.nodes[target]));
-    const inActive = (nodeId: string) => !this.activeRegionId || (board.nodes[nodeId]?.region_id ?? "__legacy__") === this.activeRegionId;
+    const regionOf = (nodeId: string) => board.nodes[nodeId]?.region_id ?? "__legacy__";
+    // With no region named as playing (between two Steps), the lessons of the spotlit cards are the playing ones.
+    const litRegions = new Set([...lit].map(regionOf));
+    const inActive = (nodeId: string) => this.activeRegionId ? regionOf(nodeId) === this.activeRegionId : litRegions.has(regionOf(nodeId));
     if (![...lit].some(inActive)) return undefined;
     // An annotation (ink or neat math written on a card) follows its card.
     const anchorOf = (nodeId: string, seen = new Set<string>()): string => {

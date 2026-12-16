@@ -82,3 +82,16 @@ test("switching back to cards clears the dimming", () => {
   assert.ok(!viewportClasses.classes.has("presentation-stage"));
   assert.deepEqual(["a", "b", "c"].map(state), ["full", "full", "full"]);
 });
+
+test("with no lesson named as playing (between two Steps), the spotlit cards' lesson is the playing one", () => {
+  const { view, state } = harness();
+  view.setPresentation("stage");
+  // The host names the region, then gives the spotlight (as Learn does on every frame).
+  view.setActiveRegion(undefined);
+  view.setSpotlight(["a"]);
+  // Other lessons stay receded instead of rising to dimmed for the Step's commit pause.
+  assert.deepEqual(["a", "b", "c"].map(state), ["full", "dimmed", "receded"]);
+  view.setActiveRegion("r1");
+  view.setSpotlight(["a"]);
+  assert.deepEqual(["a", "b", "c"].map(state), ["full", "dimmed", "receded"]);
+});

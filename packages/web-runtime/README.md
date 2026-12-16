@@ -75,9 +75,16 @@ A board draws its cards in one of two presentations (`mounted.view.setPresentati
 - `"card"` (the default) draws each card in its frame with its kind in the corner, as an editor needs;
 - `"stage"` draws a played lesson as one open board: no card frames, backgrounds, shadows or corner tags, and notes as marginal notes. Only paint changes. Every card keeps its border width and padding, so boxes, the layout, the camera and anything anchored to a card stay exactly where they are.
 
-On a stage, `mounted.view.setSpotlight(session.spotlightTargets)` keeps the cards the lesson is about now at full strength. Other cards of the active region (`setActiveRegion()`) dim, and other regions recede further. An empty list, a list with no card of the active region, or the card presentation dims nothing.
+On a stage, `mounted.view.setSpotlight(session.spotlightTargets)` keeps the cards the lesson is about now at full strength. Other cards of the active region (`setActiveRegion()`) dim, and other regions recede further. With no active region (between two Steps), the regions of the spotlit cards count as active. An empty list, a list with no card of the active region, or the card presentation dims nothing.
 
-`session.spotlightTargets` is a function of the lesson and the playback position only, so playing to a point and seeking to it give the same set. It is the current Beat's composition (as `compositionTargets`) together with every card the Beat has acted on so far: written, revised, marked, pointed at, tapped, set, or moved by an animated variable. Each target resolves to the cards shown now. When none of them is on the board yet, the latest earlier Beat with a card on the board keeps the spotlight. A host clears it (passes `[]`) when it shows a finished course whole.
+`session.spotlightTargets` is a function of the lesson and the playback position only, so playing to a point and seeking to it give the same set. It is every card the latest Beat begun has acted on so far: focused, written, revised, emphasised, connected, grouped, pointed at, or moved by an animated variable. Only applied operations count, never the next one. Each target resolves to the cards shown now.
+
+The spotlight holds steady between Beats:
+- The latest Beat keeps it through its end, the Step's commit and the next Step's opening, so the board does not flash to full strength between Steps.
+- When none of its cards is on the board, the latest earlier Beat with a card on the board keeps it.
+- It is empty before the first Beat and after `lesson.close`.
+
+A host clears it (passes `[]`) when it shows a finished course whole.
 
 `mountWorldLayer(layer, { behind: true })` puts a host layer under the connections, groups and cards, for example a lesson zone drawn from `getRegionBoundsMap()`.
 

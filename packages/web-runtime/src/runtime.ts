@@ -585,7 +585,6 @@ export class BrowserLessonSession {
       board: this.player.snapshot.board,
       operations: this.player.operations,
       outline: this.player.outline,
-      beatId: this.currentOperation?.beat_id ?? this.player.snapshot.current_beat_id,
       cursor: this.player.cursor,
     });
   }

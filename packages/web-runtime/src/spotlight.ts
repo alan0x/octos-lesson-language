@@ -7,37 +7,32 @@ import { variableAnimationFocusTargets } from "./variable-targets.js";
  * at full strength and dims the rest of the lesson.
  *
  * It is a function of the lesson and the playback position only, never of what was shown before, so playing to a
- * point and seeking to it give the same set. It is the current Beat's composition (the cards its focus names, or,
- * when it names none, every card its actions touch; the same set the host camera composes, `compositionTargets`)
- * together with every card the Beat has acted on so far: written, revised, marked, pointed at, tapped, set, or
- * moved by an animated variable. Each target is resolved to the cards shown on the board now: a group to its
- * members, a connection to its two ends, a fragment to its card, a replaced card to its replacement.
+ * point and seeking to it give the same set. It is every card the latest Beat begun has acted on so far: focused,
+ * written, revised, emphasised, connected, grouped, pointed at, or moved by an animated variable. Only operations
+ * already applied count (those before `cursor`). Each target is resolved to the cards shown on the board now: a group
+ * to its members, a connection to its two ends, a fragment to its card, a replaced card to its replacement.
  *
- * When none of those cards is on the board yet (a Beat that writes only after its speech), the latest earlier Beat
- * with a card on the board keeps the spotlight, so attention stays until something replaces it. An empty result means
- * nothing is spotlit and nothing is dimmed.
+ * The latest Beat begun keeps the spotlight after it ends, through the Step's commit and the next Step's opening,
+ * until the next Beat begins. When none of its cards is on the board (a Beat that writes only after its speech), the
+ * latest earlier Beat with a card on the board keeps it, so attention stays until something replaces it. Before the
+ * first Beat and once the lesson has closed, nothing is spotlit; an empty result dims nothing.
  */
 export function spotlightTargets(input: {
   board: SemanticBoardState | null | undefined;
   operations: readonly PlaybackOperation[];
   outline: readonly PlaybackOutlineStep[];
-  /** The Beat playing (the current operation's Beat, else the snapshot's). */
-  beatId: string | undefined;
-  /** The player's cursor: operations up to and including it count for the current Beat (as `compositionTargets`). */
+  /** The player's cursor: the number of operations applied. */
   cursor: number;
 }): string[] {
-  const { board, operations, outline, beatId, cursor } = input;
-  if (!board || !beatId) return [];
+  const { board, operations, outline, cursor } = input;
+  if (!board) return [];
+  const applied = operations.slice(0, cursor);
+  if (applied.some((operation) => operation.type === "lesson.close")) return [];
   const beats = outline.flatMap((step) => step.beats);
-  const current = beats.findIndex((beat) => beat.id === beatId);
-  if (current < 0) return [];
-  for (let index = current; index >= 0; index -= 1) {
+  for (let index = beats.length - 1; index >= 0; index -= 1) {
     const beat = beats[index]!;
-    const last = index === current ? Math.min(beat.end_cursor - 1, cursor) : beat.end_cursor - 1;
-    const candidates = [
-      ...beat.focus_targets,
-      ...operations.slice(beat.start_cursor, last + 1).flatMap((operation) => operationTargets(board, operation)),
-    ];
+    if (beat.start_cursor >= cursor) continue;
+    const candidates = applied.slice(beat.start_cursor, beat.end_cursor).flatMap((operation) => operationTargets(board, operation));
     const shown = resolveShownNodes(board, candidates);
     if (shown.length) return shown;
   }

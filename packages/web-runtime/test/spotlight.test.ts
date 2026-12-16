@@ -78,8 +78,8 @@ for (const { name, events } of lessons) {
   });
 }
 
-test("an empty board or no Beat spotlights nothing", () => {
-  assert.deepEqual(spotlightTargets({ board: null, operations: [], outline: [], beatId: "b", cursor: 0 }), []);
+test("an empty board, or a lesson before its first Beat, spotlights nothing", () => {
+  assert.deepEqual(spotlightTargets({ board: null, operations: [], outline: [], cursor: 0 }), []);
   const { events } = lessons[0]!;
   const session = new BrowserLessonSession(events, new MemoryStore(), "empty");
   assert.deepEqual(session.spotlightTargets, []);
@@ -104,4 +104,67 @@ test("a Beat with nothing on the board yet keeps the latest earlier Beat's cards
   assert.deepEqual(speech2?.spot, ["l:node:a"], "beat 2's speech keeps card A");
   assert.deepEqual(seen.find((each) => each.created === "l:node:b")?.spot, ["l:node:b"], "once B is written it takes the spotlight");
   assert.deepEqual(seen.at(-1)?.spot, [], "after the lesson closes nothing is spotlit");
+});
+
+/** The spotlight from the lesson and the cursor alone, with the operations not yet applied removed. */
+function spotlightFromAppliedOnly(session: BrowserLessonSession): string[] {
+  const input = {
+    board: session.projection.board,
+    operations: session.operations.slice(0, session.cursor),
+    outline: session.outline,
+    cursor: session.cursor,
+  };
+  return spotlightTargets(input);
+}
+
+for (const { name, events } of lessons) {
+  test(`${name}: between two Steps the last Beat's cards stay spotlit, and no unapplied operation counts`, () => {
+    const session = new BrowserLessonSession(events, new MemoryStore(), `boundary-${name}`);
+    let atBeatEnd: string[] = [];
+    let boundaries = 0;
+    let closed = false;
+    for (let frame = session.advance(); frame; frame = session.advance()) {
+      const { type } = frame.operation;
+      const spot = session.spotlightTargets;
+      assert.deepEqual(spot, spotlightFromAppliedOnly(session), `${name} @${session.cursor} ${type}: an operation not yet applied changed the spotlight`);
+      if (type === "lesson.close") closed = true;
+      if (closed) { assert.deepEqual(spot, [], `${name}: nothing is spotlit once the lesson closes`); continue; }
+      if (type === "beat.end") atBeatEnd = spot;
+      // From a Beat's end to the next Beat's start (the Step's commit pause included), attention stays where it was.
+      const between = type === "step.commit" || type === "step.begin" || type === "beat.end";
+      if (between && atBeatEnd.length) {
+        boundaries += type === "step.commit" ? 1 : 0;
+        const board = session.projection.board!;
+        const kept = resolveShownNodes(board, atBeatEnd);
+        if (kept.length) assert.deepEqual(spot, kept, `${name} @${session.cursor} ${type}: the spotlight changed between Beats`);
+        else assert.ok(spot.length, `${name} @${session.cursor} ${type}: nothing spotlit between Beats`);
+      }
+    }
+    assert.ok(boundaries > 0, `${name}: no Step boundary checked`);
+  });
+}
+
+test("an operation counts only once applied, even the next one in the same phase", () => {
+  // Beat 2 declares its focus (card A), writes C, then emphasises B in the same phase: B is not spotlit until then.
+  const lesson = [
+    { dsl: "octos.lesson", version: "0.1", profile: "canonical", event: "lesson.open", lesson_id: "l", sequence: 0, board: { board_id: "b", base_revision: 0, region_intent: "new_topic" }, lesson: { mode: "explain", language: "en-US", title: "t", goals: ["g"] } },
+    { dsl: "octos.lesson", version: "0.1", profile: "canonical", event: "lesson.step", lesson_id: "l", sequence: 1, step: { id: "l:step:1", purpose: "p", beats: [
+      { id: "l:beat:1", narration: { text: "One." }, stage: { before_speech: [], during_speech: [
+        { action_id: "a1", op: "board.create", node: { id: "l:node:a", kind: "text", content: { text: "A" }, placement: { relation: "new_region" } } },
+        { action_id: "a2", op: "board.create", node: { id: "l:node:b", kind: "text", content: { text: "B" }, placement: { relation: "below", anchor: "l:node:a" } } },
+      ], after_speech: [] } },
+      { id: "l:beat:2", narration: { text: "Two." }, stage: { before_speech: [
+        { action_id: "a3", op: "board.focus", focus: { targets: ["l:node:a"] } },
+      ], during_speech: [
+        { action_id: "a4", op: "board.create", node: { id: "l:node:c", kind: "text", content: { text: "C" }, placement: { relation: "below", anchor: "l:node:b" } } },
+        { action_id: "a5", op: "board.emphasize", target: { node_id: "l:node:b" }, emphasis: "focus" },
+      ], after_speech: [] } },
+    ] } },
+    { dsl: "octos.lesson", version: "0.1", profile: "canonical", event: "lesson.close", lesson_id: "l", sequence: 2, close: { reason: "completed" } },
+  ];
+  const session = new BrowserLessonSession(parseCanonicalJsonl(lesson.map((event) => JSON.stringify(event)).join("\n")), new MemoryStore(), "applied");
+  const seen: Array<{ action?: string; spot: string[] }> = [];
+  for (let frame = session.advance(); frame; frame = session.advance()) seen.push({ action: frame.operation.action?.action_id, spot: session.spotlightTargets });
+  assert.deepEqual(seen.find((each) => each.action === "a4")?.spot, ["l:node:a", "l:node:c"], "C is written; B's emphasis has not happened yet");
+  assert.deepEqual(seen.find((each) => each.action === "a5")?.spot, ["l:node:a", "l:node:c", "l:node:b"], "B is spotlit once emphasised");
 });
