@@ -168,3 +168,16 @@ test("an operation counts only once applied, even the next one in the same phase
   assert.deepEqual(seen.find((each) => each.action === "a4")?.spot, ["l:node:a", "l:node:c"], "C is written; B's emphasis has not happened yet");
   assert.deepEqual(seen.find((each) => each.action === "a5")?.spot, ["l:node:a", "l:node:c", "l:node:b"], "B is spotlit once emphasised");
 });
+
+test("a close ends the spotlight, and a Beat after the close starts it again", () => {
+  const op = (type: string, extra: Record<string, unknown> = {}) => ({ type, ...extra }) as unknown as Parameters<typeof spotlightTargets>[0]["operations"][number];
+  const create = (id: string) => op("action.apply", { action: { op: "board.create", node: { id } } });
+  const operations = [op("lesson.open"), op("beat.begin"), create("a"), op("beat.end"), op("lesson.close"), op("beat.begin"), create("b"), op("beat.end")];
+  const outline = [{ id: "s", beats: [{ id: "b1", start_cursor: 1, end_cursor: 4, focus_targets: [] }, { id: "b2", start_cursor: 5, end_cursor: 8, focus_targets: [] }] }] as unknown as Parameters<typeof spotlightTargets>[0]["outline"];
+  const board = { nodes: { a: { id: "a" }, b: { id: "b" } }, groups: {}, connections: {} } as unknown as Parameters<typeof spotlightTargets>[0]["board"];
+  const at = (cursor: number) => spotlightTargets({ board, operations, outline, cursor });
+  assert.deepEqual(at(4), ["a"], "the Beat's card holds after it ends");
+  assert.deepEqual(at(5), [], "nothing once the lesson closes");
+  assert.deepEqual(at(6), [], "a Beat begun after the close with nothing yet spotlights nothing from before the close");
+  assert.deepEqual(at(7), ["b"], "the new Beat's card");
+});

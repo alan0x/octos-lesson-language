@@ -15,7 +15,8 @@ import { variableAnimationFocusTargets } from "./variable-targets.js";
  * The latest Beat begun keeps the spotlight after it ends, through the Step's commit and the next Step's opening,
  * until the next Beat begins. When none of its cards is on the board (a Beat that writes only after its speech), the
  * latest earlier Beat with a card on the board keeps it, so attention stays until something replaces it. Before the
- * first Beat and once the lesson has closed, nothing is spotlit; an empty result dims nothing.
+ * first Beat and once the lesson has closed (until a Beat begins after the close), nothing is spotlit; an empty result
+ * dims nothing.
  */
 export function spotlightTargets(input: {
   board: SemanticBoardState | null | undefined;
@@ -27,11 +28,14 @@ export function spotlightTargets(input: {
   const { board, operations, outline, cursor } = input;
   if (!board) return [];
   const applied = operations.slice(0, cursor);
-  if (applied.some((operation) => operation.type === "lesson.close")) return [];
+  // A close ends the spotlight; a Beat begun after it (a stream that goes on) starts it again.
+  let closedAt = -1;
+  applied.forEach((operation, index) => { if (operation.type === "lesson.close") closedAt = index; });
   const beats = outline.flatMap((step) => step.beats);
   for (let index = beats.length - 1; index >= 0; index -= 1) {
     const beat = beats[index]!;
     if (beat.start_cursor >= cursor) continue;
+    if (beat.start_cursor < closedAt) break;
     const candidates = applied.slice(beat.start_cursor, beat.end_cursor).flatMap((operation) => operationTargets(board, operation));
     const shown = resolveShownNodes(board, candidates);
     if (shown.length) return shown;

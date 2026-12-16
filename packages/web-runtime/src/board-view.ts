@@ -3460,7 +3460,7 @@ export class InfiniteBoardView {
     if (this.presentation !== "stage" || !board || !this.spotlight.length) return undefined;
     const lit = new Set(this.spotlight.filter((target) => board.nodes[target]));
     const regionOf = (nodeId: string) => board.nodes[nodeId]?.region_id ?? "__legacy__";
-    // With no region named as playing (between two Steps), the lessons of the spotlit cards are the playing ones.
+    // With no region named as playing (a host that clears it between Steps), the spotlit cards' lessons are playing.
     const litRegions = new Set([...lit].map(regionOf));
     const inActive = (nodeId: string) => this.activeRegionId ? regionOf(nodeId) === this.activeRegionId : litRegions.has(regionOf(nodeId));
     if (![...lit].some(inActive)) return undefined;
