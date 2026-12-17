@@ -782,3 +782,79 @@ test("review P2: a saved set whose end is not the board's, and malformed saved c
   while (!restored.lockedComponentCards.length) tickElapsed(context, 16);
   assert.ok(Math.abs(apples(restored) - 2) < 0.1, `the learner's valid change is kept: ${apples(restored)}`);
 });
+
+/** The set lesson with a second set of the same bar after the first (to 4). */
+const twoSetEvents = () => {
+  const lesson = setLesson() as unknown as { steps: Array<{ beats: Array<{ actions: unknown[] }> }> };
+  lesson.steps[0]!.beats[1]!.actions.push({ do: "set", target: "card.rows.r1.value", value: 4, easing: "linear", duration_intent: "brief" });
+  return normalizeAuthoringLesson(lesson as unknown as AuthoringLesson, { lessonId: "stage", boardId: "b", baseRevision: 0, regionIntent: "new_topic" });
+};
+
+test("review (advisor): a learner's change whose moment has not come is laid before the next operation, never on top of it", (context) => {
+  context.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
+  // Straight play: the touch mid-way through the first set, then the second set moves the bar on from it.
+  const straight = new BrowserLessonSession(twoSetEvents(), new MemoryStore(), "two-straight", external);
+  toBeforeSet(straight);
+  straight.advance();
+  straight.changeStudentParameter(card(straight).id, "rows.r1.value", 3, "touch");
+  while (straight.projection.status !== "completed") straight.advance();
+  assert.equal(apples(straight), 4);
+
+  for (const replay of ["faster", "stepped", "seek"] as const) {
+    const session = new BrowserLessonSession(twoSetEvents(), new MemoryStore(), `two-${replay}`, external);
+    const beatId = toBeforeSet(session);
+    session.play();
+    session.startNarration(beatId, session.playbackEpoch, { generation: session.stagePosition.seekGeneration, offsetMs: 0 });
+    waitFor(context, () => session.lockedComponentCards.length > 0, "the first set plays");
+    tickElapsed(context, 1_600);
+    session.pause();
+    session.changeStudentParameter(card(session).id, "rows.r1.value", 3, "touch");
+    if (replay === "seek") {
+      // A seek past the touch's moment, beyond the slot it was made in.
+      session.seekStage(beatId, "during_speech", 60_000);
+    } else {
+      session.play();
+      session.startNarration(beatId, session.playbackEpoch, { generation: session.stagePosition.seekGeneration, offsetMs: 0 });
+      assert.equal(apples(session), 6, `${replay}: rewound`);
+      if (replay === "faster") {
+        session.setSpeed(2);
+        tickElapsed(context, 8_000);
+      } else {
+        session.pause();
+        for (let index = 0; index < 4; index += 1) session.step();
+      }
+    }
+    while (session.projection.status !== "completed") session.advance();
+    assert.equal(apples(session), 4, `${replay}: the second set moves the bar on from the learner's value`);
+    assert.deepEqual(session.projection.board, straight.projection.board, `${replay}: the board a straight play has`);
+  }
+});
+
+test("ruling 1 through a seek and a reload: the touch's moment holds in a fast-forward and after a restore", (context) => {
+  context.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
+  const store = new MemoryStore();
+  const session = new BrowserLessonSession(setEvents(), store, "moment-seek", external);
+  const beatId = toBeforeSet(session);
+  session.play();
+  session.startNarration(beatId, session.playbackEpoch, { generation: session.stagePosition.seekGeneration, offsetMs: 0 });
+  waitFor(context, () => session.lockedComponentCards.length > 0, "the set plays");
+  tickElapsed(context, 1_600);
+  session.pause();
+  const moment = session.stagePosition.speechOffsetMs;
+  session.changeStudentParameter(card(session).id, "rows.r1.value", 3, "touch");
+  session.seekStage(beatId, "during_speech", moment - 200);
+  assert.ok(apples(session) > 6 && apples(session) < 10, `just before the touch, the lesson's set part way: ${apples(session)}`);
+  session.seekStage(beatId, "during_speech", moment + 200);
+  assert.equal(apples(session), 3, "just after it, the learner's");
+  assert.deepEqual(session.lockedComponentCards, []);
+  // Saved just before the touch's moment, then reloaded: the touch is still ahead, and comes at its moment.
+  session.seekStage(beatId, "during_speech", moment - 300);
+  const restored = new BrowserLessonSession(setEvents(), store, "moment-seek", external);
+  assert.ok(apples(restored) > 6 && apples(restored) < 10, `restored before the touch: ${apples(restored)}`);
+  restored.play();
+  restored.startNarration(beatId, restored.playbackEpoch, { generation: restored.stagePosition.seekGeneration, offsetMs: restored.stagePosition.speechOffsetMs });
+  tickElapsed(context, 150);
+  assert.notEqual(apples(restored), 3, "not yet");
+  tickElapsed(context, 250);
+  assert.equal(apples(restored), 3, "at its moment");
+});

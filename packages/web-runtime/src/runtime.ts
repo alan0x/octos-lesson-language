@@ -1006,6 +1006,9 @@ export class BrowserLessonSession {
       }
       if (this.variableAnimation) this.completeVariableAnimation();
       if (this.parameterAnimation) this.discardParameterAnimation();
+      // A learner's change made before the next operation is on the board before it is applied, its moment come or
+      // not (a faster replay, a step, a seek past it): the next operation then starts from it, as it did.
+      this.flushLearnerOverrides();
       if (this.player.status === "paused") this.player.resume();
       const nextOperation = this.player.operations[this.player.cursor];
       // A lesson's set of a component card: the card before it, so the change can be shown from where it starts.
@@ -1457,6 +1460,13 @@ export class BrowserLessonSession {
       if (endsAnimation && ended === undefined) ended = Math.max(0, override.phase_ms ?? 0);
     }
     return { laid, ...(ended !== undefined ? { ended } : {}) };
+  }
+
+  /** Lays every learner's change made at or before the current operation, whatever its moment. */
+  private flushLearnerOverrides(): void {
+    const layout = this.layoutMs;
+    this.layoutMs = Number.POSITIVE_INFINITY;
+    try { this.layLearnerOverrides(); } finally { this.layoutMs = layout; }
   }
 
   /** In live play, the next of the learner's changes still ahead at this operation is laid at its moment. */
