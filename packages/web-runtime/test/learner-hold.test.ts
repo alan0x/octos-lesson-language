@@ -97,6 +97,9 @@ for (const [name, move] of [
     assert.deepEqual(h.camera(), held, "nor the host's teaching focus");
     h.view.resize();
     assert.deepEqual(h.camera(), held, "nor a resize");
+    h.view.releaseHostCamera();
+    assert.ok(h.classes.has("manual-navigation"), "the host's release keeps the hold and its look");
+    assert.equal(h.view.isLearnerHeld(), true);
     assert.equal(h.view.releaseLearnerHold({ reframe: true, targets: ["second"] }), true);
     assert.deepEqual(h.changes, [true, false]);
     assert.ok(h.shows("second"), "releasing with reframe frames the lesson now");

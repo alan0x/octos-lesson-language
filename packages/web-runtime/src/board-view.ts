@@ -3622,7 +3622,8 @@ export class InfiniteBoardView {
 
   releaseHostCamera(): void {
     this.cameraAuthority.releaseHostCamera();
-    this.viewport.classList.remove("manual-navigation");
+    // A learner hold (`setLearnerHold`) outlives the host's release, and so does its manual-navigation look.
+    if (!this.cameraAuthority.learnerHeld) this.viewport.classList.remove("manual-navigation");
   }
 
   resize(): void {
