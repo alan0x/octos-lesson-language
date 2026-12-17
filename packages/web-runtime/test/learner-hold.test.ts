@@ -122,6 +122,23 @@ test("releasing without targets frames what the current operation is about", () 
   assert.ok(h.shows("first"), "after a release without reframe, the next teaching operation frames again");
 });
 
+test("released with no target of the host's, the camera frames the latest operation the hold kept from framing", () => {
+  // Never held: the camera at the second card, as the lesson framed it.
+  const plain = harness(false);
+  plain.teach("first");
+  const expected = plain.teach("second");
+  const h = harness(true);
+  h.teach("first");
+  h.drag(-1500);
+  h.teach("second");
+  // A later operation that frames nothing (narration) does not replace it.
+  const narration = { operation_id: "narration", type: "narration.begin", step_id: "s", beat_id: "beat-x" };
+  h.view.operation = narration;
+  h.view.frameTeachingOperation(h.view.board, h.view.layout, narration);
+  h.view.releaseLearnerHold({ reframe: true });
+  assert.deepEqual(h.camera(), expected);
+});
+
 test("moving a number line, drawing, or pressing without moving the board does not hold the camera", () => {
   const h = harness(true);
   h.teach("first");
