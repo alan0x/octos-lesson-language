@@ -2553,6 +2553,16 @@ function connectionTargetRect(board: SemanticBoardState, layout: BoardLayout, ta
 /** How a board draws its cards (`InfiniteBoardView.setPresentation`). */
 export type BoardPresentation = "card" | "stage";
 
+/** A teaching focus a learner hold kept from the camera, as it was asked for (North Star M1b). */
+interface HeldTeachingFocus { targets: string[]; rects: Rect[]; own?: string[] }
+/** What "back to the lesson" frames: what the hold kept, and the host's own suggestions when it kept nothing. */
+interface LearnerFollow {
+  frame?: { focus: HeldTeachingFocus; at: number } | { layout: true; at: number };
+  base?: CameraState;
+  targets: string[];
+  fallbackRect?: Rect;
+}
+
 export class InfiniteBoardView {
   private panX = 80;
   private panY = 60;
@@ -2659,14 +2669,14 @@ export class InfiniteBoardView {
   private readonly cameraListeners = new Set<CameraListener>();
   private readonly learnerHoldListeners = new Set<(held: boolean) => void>();
   /**
-   * The teaching operation being framed now, and the latest framing a learner hold kept from the camera (M1b): an
-   * operation's own frame, or the targets a host or a finished animation asked the camera to show.
+   * The latest framing a learner hold kept from the camera (M1b): the focus teaching asked for (an operation's, a
+   * host's, a finished animation's), resolved when it was asked, or a re-plan for a new size.
    */
-  private framingOperation?: PlaybackOperation;
   private heldTeachingFrame?:
-    | { operation: PlaybackOperation; at: number }
-    | { targets: string[]; at: number }
+    | { focus: HeldTeachingFocus; at: number }
     | { layout: true; at: number };
+  /** A "back to the lesson" pressed while a gesture was still on the board, run when the gesture ends. */
+  private pendingLearnerFollow?: LearnerFollow;
   /** Where teaching left the camera when the learner took it, kept with the cards through reflows while held. */
   private heldBaseCamera?: CameraState;
   private readonly nodeElements = new Map<string, HTMLElement>();
@@ -2928,12 +2938,10 @@ export class InfiniteBoardView {
    */
   private frameTeachingOperation(board: SemanticBoardState, layout: BoardLayout, operation: PlaybackOperation | undefined): void {
     this.framingAnimation = Boolean(operation?.action?.animation);
-    this.framingOperation = operation;
     try {
       this.frameOperation(board, layout, operation);
     } finally {
       this.framingAnimation = false;
-      this.framingOperation = undefined;
     }
   }
   private frameOperation(board: SemanticBoardState, layout: BoardLayout, operation: PlaybackOperation | undefined): void {
@@ -3003,8 +3011,9 @@ export class InfiniteBoardView {
     }
     const focusTargets = focusTargetsInRegion(board, requestedFocusTargets, this.activeRegionId);
     const focusRects = this.resolveFocusRects(focusTargets, board, layout);
-    if (focusRects.length && this.resumeAutomaticCamera()) {
-      this.requestTeachingFocus(focusTargets, focusRects, board, own);
+    // Held by the learner (M1b), teaching moves on as if the frame were shown: only the camera stays.
+    if (focusRects.length && (this.resumeAutomaticCamera() || this.holdTeachingFocus(focusTargets, focusRects, own))) {
+      if (!this.cameraAuthority.learnerHeld) this.requestTeachingFocus(focusTargets, focusRects, board, own);
       if (own && operation?.operation_id) this.animationFrameOwn = { operationId: operation.operation_id, own };
       // Left-out targets the animation's frame already shows whole stay in it when they are asked for: a frame
       // showing the animated card and what is asked for is kept (`planTeachingFrame`).
@@ -3029,7 +3038,22 @@ export class InfiniteBoardView {
       if (activeRects.length && this.resumeAutomaticCamera()) {
         this.requestTeachingFocus(activeId ? [activeId] : [], activeRects, board);
       }
+      else if (activeRects.length) this.holdTeachingFocus(activeId ? [activeId] : [], activeRects);
     }
+  }
+
+  /**
+   * A teaching focus the learner hold keeps from the camera (M1b): kept for "back to the lesson", and teaching's own
+   * state moves on as if it were shown (what the lesson last drew attention to). Not while a host holds the camera.
+   */
+  private holdTeachingFocus(targetIds: string[], rects: Rect[], own?: string[]): boolean {
+    if (!this.cameraAuthority.learnerHeld || !rects.length) return false;
+    if (targetIds.length) this.lastAttentionTargets = [...targetIds];
+    this.heldTeachingFrame = {
+      focus: { targets: [...targetIds], rects: [...rects], ...(own ? { own: [...own] } : {}) },
+      at: performance.now(),
+    };
+    return true;
   }
 
   private captureReflowAnchor(
@@ -3453,6 +3477,9 @@ export class InfiniteBoardView {
     this.lastAttentionTargets = [];
     this.afterAnimation = undefined;
     this.lastFramedScene = undefined;
+    // Another lesson plays: what the hold kept of the last one does not apply (a release frames this one).
+    this.heldBaseCamera = undefined;
+    this.heldTeachingFrame = undefined;
   }
 
   /**
@@ -3610,7 +3637,7 @@ export class InfiniteBoardView {
     const rects = this.resolveFocusRects(activeTargets, this.board, this.layout);
     if (rects.length === 0) return;
     if (!this.resumeAutomaticCamera()) {
-      if (this.cameraAuthority.learnerHeld) this.heldTeachingFrame = { targets: activeTargets, at: performance.now() };
+      this.holdTeachingFocus(activeTargets, rects);
       return;
     }
     this.focusRects(activeTargets, rects, this.board);
@@ -3676,18 +3703,19 @@ export class InfiniteBoardView {
     this.reframeForNewSize();
   }
 
-  private reframeForNewSize(): void {
+  private reframeForNewSize(): boolean {
     // A new size or new insets re-plan the frame: the frame held after an animation is not kept.
     this.reframingForLayout = true;
     try {
-      this.reframeForLayout();
+      return this.reframeForLayout();
     } finally {
       this.reframingForLayout = false;
     }
   }
 
-  private reframeForLayout(): void {
-    if (!this.layout || !this.board) return;
+  /** Frames what the current operation is about; false when nothing it could frame is shown. */
+  private reframeForLayout(): boolean {
+    if (!this.layout || !this.board) return false;
     const operationFocus = focusTargetsInRegion(
       this.board,
       this.operation?.action?.focus?.targets ?? [],
@@ -3696,7 +3724,7 @@ export class InfiniteBoardView {
     const operationFocusRects = this.resolveFocusRects(operationFocus, this.board, this.layout);
     if (operationFocusRects.length) {
       this.focusRects(operationFocus, operationFocusRects, this.board);
-      return;
+      return true;
     }
     const activeTarget = this.operation?.action?.op === "board.create"
       ? this.operation.action.node?.id
@@ -3714,7 +3742,7 @@ export class InfiniteBoardView {
     }
     if (activeRects.length) {
       this.focusRects(activeId ? [activeId] : [], activeRects, this.board);
-      return;
+      return true;
     }
     const priorTargets = focusTargetsInRegion(this.board, this.lastAttentionTargets, this.activeRegionId);
     const priorRects = this.resolveFocusRects(priorTargets, this.board, this.layout);
@@ -3722,11 +3750,13 @@ export class InfiniteBoardView {
       // While an animation plays in its own frame, its visuals stay that frame's own.
       const animationOwn = this.animationFrameOwn?.operationId === this.operation?.operation_id ? this.animationFrameOwn?.own : undefined;
       this.focusRects(priorTargets, priorRects, this.board, animationOwn);
-      return;
+      return true;
     }
     const boardFocus = focusTargetsInRegion(this.board, this.board.focus, this.activeRegionId);
     const focusRects = this.resolveFocusRects(boardFocus, this.board, this.layout);
-    if (focusRects.length) this.focusRects(boardFocus, focusRects, this.board);
+    if (!focusRects.length) return false;
+    this.focusRects(boardFocus, focusRects, this.board);
+    return true;
   }
 
   fit(): void {
@@ -3760,6 +3790,7 @@ export class InfiniteBoardView {
     if (!this.cameraAuthority.setLearnerHold(enabled)) return;
     this.heldTeachingFrame = undefined;
     this.heldBaseCamera = undefined;
+    this.pendingLearnerFollow = undefined;
     this.learnerHoldChanged(false);
   }
 
@@ -3784,50 +3815,74 @@ export class InfiniteBoardView {
 
   /**
    * Ends the learner hold (and any host hold) so teaching frames the camera again. With `reframe`, the camera frames
-   * the lesson now, where a camera never held would be: from where teaching left the camera when the learner took it
-   * (kept with its cards through reflows), the latest framing the hold kept from it (an operation's frame, a variable
-   * animation's among them, a teaching focus, a waiting one included, or a re-plan for a new size); with none, that
-   * camera. Released when not held, `targets`
-   * when any is shown in the active region, otherwise what the current operation is about (as after a resize).
-   * Returns whether the learner held it.
+   * the lesson now:
+   * - from where teaching left the camera when the learner took it (kept with its cards through reflows), the latest
+   *   framing the hold kept from it: a teaching focus (an operation's, a host's, a finished animation's) or a re-plan
+   *   for a new size; with none, that camera;
+   * - when the hold kept nothing of the lesson playing now (another region or board began meanwhile), or it was not
+   *   held: `targets` when any is shown in the active region, then what the current operation is about, then
+   *   `fallbackRect` (the host's frame of the lesson playing, framed as a course).
+   * Pressed while a gesture is on the board, the reframe runs when it ends, unless the learner moves the board again
+   * first (the hold is then back as it was). Returns whether the learner held the camera.
    */
-  releaseLearnerHold(options: { reframe?: boolean; targets?: readonly string[] } = {}): boolean {
+  releaseLearnerHold(options: { reframe?: boolean; targets?: readonly string[]; fallbackRect?: Rect } = {}): boolean {
     const held = this.cameraAuthority.releaseLearnerHold();
-    const heldFrame = this.heldTeachingFrame;
-    const heldBase = held ? this.heldBaseCamera : undefined;
+    const follow: LearnerFollow = {
+      ...(this.heldTeachingFrame ? { frame: this.heldTeachingFrame } : {}),
+      ...(held && this.heldBaseCamera ? { base: this.heldBaseCamera } : {}),
+      targets: [...options.targets ?? []],
+      ...(options.fallbackRect ? { fallbackRect: options.fallbackRect } : {}),
+    };
     this.heldTeachingFrame = undefined;
     this.heldBaseCamera = undefined;
+    this.pendingLearnerFollow = undefined;
     this.viewport.classList.remove("manual-navigation");
     this.lastFramedScene = undefined;
     if (held) this.learnerHoldChanged(false);
-    if (!options.reframe || !this.layout || !this.board || this.gesture.phase !== "idle") return held;
-    this.showWholeNumberLines();
-    if (heldBase || heldFrame) {
-      // From where teaching left the camera (the planner keeps a frame that already fits, and a scale it can), the
-      // latest framing the hold kept from it, as a camera never held would have shown it; with none, that camera.
-      // Across a change of board there is no such camera: the framing is planned from the current one.
-      if (heldBase) {
-        this.panX = heldBase.panX;
-        this.panY = heldBase.panY;
-        this.scale = heldBase.scale;
-      }
-      if (heldFrame && "operation" in heldFrame) this.frameTeachingOperation(this.board, this.layout, heldFrame.operation);
-      else if (heldFrame && "layout" in heldFrame) this.reframeForNewSize();
-      else if (heldFrame && !this.focusOn(heldFrame.targets) && !heldBase) this.reframeForLayout();
-      this.transform();
-      return held;
-    }
-    // Not held, or held across a change of board: the host's targets, then what the current operation is about.
-    if (!this.focusOn([...options.targets ?? []])) this.reframeForLayout();
+    if (!options.reframe || !this.layout || !this.board) return held;
+    if (this.gesture.phase !== "idle") this.pendingLearnerFollow = follow;
+    else this.followLesson(follow);
     return held;
   }
 
-  private focusOn(targetIds: string[]): boolean {
+  private followLesson(follow: LearnerFollow): void {
+    if (!this.layout || !this.board) return;
+    this.showWholeNumberLines();
+    const { frame, base } = follow;
+    if (base || frame) {
+      // The planner keeps a frame that already fits, and a scale it can: it starts where a camera never held is.
+      // Across a change of board or lesson there is no such camera, and it starts from the current one.
+      if (base) {
+        this.panX = base.panX;
+        this.panY = base.panY;
+        this.scale = base.scale;
+      }
+      const framed = frame && "layout" in frame ? this.reframeForNewSize()
+        : frame ? this.focusOn(frame.focus.targets, frame.focus.own) || this.focusOnRects(frame.focus)
+          : false;
+      if (framed || base) {
+        this.transform();
+        return;
+      }
+    }
+    if (this.focusOn(follow.targets) || this.reframeForLayout()) return;
+    if (follow.fallbackRect) this.focusWorldRect(follow.fallbackRect, { framing: "course" });
+  }
+
+  /** Frames targets shown in the active region, as they are laid out now. */
+  private focusOn(targetIds: string[], own?: string[]): boolean {
     if (!this.layout || !this.board) return false;
     const targets = focusTargetsInRegion(this.board, targetIds, this.activeRegionId);
     const rects = this.resolveFocusRects(targets, this.board, this.layout);
     if (rects.length === 0) return false;
-    this.focusRects(targets, rects, this.board);
+    this.focusRects(targets, rects, this.board, own);
+    return true;
+  }
+
+  /** A held focus whose targets no longer resolve (a connection, a part of a card): the rects it was asked with. */
+  private focusOnRects(focus: HeldTeachingFocus): boolean {
+    if (!this.board || !focus.rects.length) return false;
+    this.focusRects(focus.targets, focus.rects, this.board, focus.own);
     return true;
   }
 
@@ -3835,15 +3890,17 @@ export class InfiniteBoardView {
     if (!this.cameraAuthority.learnerHoldAvailable) return;
     this.beginManualNavigation();
     if (!this.cameraAuthority.beginLearnerNavigation()) return;
+    // Moving on in a gesture during which "back to the lesson" was pressed: the hold is back as it was.
+    const follow = this.pendingLearnerFollow;
+    this.pendingLearnerFollow = undefined;
     // Where teaching set the camera (an animation toward it may still be running): where a camera never held ends.
-    this.heldBaseCamera = { panX: this.panX, panY: this.panY, scale: this.scale };
-    // A teaching focus waiting for the gesture, or for an animation to end, would take the camera back later: it is
-    // kept as the framing the hold held back instead.
+    this.heldBaseCamera = follow ? follow.base : { panX: this.panX, panY: this.panY, scale: this.scale };
+    this.heldTeachingFrame = follow?.frame;
+    // A teaching focus waiting for the gesture is kept as the framing the hold held back, the latest one. What waits
+    // for an animation's end stays: the hold keeps that frame too when the animation ends.
     const pending = this.pendingCameraFocus;
     this.pendingCameraFocus = undefined;
-    this.afterAnimation = undefined;
-    this.animationFrameOwn = undefined;
-    this.heldTeachingFrame = pending ? { targets: [...pending.targetIds], at: performance.now() } : undefined;
+    if (pending) this.holdTeachingFocus(pending.targetIds, pending.rects, pending.own);
     this.learnerHoldChanged(true);
   }
 
@@ -4475,11 +4532,15 @@ export class InfiniteBoardView {
     this.focusRects(targetIds, rects, board, own);
   }
   private replayPendingCameraFocus(): void {
+    // "Back to the lesson" pressed during the gesture comes first, unless the learner took the camera again since.
+    const follow = this.pendingLearnerFollow;
+    this.pendingLearnerFollow = undefined;
+    if (follow && !this.cameraAuthority.learnerHeld) this.followLesson(follow);
     const pending = this.pendingCameraFocus;
     this.pendingCameraFocus = undefined;
     if (!pending) return;
     if (this.resumeAutomaticCamera()) this.focusRects(pending.targetIds, pending.rects, pending.board, pending.own);
-    else if (this.cameraAuthority.learnerHeld) this.heldTeachingFrame = { targets: [...pending.targetIds], at: performance.now() };
+    else this.holdTeachingFocus(pending.targetIds, pending.rects, pending.own);
   }
   /**
    * Adds the current Beat's own targets, then cards the Step wrote earlier,
@@ -4749,11 +4810,7 @@ export class InfiniteBoardView {
     this.viewport.classList.add("manual-navigation");
   }
   private resumeAutomaticCamera(): boolean {
-    if (!this.cameraAuthority.resumeTeachingCamera()) {
-      // Kept for the release's reframe: what the camera would show now had the learner not held it.
-      if (this.cameraAuthority.learnerHeld && this.framingOperation) this.heldTeachingFrame = { operation: this.framingOperation, at: performance.now() };
-      return false;
-    }
+    if (!this.cameraAuthority.resumeTeachingCamera()) return false;
     this.viewport.classList.remove("manual-navigation");
     this.showWholeNumberLines();
     return true;

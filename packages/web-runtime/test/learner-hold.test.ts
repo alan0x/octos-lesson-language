@@ -15,26 +15,39 @@ const rects: Record<string, Rect> = {
   second: { x: 2200, y: 20, width: 600, height: 400 },
 };
 
-function harness(hold: boolean) {
-  const width = 1366, height = 768;
+interface Scenario {
+  rects?: Record<string, Rect>;
+  /** Cards bound to the animated variable `finished` (as in animation-camera.test.ts). */
+  bound?: string[];
+  beatTargets?: string[];
+  screen?: [number, number];
+  floor?: number;
+  ceiling?: number;
+}
+
+function harness(hold: boolean, scenario: Scenario = {}) {
+  const { rects: cards = rects, bound = [], beatTargets = [], screen = [1366, 768], floor = .9, ceiling = 1.1 } = scenario;
+  const [width, height] = screen;
   const viewport = () => ({ x: 0, y: 0, left: 0, top: 0, width, height, right: width, bottom: height }) as DOMRect;
   const classes = new Set<string>();
   const gesture = { active: false, phase: "idle" as "idle" | "panning" | "pinching" };
-  const nodes = Object.fromEntries(Object.keys(rects).map((id) => [id, { id, kind: "plot", content: {} }]));
-  const board = { board_id: "b", nodes, groups: {}, connections: {}, focus: [], variables: {} } as unknown as SemanticBoardState;
-  const layout = { nodes: rects, groups: {}, connections: {}, bounds: { x: 0, y: 0, width: 4000, height: 2000 } } as unknown as BoardLayout;
+  const nodes = Object.fromEntries(Object.keys(cards).map((id) => [id, bound.includes(id)
+    ? { id, kind: "place_value_trade", content: { bindings: [{ target: "finished", expression: "finished" }] } }
+    : { id, kind: "plot", content: {} }]));
+  const board = { board_id: "b", nodes, groups: {}, connections: {}, focus: [], variables: { finished: { value: 1 } } } as unknown as SemanticBoardState;
+  const layout = { nodes: cards, groups: {}, connections: {}, bounds: { x: 0, y: 0, width: 6000, height: 3000 } } as unknown as BoardLayout;
   const view = Object.assign(Object.create(InfiniteBoardView.prototype), {
     viewport: {
       getBoundingClientRect: viewport, clientWidth: width, clientHeight: height,
       classList: { add: (name: string) => classes.add(name), remove: (...names: string[]) => names.forEach((name) => classes.delete(name)) },
     },
-    viewportInsets: { top: 92, right: 28, bottom: 120, left: 28 }, automaticCameraMinimumScale: .9, automaticCameraMaximumScale: 1.1,
-    panX: 0, panY: 0, scale: 1, lastAttentionTargets: [], beatTargets: [], stepContextTargets: [],
+    viewportInsets: { top: 92, right: 28, bottom: 120, left: 28 }, automaticCameraMinimumScale: floor, automaticCameraMaximumScale: ceiling,
+    panX: 0, panY: 0, scale: 1, lastAttentionTargets: [], beatTargets, stepContextTargets: [],
     layout, board, inputOwner: "runtime",
     gesture: { isActive: () => gesture.active, get phase() { return gesture.phase; }, reset() { gesture.active = false; gesture.phase = "idle"; } },
     lineGesturePointers: new Map(), numberLineWindows: new Map(), nodeElements: new Map(),
     cameraAuthority: new TeachingCameraAuthority(), learnerHoldListeners: new Set(),
-    resolveFocusRects: (ids: string[]) => ids.flatMap((id) => (rects[id] ? [rects[id]!] : [])),
+    resolveFocusRects: (ids: string[]) => ids.flatMap((id) => (cards[id] ? [cards[id]!] : [])),
     transform() {}, syncNodeFragmentEmphasis() {},
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
   }) as Record<string, any>;
@@ -43,7 +56,7 @@ function harness(hold: boolean) {
   view.subscribeLearnerHold((held: boolean) => changes.push(held));
   const camera = (): CameraState => ({ panX: view.panX, panY: view.panY, scale: view.scale });
   const shows = (id: string, at: CameraState = camera()) => {
-    const rect = rects[id]!;
+    const rect = cards[id]!;
     const left = at.panX + rect.x * at.scale, right = left + rect.width * at.scale;
     return right > 0 && left < width;
   };
@@ -51,6 +64,13 @@ function harness(hold: boolean) {
   return {
     view, classes, changes, camera, shows,
     /** A teaching operation that focuses a card, as a new Beat would. */
+    /** Any operation, as the player gives it. */
+    play(type: string, action?: Record<string, unknown>, beat = "beat-q") {
+      const operation = { operation_id: `op-${++sequence}`, type, step_id: "s", beat_id: beat, ...(action ? { action } : {}) } as unknown as PlaybackOperation;
+      view.operation = operation;
+      view.frameTeachingOperation(board, layout, operation);
+      return camera();
+    },
     teach(id: string, beat = `beat-${++sequence}`) {
       const operation = { operation_id: `op-${++sequence}`, type: "action.apply", step_id: "s", beat_id: beat,
         action: { op: "board.create", node: { id }, focus: { targets: [id] } } } as unknown as PlaybackOperation;
@@ -199,6 +219,92 @@ test("a resize while held is re-planned on release, as a camera never held re-pl
   assert.equal(typeof h.view.heldTeachingFrameTime(), "number");
   h.view.releaseLearnerHold({ reframe: true, targets: ["first"] });
   assert.deepEqual(h.camera(), replanned);
+});
+
+test("a Beat's end after a held Beat frames that Beat's card on release, not an earlier one (review item 1)", () => {
+  const plain = harness(false);
+  plain.teach("first");
+  plain.teach("second", "beat-b");
+  const expected = plain.play("beat.end", undefined, "beat-b");
+  const h = harness(true);
+  h.teach("first");
+  h.drag(-700);
+  h.teach("second", "beat-b");
+  h.play("beat.end", undefined, "beat-b");
+  h.view.releaseLearnerHold({ reframe: true });
+  assert.deepEqual(h.camera(), expected);
+  assert.ok(h.shows("second"));
+});
+
+// A card animating beside a note that does not fit with it: the note is framed once the animation has ended
+// (animation-camera.test.ts). Held meanwhile, the release frames the note.
+const animationScenario: Scenario = {
+  rects: { card: { x: 0, y: 0, width: 900, height: 600 }, note: { x: 2400, y: 0, width: 400, height: 220 } },
+  bound: ["card"], beatTargets: ["note"], screen: [1920, 1080],
+};
+const writeNote = ["action.apply", { op: "board.create", node: { id: "note" } }] as const;
+const animate = ["action.apply", { op: "lesson.variable.animate", animation: { variable: "finished", to: 2 } }] as const;
+
+test("taken during an animation or before it, the release frames what waited for the animation's end (review item 2)", () => {
+  const plain = harness(false, animationScenario);
+  plain.play(...writeNote);
+  plain.play(...animate);
+  const after = plain.play("phase.end");
+  assert.ok(plain.shows("note", after));
+  for (const takeover of ["during", "before"] as const) {
+    const h = harness(true, animationScenario);
+    h.play(...writeNote);
+    if (takeover === "before") h.drag(-900);
+    h.play(...animate);
+    if (takeover === "during") h.drag(-900);
+    h.play("phase.end");
+    h.view.releaseLearnerHold({ reframe: true, targets: ["card"] });
+    assert.deepEqual(h.camera(), after, `taken ${takeover} the animation`);
+  }
+});
+
+test("pressed during a gesture, the release reframes when the gesture ends, or the hold is back if the board moves again (review item 3)", () => {
+  const plain = harness(false);
+  plain.teach("first");
+  const expected = plain.teach("second", "beat-b");
+  // Press, then lift.
+  const h = harness(true);
+  h.teach("first");
+  h.drag(-700);
+  h.teach("second", "beat-b");
+  h.gesture.active = true; h.gesture.phase = "panning";
+  const panned = h.camera();
+  assert.equal(h.view.releaseLearnerHold({ reframe: true }), true);
+  assert.deepEqual(h.camera(), panned, "nothing moves under the learner's fingers");
+  assert.equal(h.view.isLearnerHeld(), false);
+  h.gesture.active = false; h.gesture.phase = "idle";
+  h.view.replayPendingCameraFocus();
+  assert.deepEqual(h.camera(), expected, "the reframe runs once the gesture ends");
+  // Press, move again, then lift: the hold is back with what it kept.
+  const m = harness(true);
+  m.teach("first");
+  m.drag(-700);
+  m.teach("second", "beat-b");
+  m.gesture.active = true; m.gesture.phase = "panning";
+  m.view.releaseLearnerHold({ reframe: true });
+  m.drag(-300);
+  assert.equal(m.view.isLearnerHeld(), true);
+  m.gesture.active = false; m.gesture.phase = "idle";
+  m.view.replayPendingCameraFocus();
+  assert.equal(m.view.isLearnerHeld(), true, "lifting does not reframe");
+  m.view.releaseLearnerHold({ reframe: true });
+  assert.deepEqual(m.camera(), expected, "a later press frames the lesson from the camera teaching left");
+});
+
+test("another lesson beginning while held: the release frames that lesson, never the last one's camera", () => {
+  const h = harness(true);
+  h.teach("first");
+  h.drag(-700);
+  h.view.setActiveRegion("next-lesson");
+  assert.equal(h.view.heldTeachingFrameTime(), undefined);
+  const fallbackRect = { x: 2200, y: 20, width: 600, height: 400 };
+  h.view.releaseLearnerHold({ reframe: true, targets: [], fallbackRect });
+  assert.ok(h.shows("second"), "with nothing of the new lesson to frame yet, the host's frame of it");
 });
 
 test("the host can tell when the hold last kept a framing from the camera", () => {
