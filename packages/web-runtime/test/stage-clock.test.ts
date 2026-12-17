@@ -415,10 +415,12 @@ test("paused after the speech phase's last action while the clip still speaks: r
     session.pause();
     const offset = session.stagePosition.speechOffsetMs;
     assert.ok(offset > 7_000, `the clip is asked for from where it was: ${offset}`);
+    assert.notEqual(session.stagePosition.seekGeneration, generation, "a pause is a new playback request");
+    const resumed = session.stagePosition.seekGeneration;
     session.play();
     tickElapsed(context, 500);
     assert.equal(session.operations[session.cursor]?.type, "narration.end", "held for the clip");
-    session.startNarration(beatId, session.playbackEpoch, { generation, offsetMs: native ? 0 : offset });
+    session.startNarration(beatId, session.playbackEpoch, { generation: resumed, offsetMs: native ? 0 : offset });
     if (native) {
       assert.equal(apples(session), 6, "rewound with the clip to the phase's start");
       tickElapsed(context, 8_000);
@@ -427,7 +429,7 @@ test("paused after the speech phase's last action while the clip still speaks: r
       assert.equal(apples(session), 10, "a clip that started where asked goes on: nothing rewinds");
       assert.equal(session.operations[session.cursor]?.type, "narration.end");
     }
-    session.completeNarration(beatId, session.playbackEpoch, generation);
+    session.completeNarration(beatId, session.playbackEpoch, resumed);
     tickElapsed(context, 2_000);
     assert.notEqual(session.stagePosition.beatId, beatId, "the lesson goes on after the clip ends");
   }
@@ -503,4 +505,280 @@ test("a learner's drag of a variable paused part way through its animate records
     assert.ok(Math.abs(((operation as { before: { value: number } }).before.value) - drawn) < 1e-9, "before is the value drawn, not the destination");
     assert.notEqual((operation as { before: { value: number } }).before.value, destination);
   }
+});
+
+/* Review of #186 (2026-12-17): regressions for the fix round. */
+
+/** Plays on in 16 ms ticks until `done`, failing (not hanging) after `limit` ms. */
+function waitFor(context: TestContext, done: () => boolean, what: string, limit = 10_000): void {
+  for (let waited = 0; !done(); waited += 16) {
+    assert.ok(waited < limit, `${what} (waited ${limit} ms)`);
+    context.mock.timers.tick(16);
+  }
+}
+
+/** A note, then a Beat whose speech animates h from 1 to 7 (normal: 3.2 s, linear), then a closing Beat. */
+const animateEvents = () => normalizeAuthoringLesson({
+  dsl: "octos.lesson", version: "0.1", profile: "authoring",
+  lesson: { mode: "explain", language: "en-US", title: "Animate", goals: ["Look"],
+    variables: [{ as: "h", initial: 1, min: 0, max: 8, control: { kind: "slider", step: 1 } }] },
+  steps: [{ key: "s", purpose: "Look", beats: [
+    { key: "b", say: "Here it is.", actions: [{ do: "write", as: "note", kind: "text", role: "problem", content: { text: "Height" }, place }] },
+    { key: "rise", say: "Watch it rise.", actions: [
+      { do: "emphasize", target: "note", emphasis: "focus" },
+      { do: "animate", variable: "h", value: 7, easing: "linear", duration_intent: "normal" },
+    ] },
+    { key: "after", say: "That is all.", actions: [{ do: "emphasize", target: "note", emphasis: "focus" }] },
+  ] }],
+  close: { summary: "Done.", focus: ["note"] },
+} as unknown as AuthoringLesson, { lessonId: "animate", boardId: "b", baseRevision: 0, regionIntent: "new_topic" });
+const h = (session: BrowserLessonSession) => session.projection.board!.variables!.h!.value as number;
+
+function toBeforeAnimate(session: BrowserLessonSession): string {
+  while (!(session.operations[session.cursor]?.action?.op === "lesson.variable.animate")) assert.ok(session.advance());
+  return session.stagePosition.beatId!;
+}
+
+/** Advances by hand to just before the narration of the Beat that holds the set. */
+function toBeforeSetNarration(session: BrowserLessonSession): string {
+  for (;;) {
+    const next = session.operations[session.cursor]!;
+    if (next.type === "narration.begin" && session.operations.some((operation) => operation.beat_id === next.beat_id && operation.action?.op === "lesson.parameter.set")) return next.beat_id!;
+    assert.ok(session.advance());
+  }
+}
+
+test("review P1: a seek past the phase's last set or animate, into phase.end, shows it done (it showed its start)", () => {
+  for (const at of [4_000, 4_080, 5_000, 60_000]) {
+    const session = new BrowserLessonSession(setEvents(), new MemoryStore(), `past-${at}`, external);
+    session.seekStage(toBeforeSet(session), "during_speech", at);
+    assert.equal(session.failure, undefined);
+    assert.equal(apples(session), 10, `set, at ${at} ms`);
+    assert.deepEqual(session.lockedComponentCards, []);
+    const animated = new BrowserLessonSession(animateEvents(), new MemoryStore(), `past-animate-${at}`, external);
+    animated.seekStage(toBeforeAnimate(animated), "during_speech", at);
+    assert.equal(animated.failure, undefined);
+    assert.equal(h(animated), 7, `animate, at ${at} ms`);
+    assert.equal(animated.activeVariableAnimation, undefined);
+  }
+});
+
+test("review P1: a reload without a pause keeps the wait still to come (a spread action's slot over a 20 s clip)", (context) => {
+  context.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
+  const store = new MemoryStore();
+  const session = new BrowserLessonSession(setEvents(), store, "wait", external);
+  const beatId = toBeforeSet(session);
+  session.seekStage(beatId, "during_speech", 0);
+  session.play();
+  const generation = session.stagePosition.seekGeneration;
+  let position = 0;
+  session.attachMediaClock(beatId, generation, { read: () => ({ positionMs: position, durationMs: 20_000 }) });
+  session.startNarration(beatId, session.playbackEpoch, { generation, offsetMs: 0 });
+  for (let index = 0; index < 63; index += 1) { position += 16; context.mock.timers.tick(16); }
+  assert.equal(session.operations[session.cursor - 1]?.action?.op, "board.emphasize", "waiting after the highlight");
+  // The page closes here: nothing pauses or saves.
+  const restored = new BrowserLessonSession(setEvents(), store, "wait", external);
+  assert.equal(restored.failure, undefined);
+  restored.play();
+  restored.startNarration(beatId, restored.playbackEpoch, { generation: restored.stagePosition.seekGeneration, offsetMs: restored.stagePosition.speechOffsetMs });
+  tickElapsed(context, 5_000);
+  assert.deepEqual(restored.lockedComponentCards, [], "the highlight's spread wait is still on (it was skipped)");
+  tickElapsed(context, 13_000);
+  assert.ok(restored.lockedComponentCards.length, "then the set plays");
+});
+
+test("review P1: a reload after a short clip ended during the set keeps the narration done: no clip waited for, nothing rewound", (context) => {
+  context.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
+  const store = new MemoryStore();
+  const session = new BrowserLessonSession(setEvents(), store, "done", external);
+  const beatId = toBeforeSet(session);
+  session.play();
+  const generation = session.stagePosition.seekGeneration;
+  session.startNarration(beatId, session.playbackEpoch, { generation, offsetMs: 0 });
+  while (!session.lockedComponentCards.length) tickElapsed(context, 16);
+  tickElapsed(context, 800);
+  session.completeNarration(beatId, session.playbackEpoch, generation);
+  assert.equal(session.stagePosition.speechDone, true);
+  const mid = apples(session);
+  // The page closes during the set, after the clip ended: no pause.
+  const restored = new BrowserLessonSession(setEvents(), store, "done", external);
+  assert.equal(restored.stagePosition.speechDone, true, "the clip's end is kept");
+  assert.ok(Math.abs(apples(restored) - mid) < 0.05, `restored part way: ${apples(restored)}`);
+  restored.play();
+  // A host that plays the clip anyway (native, from 0) rewinds nothing.
+  restored.startNarration(beatId, restored.playbackEpoch, { generation: restored.stagePosition.seekGeneration, offsetMs: 0 });
+  assert.ok(apples(restored) >= mid - 0.05, `not rewound: ${apples(restored)}`);
+  tickElapsed(context, 5_000);
+  assert.equal(apples(restored), 10);
+  assert.notEqual(restored.stagePosition.beatId, beatId, "on past narration.end without waiting for a clip");
+});
+
+test("review P1: a clip that starts 10 ms into the lead-in starts the speech phase with it (no 170 ms drift); a pause before the clip holds for the new one", (context) => {
+  context.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
+  const session = new BrowserLessonSession(setEvents(), new MemoryStore(), "fast", external);
+  const beatId = toBeforeSetNarration(session);
+  session.play();
+  assert.equal(session.operations[session.cursor - 1]?.type, "narration.begin");
+  context.mock.timers.tick(10);
+  let position = 0;
+  const generation = session.stagePosition.seekGeneration;
+  session.attachMediaClock(beatId, generation, { read: () => ({ positionMs: position, durationMs: 8_000 }) });
+  session.startNarration(beatId, session.playbackEpoch, { generation, offsetMs: 0 });
+  assert.equal(session.stagePosition.phase, "during_speech", "the speech phase begins with the clip");
+  for (let index = 0; index < 62; index += 1) { position += 16; context.mock.timers.tick(16); }
+  const speech = session.stagePosition.speechOffsetMs;
+  assert.ok(Math.abs(speech - 992) < 20, `the phase's time is the clip's: ${speech} vs 992`);
+  // Paused 100 ms in, while the clip is held: the stage waits for the clip asked for again.
+  session.pause();
+  session.play();
+  tickElapsed(context, 500);
+  assert.ok(Math.abs(session.stagePosition.phaseMs - speech) < 20, "held until the clip starts again");
+
+  // Paused within the lead-in, before any clip: the start of the request from before the pause (a late decode) is
+  // refused, and on play the phase waits for the new clip.
+  const second = new BrowserLessonSession(setEvents(), new MemoryStore(), "fast-2", external);
+  toBeforeSetNarration(second);
+  second.play();
+  const before = second.stagePosition.seekGeneration;
+  context.mock.timers.tick(100);
+  second.pause();
+  second.startNarration(beatId, second.playbackEpoch, { generation: before, offsetMs: 0 });
+  second.play();
+  tickElapsed(context, 1_000);
+  assert.equal(second.operations[second.cursor]?.type, "phase.begin", "the phase waits for the new clip");
+  second.startNarration(beatId, second.playbackEpoch, { generation: second.stagePosition.seekGeneration, offsetMs: 0 });
+  assert.equal(second.stagePosition.phase, "during_speech");
+});
+
+test("ruling 1 (owner, 2026-12-17): a touch 1.6 s into a set comes back at that moment on a native rewind, not as the set starts", (context) => {
+  context.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
+  const session = new BrowserLessonSession(setEvents(), new MemoryStore(), "moment", external);
+  const beatId = toBeforeSet(session);
+  const { id } = card(session);
+  session.play();
+  session.startNarration(beatId, session.playbackEpoch, { generation: session.stagePosition.seekGeneration, offsetMs: 0 });
+  waitFor(context, () => session.lockedComponentCards.length > 0, "the set plays");
+  tickElapsed(context, 1_600);
+  session.pause();
+  const touch = session.changeStudentParameter(id, "rows.r1.value", 3, "touch");
+  assert.deepEqual([touch?.before, touch?.after], [{ value: 10 }, { value: 3 }], "decision 0032: the set is shown done first");
+  session.play();
+  session.startNarration(beatId, session.playbackEpoch, { generation: session.stagePosition.seekGeneration, offsetMs: 0 });
+  assert.equal(apples(session), 6, "rewound with the clip");
+  waitFor(context, () => session.lockedComponentCards.length > 0, "the set plays");
+  assert.ok(apples(session) >= 6 && apples(session) < 6.2, `as the set starts, the lesson's: ${apples(session)}`);
+  tickElapsed(context, 800);
+  assert.ok(apples(session) >= 6.9 && apples(session) < 10, `part way, the lesson's: ${apples(session)}`);
+  tickElapsed(context, 900);
+  assert.equal(apples(session), 3, "at the touch's moment, the learner's");
+  assert.deepEqual(session.lockedComponentCards, [], "the touch ended the set there");
+  session.completeNarration(beatId, session.playbackEpoch, session.stagePosition.seekGeneration);
+  tickElapsed(context, 3_000);
+  assert.notEqual(session.stagePosition.beatId, beatId);
+  assert.equal(apples(session), 3);
+  assert.equal(session.studentOperations.length, 1, "no change logged by the rewind");
+});
+
+test("review P2: an unusable first reading of the clip (NaN) does not stop the stage clock or make it jump", (context) => {
+  context.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
+  const session = new BrowserLessonSession(setEvents(), new MemoryStore(), "nan", external);
+  const beatId = toBeforeSet(session);
+  session.seekStage(beatId, "during_speech", 0);
+  session.play();
+  const generation = session.stagePosition.seekGeneration;
+  let position = Number.NaN;
+  session.attachMediaClock(beatId, generation, { read: () => ({ positionMs: position, durationMs: 8_000 }) });
+  session.startNarration(beatId, session.playbackEpoch, { generation, offsetMs: 0 });
+  tickElapsed(context, 160);
+  position = 5_000;
+  for (let index = 0; index < 30; index += 1) { position += 16; context.mock.timers.tick(16); }
+  const at = session.stagePosition.phaseMs;
+  assert.ok(Number.isFinite(at) && at > 500 && at < 1_000, `the stage's time goes on, from where it stood: ${at}`);
+});
+
+test("review P2: held for the clip after a pause, a speed change plays nothing on", (context) => {
+  context.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
+  const session = new BrowserLessonSession(setEvents(), new MemoryStore(), "speed", external);
+  const beatId = toBeforeSet(session);
+  session.play();
+  session.startNarration(beatId, session.playbackEpoch, { generation: session.stagePosition.seekGeneration, offsetMs: 0 });
+  while (!session.lockedComponentCards.length) tickElapsed(context, 16);
+  tickElapsed(context, 1_600);
+  session.pause();
+  const mid = apples(session);
+  const phaseMs = session.stagePosition.phaseMs;
+  session.play();
+  session.setSpeed(2);
+  tickElapsed(context, 1_000);
+  assert.equal(apples(session), mid);
+  assert.equal(session.stagePosition.phaseMs, phaseMs);
+});
+
+test("review P2: a clip's start or end from before a pause (a late decode) neither rewinds the paused board nor releases the resume", (context) => {
+  context.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
+  const session = new BrowserLessonSession(setEvents(), new MemoryStore(), "late", external);
+  const beatId = toBeforeSet(session);
+  session.play();
+  const generation = session.stagePosition.seekGeneration;
+  session.startNarration(beatId, session.playbackEpoch, { generation, offsetMs: 0 });
+  while (!session.lockedComponentCards.length) tickElapsed(context, 16);
+  tickElapsed(context, 1_600);
+  session.pause();
+  const mid = apples(session);
+  assert.notEqual(session.stagePosition.seekGeneration, generation, "a pause is a new playback request");
+  session.startNarration(beatId, session.playbackEpoch, { generation, offsetMs: 0 });
+  assert.equal(apples(session), mid, "the paused board is not rewound");
+  session.completeNarration(beatId, session.playbackEpoch, generation);
+  assert.equal(session.stagePosition.speechDone, false);
+  session.play();
+  tickElapsed(context, 500);
+  assert.equal(apples(session), mid, "still held for the new clip");
+  // Paused, the current request's start moves nothing either.
+  session.pause();
+  session.startNarration(beatId, session.playbackEpoch, { generation: session.stagePosition.seekGeneration, offsetMs: 0 });
+  assert.equal(apples(session), mid);
+});
+
+test("review P2: a learner's drag under way when the phase rewinds ends quietly (no 'has not started')", (context) => {
+  context.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
+  const session = new BrowserLessonSession(animateEvents(), new MemoryStore(), "drag", external);
+  const beatId = toBeforeAnimate(session);
+  session.play();
+  session.startNarration(beatId, session.playbackEpoch, { generation: session.stagePosition.seekGeneration, offsetMs: 0 });
+  tickElapsed(context, 1_500);
+  session.pause();
+  const gesture = session.beginStudentVariableOperation("h", { control: "slider", input: "touch" });
+  session.updateStudentVariableOperation(gesture, 2);
+  session.play();
+  session.startNarration(beatId, session.playbackEpoch, { generation: session.stagePosition.seekGeneration, offsetMs: 0 });
+  assert.equal(h(session), 1, "rewound");
+  assert.doesNotThrow(() => session.updateStudentVariableOperation(gesture, 3));
+  assert.equal(session.commitStudentVariableOperation(gesture, 3), undefined);
+  assert.equal(session.failure, undefined);
+});
+
+test("review P2: a saved set whose end is not the board's, and malformed saved changes, are left out one by one", (context) => {
+  context.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
+  const store = new MemoryStore();
+  const session = new BrowserLessonSession(setEvents(), store, "malformed", external);
+  const beatId = toBeforeSet(session);
+  session.changeStudentParameter(card(session).id, "rows.r1.value", 2, "touch");
+  session.play();
+  session.startNarration(beatId, session.playbackEpoch, { generation: session.stagePosition.seekGeneration, offsetMs: 0 });
+  while (!session.lockedComponentCards.length) tickElapsed(context, 16);
+  tickElapsed(context, 1_600);
+  session.pause();
+  const saved = store.values.get("malformed")! as PlaybackCheckpoint & { stage: { parameter_animation: { to: number }; speech_phase: { overrides: unknown[] } } };
+  saved.stage.parameter_animation.to = 99;
+  saved.stage.speech_phase.overrides = [null, 7, { kind: "variables" }, { cursor: "x", kind: "parameter" }, { cursor: 1, kind: "parameter", nodeId: "n", path: "p", value: null }, ...saved.stage.speech_phase.overrides];
+  store.values.set("malformed", saved);
+  const restored = new BrowserLessonSession(setEvents(), store, "malformed", external);
+  assert.equal(restored.failure, undefined);
+  assert.equal(apples(restored), 10, "the set whose end is not the board's is shown done");
+  restored.play();
+  restored.startNarration(beatId, restored.playbackEpoch, { generation: restored.stagePosition.seekGeneration, offsetMs: 0 });
+  assert.equal(restored.failure, undefined);
+  assert.equal(apples(restored), 6, "rewound");
+  while (!restored.lockedComponentCards.length) tickElapsed(context, 16);
+  assert.ok(Math.abs(apples(restored) - 2) < 0.1, `the learner's valid change is kept: ${apples(restored)}`);
 });

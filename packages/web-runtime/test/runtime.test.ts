@@ -2874,3 +2874,30 @@ test("a saved board whose tasks named no queue keeps its playback when the host 
   const changed = new BrowserLessonSession([structuredClone(delivered[0]!)], store, "queue-named-later", { incremental: true, deliveredProgram: delivered });
   assert.equal(changed.cursor, 0);
 });
+
+test("over a clip, a card's demonstration is budgeted by its steps, and the actions before it spread over what is left (review of #186)", (context) => {
+  context.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
+  const slot = DEMONSTRATION_STEP_MS + DEMONSTRATION_HOLD_MS;
+  const lesson = tradeLesson({ operation: "subtract", a: "3000", b: "1468", beats: [{ key: "ones", say: "The ones.", actions: [
+    { do: "emphasize", target: "sum", emphasis: "focus" }, { do: "animate", variable: "finished", value: 1 },
+  ] } as any] });
+  const session = new BrowserLessonSession(normalizeAuthoringLesson(lesson, tradeHost("pt-spread")), new MemoryStore(), "pt-spread", { narrationTiming: "external", reducedMotion: false });
+  const animate = session.operations.findIndex((operation, index) => operation.action?.op === "lesson.variable.animate"
+    && session.operations[index - 1]?.action?.op === "board.emphasize");
+  const beat = session.operations[animate]!.beat_id!;
+  while (!(session.operations[session.cursor]?.type === "narration.begin" && session.operations[session.cursor]?.beat_id === beat)) assert.ok(session.advance());
+  session.play();
+  // The clip: the phase's start, the highlight spread four times, the four steps and the pause after them.
+  const clip = 50 + 4 * 650 + 4 * slot + 180;
+  let position = 0;
+  const generation = session.stagePosition.seekGeneration;
+  session.attachMediaClock(beat, generation, { read: () => ({ positionMs: position, durationMs: clip }) });
+  session.startNarration(beat, session.playbackEpoch, { generation, offsetMs: 0 });
+  let begun: number | undefined;
+  for (let t = 0; t < clip && begun === undefined; t += 16) {
+    position += 16;
+    context.mock.timers.tick(16);
+    if (session.activeVariableAnimation) begun = t + 16;
+  }
+  assert.ok(begun !== undefined && Math.abs(begun - (50 + 4 * 650)) < 120, `the demonstration begins at ${begun} ms, expected about ${50 + 4 * 650} ms`);
+});

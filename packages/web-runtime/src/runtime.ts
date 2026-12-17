@@ -95,10 +95,15 @@ interface ParameterAnimation {
   easing: "linear" | "ease_in_out"; duration_intent: "brief" | "normal" | "extended";
 }
 
-/** A learner's change of the board while a speech phase plays: kept, in its place, when the phase is shown again. */
+/**
+ * A learner's change of the board while a speech phase plays: kept, in its place, when the phase is shown again. Its
+ * place is the operation it followed (`cursor`) and the moment (`phase_ms`: time into the speech phase, whose clock
+ * runs from the phase's start to `narration.end`; owner, 2026-12-17). Left out (a checkpoint of an earlier build),
+ * the change is laid as its operation is reached.
+ */
 type LearnerOverride =
-  | { cursor: number; kind: "variables"; values: Record<string, number> }
-  | { cursor: number; kind: "parameter"; nodeId: string; path: string; value: number | boolean | string };
+  | { cursor: number; phase_ms?: number; kind: "variables"; values: Record<string, number> }
+  | { cursor: number; phase_ms?: number; kind: "parameter"; nodeId: string; path: string; value: number | boolean | string };
 
 /**
  * Where the stage clock stands (North Star M2): browser playback state, never part of the Canonical Lesson. The
@@ -114,6 +119,10 @@ interface StageCheckpoint {
   speech_ms?: number;
   /** How much the speech phase's ordinary actions are spread over the clip (1: as authored). */
   spread?: number;
+  /** What is left of the wait after the operation just applied (as authored, before the speed): it is kept on reload. */
+  delay_ms?: number;
+  /** The Beat's clip has ended (or no clip will play): after a reload it is not played again, nor waited for. */
+  speech_done?: boolean;
   /** A lesson's set on its way, with what it was resolved from: its start cannot be rebuilt from where it ends. */
   parameter_animation?: ParameterAnimation & { duration_ms: number };
   speech_phase?: { beat_id: string; cursor: number; projection: PlaybackProjection; overrides: LearnerOverride[] };
@@ -132,7 +141,7 @@ export interface StageMediaClock {
 
 /** The stage clock's position (North Star M2). */
 export interface StagePosition {
-  /** Changes on every seek and reset: callbacks from an earlier playback request are refused by it. */
+  /** Changes on every seek, reset and pause: callbacks from an earlier playback request are refused by it. */
   seekGeneration: number;
   beatId?: string;
   phase?: string;
@@ -461,6 +470,29 @@ const COUNTERS_COMPONENT_IDS: ReadonlySet<string> = new Set([
   FRACTION_PARTS_COMPONENT_ID, FRACTION_STRIPS_COMPONENT_ID, HUNDRED_GRID_COMPONENT_ID,
 ]);
 
+/** A saved learner's change that can be laid again: its point in the phase and a value of the right kind. */
+function validOverride(value: unknown, phaseCursor: number, operations: number): value is LearnerOverride {
+  if (!value || typeof value !== "object") return false;
+  const entry = value as Record<string, unknown>;
+  if (!Number.isSafeInteger(entry.cursor) || (entry.cursor as number) < phaseCursor || (entry.cursor as number) > operations) return false;
+  if (entry.phase_ms !== undefined && !(typeof entry.phase_ms === "number" && Number.isFinite(entry.phase_ms) && entry.phase_ms >= 0)) return false;
+  if (entry.kind === "variables") {
+    const values = entry.values;
+    return Boolean(values) && typeof values === "object" && !Array.isArray(values) && Object.keys(values as object).length > 0
+      && Object.values(values as object).every((item) => typeof item === "number" && Number.isFinite(item));
+  }
+  if (entry.kind === "parameter") {
+    return typeof entry.nodeId === "string" && typeof entry.path === "string"
+      && ((typeof entry.value === "number" && Number.isFinite(entry.value)) || typeof entry.value === "boolean" || typeof entry.value === "string");
+  }
+  return false;
+}
+
+/** A media clock's reading that is a position (finite, not negative), or null. */
+function usableReading(read: { positionMs: number; durationMs: number } | null | undefined): { positionMs: number; durationMs: number } | null {
+  return read && typeof read.positionMs === "number" && Number.isFinite(read.positionMs) && read.positionMs >= 0 ? read : null;
+}
+
 export class BrowserLessonSession {
   private player: HeadlessLessonPlayer;
   private failureState?: PlaybackFailure;
@@ -530,7 +562,7 @@ export class BrowserLessonSession {
   /* North Star M2: the stage clock. */
   private readonly now: () => number;
   private timeBase: { wall: number; virtual: number };
-  private mediaClock?: { beatId: string; generation: number; clock: StageMediaClock; anchorVirtual: number; anchorMedia: number };
+  private mediaClock?: { beatId: string; generation: number; clock: StageMediaClock; anchorVirtual: number; anchorMedia?: number };
   private seekGenerationValue = 0;
   private phaseElapsedMs = 0;
   private phaseRunStartedAt?: number;
@@ -543,6 +575,13 @@ export class BrowserLessonSession {
   private speechSpread = 1;
   /** A fast-forward (`seekStage`) applies operations without a save or a host update for each. */
   private quiet = false;
+  /** The speech phase's time a fast-forward stands at (live play reads the clock). */
+  private layoutMs?: number;
+  /** The learner's changes already on the board in this showing of the speech phase; the others are still ahead. */
+  private laidOverrides = new Set<LearnerOverride>();
+  private overrideTimer?: ReturnType<typeof setTimeout>;
+  /** Set while `advance` saves an operation played on by `tick` (its wait is set after the save). */
+  private applyingInPlay = false;
 
   constructor(
     readonly events: CanonicalEvent[],
@@ -612,12 +651,13 @@ export class BrowserLessonSession {
       return;
     }
     if (generation !== this.seekGenerationValue || this.player.snapshot.current_beat_id !== beatId) return;
-    const reading = clock.read();
     const anchorVirtual = this.clockNow();
-    this.mediaClock = { beatId, generation, clock, anchorVirtual, anchorMedia: reading?.positionMs ?? 0 };
+    const reading = usableReading(clock.read());
+    // A reading that is not a position yet (NaN, negative) anchors nothing: the clock anchors at its first usable one.
+    this.mediaClock = { beatId, generation, clock, anchorVirtual, ...(reading ? { anchorMedia: reading.positionMs } : {}) };
     // A clip heard from its start sets how the phase's ordinary actions spread over it; one resumed part way keeps
     // the spread the phase was laid out with.
-    if (reading && this.speechMs() < 50 && (reading.positionMs ?? 0) < 50) this.speechSpread = this.speechSpreadFor(reading.durationMs);
+    if (reading && this.speechMs() < 50 && reading.positionMs < 50) this.speechSpread = this.speechSpreadFor(reading.durationMs);
   }
 
   /**
@@ -627,11 +667,15 @@ export class BrowserLessonSession {
   private clockNow(): number {
     const wall = this.now();
     const media = this.mediaDrivesTime() ? this.mediaClock : undefined;
-    const read = media?.clock.read() ?? null;
+    const read = media ? usableReading(media.clock.read()) : null;
     // A clip at its end (a media element keeps its last position) no longer drives the stage.
-    const reading = read && Number.isFinite(read.positionMs)
-      && !(Number.isFinite(read.durationMs) && read.durationMs > 0 && read.positionMs >= read.durationMs - 1) ? read : null;
-    let value = reading && media
+    const reading = read && !(Number.isFinite(read.durationMs) && read.durationMs > 0 && read.positionMs >= read.durationMs - 1) ? read : null;
+    if (reading && media && media.anchorMedia === undefined) {
+      // The clip's first usable position: from here its position drives the stage, from where the stage stands.
+      media.anchorVirtual = this.timeBase.virtual + (wall - this.timeBase.wall);
+      media.anchorMedia = reading.positionMs;
+    }
+    let value = reading && media && media.anchorMedia !== undefined
       ? media.anchorVirtual + (reading.positionMs - media.anchorMedia)
       : this.timeBase.virtual + (wall - this.timeBase.wall);
     if (!Number.isFinite(value) || value < this.timeBase.virtual) value = this.timeBase.virtual;
@@ -662,7 +706,8 @@ export class BrowserLessonSession {
 
   private runPhaseTime(): void {
     if (this.phaseRunStartedAt === undefined) this.phaseRunStartedAt = this.clockNow();
-    if (this.speechBegun() && this.speechRunStartedAt === undefined) this.speechRunStartedAt = this.clockNow();
+    // The speech phase's clock (where a learner's change is kept) runs to narration.end, with any timing.
+    if (this.speechPhase?.beat_id === this.player.snapshot.current_beat_id && this.speechRunStartedAt === undefined) this.speechRunStartedAt = this.clockNow();
   }
 
   /** The current Beat's speech has begun and not ended (external timing): from its speech phase to `narration.end`. */
@@ -696,6 +741,7 @@ export class BrowserLessonSession {
     };
     // Do not freeze by evaluating another animation frame: that can fail again.
     this.discardScheduledDelay();
+    this.stopOverrideTimer();
     this.stopPhaseTimer();
     if (this.variableAnimationTimer !== undefined) clearTimeout(this.variableAnimationTimer);
     this.variableAnimationTimer = undefined;
@@ -861,6 +907,8 @@ export class BrowserLessonSession {
     this.freezeParameterAnimation();
     this.freezePhaseTransition();
     this.speed = nextSpeed;
+    // Held for a clip that has not started again: nothing plays on until it does (`startNarration`).
+    if (this.playing && this.awaitingSpeechStart()) return;
     if (this.phaseState.transition && !this.failureState) this.schedulePhaseTransition();
     if (this.playing && this.variableAnimation) this.scheduleVariableAnimation();
     if (this.playing && this.parameterAnimation) this.scheduleParameterAnimation();
@@ -899,6 +947,7 @@ export class BrowserLessonSession {
   private resumeScheduling(): void {
     if (!this.playing || this.failureState) return;
     this.runPhaseTime();
+    this.armOverrideTimer();
     if (this.phaseState.transition) {
       this.schedulePhaseTransition();
       return;
@@ -923,13 +972,18 @@ export class BrowserLessonSession {
     this.freezeParameterAnimation();
     const wasPlaying = this.playing;
     this.freezePhaseTime();
+    this.stopOverrideTimer();
     // The voice stops with the stage: part way through a speech phase, it starts again where the stage stands.
-    // Until `narration.end`: after the phase's last action the clip may still be speaking.
+    // Until `narration.end`: after the phase's last action the clip may still be speaking. Before the phase (its
+    // clip started within the lead-in), the clip starts again from its start: the phase waits for it again.
     const beatId = this.player.snapshot.current_beat_id;
-    if (wasPlaying && this.speechBegun() && this.completedExternalNarrationBeatId !== beatId) {
-      this.speechOffsetMs = this.speechElapsedMs;
+    if (wasPlaying && this.options.narrationTiming === "external" && this.player.snapshot.current_narration
+      && this.completedExternalNarrationBeatId !== beatId) {
+      if (this.speechBegun()) this.speechOffsetMs = this.speechElapsedMs;
       this.startedExternalNarrationBeatId = undefined;
     }
+    // A new playback request: a clip's start or end from before the pause (a late decode) is refused.
+    if (wasPlaying) this.seekGenerationValue += 1;
     this.mediaClock = undefined;
     this.playing = false;
     this.followAppends = false;
@@ -1017,7 +1071,8 @@ export class BrowserLessonSession {
       if (frame) this.stageAfterOperation(frame.operation);
       this.activatePractice();
       if (this.quiet) return frame;
-      this.persist();
+      this.applyingInPlay = this.playing;
+      try { this.persist(); } finally { this.applyingInPlay = false; }
       this.emit();
       return frame;
     } catch (error) {
@@ -1061,12 +1116,16 @@ export class BrowserLessonSession {
     // started is where the stage goes on. A clip that could not start part way says so, and the phase starts again
     // with it (owner, 2026-12-17); one that did not say (a host that passes no offset) goes on from where the stage is.
     if (this.awaitingSpeechStart()) {
+      const offset = start.offsetMs;
+      const rewinds = offset !== undefined && offset + 50 < this.speechOffsetMs && this.speechPhase?.beat_id === beatId;
+      // Paused, a start that would rewind the board moves nothing: the clip is asked for again when the lesson plays on.
+      if (rewinds && !this.playing) return;
       this.startedExternalNarrationBeatId = beatId;
-      if (start.offsetMs !== undefined && start.offsetMs + 50 < this.speechOffsetMs && this.speechPhase?.beat_id === beatId) {
+      if (rewinds) {
         try {
           this.restoreSpeechPhase();
-          this.fastForwardPhase(start.offsetMs);
-          this.speechElapsedMs = start.offsetMs;
+          this.fastForwardPhase(offset);
+          this.speechElapsedMs = offset;
         } catch (error) {
           this.reportFailure("seek", error);
           return;
@@ -1084,6 +1143,14 @@ export class BrowserLessonSession {
         nextOperation.phase === "during_speech") ||
       this.player.snapshot.current_phase === "during_speech";
     this.startedExternalNarrationBeatId = beatId;
+    // A clip that starts within the lead-in after narration.begin starts the speech phase with it: the phase's time
+    // is the clip's from its first sound, not the lead-in's end (review of #186: a 1,000 ms clip read as 830 ms).
+    if (this.playing && nextOperation?.type === "phase.begin" && nextOperation.phase === "during_speech"
+      && this.currentFrame?.operation.type === "narration.begin" && this.scheduledBaseDelay !== undefined) {
+      this.discardScheduledDelay();
+      this.tick();
+      return;
+    }
     if (
       this.playing &&
       this.scheduledBaseDelay === undefined &&
@@ -1120,11 +1187,14 @@ export class BrowserLessonSession {
     if (this.awaitingSpeechStart()) {
       this.startedExternalNarrationBeatId = beatId;
       this.completedExternalNarrationBeatId = beatId;
+      this.persist();
       this.resumeScheduling();
       return;
     }
     this.startedExternalNarrationBeatId = beatId;
     this.completedExternalNarrationBeatId = beatId;
+    // Saved at once: a reload while a lesson's animation goes on after the voice does not play the clip again.
+    this.persist();
     const nextOperation = this.player.operations[this.player.cursor];
     const wasWaitingForStart =
       (nextOperation?.type === "phase.begin" &&
@@ -1273,6 +1343,8 @@ export class BrowserLessonSession {
   /** A seek or a reset: a new playback request, every phase's time from zero. */
   private resetStageClock(): void {
     this.seekGenerationValue += 1;
+    this.stopOverrideTimer();
+    this.laidOverrides.clear();
     this.phaseElapsedMs = 0;
     this.phaseRunStartedAt = undefined;
     this.mediaClock = undefined;
@@ -1285,7 +1357,7 @@ export class BrowserLessonSession {
 
   /**
    * The stage clock after an operation: a phase's time starts at its beginning; a speech phase's start is kept, so it
-   * can be shown again from there; a learner's change made at this point of the phase is laid again.
+   * can be shown again from there; a learner's change whose moment has come is laid again.
    */
   private stageAfterOperation(operation: PlaybackOperation): void {
     if (operation.type === "phase.begin" || operation.type === "phase.end") {
@@ -1296,6 +1368,7 @@ export class BrowserLessonSession {
       const replaying = this.speechPhase?.beat_id === operation.beat_id && this.speechPhase.cursor === this.player.cursor;
       if (!replaying) {
         this.speechPhase = { beat_id: operation.beat_id, cursor: this.player.cursor, projection: this.player.snapshot, overrides: [] };
+        this.laidOverrides.clear();
         this.speechOffsetMs = 0;
         this.speechElapsedMs = 0;
         this.speechRunStartedAt = this.playing && !this.quiet ? this.clockNow() : undefined;
@@ -1303,48 +1376,120 @@ export class BrowserLessonSession {
     }
     if (operation.type === "beat.end" || operation.type === "narration.end") {
       this.speechPhase = undefined;
+      this.laidOverrides.clear();
       this.speechOffsetMs = 0;
       this.speechSpread = 1;
       this.speechElapsedMs = 0;
       this.speechRunStartedAt = undefined;
       this.mediaClock = undefined;
     }
-    this.layLearnerOverrides(this.player.cursor);
+    this.layLearnerOverrides();
+    this.armOverrideTimer();
   }
 
-  /** A learner's change of the board while a speech phase plays is kept with the point it was made at. */
-  private recordLearnerOverride(override: DistributiveOmit<LearnerOverride, "cursor">): void {
+  /** The speech phase's time the stage stands at: a fast-forward's, or the clock's. */
+  private overrideClockMs(): number { return this.layoutMs ?? this.speechMs(); }
+
+  /**
+   * A learner's change of the board while a speech phase plays is kept with the point it was made at: the operation
+   * it followed and its moment in the phase. Changes of the same thing from an earlier showing of the phase, still
+   * ahead of the stage, give way to it.
+   */
+  private recordLearnerOverride(override: DistributiveOmit<LearnerOverride, "cursor" | "phase_ms">): void {
     const phase = this.speechPhase;
     if (!phase || phase.beat_id !== this.player.snapshot.current_beat_id || this.quiet) return;
     const cursor = this.player.cursor;
-    const last = phase.overrides.at(-1);
-    // A drag's many values at one point are one change: its last value.
+    const at = this.overrideClockMs();
+    phase.overrides = phase.overrides.flatMap((earlier) => {
+      if (this.laidOverrides.has(earlier)) return [earlier];
+      if (override.kind === "parameter") {
+        return earlier.kind === "parameter" && earlier.nodeId === override.nodeId && earlier.path === override.path ? [] : [earlier];
+      }
+      if (earlier.kind !== "variables") return [earlier];
+      const values = Object.fromEntries(Object.entries(earlier.values).filter(([alias]) => !(alias in override.values)));
+      return Object.keys(values).length ? [{ ...earlier, values }] : [];
+    });
+    // After the changes already on the board, before those still ahead.
+    let index = 0;
+    while (index < phase.overrides.length && this.laidOverrides.has(phase.overrides[index]!)) index += 1;
+    const last = phase.overrides[index - 1];
+    // A drag's many values at one point are one change: its last value, at its last moment.
     if (last?.cursor === cursor && last.kind === "variables" && override.kind === "variables") {
       last.values = { ...last.values, ...override.values };
+      last.phase_ms = at;
       return;
     }
     if (last?.cursor === cursor && last.kind === "parameter" && override.kind === "parameter"
       && last.nodeId === override.nodeId && last.path === override.path) {
       last.value = override.value;
+      last.phase_ms = at;
       return;
     }
-    phase.overrides.push({ ...override, cursor });
+    const entry = { ...override, cursor, phase_ms: at } as LearnerOverride;
+    phase.overrides.splice(index, 0, entry);
+    this.laidOverrides.add(entry);
   }
 
-  /** The learner's changes made at this point of the speech phase, laid again: a touch shows the lesson's change there done. */
-  private layLearnerOverrides(cursor: number): void {
+  /**
+   * Lays the learner's changes whose moment has come: made after an earlier operation of the phase, or after this one
+   * by the phase's time now. A touch on a lesson's animation shows it done there (`ended`: the time of the first such).
+   */
+  private layLearnerOverrides(): { laid: boolean; ended?: number } {
     const phase = this.speechPhase;
-    if (!phase || this.player.snapshot.current_beat_id !== phase.beat_id) return;
+    if (!phase || this.player.snapshot.current_beat_id !== phase.beat_id) return { laid: false };
+    const cursor = this.player.cursor;
+    const at = this.overrideClockMs();
+    let laid = false;
+    let ended: number | undefined;
     for (const override of phase.overrides) {
-      if (override.cursor !== cursor) continue;
+      if (this.laidOverrides.has(override) || override.cursor > cursor) continue;
+      if (override.cursor === cursor && (override.phase_ms ?? 0) > at + 0.5) continue;
+      this.laidOverrides.add(override);
+      laid = true;
+      let endsAnimation = false;
       if (override.kind === "variables") {
-        if (this.variableAnimation && this.variableAnimation.variable in override.values) this.discardVariableAnimation();
+        if (this.variableAnimation && this.variableAnimation.variable in override.values) { this.discardVariableAnimation(); endsAnimation = true; }
         this.player.setVariables(override.values);
       } else {
-        if (this.parameterAnimation?.nodeId === override.nodeId) this.discardParameterAnimation();
+        if (this.parameterAnimation?.nodeId === override.nodeId) { this.discardParameterAnimation(); endsAnimation = true; }
         this.player.setParameter(override.nodeId, override.path, override.value);
       }
+      if (endsAnimation && ended === undefined) ended = Math.max(0, override.phase_ms ?? 0);
     }
+    return { laid, ...(ended !== undefined ? { ended } : {}) };
+  }
+
+  /** In live play, the next of the learner's changes still ahead at this operation is laid at its moment. */
+  private armOverrideTimer(): void {
+    this.stopOverrideTimer();
+    const phase = this.speechPhase;
+    if (!this.playing || this.quiet || this.failureState || !phase || phase.beat_id !== this.player.snapshot.current_beat_id
+      || this.awaitingSpeechStart()) return;
+    const cursor = this.player.cursor;
+    const next = phase.overrides.find((override) => !this.laidOverrides.has(override) && override.cursor === cursor);
+    if (!next) return;
+    this.overrideTimer = setTimeout(() => {
+      this.overrideTimer = undefined;
+      if (!this.playing || this.quiet || this.failureState) return;
+      let result: ReturnType<BrowserLessonSession["layLearnerOverrides"]>;
+      try { result = this.layLearnerOverrides(); } catch (error) { this.reportFailure("input", error); return; }
+      if (result.laid) {
+        this.persist();
+        this.emit();
+      }
+      // As a touch on a paused animation ends it, the lesson goes on from the touch.
+      if (result.ended !== undefined && !this.variableAnimation && !this.parameterAnimation && !this.phaseState.transition
+        && this.scheduledBaseDelay === undefined) {
+        this.tick();
+        return;
+      }
+      this.armOverrideTimer();
+    }, Math.max(16, (next.phase_ms ?? 0) - this.speechMs()));
+  }
+
+  private stopOverrideTimer(): void {
+    if (this.overrideTimer !== undefined) clearTimeout(this.overrideTimer);
+    this.overrideTimer = undefined;
   }
 
   /** How long an operation holds the stage before the next one, at the current speed (what `tick` waits). */
@@ -1375,13 +1520,26 @@ export class BrowserLessonSession {
     const begin = operations.findIndex((operation) => operation.beat_id === beatId && operation.type === "phase.begin" && operation.phase === "during_speech");
     if (begin < 0) return 1;
     let ordinary = 0;
-    let fixed = Math.max(18, operationBaseDelay(operations[begin]!) / this.speed);
+    const plain = (operation: PlaybackOperation) => Math.max(18, operationBaseDelay(operation) / this.speed);
+    let fixed = plain(operations[begin]!);
+    // The variables as the phase's animations leave them, for the next animation's start.
+    const moved: Record<string, number> = {};
     for (let index = begin + 1; index < operations.length; index += 1) {
       const operation = operations[index]!;
       if (operation.type === "phase.end" || operation.beat_id !== beatId) break;
       const action = operation.action;
-      if (action?.animation || action?.op === SET_ACTION_OP) {
-        fixed += variableAnimationDuration(action.animation?.duration_intent ?? action.parameter?.duration_intent ?? "normal", this.speed) + 180 / this.speed;
+      if (action?.animation) {
+        const declaration = action.animation;
+        const from = moved[declaration.variable] ?? this.player.snapshot.board?.variables?.[declaration.variable]?.value;
+        moved[declaration.variable] = declaration.to;
+        if (typeof from !== "number" || from === declaration.to || this.options.reducedMotion) { fixed += plain(operation); continue; }
+        // A card's demonstration takes a step's slot for each of its steps (or none with reduced motion).
+        const steps = this.demonstrationSteps({ action_id: action.action_id, variable: declaration.variable, from, to: declaration.to,
+          progress: 0, easing: declaration.easing, duration_intent: declaration.duration_intent });
+        if (steps && this.demonstrationsAtOnce()) fixed += plain(operation);
+        else fixed += (steps ? Math.max(32, steps.length * DEMONSTRATION_SLOT_MS / this.speed) : variableAnimationDuration(declaration.duration_intent, this.speed)) + 180 / this.speed;
+      } else if (action?.op === SET_ACTION_OP) {
+        fixed += variableAnimationDuration(action.parameter?.duration_intent ?? "normal", this.speed) + 180 / this.speed;
       } else if (action?.transition) fixed += variableAnimationDuration("brief", this.speed);
       else if (action?.op === "card.tap" && !this.demonstrationsAtOnce()) fixed += DEMONSTRATION_SLOT_MS / this.speed;
       else if (operation.type === "action.apply") ordinary += Math.max(18, operationBaseDelay(operation) / this.speed);
@@ -1406,17 +1564,26 @@ export class BrowserLessonSession {
     this.discardParameterAnimation();
     this.stopPhaseTimer();
     this.phaseState.transition = undefined;
+    this.stopOverrideTimer();
     this.cardSliderSteps.clear();
+    // A learner's gesture under way ends with the board it was made on: its next update or commit is ignored.
+    for (const id of this.pendingStudentVariableOperations.keys()) this.invalidatedStudentOperations.add(id);
     this.pendingStudentVariableOperations.clear();
     this.pendingParameterOperations.clear();
     this.currentFrame = { operation: this.player.operations[saved.cursor - 1]!, projection: this.player.snapshot };
-    this.layLearnerOverrides(saved.cursor);
+    this.phaseElapsedMs = 0;
+    this.phaseRunStartedAt = undefined;
+    this.speechElapsedMs = 0;
+    this.speechRunStartedAt = undefined;
+    this.laidOverrides.clear();
+    this.layLearnerOverrides();
   }
 
   /**
    * Applies the phase's operations whose time has come by `phaseMs`, from its start: the one whose slot holds
-   * that time is left part way (an animation at its progress, a wait with what remains of it). No save or host update
-   * for each operation; the caller saves once.
+   * that time is left part way (an animation at its progress, a wait with what remains of it); one whose slot has
+   * run its course is done (its animation at its end). The learner's changes are laid at their moments. No save or
+   * host update for each operation; the caller saves once.
    */
   private fastForwardPhase(phaseMs: number): void {
     const target = Math.max(0, phaseMs);
@@ -1427,29 +1594,51 @@ export class BrowserLessonSession {
     // Nothing is timed while the phase is laid out: its own timers start when it plays on.
     this.playing = false;
     try {
+      this.layoutMs = Math.min(time, target);
+      this.layLearnerOverrides();
       while (time <= target) {
         const next = this.player.operations[this.player.cursor];
         if (!next || next.type === "phase.end" || next.type === "beat.end") break;
+        this.layoutMs = time;
         // The session's own advance: a host's replacement (Learn's topic stop) is for playback, not for a layout.
         const frame = BrowserLessonSession.prototype.advance.call(this);
         if (!frame) break;
         const slot = this.operationSlotMs(frame.operation);
+        // A learner's touch on this operation's animation, within its slot, ends it there: the next operation follows.
+        this.layoutMs = Math.min(time + slot, target);
+        const touched = this.layLearnerOverrides().ended;
+        if (touched !== undefined && !this.variableAnimation && !this.parameterAnimation) {
+          time = Math.max(time, Math.min(touched, target));
+          continue;
+        }
         if (time + slot > target) {
           this.holdPartWay(target - time);
           time = target;
           break;
         }
         time += slot;
+        this.finishSlot();
       }
+      this.layoutMs = target;
+      this.layLearnerOverrides();
+      // Only the phase's own start can hold more than the time asked for.
       if (time > target && this.scheduledBaseDelay === undefined && !this.variableAnimation && !this.parameterAnimation) {
         this.scheduledBaseDelay = (time - target) * this.speed;
       }
     } finally {
+      this.layoutMs = undefined;
       this.quiet = false;
       this.playing = playing;
     }
     this.phaseElapsedMs = target;
     this.phaseRunStartedAt = undefined;
+  }
+
+  /** The operation just applied has had its whole slot: an animation or a transition it began is at its end. */
+  private finishSlot(): void {
+    if (this.phaseState.transition) this.completePhaseTransition();
+    if (this.variableAnimation) this.completeVariableAnimation();
+    if (this.parameterAnimation) this.discardParameterAnimation();
   }
 
   /** The operation just applied, `inside` milliseconds into its slot: its animation part way, or what is left to wait. */
@@ -1503,6 +1692,7 @@ export class BrowserLessonSession {
         try { this.seek(begin + 1, beat.focus_targets, false); } finally { this.quiet = false; }
         if (phase === "during_speech") {
           this.speechPhase = { beat_id: beatId, cursor: this.player.cursor, projection: this.player.snapshot, overrides: [] };
+          this.laidOverrides.clear();
         }
       }
       this.playing = false;
@@ -1600,6 +1790,13 @@ export class BrowserLessonSession {
    */
   private cardDemonstrationValues(animation: PlaybackVariableAnimation): number[] | undefined {
     if (this.demonstrationValues?.action_id === animation.action_id && this.demonstrationValues.from === animation.from) return this.demonstrationValues.values;
+    const values = this.demonstrationSteps(animation);
+    this.demonstrationValues = { action_id: animation.action_id, from: animation.from, values };
+    return values;
+  }
+
+  /** A card demonstration's steps for this animation, on the board as it stands (not remembered). */
+  private demonstrationSteps(animation: PlaybackVariableAnimation): number[] | undefined {
     let values: number[] | undefined;
     const board = this.player.snapshot.board;
     for (const node of Object.values(board?.nodes ?? {})) {
@@ -1616,7 +1813,6 @@ export class BrowserLessonSession {
       } catch { /* a card the program cannot read: the animation eases as any other */ }
       break;
     }
-    this.demonstrationValues = { action_id: animation.action_id, from: animation.from, values };
     return values;
   }
 
@@ -3110,6 +3306,7 @@ export class BrowserLessonSession {
             !Number.isFinite(savedPhases.transition.progress) || savedPhases.transition.progress < 0 || savedPhases.transition.progress > 1
           ))) throw new Error("Invalid phase checkpoint");
         this.phaseState = structuredClone(savedPhases);
+        if (this.phaseState.transition) this.scheduledBaseDelay = undefined;
       }
       const savedFailure = (checkpoint as BrowserCheckpoint).runtime_failure;
       if (savedFailure && typeof savedFailure.message === "string" && typeof savedFailure.code === "string") {
@@ -3236,16 +3433,33 @@ export class BrowserLessonSession {
     const snapshot = this.player.snapshot;
     const animation = this.parameterAnimation;
     if (animation && this.parameterAnimationStartedAt !== undefined) animation.progress = this.currentParameterProgress();
+    const delay = this.remainingDelayBase();
     return {
       seek_generation: this.seekGenerationValue,
       ...(snapshot.current_beat_id ? { beat_id: snapshot.current_beat_id } : {}),
       ...(snapshot.current_phase ? { phase: snapshot.current_phase } : {}),
       phase_ms: this.phaseMs(),
-      ...(this.speechBegun() ? { speech_ms: this.speechMs() } : {}),
+      ...(this.speechPhase && this.speechPhase.beat_id === snapshot.current_beat_id ? { speech_ms: this.speechMs() } : {}),
       ...(this.speechSpread !== 1 ? { spread: this.speechSpread } : {}),
+      ...(delay !== undefined && delay > 0 ? { delay_ms: delay } : {}),
+      ...(snapshot.current_narration && snapshot.current_beat_id && this.completedExternalNarrationBeatId === snapshot.current_beat_id ? { speech_done: true } : {}),
       ...(animation ? { parameter_animation: { ...structuredClone(animation), duration_ms: variableAnimationDuration(animation.duration_intent, 1) } } : {}),
       ...(this.speechPhase ? { speech_phase: structuredClone(this.speechPhase) } : {}),
     };
+  }
+
+  /**
+   * What is left of the wait after the operation just applied, as authored (before the speed). Saved as an operation
+   * is applied in play, before its wait is set, the whole of it is ahead.
+   */
+  private remainingDelayBase(): number | undefined {
+    if (this.phaseState.transition || this.variableAnimation || this.parameterAnimation) return undefined;
+    if (this.scheduledBaseDelay !== undefined) {
+      if (this.timer === undefined || this.timerStartedAt === undefined) return this.scheduledBaseDelay;
+      return Math.max(0, this.scheduledBaseDelay - Math.max(0, this.clockNow() - this.timerStartedAt) * this.scheduledSpeed);
+    }
+    const operation = this.currentFrame?.operation;
+    return this.applyingInPlay && operation ? this.frameBaseDelay(operation) * this.spreadFor(operation) : undefined;
   }
 
   /**
@@ -3263,9 +3477,12 @@ export class BrowserLessonSession {
     const animation = saved.parameter_animation;
     const operation = player.operations[player.cursor - 1];
     const card = animation ? snapshot.board?.nodes?.[animation.nodeId]?.content as unknown as ComponentCardState | undefined : undefined;
+    // It ends where the board holds the set's end (the canonical target, as resolved).
+    let ends = false;
+    try { ends = Boolean(card?.component) && Math.abs((componentParameterValue(card!, animation!.path) as number) - animation!.to) < 1e-9; } catch { ends = false; }
     if (animation && operation?.type === "action.apply" && operation.action?.action_id === animation.action_id
       && operation.action.op === SET_ACTION_OP && operation.action.target?.node_id === animation.nodeId
-      && operation.action.parameter?.path === animation.path && card?.component
+      && operation.action.parameter?.path === animation.path && card?.component && ends
       && Number.isFinite(animation.progress) && animation.progress >= 0 && animation.progress < 1
       && Number.isFinite(animation.from) && Number.isFinite(animation.to) && animation.start && typeof animation.start === "object") {
       const { duration_ms: _duration, ...descriptor } = animation;
@@ -3275,9 +3492,21 @@ export class BrowserLessonSession {
     if (phase && phase.beat_id === snapshot.current_beat_id && Number.isSafeInteger(phase.cursor)
       && phase.cursor >= 1 && phase.cursor <= player.cursor && phase.projection?.cursor === phase.cursor
       && Array.isArray(phase.overrides)) {
-      this.speechPhase = structuredClone(phase);
       const speech = Number.isFinite(saved.speech_ms) && saved.speech_ms! >= 0 ? saved.speech_ms! : this.phaseElapsedMs;
-      if (snapshot.current_narration) { this.speechElapsedMs = speech; this.speechOffsetMs = speech; }
+      // An entry that is not a learner's change is left out; the others are kept.
+      const overrides = phase.overrides.filter((override) => validOverride(override, phase.cursor, player.operations.length));
+      this.speechPhase = { ...structuredClone(phase), overrides: structuredClone(overrides) };
+      // The changes before this point are on the saved board already; the others are still ahead.
+      this.laidOverrides = new Set(this.speechPhase.overrides.filter((override) => override.cursor < player.cursor
+        || (override.cursor === player.cursor && (override.phase_ms ?? 0) <= speech + 0.5)));
+      this.speechElapsedMs = speech;
+      if (snapshot.current_narration) this.speechOffsetMs = speech;
+    }
+    if (samePlace && !this.variableAnimation && !this.parameterAnimation && typeof saved.delay_ms === "number"
+      && Number.isFinite(saved.delay_ms) && saved.delay_ms > 0) this.scheduledBaseDelay = Math.min(saved.delay_ms, 600_000);
+    if (saved.speech_done === true && snapshot.current_narration && snapshot.current_beat_id && saved.beat_id === snapshot.current_beat_id) {
+      this.startedExternalNarrationBeatId = snapshot.current_beat_id;
+      this.completedExternalNarrationBeatId = snapshot.current_beat_id;
     }
   }
 

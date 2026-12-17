@@ -142,6 +142,15 @@ contract with an external-timing host:
   where the stage stands. `completeNarration(beatId, epoch, generation)`
   takes the generation too. A start or completion of an earlier generation
   is refused.
+- **A pause is a new playback request**: `seekGeneration` changes, so a
+  clip's start or end that arrives after the pause (a late decode) is
+  refused. Read the generation again when the clip is started for the
+  resume. Before the speech phase (its clip started within the lead-in after
+  `narration.begin`), a pause also withdraws the start: the phase waits for
+  the new clip. While paused, a start that would rewind the board is ignored.
+- **A clip that starts within the lead-in** after `narration.begin` starts
+  the speech phase at once, so the phase's time is the clip's from its first
+  sound.
 - **`attachMediaClock(beatId, generation, clock)`**, before reporting the
   start: while the clip plays, its position is the stage's time. The stage
   reads the clock and never moves the audio. Over a clip longer than its
@@ -149,7 +158,11 @@ contract with an external-timing host:
   keep their length and may run past the voice.
 - **`seekStage(beatId, phase, phaseMs)`** shows a phase part way in, as a new
   playback request. Within the current speech phase, it keeps the learner's
-  changes, each at the point it was made.
+  changes, each at the operation it followed and at its moment in the phase
+  (`phase_ms`).
+- **Checkpoints** keep what is left of the current wait and whether the
+  Beat's clip has ended: after a reload, a finished clip is neither played
+  nor waited for again.
 
 `pause()` preserves the remaining wait, `setSpeed()` rescales it, and manual
 `step()` / `advanceBeat()` deliberately skip it. A host restoring a completed
