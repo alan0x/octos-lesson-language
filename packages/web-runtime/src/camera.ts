@@ -7,6 +7,13 @@ import type { Rect } from "./layout.js";
  */
 export class TeachingCameraAuthority {
   private manual = false;
+  /**
+   * The learner moved the board (pan, wheel, pinch, a zoom control) while the host's learner hold is on
+   * (`setLearnerHold`, North Star M1b). Unlike `manual`, a new teaching operation does not end it: only the host's
+   * `releaseLearnerHold` (its "back to the lesson" control, a seek, a new question) does.
+   */
+  private learnerHold = false;
+  private learnerHoldEnabled = false;
   private boardId?: string;
   private operationId?: string;
   private exclusiveHost = false;
@@ -22,6 +29,42 @@ export class TeachingCameraAuthority {
     this.manual = true;
   }
 
+  /** Off by default: hosts that never opt in keep the camera's earlier behaviour exactly. */
+  setLearnerHold(enabled: boolean): boolean {
+    this.learnerHoldEnabled = enabled;
+    if (enabled || !this.learnerHold) return false;
+    this.learnerHold = false;
+    return true;
+  }
+
+  get learnerHoldAvailable(): boolean {
+    return this.learnerHoldEnabled;
+  }
+
+  /** The learner actually moved the board. Returns whether a learner hold began. */
+  beginLearnerNavigation(): boolean {
+    this.manual = true;
+    if (!this.learnerHoldEnabled || this.learnerHold) return false;
+    this.learnerHold = true;
+    return true;
+  }
+
+  get learnerHeld(): boolean {
+    return this.learnerHold;
+  }
+
+  /**
+   * Ends a learner hold and any earlier host hold: the learner asked for the lesson's camera back, and the host frames
+   * what it wants next. Returns whether a learner hold was held.
+   */
+  releaseLearnerHold(): boolean {
+    const held = this.learnerHold;
+    this.learnerHold = false;
+    this.manual = false;
+    this.exclusiveHost = false;
+    return held;
+  }
+
   /**
    * Keep a host-requested camera position stable across ordinary layout and
    * viewport-inset refreshes. A genuinely new teaching operation may still
@@ -33,7 +76,7 @@ export class TeachingCameraAuthority {
   }
 
   resumeTeachingCamera(): boolean {
-    if (this.exclusiveHost) return false;
+    if (this.exclusiveHost || this.learnerHold) return false;
     this.manual = false;
     return true;
   }
@@ -44,11 +87,12 @@ export class TeachingCameraAuthority {
   }
 
   get layoutReframeAllowed(): boolean {
-    return !this.manual;
+    return !this.manual && !this.learnerHold;
   }
 
   reset(): void {
     this.manual = false;
+    this.learnerHold = false;
     this.exclusiveHost = false;
     this.boardId = undefined;
     this.operationId = undefined;
