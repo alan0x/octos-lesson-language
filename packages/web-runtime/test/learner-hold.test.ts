@@ -102,7 +102,14 @@ for (const [name, move] of [
     assert.equal(h.view.isLearnerHeld(), true);
     assert.equal(h.view.releaseLearnerHold({ reframe: true, targets: ["second"] }), true);
     assert.deepEqual(h.changes, [true, false]);
-    assert.ok(h.shows("second"), "releasing with reframe frames the lesson now");
+    // Where a camera never held would be after the same lesson: the resize, last, re-planned the frame.
+    const plain = harness(false);
+    plain.teach("first");
+    plain.teach("second");
+    plain.teach("first", "beat-later");
+    plain.view.focusTargets(["second"]);
+    plain.view.resize();
+    assert.deepEqual(h.camera(), plain.camera(), "releasing with reframe frames the lesson now");
     assert.ok(!h.classes.has("manual-navigation"));
   });
 }
@@ -174,6 +181,24 @@ test("released with nothing held back, the camera goes back where teaching left 
   h.drag(-700);
   h.view.releaseLearnerHold({ reframe: true, targets: ["second"] });
   assert.deepEqual(h.camera(), left);
+});
+
+test("a resize while held is re-planned on release, as a camera never held re-plans it", () => {
+  const plain = harness(false);
+  plain.teach("first");
+  plain.teach("second");
+  plain.view.viewportInsets = { top: 92, right: 28, bottom: 320, left: 28 };
+  plain.view.resize();
+  const replanned = plain.camera();
+  const h = harness(true);
+  h.teach("first");
+  h.teach("second");
+  h.drag(-900);
+  h.view.viewportInsets = { top: 92, right: 28, bottom: 320, left: 28 };
+  h.view.resize();
+  assert.equal(typeof h.view.heldTeachingFrameTime(), "number");
+  h.view.releaseLearnerHold({ reframe: true, targets: ["first"] });
+  assert.deepEqual(h.camera(), replanned);
 });
 
 test("the host can tell when the hold last kept a framing from the camera", () => {

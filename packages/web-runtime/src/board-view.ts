@@ -2663,7 +2663,10 @@ export class InfiniteBoardView {
    * operation's own frame, or the targets a host or a finished animation asked the camera to show.
    */
   private framingOperation?: PlaybackOperation;
-  private heldTeachingFrame?: { operation: PlaybackOperation; at: number } | { targets: string[]; at: number };
+  private heldTeachingFrame?:
+    | { operation: PlaybackOperation; at: number }
+    | { targets: string[]; at: number }
+    | { layout: true; at: number };
   /** Where teaching left the camera when the learner took it, kept with the cards through reflows while held. */
   private heldBaseCamera?: CameraState;
   private readonly nodeElements = new Map<string, HTMLElement>();
@@ -3660,7 +3663,16 @@ export class InfiniteBoardView {
       && JSON.stringify(this.placeValueBands(node.content)) !== JSON.stringify(this.renderedPlaceValueBands.get(node.id)))) {
       this.render(this.renderedSemanticBoard, this.renderedOperation);
     }
-    if (!this.layout || !this.board || !this.cameraAuthority.layoutReframeAllowed) return;
+    if (!this.layout || !this.board) return;
+    if (!this.cameraAuthority.layoutReframeAllowed) {
+      // Held by the learner: a camera never held would re-plan its frame for the new size, so the release does.
+      if (this.cameraAuthority.learnerHeld) this.heldTeachingFrame = { layout: true, at: performance.now() };
+      return;
+    }
+    this.reframeForNewSize();
+  }
+
+  private reframeForNewSize(): void {
     // A new size or new insets re-plan the frame: the frame held after an animation is not kept.
     this.reframingForLayout = true;
     try {
@@ -3768,9 +3780,10 @@ export class InfiniteBoardView {
 
   /**
    * Ends the learner hold (and any host hold) so teaching frames the camera again. With `reframe`, the camera frames
-   * the lesson now, where a camera never held would be: the latest framing the hold kept from it (an operation's
-   * frame, a variable animation's among them, or a teaching focus, a waiting one included); with none, where teaching
-   * left the camera when the learner took it, kept with its cards through reflows. Released when not held, `targets`
+   * the lesson now, where a camera never held would be: from where teaching left the camera when the learner took it
+   * (kept with its cards through reflows), the latest framing the hold kept from it (an operation's frame, a variable
+   * animation's among them, a teaching focus, a waiting one included, or a re-plan for a new size); with none, that
+   * camera. Released when not held, `targets`
    * when any is shown in the active region, otherwise what the current operation is about (as after a resize).
    * Returns whether the learner held it.
    */
@@ -3785,17 +3798,15 @@ export class InfiniteBoardView {
     if (held) this.learnerHoldChanged(false);
     if (!options.reframe || !this.layout || !this.board || this.gesture.phase !== "idle") return held;
     this.showWholeNumberLines();
-    // The latest framing the hold kept from the camera, as it would have been shown: where a never-held camera is now.
-    if (heldFrame && "operation" in heldFrame) {
-      this.frameTeachingOperation(this.board, this.layout, heldFrame.operation);
-      return held;
-    }
-    if (heldFrame && this.focusOn(heldFrame.targets)) return held;
-    // None: nothing tried to move the camera meanwhile, so a camera never held is where teaching left it.
     if (heldBase) {
+      // From where teaching left the camera (the planner keeps a frame that already fits, and a scale it can), the
+      // latest framing the hold kept from it, as a camera never held would have shown it; with none, that camera.
       this.panX = heldBase.panX;
       this.panY = heldBase.panY;
       this.scale = heldBase.scale;
+      if (heldFrame && "operation" in heldFrame) this.frameTeachingOperation(this.board, this.layout, heldFrame.operation);
+      else if (heldFrame && "layout" in heldFrame) this.reframeForNewSize();
+      else if (heldFrame) this.focusOn(heldFrame.targets);
       this.transform();
       return held;
     }
