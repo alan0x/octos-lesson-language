@@ -166,6 +166,20 @@ test("released, the camera shows the latest framing the hold kept from it, ahead
   assert.deepEqual(f.camera(), focused);
 });
 
+test("the host can tell when the hold last kept a framing from the camera", () => {
+  const h = harness(true);
+  h.teach("first");
+  assert.equal(h.view.heldTeachingFrameTime(), undefined, "not held");
+  h.drag(-1500);
+  assert.equal(h.view.heldTeachingFrameTime(), undefined, "held, nothing kept yet");
+  const before = performance.now();
+  h.teach("second");
+  const at = h.view.heldTeachingFrameTime();
+  assert.ok(typeof at === "number" && at >= before);
+  h.view.releaseLearnerHold();
+  assert.equal(h.view.heldTeachingFrameTime(), undefined, "released");
+});
+
 test("moving a number line, drawing, or pressing without moving the board does not hold the camera", () => {
   const h = harness(true);
   h.teach("first");

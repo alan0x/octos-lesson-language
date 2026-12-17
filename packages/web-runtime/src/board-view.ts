@@ -2663,7 +2663,7 @@ export class InfiniteBoardView {
    * operation's own frame, or the targets a host or a finished animation asked the camera to show.
    */
   private framingOperation?: PlaybackOperation;
-  private heldTeachingFrame?: { operation: PlaybackOperation } | { targets: string[] };
+  private heldTeachingFrame?: { operation: PlaybackOperation; at: number } | { targets: string[]; at: number };
   private readonly nodeElements = new Map<string, HTMLElement>();
   private readonly nodeContentSignatures = new Map<string, string>();
   /** How many strokes each ink card showed when it was last drawn (Infinity for all). */
@@ -3586,7 +3586,7 @@ export class InfiniteBoardView {
     const rects = this.resolveFocusRects(activeTargets, this.board, this.layout);
     if (rects.length === 0) return;
     if (!this.resumeAutomaticCamera()) {
-      if (this.cameraAuthority.learnerHeld) this.heldTeachingFrame = { targets: activeTargets };
+      if (this.cameraAuthority.learnerHeld) this.heldTeachingFrame = { targets: activeTargets, at: performance.now() };
       return;
     }
     this.focusRects(activeTargets, rects, this.board);
@@ -3732,6 +3732,14 @@ export class InfiniteBoardView {
   /** Whether the learner holds the camera (`setLearnerHold`). */
   isLearnerHeld(): boolean {
     return this.cameraAuthority.learnerHeld;
+  }
+
+  /**
+   * When (`performance.now()`) the hold last kept a framing from the camera, or undefined when it kept none: a host
+   * holding frames of its own back compares it with theirs to replay the latest one.
+   */
+  heldTeachingFrameTime(): number | undefined {
+    return this.cameraAuthority.learnerHeld ? this.heldTeachingFrame?.at : undefined;
   }
 
   /** Called with true when the learner takes the camera and false when the hold ends. */
@@ -4419,7 +4427,7 @@ export class InfiniteBoardView {
     this.pendingCameraFocus = undefined;
     if (!pending) return;
     if (this.resumeAutomaticCamera()) this.focusRects(pending.targetIds, pending.rects, pending.board, pending.own);
-    else if (this.cameraAuthority.learnerHeld) this.heldTeachingFrame = { targets: [...pending.targetIds] };
+    else if (this.cameraAuthority.learnerHeld) this.heldTeachingFrame = { targets: [...pending.targetIds], at: performance.now() };
   }
   /**
    * Adds the current Beat's own targets, then cards the Step wrote earlier,
@@ -4691,7 +4699,7 @@ export class InfiniteBoardView {
   private resumeAutomaticCamera(): boolean {
     if (!this.cameraAuthority.resumeTeachingCamera()) {
       // Kept for the release's reframe: what the camera would show now had the learner not held it.
-      if (this.cameraAuthority.learnerHeld && this.framingOperation) this.heldTeachingFrame = { operation: this.framingOperation };
+      if (this.cameraAuthority.learnerHeld && this.framingOperation) this.heldTeachingFrame = { operation: this.framingOperation, at: performance.now() };
       return false;
     }
     this.viewport.classList.remove("manual-navigation");
