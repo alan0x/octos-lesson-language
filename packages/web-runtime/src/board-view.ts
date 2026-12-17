@@ -2657,6 +2657,7 @@ export class InfiniteBoardView {
   /** Beat whose request last composed or confirmed `lastFramedScene`. */
   private lastFramedBeat?: string;
   private readonly cameraListeners = new Set<CameraListener>();
+  private readonly learnerHoldListeners = new Set<(held: boolean) => void>();
   private readonly nodeElements = new Map<string, HTMLElement>();
   private readonly nodeContentSignatures = new Map<string, string>();
   /** How many strokes each ink card showed when it was last drawn (Infinity for all). */
@@ -2793,7 +2794,8 @@ export class InfiniteBoardView {
         }
       }
     }
-    const stableAnchor = !teachingCameraChanged && this.board?.board_id === board?.board_id
+    // While the learner holds the camera (North Star M1b), a new operation's reflow keeps the cards they look at still.
+    const stableAnchor = (!teachingCameraChanged || this.cameraAuthority.learnerHeld) && this.board?.board_id === board?.board_id
       ? this.captureReflowAnchor(board) : undefined;
     // A component card whose table the learner (not a lesson's operation, which the teaching camera frames) just
     // opened or closed: the card grew or shrank under its chart (decision 0034 修订 2), so it is brought into view.
@@ -3697,7 +3699,66 @@ export class InfiniteBoardView {
     this.transform();
   }
 
-  zoomBy(factor: number): void { this.zoomAt(factor, this.viewport.clientWidth / 2, this.viewport.clientHeight / 2); }
+  zoomBy(factor: number): void {
+    // A host's zoom control is the learner moving the board (North Star M1b); without the hold, unchanged.
+    this.markLearnerMove();
+    this.zoomAt(factor, this.viewport.clientWidth / 2, this.viewport.clientHeight / 2);
+  }
+
+  /**
+   * North Star M1b, off by default. While on, the learner moving the board (a pan, the wheel, a pinch, the host's
+   * `zoomBy`) holds the camera where they put it: teaching operations, Beats and Steps no longer take it back, until
+   * the host calls `releaseLearnerHold` (its "back to the lesson" control, a seek, a new question). Moving a number
+   * line, drawing, selecting or pressing without moving the board does not hold it.
+   */
+  setLearnerHold(enabled: boolean): void {
+    if (this.cameraAuthority.setLearnerHold(enabled)) this.learnerHoldChanged(false);
+  }
+
+  /** Whether the learner holds the camera (`setLearnerHold`). */
+  isLearnerHeld(): boolean {
+    return this.cameraAuthority.learnerHeld;
+  }
+
+  /** Called with true when the learner takes the camera and false when the hold ends. */
+  subscribeLearnerHold(listener: (held: boolean) => void): () => void {
+    this.learnerHoldListeners.add(listener);
+    return () => this.learnerHoldListeners.delete(listener);
+  }
+
+  /**
+   * Ends the learner hold (and any host hold) so teaching frames the camera again. With `reframe`, the camera frames
+   * the lesson now: `targets` when any is shown in the active region, otherwise what the current operation is about
+   * (as after a resize). Returns whether the learner held the camera.
+   */
+  releaseLearnerHold(options: { reframe?: boolean; targets?: readonly string[] } = {}): boolean {
+    const held = this.cameraAuthority.releaseLearnerHold();
+    this.viewport.classList.remove("manual-navigation");
+    this.lastFramedScene = undefined;
+    if (held) this.learnerHoldChanged(false);
+    if (!options.reframe || !this.layout || !this.board || this.gesture.phase !== "idle") return held;
+    this.showWholeNumberLines();
+    const targets = focusTargetsInRegion(this.board, [...options.targets ?? []], this.activeRegionId);
+    const rects = this.resolveFocusRects(targets, this.board, this.layout);
+    if (rects.length) this.focusRects(targets, rects, this.board);
+    else this.reframeForLayout();
+    return held;
+  }
+
+  private markLearnerMove(): void {
+    if (!this.cameraAuthority.learnerHoldAvailable) return;
+    this.beginManualNavigation();
+    if (!this.cameraAuthority.beginLearnerNavigation()) return;
+    // A teaching focus waiting for the gesture, or for an animation to end, would take the camera back later.
+    this.pendingCameraFocus = undefined;
+    this.afterAnimation = undefined;
+    this.animationFrameOwn = undefined;
+    this.learnerHoldChanged(true);
+  }
+
+  private learnerHoldChanged(held: boolean): void {
+    for (const listener of [...this.learnerHoldListeners]) listener(held);
+  }
 
   dispose(): void {
     disposeBoardUiLocale(this.viewport);
@@ -3729,6 +3790,7 @@ export class InfiniteBoardView {
     this.activeRegionId = undefined;
     this.world.removeEventListener("transitionend", this.handleCameraTransitionEnd);
     this.cameraListeners.clear();
+    this.learnerHoldListeners.clear();
     this.viewport.classList.remove("dragging", "manual-navigation", "space-panning");
   }
 
@@ -4576,6 +4638,7 @@ export class InfiniteBoardView {
     if (boardWheelTargetsInteractiveUi(event.composedPath())) return;
     event.preventDefault();
     this.beginManualNavigation();
+    this.markLearnerMove();
     const rect = this.viewport.getBoundingClientRect();
     const x = event.clientX - rect.left;
     const y = event.clientY - rect.top;
@@ -4790,6 +4853,7 @@ export class InfiniteBoardView {
         else if (action.type === "zoomAt") line.zoomAt(action.factor, action.x + this.viewport.getBoundingClientRect().left);
         continue;
       }
+      if ((action.type === "panBy" && (action.dx !== 0 || action.dy !== 0)) || (action.type === "zoomAt" && action.factor !== 1)) this.markLearnerMove();
       if (action.type === "panBy") {
         this.panX += action.dx;
         this.panY += action.dy;
