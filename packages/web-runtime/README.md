@@ -126,6 +126,31 @@ audio can select `narrationTiming: "external"`, call `startNarration(beatId)`
 when playback really begins, and call `completeNarration(beatId)` when it ends.
 This keeps `during_speech` animation behind the real audio-start boundary.
 
+The stage clock (North Star M2) is read from `session.stagePosition`:
+`seekGeneration`, `phaseMs`, `speechOffsetMs`, `speechDone`, `timing`. Its
+contract with an external-timing host:
+
+- **After a pause mid-speech** (anywhere from the speech phase's start to
+  `narration.end`), `play()` holds everything where it stands until the host
+  calls `startNarration` again. Before, it went on at once. If no clip will
+  start (audio off or failed), the host calls `completeNarration` instead.
+  Every host that restarts its clip on resume already does one of these.
+- **`startNarration(beatId, epoch, { generation, offsetMs })`**: give the
+  `seekGeneration` the clip was started for, and where it actually started.
+  A clip that cannot start part way reports `offsetMs: 0`, and the speech
+  phase's actions start again with it. Leaving out `offsetMs` goes on from
+  where the stage stands. `completeNarration(beatId, epoch, generation)`
+  takes the generation too. A start or completion of an earlier generation
+  is refused.
+- **`attachMediaClock(beatId, generation, clock)`**, before reporting the
+  start: while the clip plays, its position is the stage's time. The stage
+  reads the clock and never moves the audio. Over a clip longer than its
+  actions, ordinary actions spread over it; demonstrations and animations
+  keep their length and may run past the voice.
+- **`seekStage(beatId, phase, phaseMs)`** shows a phase part way in, as a new
+  playback request. Within the current speech phase, it keeps the learner's
+  changes, each at the point it was made.
+
 `pause()` preserves the remaining wait, `setSpeed()` rescales it, and manual
 `step()` / `advanceBeat()` deliberately skip it. A host restoring a completed
 lesson for review should advance the session to the available end without

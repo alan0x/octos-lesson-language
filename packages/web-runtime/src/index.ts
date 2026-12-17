@@ -116,6 +116,9 @@ export {
   type PlaybackFailure,
   type PhaseTransition,
   type ReflectionSnapshot,
+  type NarrationStart,
+  type StageMediaClock,
+  type StagePosition,
 } from "./runtime.js";
 export {
   createStudentInkSelectionOperation,

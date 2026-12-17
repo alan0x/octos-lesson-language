@@ -466,6 +466,20 @@ test("seekStage to another Beat saves once", () => {
   assert.equal(session.stagePosition.phase, "during_speech");
 });
 
+test("while the clip plays, speechOffsetMs is where it is now (a clip started again mid-play starts there)", (context) => {
+  context.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
+  const session = new BrowserLessonSession(setEvents(), new MemoryStore(), "live-offset", external);
+  const beatId = toBeforeSet(session);
+  session.seekStage(beatId, "during_speech", 0);
+  session.play();
+  session.startNarration(beatId, session.playbackEpoch, { generation: session.stagePosition.seekGeneration, offsetMs: 0 });
+  tickElapsed(context, 1_000);
+  const offset = session.stagePosition.speechOffsetMs;
+  assert.ok(offset >= 990 && offset <= 1_020, `live: ${offset}`);
+  session.pause();
+  assert.ok(Math.abs(session.stagePosition.speechOffsetMs - offset) < 20, "frozen at the pause");
+});
+
 const unitCircleEvents = parseCanonicalJsonl(await readFile(resolve(process.cwd(), "examples/unit-circle-sine/lesson.canonical.jsonl"), "utf8"));
 
 test("a learner's drag of a variable paused part way through its animate records the value drawn as before, also after a reload", (context) => {

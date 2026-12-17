@@ -593,7 +593,8 @@ export class BrowserLessonSession {
       playing: this.playing,
       timing: this.mediaDrivesTime() ? "media" : "estimated",
       speechDone: Boolean(beatId) && (!snapshot.current_narration || this.completedExternalNarrationBeatId === beatId),
-      speechOffsetMs: this.speechOffsetMs,
+      // While the clip plays, where it is now: a clip started again mid-play starts there.
+      speechOffsetMs: this.playing && this.speechBegun() && this.startedExternalNarrationBeatId === beatId ? this.speechMs() : this.speechOffsetMs,
     };
   }
 
