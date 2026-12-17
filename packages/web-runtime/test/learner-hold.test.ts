@@ -139,6 +139,33 @@ test("released with no target of the host's, the camera frames the latest operat
   assert.deepEqual(h.camera(), expected);
 });
 
+test("released, the camera shows the latest framing the hold kept from it, ahead of the host's targets", () => {
+  // A Beat writes a card, then points back at an earlier one (op 58 then 59 of the Q1 lesson): a never-held camera ends
+  // on the pointed card, while the host's targets (the Beat's composition) would show the written one.
+  const plain = harness(false);
+  plain.teach("second", "beat-q");
+  const pointed = plain.teach("first", "beat-q");
+  const h = harness(true);
+  h.teach("first");
+  h.drag(-1500);
+  h.teach("second", "beat-q");
+  h.teach("first", "beat-q");
+  h.view.releaseLearnerHold({ reframe: true, targets: ["second"] });
+  assert.deepEqual(h.camera(), pointed);
+  // The host's own teaching focus, when it came last, is the one shown.
+  const plainFocus = harness(false);
+  plainFocus.teach("first");
+  plainFocus.view.focusTargets(["second"]);
+  const focused = plainFocus.camera();
+  const f = harness(true);
+  f.teach("first");
+  f.drag(-1500);
+  f.teach("first", "beat-r");
+  f.view.focusTargets(["second"]);
+  f.view.releaseLearnerHold({ reframe: true, targets: ["first"] });
+  assert.deepEqual(f.camera(), focused);
+});
+
 test("moving a number line, drawing, or pressing without moving the board does not hold the camera", () => {
   const h = harness(true);
   h.teach("first");

@@ -2658,9 +2658,12 @@ export class InfiniteBoardView {
   private lastFramedBeat?: string;
   private readonly cameraListeners = new Set<CameraListener>();
   private readonly learnerHoldListeners = new Set<(held: boolean) => void>();
-  /** The teaching operation being framed now, and the latest one a learner hold kept from framing (M1b). */
+  /**
+   * The teaching operation being framed now, and the latest framing a learner hold kept from the camera (M1b): an
+   * operation's own frame, or the targets a host or a finished animation asked the camera to show.
+   */
   private framingOperation?: PlaybackOperation;
-  private heldTeachingOperation?: PlaybackOperation;
+  private heldTeachingFrame?: { operation: PlaybackOperation } | { targets: string[] };
   private readonly nodeElements = new Map<string, HTMLElement>();
   private readonly nodeContentSignatures = new Map<string, string>();
   /** How many strokes each ink card showed when it was last drawn (Infinity for all). */
@@ -3582,7 +3585,10 @@ export class InfiniteBoardView {
     if (activeTargets.length === 0) return;
     const rects = this.resolveFocusRects(activeTargets, this.board, this.layout);
     if (rects.length === 0) return;
-    if (!this.resumeAutomaticCamera()) return;
+    if (!this.resumeAutomaticCamera()) {
+      if (this.cameraAuthority.learnerHeld) this.heldTeachingFrame = { targets: activeTargets };
+      return;
+    }
     this.focusRects(activeTargets, rects, this.board);
   }
 
@@ -3719,7 +3725,7 @@ export class InfiniteBoardView {
    */
   setLearnerHold(enabled: boolean): void {
     if (!this.cameraAuthority.setLearnerHold(enabled)) return;
-    this.heldTeachingOperation = undefined;
+    this.heldTeachingFrame = undefined;
     this.learnerHoldChanged(false);
   }
 
@@ -3736,26 +3742,37 @@ export class InfiniteBoardView {
 
   /**
    * Ends the learner hold (and any host hold) so teaching frames the camera again. With `reframe`, the camera frames
-   * the lesson now: `targets` when any is shown in the active region, otherwise what the current operation is about
-   * (as after a resize). Returns whether the learner held the camera.
+   * the lesson now: the latest framing the hold kept from it (an operation's frame, a variable animation's among them,
+   * or a teaching focus), shown as a never-held camera shows it; with none, `targets` when any is shown in the active
+   * region, otherwise what the current operation is about (as after a resize). Returns whether the learner held it.
    */
   releaseLearnerHold(options: { reframe?: boolean; targets?: readonly string[] } = {}): boolean {
     const held = this.cameraAuthority.releaseLearnerHold();
-    const heldOperation = this.heldTeachingOperation;
-    this.heldTeachingOperation = undefined;
+    const heldFrame = this.heldTeachingFrame;
+    this.heldTeachingFrame = undefined;
     this.viewport.classList.remove("manual-navigation");
     this.lastFramedScene = undefined;
     if (held) this.learnerHoldChanged(false);
     if (!options.reframe || !this.layout || !this.board || this.gesture.phase !== "idle") return held;
     this.showWholeNumberLines();
-    const targets = focusTargetsInRegion(this.board, [...options.targets ?? []], this.activeRegionId);
-    const rects = this.resolveFocusRects(targets, this.board, this.layout);
-    if (rects.length) this.focusRects(targets, rects, this.board);
-    // The latest operation the hold kept from framing (a variable animation's own frame among them), framed as it
-    // would have been; with none, what the current operation is about, as after a resize.
-    else if (heldOperation) this.frameTeachingOperation(this.board, this.layout, heldOperation);
-    else this.reframeForLayout();
+    // The latest framing the hold kept from the camera, as it would have been shown: where a never-held camera is now.
+    if (heldFrame && "operation" in heldFrame) {
+      this.frameTeachingOperation(this.board, this.layout, heldFrame.operation);
+      return held;
+    }
+    if (heldFrame && this.focusOn(heldFrame.targets)) return held;
+    // None: the host's targets, then what the current operation is about, as after a resize.
+    if (!this.focusOn([...options.targets ?? []])) this.reframeForLayout();
     return held;
+  }
+
+  private focusOn(targetIds: string[]): boolean {
+    if (!this.layout || !this.board) return false;
+    const targets = focusTargetsInRegion(this.board, targetIds, this.activeRegionId);
+    const rects = this.resolveFocusRects(targets, this.board, this.layout);
+    if (rects.length === 0) return false;
+    this.focusRects(targets, rects, this.board);
+    return true;
   }
 
   private markLearnerMove(): void {
@@ -3766,7 +3783,7 @@ export class InfiniteBoardView {
     this.pendingCameraFocus = undefined;
     this.afterAnimation = undefined;
     this.animationFrameOwn = undefined;
-    this.heldTeachingOperation = undefined;
+    this.heldTeachingFrame = undefined;
     this.learnerHoldChanged(true);
   }
 
@@ -4402,6 +4419,7 @@ export class InfiniteBoardView {
     this.pendingCameraFocus = undefined;
     if (!pending) return;
     if (this.resumeAutomaticCamera()) this.focusRects(pending.targetIds, pending.rects, pending.board, pending.own);
+    else if (this.cameraAuthority.learnerHeld) this.heldTeachingFrame = { targets: [...pending.targetIds] };
   }
   /**
    * Adds the current Beat's own targets, then cards the Step wrote earlier,
@@ -4673,7 +4691,7 @@ export class InfiniteBoardView {
   private resumeAutomaticCamera(): boolean {
     if (!this.cameraAuthority.resumeTeachingCamera()) {
       // Kept for the release's reframe: what the camera would show now had the learner not held it.
-      if (this.cameraAuthority.learnerHeld && this.framingOperation) this.heldTeachingOperation = this.framingOperation;
+      if (this.cameraAuthority.learnerHeld && this.framingOperation) this.heldTeachingFrame = { operation: this.framingOperation };
       return false;
     }
     this.viewport.classList.remove("manual-navigation");
