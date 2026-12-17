@@ -263,6 +263,51 @@ test("taken during an animation or before it, the release frames what waited for
   }
 });
 
+// A card about to animate, framed with a note beside it; the animation's own frame zooms in on the card. The release
+// frames it as that operation planned it.
+const beside = (card: Rect, note: Rect, screen: [number, number]): Scenario => ({
+  rects: { card, note }, bound: ["card"], beatTargets: ["card"], screen,
+});
+const writeBeside = ["action.apply", { op: "board.create", node: { id: "note" }, focus: { targets: ["note", "card"] } }] as const;
+for (const [name, scenario] of [
+  ["zooms in on the card (it frames as the animation's own operation)", beside({ x: 0, y: 0, width: 500, height: 300 }, { x: 600, y: 400, width: 300, height: 200 }, [1366, 768])],
+] as const) {
+  test(`taken before or during an animation whose frame ${name}, the release frames as never held`, () => {
+    const plain = harness(false, scenario);
+    plain.play(...writeBeside);
+    const during = plain.play(...animate);
+    for (const takeover of ["before", "during"] as const) {
+      const h = harness(true, scenario);
+      h.play(...writeBeside);
+      if (takeover === "before") h.drag(-900);
+      h.play(...animate);
+      if (takeover === "during") h.drag(-900);
+      h.view.releaseLearnerHold({ reframe: true, targets: ["card"] });
+      assert.deepEqual(h.camera(), during, `taken ${takeover} the animation`);
+    }
+  });
+}
+
+test("after framings away and back while held, the release frames as never held: not as what was framed at the takeover", () => {
+  // Teaching framed a wide card at the takeover, then a far one, then part of the wide one. A camera never held comes
+  // from the far card and centres that part; what was framed at the takeover would have kept it off-centre.
+  const scenario: Scenario = {
+    rects: { wide: { x: 0, y: 0, width: 1200, height: 700 }, part: { x: 500, y: 100, width: 700, height: 600 }, far: { x: 2600, y: 0, width: 600, height: 400 } },
+    screen: [1920, 1080],
+  };
+  const plain = harness(false, scenario);
+  plain.teach("wide", "a");
+  plain.teach("far", "b");
+  const expected = plain.teach("part", "c");
+  const h = harness(true, scenario);
+  h.teach("wide", "a");
+  h.drag(-300);
+  h.teach("far", "b");
+  h.teach("part", "c");
+  h.view.releaseLearnerHold({ reframe: true, targets: [] });
+  assert.deepEqual(h.camera(), expected);
+});
+
 test("pressed during a gesture, the release reframes when the gesture ends, or the hold is back if the board moves again (review item 3)", () => {
   const plain = harness(false);
   plain.teach("first");

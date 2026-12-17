@@ -2554,7 +2554,7 @@ function connectionTargetRect(board: SemanticBoardState, layout: BoardLayout, ta
 export type BoardPresentation = "card" | "stage";
 
 /** A teaching focus a learner hold kept from the camera, as it was asked for (North Star M1b). */
-interface HeldTeachingFocus { targets: string[]; rects: Rect[]; own?: string[] }
+interface HeldTeachingFocus { targets: string[]; rects: Rect[]; own?: string[]; animation?: boolean }
 /** What "back to the lesson" frames: what the hold kept, and the host's own suggestions when it kept nothing. */
 interface LearnerFollow {
   frame?: { focus: HeldTeachingFocus; at: number } | { layout: true; at: number };
@@ -3050,7 +3050,8 @@ export class InfiniteBoardView {
     if (!this.cameraAuthority.learnerHeld || !rects.length) return false;
     if (targetIds.length) this.lastAttentionTargets = [...targetIds];
     this.heldTeachingFrame = {
-      focus: { targets: [...targetIds], rects: [...rects], ...(own ? { own: [...own] } : {}) },
+      // Asked by an animation's own operation: planned as that operation plans it (`planTeachingFrame`).
+      focus: { targets: [...targetIds], rects: [...rects], ...(own ? { own: [...own] } : {}), ...(this.framingAnimation ? { animation: true } : {}) },
       at: performance.now(),
     };
     return true;
@@ -3857,9 +3858,16 @@ export class InfiniteBoardView {
         this.panY = base.panY;
         this.scale = base.scale;
       }
-      const framed = frame && "layout" in frame ? this.reframeForNewSize()
-        : frame ? this.focusOn(frame.focus.targets, frame.focus.own) || this.focusOnRects(frame.focus)
-          : false;
+      let framed = false;
+      if (frame && "layout" in frame) framed = this.reframeForNewSize();
+      else if (frame) {
+        this.framingAnimation = frame.focus.animation === true;
+        try {
+          framed = this.focusOn(frame.focus.targets, frame.focus.own) || this.focusOnRects(frame.focus);
+        } finally {
+          this.framingAnimation = false;
+        }
+      }
       if (framed || base) {
         this.transform();
         return;
