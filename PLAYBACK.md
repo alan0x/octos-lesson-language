@@ -69,6 +69,10 @@ Checkpoint 至少包含：
 
 浏览器 Runtime 若正在播放 `lesson.variable.animate`，还必须保存当前变量值以及动画动作 ID、起点、终点和完成比例。该字段属于浏览器播放恢复信息，不改变 Canonical Lesson；Headless Player 可以忽略它。
 
+浏览器 Runtime 的舞台时钟（North Star M2）另存 `stage`：当前 phase、phase 内已过时间、普通动作在语音片段上的展开倍数、当前 `during_speech` phase 开始时的 Projection 及该 phase 内学生的改动（各记在它发生的位置：之后的 operation 和语音 phase 内的时刻 `phase_ms`），以及刚应用的 operation 之后剩余的等待（`delay_ms`，页面不经暂停直接关闭时也保存）和本 Beat 语音片段是否已结束（`speech_done`：刷新后不再播放或等待该片段，也不会回退）；若组件卡片的 `lesson.parameter.set` 正在播放，还保存动作 ID、卡片、参数路径、解析出的起始参数、起点、终点、完成比例、缓动、时长意图和时长。恢复时该 set 必须正是刚应用的 operation、卡片仍在板上，否则丢弃并按结束值显示（与没有 `stage` 的旧 checkpoint 相同）。这些都是浏览器播放恢复信息，不改变 Canonical Lesson 或 checkpoint profile；Headless Player 忽略它们。
+
+外部计时的语音（`narrationTiming: "external"`）在 `during_speech` 中途暂停时，声音随舞台一起停。继续播放时，一切保持原位，直到宿主用 `startNarration(beat, epoch, { generation, offsetMs })` 报告片段实际开始的位置。不能从中途开始的片段（原生音频、LiveKit）报告 0，该 phase 的动作随片段一起回到 0；未报告位置的宿主从舞台所在处继续；`completeNarration` 先到（音频关闭或失败）时同样从原处继续。暂停本身是一次新的播放请求（`seekGeneration` 改变），暂停前的片段开始或结束回调（迟到的解码）一律拒绝；若暂停发生在 phase 开始之前，已有的开始也作废，phase 等待新的片段。暂停期间，会导致回退的开始回调被忽略。片段在 `narration.begin` 之后的引导等待中就开始时，语音 phase 立即开始，phase 时间从片段的第一声算起。片段播放期间，舞台时间取自宿主提供的媒体时钟（只读，舞台从不移动音频；第一个可用读数之前不锚定）。回退后，学生的改动在它原来的时刻重新出现（触碰发生在 set 进行到 1.6 秒时，就在 1.6 秒时出现并结束该 set），不在 set 开始时出现。普通动作在较长的片段上展开；卡片演示的步长和动画的时长从不缩短，语音结束后画面可以继续。
+
 恢复时 fingerprint、lesson ID 或 cursor 不匹配必须失败。为避免刷新后自动发声，未完成 checkpoint 恢复为 `paused`，宿主显式调用 `resume()` 后继续。
 
 学生拖动公开变量控件属于宿主输入，不新增或重放 Canonical action。Runtime 先暂停并取消当前变量自动动画，再把学生选择的值写入 Projection 和 checkpoint。之后的 Canonical 变量动作仍可显式改变它。
