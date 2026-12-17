@@ -2816,7 +2816,11 @@ export class InfiniteBoardView {
     const tableToggled = !teachingCameraChanged && board && this.board?.board_id === board.board_id
       ? Object.keys(board.nodes).filter((id) => this.board?.nodes[id] && Boolean(board.nodes[id]!.component_table) !== Boolean(this.board.nodes[id]!.component_table))
       : [];
-    if (this.board?.board_id !== board?.board_id) { this.lastAttentionTargets = []; this.lastFramedScene = undefined; this.numberLineWindows.clear(); }
+    if (this.board?.board_id !== board?.board_id) {
+      this.lastAttentionTargets = []; this.lastFramedScene = undefined; this.numberLineWindows.clear();
+      // Another board: what the hold kept of the last one does not apply to it (a release frames the host's targets).
+      this.heldBaseCamera = undefined; this.heldTeachingFrame = undefined;
+    }
     this.board = board ?? undefined;
     this.operation = operation;
     this.pointer.hidden = true;
@@ -3798,19 +3802,22 @@ export class InfiniteBoardView {
     if (held) this.learnerHoldChanged(false);
     if (!options.reframe || !this.layout || !this.board || this.gesture.phase !== "idle") return held;
     this.showWholeNumberLines();
-    if (heldBase) {
+    if (heldBase || heldFrame) {
       // From where teaching left the camera (the planner keeps a frame that already fits, and a scale it can), the
       // latest framing the hold kept from it, as a camera never held would have shown it; with none, that camera.
-      this.panX = heldBase.panX;
-      this.panY = heldBase.panY;
-      this.scale = heldBase.scale;
+      // Across a change of board there is no such camera: the framing is planned from the current one.
+      if (heldBase) {
+        this.panX = heldBase.panX;
+        this.panY = heldBase.panY;
+        this.scale = heldBase.scale;
+      }
       if (heldFrame && "operation" in heldFrame) this.frameTeachingOperation(this.board, this.layout, heldFrame.operation);
       else if (heldFrame && "layout" in heldFrame) this.reframeForNewSize();
-      else if (heldFrame) this.focusOn(heldFrame.targets);
+      else if (heldFrame && !this.focusOn(heldFrame.targets) && !heldBase) this.reframeForLayout();
       this.transform();
       return held;
     }
-    // Not held: the host's targets, then what the current operation is about, as after a resize.
+    // Not held, or held across a change of board: the host's targets, then what the current operation is about.
     if (!this.focusOn([...options.targets ?? []])) this.reframeForLayout();
     return held;
   }
