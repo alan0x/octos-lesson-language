@@ -24,6 +24,7 @@ export {
   mountInfiniteBoard,
   variableAnimationFocusTargets,
   type BoardInputOwner,
+  type BoardPresentation,
   type CameraListener,
   type CardTapHandler,
   type DiagramLayout,
@@ -78,6 +79,7 @@ export {
   type RegionLayoutConstraint,
 } from "./layout.js";
 export { visibleBoard } from "./visible-board.js";
+export { resolveShownNodes, spotlightTargets } from "./spotlight.js";
 // Cards the learner taps, by kind (the trading mat, decision 0023; the place-value chart, decision 0025).
 export { tapCardKind, type CardTap } from "../../core/src/cards.js";
 export {

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Stage presentation and spotlight** (North Star M1a, owner 2026-12-15; web runtime only: no schema, lesson or layout change). Draft, unmerged.
+  - **`setPresentation("card" | "stage")`** on the board view, default `"card"`. The stage draws no card frames, backgrounds, shadows or corner tags (the kind badges and the decision 0036/0037/0040 tags), and notes as marginal notes. Borders keep their width (transparent) and padding stays, so every box, the layout and the camera are identical in both presentations. Marks (`emphasis-*`) keep their outlines.
+  - **`session.spotlightTargets`** (`spotlightTargets()`, pure, from the cursor): every card the latest Beat begun has acted on through its applied operations, resolved to shown cards. It holds across Step boundaries (the commit pause included). When none is on the board yet, the latest earlier Beat's cards keep the spotlight. It is empty before the first Beat and after `lesson.close`, until a Beat begins after the close. **`setSpotlight(ids)`** dims the active region's other cards and recedes other regions; a card's annotation follows its card; a group frame or connection dims when none of its cards is lit. With no active region, the spotlit cards' regions count as active, so other lessons stay receded between Steps.
+  - **`mountWorldLayer(layer, { behind: true })`** for a host layer under the cards.
+  - `variableAnimationFocusTargets` moved to `variable-targets.ts` (still exported), so the session does not load the board view.
+  - Tests: `spotlight.test.ts` (on all 14 example lessons, at every operation: the card an operation acts on is lit, every lit card is shown; seeking to each Beat gives the set playing to it gave; between two Steps the last Beat's cards stay lit; an operation not yet applied never counts), `stage-spotlight.test.ts`, and a stylesheet test that stage rules change only paint.
+
 - **Held-back answers and practice openings** (decision 0044; Track C two pilots, owner 2026-12-14; player 0.30.0). Draft, unmerged.
   - **`opens_with`** on any card task: the question's numbers, written as a set writes them, applied as one state (valid, no dependent change, the frame may widen, every adjustable value within its control's limits). Later tasks on the card open from it (`componentPracticeStart`). Requires `student-tasks:opens_with`.
   - **`component_answer`**: the learner types a value the card holds back. A component declares its answers (`answers`: fact, meaning, label, form, hides, masks); OLL reads the expected answer from the card's facts where the task opens and writes `answer`, `form` and `label` at normalization. `as_drawn` judges the fraction as the card draws it (12/3; 4 is a mistake of form). Requires `student-tasks:component_answer`.

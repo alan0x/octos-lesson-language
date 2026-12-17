@@ -61,6 +61,8 @@ import { renderPlaceValueCompare, updatePlaceValueCompare, type PlaceValueCompar
 import { tapCardKind, type CardTap } from "../../core/src/cards.js";
 import { numberLineDragValue, NUMBER_LINE_ZOOM, type NumberLineContent, type NumberLineWindow } from "../../plugin-math/src/number-line.js";
 import { limitInkStrokes, prepareStrokeReplay, sanitizeInkSvg } from "./ink-snapshot.js";
+import { variableAnimationFocusTargets } from "./variable-targets.js";
+export { variableAnimationFocusTargets };
 import { inlineMathSegments, referencedMathVariables, type CanonicalAction, type CanonicalTarget, type SemanticBoardState } from "../../core/src/index.js";
 import { PLUGIN_PICTURE_KINDS } from "./teaching-layout.js";
 // The inline-math rule lives in core so the player shortens titles by it too; re-exported for hosts.
@@ -260,21 +262,6 @@ export function focusTargetsInRegion(
     return regions;
   };
   return targetIds.filter((id) => regionsFor(id).has(regionId));
-}
-
-export function variableAnimationFocusTargets(
-  board: SemanticBoardState,
-  variable: string,
-): string[] {
-  const token = new RegExp(`(^|[^a-z0-9_])${variable.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^a-z0-9_]|$)`, "i");
-  return Object.values(board.nodes)
-    .filter((node) => (
-      (Array.isArray(node.content?.bindings) ? node.content.bindings : [])
-        .some((binding: Record<string, unknown>) => typeof binding.expression === "string" && token.test(binding.expression))
-      || (node.kind === "plot" && (Array.isArray(node.content?.curves) ? node.content.curves : [])
-        .some((curve: Record<string, unknown>) => typeof curve.expression === "string" && token.test(curve.expression)))
-    ))
-    .map((node) => node.id);
 }
 
 /**
@@ -2563,6 +2550,9 @@ function connectionTargetRect(board: SemanticBoardState, layout: BoardLayout, ta
   return targetRect(board, layout, target);
 }
 
+/** How a board draws its cards (`InfiniteBoardView.setPresentation`). */
+export type BoardPresentation = "card" | "stage";
+
 export class InfiniteBoardView {
   private panX = 80;
   private panY = 60;
@@ -2576,6 +2566,10 @@ export class InfiniteBoardView {
   private board?: SemanticBoardState;
   private operation?: PlaybackOperation;
   private lastAttentionTargets: string[] = [];
+  /** How cards are drawn (`setPresentation`): framed cards, or the open stage of a played lesson. */
+  private presentation: BoardPresentation = "card";
+  /** The cards the host spotlights (`setSpotlight`); empty spotlights nothing. */
+  private spotlight: string[] = [];
   private beatTargets: string[] = [];
   private stepContextTargets: string[] = [];
   /** The Beat's targets an animation left out of frame, framed once it has ended. */
@@ -2793,6 +2787,7 @@ export class InfiniteBoardView {
           this.positionNodes(this.layout);
           this.syncGroups(board, this.layout, operation?.action);
           this.renderConnections(board, this.layout);
+          this.applySpotlight();
           this.renderPointer(board, this.layout, operation);
           return;
         }
@@ -2852,6 +2847,7 @@ export class InfiniteBoardView {
     this.positionNodes(layout);
     this.syncGroups(board, layout, operation?.action);
     this.renderConnections(board, layout);
+    this.applySpotlight();
     this.renderPointer(board, layout, operation);
     if (stableAnchor) {
       const current = layout.nodes[stableAnchor.id];
@@ -3425,6 +3421,96 @@ export class InfiniteBoardView {
     this.lastFramedScene = undefined;
   }
 
+  /**
+   * How cards are drawn (North Star M1a). "card" (the default) draws each card in its frame with its kind in the
+   * corner, as an editor needs. "stage" draws a played lesson as one open board: no frames, backgrounds, shadows or
+   * corner tags, notes as marginal notes, and the spotlight (`setSpotlight`) dims what the lesson is not about.
+   * Only paint changes: every card keeps its border width and padding, so boxes, layout, the camera and anything
+   * anchored to a card (ink, docked controls) stay exactly where they are.
+   */
+  setPresentation(presentation: BoardPresentation): void {
+    this.presentation = presentation === "stage" ? "stage" : "card";
+    this.viewport.classList.toggle("presentation-stage", this.presentation === "stage");
+    this.applySpotlight();
+  }
+
+  /**
+   * The cards a stage board spotlights (the session's `spotlightTargets`). In the active region (`setActiveRegion`),
+   * other cards dim; cards of other regions recede further. An empty list, a list with no card of the active region,
+   * or the "card" presentation dims nothing. A card's annotation follows its card; a group frame or connection
+   * dims when none of its cards is spotlit.
+   */
+  setSpotlight(targetIds: readonly string[]): void {
+    const next = [...new Set(targetIds)];
+    if (next.length === this.spotlight.length && next.every((id, index) => id === this.spotlight[index])) return;
+    this.spotlight = next;
+    this.applySpotlight();
+  }
+
+  /** The spotlight state each card is drawn with: "lit", "dimmed", "receded", or none when nothing is dimmed. */
+  getSpotlightStates(): Record<string, "lit" | "dimmed" | "receded"> {
+    return Object.fromEntries([...this.nodeElements.keys()].flatMap((id) => {
+      const state = this.spotlightStateOf(id);
+      return state ? [[id, state]] : [];
+    }));
+  }
+
+  private spotlightStateOf(id: string): "lit" | "dimmed" | "receded" | undefined {
+    const board = this.board;
+    if (this.presentation !== "stage" || !board || !this.spotlight.length) return undefined;
+    const lit = new Set(this.spotlight.filter((target) => board.nodes[target]));
+    const regionOf = (nodeId: string) => board.nodes[nodeId]?.region_id ?? "__legacy__";
+    // With no region named as playing (a host that clears it between Steps), the spotlit cards' lessons are playing.
+    const litRegions = new Set([...lit].map(regionOf));
+    const inActive = (nodeId: string) => this.activeRegionId ? regionOf(nodeId) === this.activeRegionId : litRegions.has(regionOf(nodeId));
+    if (![...lit].some(inActive)) return undefined;
+    // An annotation (ink or neat math written on a card) follows its card.
+    const anchorOf = (nodeId: string, seen = new Set<string>()): string => {
+      const node = board.nodes[nodeId];
+      const anchor = node?.placement?.relation === "annotates" ? node.placement.anchor : undefined;
+      return typeof anchor === "string" && board.nodes[anchor] && !seen.has(anchor) ? anchorOf(anchor, seen.add(nodeId)) : nodeId;
+    };
+    const subject = anchorOf(id);
+    if (lit.has(subject) || lit.has(id)) return "lit";
+    return inActive(subject) ? "dimmed" : "receded";
+  }
+
+  private applySpotlight(): void {
+    const board = this.board;
+    const states = new Map<string, "lit" | "dimmed" | "receded" | undefined>();
+    const stateOf = (id: string) => {
+      if (!states.has(id)) states.set(id, this.spotlightStateOf(id));
+      return states.get(id);
+    };
+    const mark = (element: Element, state: "lit" | "dimmed" | "receded" | undefined) => {
+      element.classList.toggle("spot-dimmed", state === "dimmed");
+      element.classList.toggle("spot-receded", state === "receded");
+    };
+    for (const [id, element] of this.nodeElements) mark(element, stateOf(id));
+    // A frame or a line about several cards takes the strongest state among them.
+    const strongest = (ids: string[]) => {
+      const found = ids.map(stateOf);
+      if (!found.length || found.some((state) => state === undefined || state === "lit")) return undefined;
+      return found.includes("dimmed") ? "dimmed" as const : "receded" as const;
+    };
+    const membersOf = (id: string, seen = new Set<string>()): string[] => {
+      if (!board || seen.has(id)) return [];
+      seen.add(id);
+      if (board.nodes[id]) return [id];
+      const group = board.groups[id];
+      if (group) return (group.members ?? []).flatMap((member: string) => membersOf(member, seen));
+      const connection = board.connections[id];
+      if (connection) return [connection.from, connection.to].flatMap((end) => {
+        const endId = end?.node_id ?? end?.group_id ?? end?.connection_id;
+        return endId ? membersOf(endId, seen) : [];
+      });
+      return [];
+    };
+    for (const [id, element] of this.groupElements) mark(element, strongest(membersOf(id)));
+    for (const element of this.connections.querySelectorAll<SVGElement>(".connection-line[data-id]")) mark(element, strongest(membersOf(element.dataset.id!)));
+    for (const element of this.connectionLabels.querySelectorAll<SVGElement>(".connection-label-badge[data-id]")) mark(element, strongest(membersOf(element.dataset.id!)));
+  }
+
   /** The current Beat's own targets (focus, pointer, created cards), supplied by the host. */
   setBeatTargets(targetIds: string[], stepContext: string[] = []): void {
     this.beatTargets = [...targetIds];
@@ -3461,19 +3547,22 @@ export class InfiniteBoardView {
   }
 
   /**
-   * Adds a course-owned layer to the board's world coordinate space.
+   * Adds a course-owned layer to the board's world coordinate space, on top of the cards, or behind everything
+   * with `behind`.
    *
    * The layer inherits the exact same pan/zoom transform as lesson nodes,
    * connections, and plots. Interactive content must use this instead of
    * mounting a second full-viewport canvas with a separately synchronized
    * camera.
    */
-  mountWorldLayer(layer: HTMLElement): () => void {
+  mountWorldLayer(layer: HTMLElement, options: { behind?: boolean } = {}): () => void {
     if (layer.ownerDocument !== this.viewport.ownerDocument) {
       throw new Error("Board world layers must belong to the viewport document");
     }
     layer.dataset.ollBoardWorldLayer = "";
-    this.world.append(layer);
+    // A layer behind (lesson zones, North Star M1a) is drawn under the connections, groups and cards.
+    if (options.behind) this.world.prepend(layer);
+    else this.world.append(layer);
     return () => {
       delete layer.dataset.ollBoardWorldLayer;
       layer.remove();

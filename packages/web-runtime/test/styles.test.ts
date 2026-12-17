@@ -95,3 +95,19 @@ test("a number line keeps a row for its zoom buttons only when it can zoom (owne
   assert.doesNotMatch(styles, /\.number-line-view:first-child\s*\{/);
   assert.doesNotMatch(styles, /:has\(> \.number-line-view\) > \.node-title/);
 });
+
+test("the stage presentation changes only paint, so every card keeps its box (North Star M1a)", () => {
+  const styles = readFileSync(resolve("packages/web-runtime/styles.css"), "utf8");
+  const rules = [...styles.matchAll(/([^{}]*presentation-stage[^{}]*)\{([^}]*)\}/g)];
+  assert.ok(rules.length >= 8, `found ${rules.length} stage rules`);
+  // Paint only: no border width or style, padding, margin, size, font, display or position.
+  const paint = new Set(["border-color", "background", "box-shadow", "transition", "content", "opacity", "transform", "color", "animation"]);
+  for (const [, selector, body] of rules) {
+    for (const declaration of body.split(";").map((part) => part.trim()).filter(Boolean)) {
+      const property = declaration.split(":")[0]!.trim();
+      assert.ok(paint.has(property), `${selector.trim()} sets ${property}`);
+    }
+  }
+  // A mark keeps its outline: the frame rules are as weak as the base card rule.
+  assert.match(styles, /:where\(:scope\.presentation-stage\) \.board-node \{/);
+});

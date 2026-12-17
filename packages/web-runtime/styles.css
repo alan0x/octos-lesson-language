@@ -460,6 +460,22 @@
 .connection-label { fill: #52605c; font: 11px/1 ui-sans-serif, system-ui, sans-serif; }
 .teacher-pointer { position: absolute; width: 26px; height: 26px; display: grid; place-items: center; border-radius: 50%; color: #ef5d69; font-size: 19px; box-shadow: 0 0 0 3px rgba(255,255,255,.95), 0 0 0 6px rgba(239,93,105,.6), 0 0 18px 8px rgba(239,93,105,.35); filter: drop-shadow(0 3px 5px rgba(0,0,0,.2)); animation: pointer-pulse .8s infinite alternate; pointer-events: none; }
 .teacher-pointer[hidden] { display: none; }
+/* The stage presentation (North Star M1a, setPresentation("stage")): a played lesson as one open board. Only paint
+   changes: borders keep their width (made transparent) and padding stays, so every box, the layout and the camera are
+   exactly as in the card presentation. :where() keeps these rules as weak as the ones they replace, so a mark
+   (emphasis-*) still draws its outline. */
+:where(:scope.presentation-stage) .board-node { border-color: transparent; background: transparent; box-shadow: none; transition: opacity .35s ease; }
+:where(:scope.presentation-stage) .board-node:is(*, [data-tag])::before { content: none; }
+:where(:scope.presentation-stage) .board-node:is(.active, .focused):not([class*="emphasis-"]) { border-color: transparent; box-shadow: none; }
+:where(:scope.presentation-stage) .board-node.focus-arrive { animation: none; }
+/* A note is a marginal note: no paper, no tilt, a rule on its left. */
+:where(:scope.presentation-stage) .board-node.kind-note:not([class*="emphasis-"]) { background: transparent; transform: none; box-shadow: inset 3px 0 0 #e2c15a; color: #5b4720; }
+:where(:scope.presentation-stage) .board-continued { border-color: transparent; background: transparent; box-shadow: none; }
+:where(:scope.presentation-stage) .lesson-ink-frame { background: none; }
+/* The spotlight: what the lesson is not about now dims; other lessons recede further. */
+:where(:scope.presentation-stage) :is(.board-group, .connection-line, .connection-label-badge) { transition: opacity .35s ease; }
+:where(:scope.presentation-stage) .spot-dimmed { opacity: .38; }
+:where(:scope.presentation-stage) .spot-receded { opacity: .2; }
 }
 @keyframes write-in { from { opacity: 0; clip-path: inset(0 100% 0 0); } to { opacity: 1; clip-path: inset(0 0 0 0); } }
 @keyframes pointer-pulse { to { transform: scale(1.25); } }
@@ -469,6 +485,7 @@
   .ink-replay path, .ink-replay polyline, .ink-replay line { animation: none; }
   .oll-board-runtime .world { transition: none; }
   .board-node.focus-arrive, .board-group.focus-arrive { animation: none; }
+  .oll-board-runtime.presentation-stage :is(.board-node, .board-group, .connection-line, .connection-label-badge) { transition: none; }
 }
 
 .oll-variable-controls {

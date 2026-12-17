@@ -4,6 +4,7 @@ import {
   parameterAddress, parameterValue, planLessonSet, withParameter,
   type ComponentCardState, type ComponentDefinition,
 } from "../../core/src/components.js";
+import { spotlightTargets } from "./spotlight.js";
 import { createStudentParameterOperation, type StudentParameterOperation } from "./student-operations.js";
 import { baseTenMat, baseTenSliderMove, type BaseTenRefusal, type BaseTenStep, type BaseTenTap } from "../../plugin-math/src/base-ten-trade.js";
 import { BASE_TEN_TRADE_CARD, tapCardKind, type CardTap, type TapCardKind } from "../../core/src/cards.js";
@@ -574,6 +575,18 @@ export class BrowserLessonSession {
       return [...new Set([...beat.focus_targets, ...created])];
     }
     return [];
+  }
+  /**
+   * The cards a stage board spotlights now (`spotlightTargets`): a function of the lesson and this playback
+   * position, so playing to a point and seeking to it give the same set. Empty when nothing is spotlit.
+   */
+  get spotlightTargets(): string[] {
+    return spotlightTargets({
+      board: this.player.snapshot.board,
+      operations: this.player.operations,
+      outline: this.player.outline,
+      cursor: this.player.cursor,
+    });
   }
   /**
    * Cards the current Step wrote before the current Beat. The camera keeps
