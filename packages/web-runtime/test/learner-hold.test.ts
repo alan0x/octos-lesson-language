@@ -166,6 +166,16 @@ test("released, the camera shows the latest framing the hold kept from it, ahead
   assert.deepEqual(f.camera(), focused);
 });
 
+test("released with nothing held back, the camera goes back where teaching left it, ahead of the host's targets", () => {
+  // The course overview a host framed before the learner took the camera, then a Step that frames nothing yet.
+  const h = harness(true);
+  const left = h.teach("first");
+  h.wheel(-240);
+  h.drag(-700);
+  h.view.releaseLearnerHold({ reframe: true, targets: ["second"] });
+  assert.deepEqual(h.camera(), left);
+});
+
 test("the host can tell when the hold last kept a framing from the camera", () => {
   const h = harness(true);
   h.teach("first");

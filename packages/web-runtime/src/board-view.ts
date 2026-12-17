@@ -2664,6 +2664,8 @@ export class InfiniteBoardView {
    */
   private framingOperation?: PlaybackOperation;
   private heldTeachingFrame?: { operation: PlaybackOperation; at: number } | { targets: string[]; at: number };
+  /** Where teaching left the camera when the learner took it, kept with the cards through reflows while held. */
+  private heldBaseCamera?: CameraState;
   private readonly nodeElements = new Map<string, HTMLElement>();
   private readonly nodeContentSignatures = new Map<string, string>();
   /** How many strokes each ink card showed when it was last drawn (Infinity for all). */
@@ -2803,6 +2805,9 @@ export class InfiniteBoardView {
     // While the learner holds the camera (North Star M1b), a new operation's reflow keeps the cards they look at still.
     const stableAnchor = (!teachingCameraChanged || this.cameraAuthority.learnerHeld) && this.board?.board_id === board?.board_id
       ? this.captureReflowAnchor(board) : undefined;
+    // The camera teaching left keeps its own cards still too, as a camera never held would.
+    const heldBaseAnchor = this.cameraAuthority.learnerHeld && this.heldBaseCamera && this.board?.board_id === board?.board_id
+      ? this.captureReflowAnchor(board, this.heldBaseCamera) : undefined;
     // A component card whose table the learner (not a lesson's operation, which the teaching camera frames) just
     // opened or closed: the card grew or shrank under its chart (decision 0034 修订 2), so it is brought into view.
     const tableToggled = !teachingCameraChanged && board && this.board?.board_id === board.board_id
@@ -2857,6 +2862,16 @@ export class InfiniteBoardView {
     this.renderConnections(board, layout);
     this.applySpotlight();
     this.renderPointer(board, layout, operation);
+    if (heldBaseAnchor && this.heldBaseCamera) {
+      const current = layout.nodes[heldBaseAnchor.id];
+      if (current) {
+        this.heldBaseCamera = {
+          panX: heldBaseAnchor.camera.panX + (heldBaseAnchor.x - current.x) * heldBaseAnchor.camera.scale,
+          panY: heldBaseAnchor.camera.panY + (heldBaseAnchor.y - current.y) * heldBaseAnchor.camera.scale,
+          scale: heldBaseAnchor.camera.scale,
+        };
+      }
+    }
     if (stableAnchor) {
       const current = layout.nodes[stableAnchor.id];
       if (current) {
@@ -3010,9 +3025,11 @@ export class InfiniteBoardView {
     }
   }
 
-  private captureReflowAnchor(board: SemanticBoardState | null): { id: string; x: number; y: number; camera: CameraState } | undefined {
+  private captureReflowAnchor(
+    board: SemanticBoardState | null,
+    camera: CameraState = this.getCameraState(),
+  ): { id: string; x: number; y: number; camera: CameraState } | undefined {
     if (!board || !this.layout || this.gesture.phase !== "idle") return undefined;
-    const camera = this.getCameraState();
     const width = this.viewport.clientWidth;
     const height = this.viewport.clientHeight;
     const visible = Object.entries(this.layout.nodes).filter(([id, rect]) => {
@@ -3726,6 +3743,7 @@ export class InfiniteBoardView {
   setLearnerHold(enabled: boolean): void {
     if (!this.cameraAuthority.setLearnerHold(enabled)) return;
     this.heldTeachingFrame = undefined;
+    this.heldBaseCamera = undefined;
     this.learnerHoldChanged(false);
   }
 
@@ -3750,14 +3768,18 @@ export class InfiniteBoardView {
 
   /**
    * Ends the learner hold (and any host hold) so teaching frames the camera again. With `reframe`, the camera frames
-   * the lesson now: the latest framing the hold kept from it (an operation's frame, a variable animation's among them,
-   * or a teaching focus), shown as a never-held camera shows it; with none, `targets` when any is shown in the active
-   * region, otherwise what the current operation is about (as after a resize). Returns whether the learner held it.
+   * the lesson now, where a camera never held would be: the latest framing the hold kept from it (an operation's
+   * frame, a variable animation's among them, or a teaching focus, a waiting one included); with none, where teaching
+   * left the camera when the learner took it, kept with its cards through reflows. Released when not held, `targets`
+   * when any is shown in the active region, otherwise what the current operation is about (as after a resize).
+   * Returns whether the learner held it.
    */
   releaseLearnerHold(options: { reframe?: boolean; targets?: readonly string[] } = {}): boolean {
     const held = this.cameraAuthority.releaseLearnerHold();
     const heldFrame = this.heldTeachingFrame;
+    const heldBase = held ? this.heldBaseCamera : undefined;
     this.heldTeachingFrame = undefined;
+    this.heldBaseCamera = undefined;
     this.viewport.classList.remove("manual-navigation");
     this.lastFramedScene = undefined;
     if (held) this.learnerHoldChanged(false);
@@ -3769,7 +3791,15 @@ export class InfiniteBoardView {
       return held;
     }
     if (heldFrame && this.focusOn(heldFrame.targets)) return held;
-    // None: the host's targets, then what the current operation is about, as after a resize.
+    // None: nothing tried to move the camera meanwhile, so a camera never held is where teaching left it.
+    if (heldBase) {
+      this.panX = heldBase.panX;
+      this.panY = heldBase.panY;
+      this.scale = heldBase.scale;
+      this.transform();
+      return held;
+    }
+    // Not held: the host's targets, then what the current operation is about, as after a resize.
     if (!this.focusOn([...options.targets ?? []])) this.reframeForLayout();
     return held;
   }
@@ -3787,11 +3817,15 @@ export class InfiniteBoardView {
     if (!this.cameraAuthority.learnerHoldAvailable) return;
     this.beginManualNavigation();
     if (!this.cameraAuthority.beginLearnerNavigation()) return;
-    // A teaching focus waiting for the gesture, or for an animation to end, would take the camera back later.
+    // Where teaching set the camera (an animation toward it may still be running): where a camera never held ends.
+    this.heldBaseCamera = { panX: this.panX, panY: this.panY, scale: this.scale };
+    // A teaching focus waiting for the gesture, or for an animation to end, would take the camera back later: it is
+    // kept as the framing the hold held back instead.
+    const pending = this.pendingCameraFocus;
     this.pendingCameraFocus = undefined;
     this.afterAnimation = undefined;
     this.animationFrameOwn = undefined;
-    this.heldTeachingFrame = undefined;
+    this.heldTeachingFrame = pending ? { targets: [...pending.targetIds], at: performance.now() } : undefined;
     this.learnerHoldChanged(true);
   }
 
