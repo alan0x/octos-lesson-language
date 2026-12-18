@@ -40,7 +40,7 @@ M4 的成对运行（2026-12-17）里有两处课的数学错了：
 
 **新的参数：**
 - `first_whole`、`second_whole`：题目写的因数（36、2.65、1 1/2、x + 2）。
-- 文字类型，只属于 `question: product`（`optional_when`），写在别的问题里会被拒绝。
+- 文字类型，最多 40 个字符（每个文字输入都有长度，负责人 2026-12-11），只属于 `question: product`（`optional_when`），写在别的问题里会被拒绝。
 - `since: 0.27.0`：写了它们的课要 math 0.27.0。
 - 对 OLL 是可选的，所以以前存下来的课照样能放。Coach 的请求要求模型两个都写（Coach 的 `ROUTE_B_MODEL_REQUIRED`，和 `join` 一样）。
 

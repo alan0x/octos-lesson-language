@@ -46,8 +46,11 @@ const rowsParameter = (name: string, meaning: string, when: ComponentParameter["
 
 // A product's factor as the question states it (decision 0045 §2, owner 2026-12-17: 36 × 25 drawn as 13 × 25 = 325 from
 // the parts 9 and 4). Optional to OLL, so a lesson written before keeps playing; Coach asks the model for both.
+/** A stated factor's most characters: a factor such as 12,345.67 or 2x² − 3xy + 1 fits (every text input has a length, owner 2026-12-11). */
+export const STATED_FACTOR_LENGTH = 40;
 const wholeParameter = (name: string, meaning: string): ComponentParameter => ({
-  name, meaning, type: "text", required: false, access: "hidden", optional_when: { parameter: "question", in: ["product"] }, since: STATED_FACTOR_PLUGIN_VERSION,
+  name, meaning, type: "text", required: false, allowed: { max_length: STATED_FACTOR_LENGTH }, access: "hidden", optional_when: { parameter: "question", in: ["product"] },
+  since: STATED_FACTOR_PLUGIN_VERSION,
 });
 
 const SIGNATURE: readonly ComponentParameter[] = [
@@ -173,7 +176,7 @@ function factorOf(args: JsonObject, name: "first" | "second", placeValue: boolea
 export function readWrittenTerms(raw: unknown): { terms: Term[]; units: string[]; mixed: boolean } | { problem: string } | { none: true } {
   if (raw === undefined) return { none: true };
   const how = "is the factor as the question writes it: a number (36, 2.65, 1 1/2) or a sum of terms in x and y (x + 2, 2x − 3)";
-  if (typeof raw !== "string" || raw.length > 40) return { problem: how };
+  if (typeof raw !== "string" || raw.length > STATED_FACTOR_LENGTH) return { problem: how };
   const text = raw.replace(/[−–]/gu, "-").replace(/²/gu, "^2").replace(/\s+/gu, " ").trim();
   // Cut before each + or - that follows a term (not the leading sign, not a sign after another sign).
   const pieces: string[] = [];

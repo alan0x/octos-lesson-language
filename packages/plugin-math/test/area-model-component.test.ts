@@ -552,7 +552,7 @@ test("0045: a lesson written before 0045 (no stated factor) is drawn from its pa
 });
 
 test("0045: a stated factor that is not a number or a sum of terms is refused, with words; it belongs only to product", () => {
-  for (const written of ["9 × 4", "36 apples", "3a + 1", "x^3"]) {
+  for (const written of ["9 × 4", "36 apples", "3a + 1", "x^3", "1".repeat(41)]) {
     assert.throws(() => call({ question: "product", first: rows(["36"]), second: rows(["25"]), first_whole: written, second_whole: "25" }), /first_whole/u, written);
   }
   // Written empty, it is read as left out with a record (core's rule for an optional text, owner 2026-12-12): drawn from the parts.
