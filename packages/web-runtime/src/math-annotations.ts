@@ -6,7 +6,7 @@
  * on a continued node); without it, everything is drawn whole.
  */
 import type { SemanticBoardState } from "../../core/src/index.js";
-import { chunkLatex, resolveLatexTarget, type LatexChunks, type LatexUnit } from "../../core/src/latex-chunks.js";
+import { changedLatexAtoms, chunkLatex, resolveLatexTarget, type LatexChunks, type LatexUnit } from "../../core/src/latex-chunks.js";
 import { mathDisplayLines, mathSource } from "./math-text.js";
 import { measureMathLine, type MeasuredUnit } from "./math-twin.js";
 
@@ -37,19 +37,26 @@ function displayLineHosts(element: HTMLElement, count: number): HTMLElement[] | 
 
 const measurements = new WeakMap<HTMLElement, { key: string; line: Omit<MeasuredLine, "offset"> | undefined }>();
 
-/** A node's lines measured, in the node element's own (unscaled) coordinates. Cached per host while unchanged. */
-function measureNode(element: HTMLElement, node: Record<string, any>): MeasuredLine[] | undefined {
+/**
+ * A node's lines measured, in the world's own (unscaled) coordinates: each line is placed where the board drew it (its
+ * card may be shown off its layout rect, as a focused card is), not where the layout put the card. Measurements are
+ * cached per host while unchanged.
+ */
+function measureNode(element: HTMLElement, node: Record<string, any>, world: HTMLElement): MeasuredLine[] | undefined {
   const sources = displayLineSources(node);
   const hosts = sources ? displayLineHosts(element, sources.length) : undefined;
   if (!sources || !hosts) return undefined;
-  const nodeRect = element.getBoundingClientRect();
-  if (!nodeRect.width || !element.offsetWidth) return undefined;
-  const scale = element.offsetWidth / nodeRect.width;
+  const worldRect = world.getBoundingClientRect();
+  if (!worldRect.width || !world.offsetWidth) return undefined;
+  const scale = world.offsetWidth / worldRect.width;
   const lines: MeasuredLine[] = [];
   for (const [index, host] of hosts.entries()) {
     const formula = host.querySelector<HTMLElement>(".katex");
-    // Measured again when the line's width, its fit or its fonts (a formula's width once they load) change.
-    const key = `${sources[index]}|${host.clientWidth}|${formula?.style.transform ?? ""}|${formula ? formula.offsetWidth : 0}`;
+    // Measured again when the line's width, its fit or its glyphs change: the formula's own parts (inline blocks) are
+    // as wide as their glyphs, so a font that loads after the first measure changes the key (a display formula itself
+    // is as wide as its line, whatever its fonts).
+    const parts = [...(formula?.querySelector(".katex-html")?.children ?? [])].map((part) => (part as HTMLElement).offsetWidth).join(",");
+    const key = `${sources[index]}|${host.clientWidth}|${formula?.style.transform ?? ""}|${parts}`;
     let cached = measurements.get(host);
     if (cached?.key !== key) {
       cached = { key, line: measureMathLine(host, sources[index]!, true) };
@@ -57,7 +64,7 @@ function measureNode(element: HTMLElement, node: Record<string, any>): MeasuredL
     }
     if (!cached.line) return undefined;
     const hostRect = host.getBoundingClientRect();
-    lines.push({ ...cached.line, offset: { x: (hostRect.left - nodeRect.left) * scale, y: (hostRect.top - nodeRect.top) * scale } });
+    lines.push({ ...cached.line, offset: { x: (hostRect.left - worldRect.left) * scale, y: (hostRect.top - worldRect.top) * scale } });
   }
   return lines;
 }
@@ -97,21 +104,9 @@ export function targetBox(lines: ReadonlyArray<MeasuredLine>, text: string, nth:
  * or none is new; none when either line cannot be chunked.
  */
 export function newAtoms(previousKeys: ReadonlyArray<string>, nextKeys: ReadonlyArray<string>): number[] | undefined {
-  const n = previousKeys.length, m = nextKeys.length;
-  if (!n || !m) return undefined;
-  const lcs = Array.from({ length: n + 1 }, () => new Array<number>(m + 1).fill(0));
-  for (let i = n - 1; i >= 0; i -= 1) for (let j = m - 1; j >= 0; j -= 1) {
-    lcs[i]![j] = previousKeys[i] === nextKeys[j] ? lcs[i + 1]![j + 1]! + 1 : Math.max(lcs[i + 1]![j]!, lcs[i]![j + 1]!);
-  }
-  if (lcs[0]![0] === 0 || lcs[0]![0] === m) return undefined;
-  const added: number[] = [];
-  let i = 0, j = 0;
-  while (j < m) {
-    if (i < n && previousKeys[i] === nextKeys[j]) { i += 1; j += 1; }
-    else if (i < n && lcs[i + 1]![j]! >= lcs[i]![j + 1]!) i += 1;
-    else { added.push(j); j += 1; }
-  }
-  return added;
+  // The core's diff, over the atoms of every display line in order (it reads only the keys and their indexes).
+  const lines = (keys: ReadonlyArray<string>) => ({ atomKeys: [...keys], atomIndexes: keys.map((_key, index) => index) }) as unknown as LatexChunks;
+  return changedLatexAtoms(lines(previousKeys), lines(nextKeys));
 }
 
 /** The keys of a source's top-level atoms over its display lines, or undefined when a line cannot be chunked. */
@@ -213,6 +208,17 @@ function label(text: string, x: number, y: number, progress: number, className: 
   return group;
 }
 
+/**
+ * A drawing wrapped with the cards it is on (`data-nodes`): the spotlight's opacity goes on the wrapper, never on the
+ * drawing's own (a highlight's tint, a label fading in).
+ */
+function onCards(nodes: string, children: ReadonlyArray<SVGElement>): SVGGElement {
+  const group = svg("g", {});
+  group.dataset.nodes = nodes;
+  group.append(...children);
+  return group;
+}
+
 /** The world layer every mark, link and highlight is drawn on, above the cards (made when first needed). */
 function annotationLayer(world: HTMLElement): SVGSVGElement {
   let layer = world.querySelector<SVGSVGElement>(":scope > svg.math-annotation-layer");
@@ -228,7 +234,8 @@ function annotationLayer(world: HTMLElement): SVGSVGElement {
 /**
  * Draws every mark, link and highlight of the board (decision 0046) on one world layer above the cards (a mark or its
  * label near a card's edge is never cut off by the card). `elements` are the board's node elements by id, `rects`
- * their world rects. Nothing is drawn for a node the board does not show.
+ * their world rects. Nothing is drawn for a node the board does not show or hides. Each drawing names its cards in
+ * `data-nodes` (a link both ends), so the stage's spotlight dims it with them.
  */
 export function renderMathAnnotations(
   board: SemanticBoardState,
@@ -239,12 +246,11 @@ export function renderMathAnnotations(
   const layer = annotationLayer(world);
   layer.replaceChildren();
   const measured = new Map<string, MeasuredLine[] | undefined>();
-  /** A node's measured lines, moved to world coordinates. */
+  /** A node's measured lines, in world coordinates. */
   const linesOf = (id: string) => {
     if (!measured.has(id)) {
-      const node = board.nodes[id], element = elements.get(id), rect = rects[id];
-      const lines = node?.kind === "math" && element && rect && !node.hidden ? measureNode(element, node) : undefined;
-      measured.set(id, lines?.map((line) => ({ ...line, offset: { x: line.offset.x + rect!.x, y: line.offset.y + rect!.y } })));
+      const node = board.nodes[id], element = elements.get(id);
+      measured.set(id, node?.kind === "math" && element && rects[id] && !node.hidden ? measureNode(element, node, world) : undefined);
     }
     return measured.get(id);
   };
@@ -268,18 +274,19 @@ export function renderMathAnnotations(
         if (!box) continue;
         const highlight = svg("rect", { x: String(box.x - 2), y: String(box.y - 1), width: String(box.width + 4), height: String(box.height + 2), rx: "3", opacity: opacity.toFixed(3) }, "math-highlight");
         highlight.dataset.id = node.id;
-        highlights.append(highlight);
+        highlights.append(onCards(node.id, [highlight]));
       }
     }
     for (const mark of lines ? marks : []) {
       const box = targetBox(lines!, String(mark.target?.text ?? ""), Number(mark.target?.nth ?? 1));
       if (!box) continue;
       const progress = clampProgress(mark.progress);
-      layer.append(stroke(markPath(String(mark.style), box, String(mark.id)), `math-mark math-mark-${String(mark.style)}`, progress, String(mark.id)));
+      const drawn: SVGElement[] = [stroke(markPath(String(mark.style), box, String(mark.id)), `math-mark math-mark-${String(mark.style)}`, progress, String(mark.id))];
       if (typeof mark.label === "string" && mark.label) {
         const below = mark.style === "underline";
-        layer.append(label(mark.label, box.x + box.width / 2, below ? box.y + box.height + 20 : box.y - 18, progress, "math-annotation-label", String(mark.id)));
+        drawn.push(label(mark.label, box.x + box.width / 2, below ? box.y + box.height + 20 : box.y - 18, progress, "math-annotation-label", String(mark.id)));
       }
+      layer.append(onCards(node.id, drawn));
     }
     for (const link of links) {
       const ends = [link.from, link.to].map((end: Record<string, any> | undefined) => {
@@ -289,8 +296,9 @@ export function renderMathAnnotations(
       if (!ends[0] || !ends[1]) continue;
       const progress = clampProgress(link.progress);
       const route = linkPath(ends[0], ends[1], String(link.id));
-      layer.append(stroke(route.d, "math-link", progress, String(link.id)));
-      if (typeof link.label === "string" && link.label) layer.append(label(link.label, route.label.x, route.label.y, progress, "math-annotation-label", String(link.id)));
+      const drawn: SVGElement[] = [stroke(route.d, "math-link", progress, String(link.id))];
+      if (typeof link.label === "string" && link.label) drawn.push(label(link.label, route.label.x, route.label.y, progress, "math-annotation-label", String(link.id)));
+      layer.append(onCards(`${String(link.from?.node_id)} ${String(link.to?.node_id)}`, drawn));
     }
   }
 }

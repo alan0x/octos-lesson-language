@@ -485,7 +485,7 @@
 :where(:scope.presentation-stage) .board-continued { border-color: transparent; background: transparent; box-shadow: none; }
 :where(:scope.presentation-stage) .lesson-ink-frame { background: none; }
 /* The spotlight: what the lesson is not about now dims; other lessons recede further. */
-:where(:scope.presentation-stage) :is(.board-group, .connection-line, .connection-label-badge) { transition: opacity .35s ease; }
+:where(:scope.presentation-stage) :is(.board-group, .connection-line, .connection-label-badge, .math-annotation-layer [data-nodes]) { transition: opacity .35s ease; }
 :where(:scope.presentation-stage) .spot-dimmed { opacity: .38; }
 :where(:scope.presentation-stage) .spot-receded { opacity: .2; }
 /* B1 (owner 2026-12-17): the card the spotlight is on carries a teal rule just outside its left edge (the sliders' teal);
@@ -510,7 +510,7 @@
   .ink-replay path, .ink-replay polyline, .ink-replay line { animation: none; }
   .oll-board-runtime .world { transition: none; }
   .board-node.focus-arrive, .board-group.focus-arrive { animation: none; }
-  .oll-board-runtime.presentation-stage :is(.board-node, .board-group, .connection-line, .connection-label-badge) { transition: none; }
+  .oll-board-runtime.presentation-stage :is(.board-node, .board-group, .connection-line, .connection-label-badge, .math-annotation-layer [data-nodes]) { transition: none; }
 }
 
 .oll-variable-controls {

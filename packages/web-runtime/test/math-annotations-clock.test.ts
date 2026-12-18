@@ -136,3 +136,54 @@ test("with reduced motion every drawing is whole at once", (context) => {
   assert.equal(session.mathAnnotationProgress()!.progress, 1);
   assert.equal("progress" in (markOf(session) ?? {}), false);
 });
+
+test("external narration (as Learn plays): a mark during the speech, paused part way and resumed with a late clip, stands until the clip starts and goes on from there", (context) => {
+  context.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
+  const during: AuthoringLesson = {
+    dsl: "octos.lesson", version: "0.1", profile: "authoring",
+    lesson: { mode: "explain", language: "en-US", title: "Logs", goals: ["Look"] },
+    steps: [{ key: "s", purpose: "Look", beats: [
+      { key: "b1", say: "First.", actions: [math("a", "mn = \\log_2 3 \\cdot \\log_3 4")] },
+      { key: "b2", say: "Look at the base two logarithm of three, here, and keep it in mind for the next line.", actions: [
+        { do: "mark", target: { node: "a", text: "\\log_2 3" }, style: "loop" }] },
+      { key: "b3", say: "Done.", actions: [{ do: "emphasize", target: "a", emphasis: "focus" }] },
+    ] }],
+    close: { summary: "Done.", focus: ["a"] },
+  } as unknown as AuthoringLesson;
+  const duringEvents = () => normalizeAuthoringLesson(during, { lessonId: "during", boardId: "board", baseRevision: 0, regionIntent: "new_topic" });
+  const external = { narrationTiming: "external" as const, reducedMotion: false };
+  const store = new MemoryStore();
+  const session = new BrowserLessonSession(duringEvents(), store, "during", external);
+  // To the speech phase of b2, the clip started.
+  for (;;) {
+    const next = session.operations[session.cursor];
+    if (next?.type === "phase.begin" && session.operations[session.cursor + 1]?.action?.op === "math.mark") break;
+    session.advance();
+  }
+  const beatId = session.operations[session.cursor]!.beat_id!;
+  session.play();
+  session.startNarration(beatId, session.playbackEpoch, { generation: session.stagePosition.seekGeneration, offsetMs: 0 });
+  for (let waited = 0; session.currentOperation?.action?.op !== "math.mark" && waited < 10_000; waited += 16) context.mock.timers.tick(16);
+  assert.equal(session.currentOperation?.action?.op, "math.mark");
+  tickElapsed(context, MATH_ANNOTATION_TIMING.markMs / 2);
+  session.pause();
+  const paused = session.mathAnnotationProgress()!.progress;
+  assert.ok(paused > 0.3 && paused < 0.7, `part way: ${paused}`);
+
+  // Resumed, the clip not yet started: the mark stands where it was (never whole, then drawn again).
+  session.play();
+  for (const wait of [16, 200, 800]) {
+    tickElapsed(context, wait);
+    assert.ok(Math.abs(markOf(session)!.progress as number - paused) < 0.02, `held while waiting for the clip: ${markOf(session)!.progress}`);
+  }
+  session.startNarration(beatId, session.playbackEpoch, { generation: session.stagePosition.seekGeneration, offsetMs: session.stagePosition.speechOffsetMs });
+  tickElapsed(context, 100);
+  const after = session.mathAnnotationProgress()!.progress;
+  assert.ok(after > paused && after < paused + 0.3, `goes on from where it stood: ${paused} -> ${after}`);
+
+  // Reloaded while paused part way: restored there.
+  session.pause();
+  const before = session.mathAnnotationProgress()!.progress;
+  const restored = new BrowserLessonSession(duringEvents(), store, "during", external);
+  assert.ok(Math.abs(restored.mathAnnotationProgress()!.progress - before) < 0.03, `restored: ${restored.mathAnnotationProgress()!.progress} vs ${before}`);
+});

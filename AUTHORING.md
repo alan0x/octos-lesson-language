@@ -247,11 +247,11 @@ Geometry 和 Plot 节点可以用 `content.bindings` 把自己的数值字段绑
 `mark` 在一个数学卡片的公式里圈出、划线或框出一段；`link` 用一条弧把两段（可以在两张卡片上）连起来。`text` 是这一段的 LaTeX，按公式的单元匹配，空格不算；`nth` 是第几次出现（默认 1）。`label` 最多 12 个字。两者都没有别名。
 
 ```json
-{"do": "mark", "target": {"node": "step-3", "text": "\\lg 3", "nth": 2}, "style": "loop", "label": "约掉"}
-{"do": "link", "from": {"node": "fact-1", "text": "\\log_2 3"}, "to": {"node": "step-2", "text": "\\log_2 3"}}
+{"do": "mark", "target": {"node": "step-3", "text": "\\lg 3", "nth": 2}, "style": "loop", "label": "约掉", "when": "after_speech"}
+{"do": "link", "from": {"node": "fact-1", "text": "\\log_2 3"}, "to": {"node": "step-2", "text": "\\log_2 3"}, "when": "after_speech"}
 ```
 
-目标卡片必须是这一课前面写过、还显示着的数学卡片。公式里没有这一段（或公式不能切成单元），播放器就不画，不报错。
+目标卡片必须是这一课在这个动作播放之前已经写出、还显示着的数学卡片。按播放顺序算：先比 Beat，同一个 Beat 里按 `before_speech`、`during_speech`、`after_speech`，同一阶段里按动作的先后。所以同一个 Beat 里 `after_speech` 写出的卡片，要标它的 mark 也写 `after_speech`，放在写卡片的动作后面。`continues` 同样要指已经写出的那一行。公式里没有这一段（或公式不能切成单元），播放器就不画，不报错。
 
 ### 数学行的 `continues`（决定 0046）
 

@@ -3539,6 +3539,10 @@ export class InfiniteBoardView {
     for (const [id, element] of this.groupElements) mark(element, strongest(membersOf(id)));
     for (const element of this.connections.querySelectorAll<SVGElement>(".connection-line[data-id]")) mark(element, strongest(membersOf(element.dataset.id!)));
     for (const element of this.connectionLabels.querySelectorAll<SVGElement>(".connection-label-badge[data-id]")) mark(element, strongest(membersOf(element.dataset.id!)));
+    // Marks, links and highlights (decision 0046) with the cards they are drawn on.
+    for (const element of this.world?.querySelectorAll<SVGElement>(":scope > svg.math-annotation-layer [data-nodes]") ?? []) {
+      mark(element, strongest(element.dataset.nodes!.split(" ").flatMap((id) => membersOf(id))));
+    }
   }
 
   /** The current Beat's own targets (focus, pointer, created cards), supplied by the host. */

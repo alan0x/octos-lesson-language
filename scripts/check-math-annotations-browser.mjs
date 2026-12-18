@@ -27,6 +27,7 @@ const lessonOf = (title, beats, focus) => ({
   steps: [{ key: "s", purpose: "Look", beats: [...beats, { key: "end", say: "Done.", actions: [{ do: "emphasize", target: focus, emphasis: "focus" }] }] }],
   close: { summary: "Done.", focus: [focus] },
 });
+const MARK_MS = 600; // MATH_ANNOTATION_TIMING.markMs (checked on the page)
 const host = (lessonId) => ({ lessonId, boardId: "board", baseRevision: 0, regionIntent: "new_topic" });
 
 const lessons = {
@@ -58,6 +59,13 @@ const lessons = {
   ], "b"),
 };
 const events = Object.fromEntries(Object.entries(lessons).map(([name, lesson]) => [name, normalizeAuthoringLesson(lesson, host(name))]));
+// A glyph each mark must hold (loop, box) or sit under (underline): [card, the glyph's text in the visible formula,
+// which one (1 the first, -1 the last)], by the mark's label or, without one, its place among the card's marks.
+const glyphs = {
+  algebra: { cancels: ["b", "3", 1], "b#2": ["b", "3", -1], answer: ["c", "2", -1] },
+  physics: { result: ["c", "4", -1] },
+  trig: { new: ["b", "tan", 1] },
+};
 // What each lesson draws when played to the end.
 const expected = {
   algebra: { marks: 3, links: 1, highlighted: ["b", "c"], plain: ["a"] },
@@ -93,20 +101,17 @@ const shots = process.env.OLL_SHOTS_DIR;
 if (shots) mkdirSync(shots, { recursive: true });
 
 /** Plays a lesson to the end (every operation at once) and reads what the board drew. */
-const playToEnd = (page, name) => page.evaluate(async ({ events, name }) => {
+const playToEnd = (page, name) => page.evaluate(async ({ events, name, glyphs }) => {
   document.querySelector("#board").replaceChildren();
   localStorage.clear();
+  window.__glyphs = glyphs;
   const session = new window.BrowserLessonSession(events, new window.LocalPlaybackStore(), `${name}-end`, { reducedMotion: false });
   const mounted = window.mountInfiniteBoard(document.querySelector("#board"));
   window.__mounted = mounted;
-  const trace = (text) => { if (window.__trace) console.log(text); };
   let guard = 0;
   while (session.projection.status !== "completed" && !session.failureState && guard++ < 2000) session.advance();
-  trace(`advanced ${guard} ${session.projection.status}`);
   mounted.view.render(session.projection.board);
-  trace("rendered");
   await document.fonts.ready;
-  trace("fonts");
   await new Promise((done) => setTimeout(done, 600));
   mounted.view.render(session.projection.board);
   await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
@@ -117,7 +122,24 @@ const playToEnd = (page, name) => page.evaluate(async ({ events, name }) => {
     nodes[alias] = { box: box(element), formula: [...element.querySelectorAll(".katex")].map(box) };
   }
   const layer = document.querySelector("svg.math-annotation-layer");
+  // Each mark with where its glyph is on the page (a leaf span of the card's visible formula with that text).
+  const glyphOf = ([alias, text, which]) => {
+    const card = [...document.querySelectorAll(".board-node[data-id]")].find((element) => element.dataset.id.split(":").pop() === alias);
+    const leaves = [...(card?.querySelectorAll(".katex-html span") ?? [])].filter((span) => !span.children.length && span.textContent.trim() === text);
+    const leaf = which > 0 ? leaves[which - 1] : leaves.at(which);
+    if (!leaf) return null;
+    const range = document.createRange(); range.selectNodeContents(leaf);
+    const r = range.getBoundingClientRect();
+    return { x: r.left, y: r.top, width: r.width, height: r.height };
+  };
+  const placed = Object.values(session.projection.board.nodes).flatMap((node) => (node.marks ?? []).map((mark, index) => ({ node: node.id.split(":").pop(), index, mark })));
+  const markGlyphs = placed.map(({ node, index, mark }) => {
+    const want = window.__glyphs[mark.label ?? `${node}#${index + 1}`];
+    const path = layer?.querySelector(`path.math-mark[data-id="${mark.id}"]`);
+    return { label: mark.label ?? `${node}#${index + 1}`, style: mark.style, glyph: want ? glyphOf(want) : undefined, mark: path ? box(path) : null };
+  });
   return {
+    markGlyphs,
     status: session.projection.status,
     failure: session.failureState ? String(session.failureState.message ?? session.failureState) : undefined,
     nodes,
@@ -128,7 +150,7 @@ const playToEnd = (page, name) => page.evaluate(async ({ events, name }) => {
     measurementIds: document.querySelectorAll('#board [id^="lm"]').length,
     twins: document.querySelectorAll(".math-twin, [data-math-twin]").length,
   };
-}, { events: events[name], name });
+}, { events: events[name], name, glyphs: glyphs[name] });
 
 const inside = (inner, outer, slack = 2) => inner.x >= outer.x - slack && inner.y >= outer.y - slack
   && inner.x + inner.width <= outer.x + outer.width + slack && inner.y + inner.height <= outer.y + outer.height + slack;
@@ -139,19 +161,24 @@ try {
     const page = await browser.newPage({ viewport });
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
-    if (process.env.OLL_CHECK_TRACE) page.on("console", (message) => console.error(`[page] ${message.text()}`));
     await page.goto(`http://127.0.0.1:${server.address().port}/`);
     await page.waitForFunction(() => window.BrowserLessonSession);
-    if (process.env.OLL_CHECK_TRACE) await page.evaluate(() => { window.__trace = true; });
     for (const name of Object.keys(lessons)) {
       const at = `${name} at ${viewport.width}`;
-      if (process.env.OLL_CHECK_TRACE) console.error(`playing ${at}`);
       const drawn = await playToEnd(page, name);
       const want = expected[name];
       report.push(`${at}: ${drawn.marks.length} marks, ${drawn.links.length} links, highlights on ${[...new Set(drawn.highlights.map((each) => each.node))].join(", ") || "none"}, labels ${drawn.labels.join(", ") || "none"}`);
       check(drawn.status === "completed" && !drawn.failure, `${at}: played to the end: ${drawn.status} ${drawn.failure ?? ""}`);
       check(drawn.marks.length === want.marks, `${at}: ${want.marks} marks drawn (a run the formula lacks draws nothing): ${drawn.marks.length}`);
       check(drawn.links.length === want.links, `${at}: ${want.links} link drawn: ${drawn.links.length}`);
+      for (const each of drawn.markGlyphs.filter((entry) => entry.glyph !== undefined)) {
+        const { glyph, mark } = each;
+        const held = glyph && mark && (each.style === "underline"
+          ? mark.x <= glyph.x + 3 && mark.x + mark.width >= glyph.x + glyph.width - 3 && mark.y >= glyph.y + glyph.height - 6 && mark.y <= glyph.y + glyph.height + 12
+          : inside(glyph, mark, 3));
+        report.push(`${at}: mark ${each.label} ${each.style} ${JSON.stringify(mark && Object.fromEntries(Object.entries(mark).map(([k, v]) => [k, Math.round(v)])))} over glyph ${JSON.stringify(glyph && Object.fromEntries(Object.entries(glyph).map(([k, v]) => [k, Math.round(v)])))}`);
+        check(held, `${at}: mark ${each.label} ${each.style === "underline" ? "sits under" : "holds"} its glyph`);
+      }
       for (const mark of drawn.marks) {
         const card = Object.values(drawn.nodes).find((node) => node.formula.some((formula) => overlaps(mark.box, formula)));
         check(card !== undefined, `${at}: mark ${mark.id} lies over a formula: ${JSON.stringify(mark.box)}`);
@@ -165,46 +192,94 @@ try {
       if (shots) await page.screenshot({ path: join(shots, `${viewport.width}-${name}-end.png`) });
     }
 
+    // On the stage, with the spotlight on the algebra lesson's last card: a mark on a dimmed card is dimmed with it, and
+    // a link to a dimmed card takes the strongest state of its two cards. Then the card a link starts on hidden: the
+    // link is not drawn.
+    const stage = await page.evaluate(async ({ events, hidden }) => {
+      const mounted = window.__mounted;
+      const session = new window.BrowserLessonSession(events, new window.LocalPlaybackStore(), "stage-dim", { reducedMotion: true });
+      while (session.projection.status !== "completed" && !session.failureState) session.advance();
+      const board = session.projection.board;
+      const id = (alias) => Object.keys(board.nodes).find((key) => key.endsWith(`:node:${alias}`));
+      mounted.view.setPresentation("stage");
+      mounted.view.render(board);
+      mounted.view.setSpotlight([id("c")]);
+      await new Promise((done) => setTimeout(done, 500));
+      const wrapperOf = (selector) => document.querySelector(`svg.math-annotation-layer ${selector}`)?.closest("[data-nodes]");
+      const read = (selector) => { const wrapper = wrapperOf(selector); return wrapper ? { classes: wrapper.getAttribute("class") ?? "", opacity: Number(getComputedStyle(wrapper).opacity) } : null; };
+      const result = { loopOnB: read("path.math-mark-loop"), boxOnC: read("path.math-mark-box"), link: read("path.math-link") };
+      mounted.view.setPresentation("board");
+      mounted.view.setSpotlight([]);
+      // The first card hidden: the link from it is not drawn (and nothing fails).
+      const hiddenBoard = structuredClone(board);
+      hiddenBoard.nodes[id("a")].hidden = true;
+      mounted.view.render(hiddenBoard);
+      await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+      result.linksWithHidden = document.querySelectorAll("svg.math-annotation-layer path.math-link").length;
+      result.marksWithHidden = document.querySelectorAll("svg.math-annotation-layer path.math-mark").length;
+      return result;
+    }, { events: events.algebra });
+    report.push(`stage at ${viewport.width}: ${JSON.stringify(stage)}`);
+    check(stage.loopOnB && /spot-(dimmed|receded)/.test(stage.loopOnB.classes) && stage.loopOnB.opacity < 1, `a mark on a dimmed card is dimmed: ${JSON.stringify(stage.loopOnB)}`);
+    check(stage.boxOnC && !/spot-(dimmed|receded)/.test(stage.boxOnC.classes) && stage.boxOnC.opacity === 1, `a mark on the lit card stays lit: ${JSON.stringify(stage.boxOnC)}`);
+    check(stage.link && /spot-(dimmed|receded)/.test(stage.link.classes), `a link between two dimmed cards is dimmed: ${JSON.stringify(stage.link)}`);
+    check(stage.linksWithHidden === 0 && stage.marksWithHidden === 3, `a link from a hidden card is not drawn; marks on shown cards are: ${stage.linksWithHidden} links, ${stage.marksWithHidden} marks`);
+
     // The stage clock: the first mark of the algebra lesson, paused part way, then sought into, then reduced motion.
-    const clock = await page.evaluate(async ({ events }) => {
+    // Played into the algebra lesson's first mark and paused half way (a shot), sought within the phase to where it
+    // stands and a quarter of the mark back (a shot), then the same with reduced motion (a shot).
+    const offset = () => page.evaluate(() => Number(document.querySelector("svg.math-annotation-layer path.math-mark")?.getAttribute("stroke-dashoffset") ?? NaN));
+    const frames = () => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    const toMark = (reducedMotion, key) => page.evaluate(async ({ events, reducedMotion, key }) => {
       document.querySelector("#board").replaceChildren();
       localStorage.clear();
       const mounted = window.mountInfiniteBoard(document.querySelector("#board"));
-      const run = async (reducedMotion, key) => {
-        const session = new window.BrowserLessonSession(events, new window.LocalPlaybackStore(), key, { reducedMotion });
-        session.subscribe(() => mounted.view.render(session.projection.board, session.currentOperation));
-        const isMark = () => session.currentOperation?.action?.op === "math.mark";
-        for (let i = 0; i < 400; i += 1) {
-          const next = session.operations[session.cursor];
-          if (next?.type === "action.apply" && next.action?.op === "math.mark") break;
-          session.advance();
-        }
-        mounted.view.render(session.projection.board, session.currentOperation);
-        await document.fonts.ready;
-        await new Promise((done) => setTimeout(done, 400));
-        session.play();
-        await new Promise((done) => setTimeout(done, window.MATH_ANNOTATION_TIMING.markMs / 2));
-        session.pause();
-        await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
-        const offset = () => Number(document.querySelector("svg.math-annotation-layer path.math-mark")?.getAttribute("stroke-dashoffset") ?? NaN);
-        const paused = offset();
-        await new Promise((done) => setTimeout(done, 700));
-        return { session, isMark: isMark(), paused, later: offset() };
-      };
-      const moving = await run(false, "clock");
-      const { beatId, phase, phaseMs } = moving.session.stagePosition;
-      // Sought back to the mark's start plus a quarter of it.
-      const start = phaseMs - (1 - moving.paused) * window.MATH_ANNOTATION_TIMING.markMs;
-      moving.session.seekStage(beatId, phase, start + window.MATH_ANNOTATION_TIMING.markMs / 4);
-      await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
-      const sought = Number(document.querySelector("svg.math-annotation-layer path.math-mark")?.getAttribute("stroke-dashoffset") ?? NaN);
-      const still = await run(true, "clock-reduced");
-      return { isMark: moving.isMark, paused: moving.paused, later: moving.later, sought, reduced: still.paused };
-    }, { events: events.algebra });
-    report.push(`clock at ${viewport.width}: paused part way dashoffset ${clock.paused.toFixed(2)} (700 ms later ${clock.later.toFixed(2)}), sought a quarter in ${clock.sought.toFixed(2)}, reduced motion ${clock.reduced}`);
+      const session = new window.BrowserLessonSession(events, new window.LocalPlaybackStore(), key, { reducedMotion });
+      window.__clock = session;
+      session.subscribe(() => mounted.view.render(session.projection.board, session.currentOperation));
+      for (let i = 0; i < 400; i += 1) {
+        const next = session.operations[session.cursor];
+        if (next?.type === "action.apply" && next.action?.op === "math.mark") break;
+        session.advance();
+      }
+      // Played from the start of the mark's phase, as the stage lays it out (a hand step skips the phase's first wait).
+      const { beatId, phase } = session.stagePosition;
+      session.seekStage(beatId, phase, 0);
+      await document.fonts.ready;
+      await new Promise((done) => setTimeout(done, 400));
+      session.play();
+      while (session.currentOperation?.action?.op !== "math.mark") await new Promise((done) => setTimeout(done, 4));
+      await new Promise((done) => setTimeout(done, window.MATH_ANNOTATION_TIMING.markMs / 2));
+      session.pause();
+      return session.currentOperation?.action?.op === "math.mark";
+    }, { events: events.algebra, reducedMotion, key });
+    const seekBy = (deltaMs) => page.evaluate((deltaMs) => {
+      const { beatId, phase, phaseMs } = window.__clock.stagePosition;
+      window.__clock.seekStage(beatId, phase, phaseMs + deltaMs);
+    }, deltaMs);
+    check(await page.evaluate(() => window.MATH_ANNOTATION_TIMING.markMs) === MARK_MS, "the mark's slot is 600 ms");
+    const isMark = await toMark(false, "clock");
+    await frames();
+    const paused = await offset();
+    if (shots) await page.screenshot({ path: join(shots, `${viewport.width}-algebra-paused-mid-mark.png`) });
+    await page.waitForTimeout(700);
+    const later = await offset();
+    await seekBy(0);
+    await frames();
+    const soughtSame = await offset();
+    await seekBy(-MARK_MS / 4);
+    await frames();
+    const soughtBack = await offset();
+    if (shots) await page.screenshot({ path: join(shots, `${viewport.width}-algebra-sought-back.png`) });
+    await toMark(true, "clock-reduced");
+    await frames();
+    const reduced = await offset();
+    const clock = { isMark, paused, later, soughtSame, soughtBack, reduced };
+    report.push(`clock at ${viewport.width}: paused half way dashoffset ${paused.toFixed(3)} (700 ms later ${later.toFixed(3)}); sought to where it stands ${soughtSame.toFixed(3)}, a quarter back ${soughtBack.toFixed(3)}; reduced motion ${reduced}`);
     check(clock.isMark && clock.paused > 0.2 && clock.paused < 0.8, `paused half way the mark is part drawn: ${clock.paused}`);
     check(clock.later === clock.paused, `paused, it stays: ${clock.paused} -> ${clock.later}`);
-    check(Math.abs(clock.sought - 0.75) < 0.1, `a seek a quarter into the mark lands it a quarter drawn: ${clock.sought}`);
+    check(Math.abs(clock.soughtSame - clock.paused) < 0.03, `a seek to where the stage stands leaves the mark as it was: ${clock.paused} -> ${clock.soughtSame}`);
+    check(Math.abs(clock.soughtBack - (clock.paused + 0.25)) < 0.03, `a seek a quarter of the mark back undraws a quarter: ${clock.paused} -> ${clock.soughtBack}`);
     check(clock.reduced === 0, `with reduced motion the mark is whole at once: ${clock.reduced}`);
     if (shots) await page.screenshot({ path: join(shots, `${viewport.width}-algebra-reduced.png`) });
     check(errors.length === 0, `no page errors at ${viewport.width}: ${errors.join(" | ")}`);
