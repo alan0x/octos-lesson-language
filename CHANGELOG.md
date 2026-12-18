@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **A2 correctness: plain-text fallback for formulas, and area_model's stated factors** (decision 0045, owner 2026-12-17). Draft, unmerged.
+- **A2 correctness: plain-text fallback for formulas, and area_model's stated factors** (decision 0045, owner 2026-12-17). A stated factor's numbers are held to the coefficient limit (1,000,000); `inlineMathSpans` gives each inline segment's place in the text.
   - **Formulas (web runtime):**
     - Every formula a lesson shows goes through `typesetMath`: board math, each cut line, fragments, and inline `$…$` (`renderInlineText`, which Learn's `LessonText` also uses).
     - A formula KaTeX cannot parse is shown as its source in plain text (class `math-as-text`), never KaTeX's red error text. The teaching observer's `math_errors` counts these as well as `.katex-error`.

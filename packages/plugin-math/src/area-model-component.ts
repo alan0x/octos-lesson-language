@@ -202,6 +202,9 @@ export function readWrittenTerms(raw: unknown): { terms: Term[]; units: string[]
       const number = readWrittenNumber(written);
       if ("problem" in number) return { problem: how };
       const value = number as { value: { n: number; d: number }; unit: { text: string } };
+      // A row's coefficient is at most AREA_COEFFICIENT_MAGNITUDE, so a stated term is too: past it a number is no
+      // longer held exactly (9007199254740993 reads as …992).
+      if (!(Math.abs(value.value.n / value.value.d) <= AREA_COEFFICIENT_MAGNITUDE)) return { problem: `${how}; each number at most ${AREA_COEFFICIENT_MAGNITUDE.toLocaleString("en-US")}` };
       coefficient = rationalOfHeld(value.value.n / value.value.d, value.unit.text);
       unit = value.unit.text;
       if (MIXED.test(written)) mixed = true;

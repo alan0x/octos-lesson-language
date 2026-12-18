@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { boundaryPoint, computeConnectionRoute, routePath, stackConnectionLabel } from "../src/connection-layout.js";
 import { angleControlValue, cameraFocusTargets, cardHeading, connectionDisplayLabel, diagramConnectionGeometry, diagramLayout, emphasisClassName, fitMathScale, focusTargetsInRegion, geometryArcPath, geometryViewport, inlineMathSegments, isPlainTextMathContent, mathCardWidth, mathDisplayLines, mathSource, supportingVisualFocusTargets, variableAnimationFocusTargets, wrapDiagramLabel } from "../src/board-view.js";
+import { inlineMathSpans } from "../../core/src/index.js";
 import { normalizeScene3dView, projectScene3dPoint, roundSolidFacets, scene3dSectionIntersections } from "../src/scene3d.js";
 import { boardToViewportPoint, HOLD_CENTER_SHARE_NEW, holdsTeachingFrame, planFocusCamera, planRevealCamera, TeachingCameraAuthority, viewportToBoardPoint } from "../src/camera.js";
 import {
@@ -231,6 +232,12 @@ test("ordinary text separates explicit inline LaTeX without treating unmatched d
       { kind: "text", value: "，费用为 $5" },
     ],
   );
+  // Each segment's place in the text, delimiters included (decision 0045 §1): adjacent formulas keep their own.
+  const spanned = "\\(x+1\\)\\(x-1\\) and $\\frac{1$";
+  assert.deepEqual(inlineMathSpans(spanned).map((span) => [span.kind, spanned.slice(span.start, span.end)]), [
+    ["math", "\\(x+1\\)"], ["math", "\\(x-1\\)"], ["text", " and "], ["math", "$\\frac{1$"],
+  ]);
+  assert.deepEqual(inlineMathSpans(""), [{ kind: "text", value: "", start: 0, end: 0 }]);
   assert.deepEqual(inlineMathSegments("普通文字不含公式"), [
     { kind: "text", value: "普通文字不含公式" },
   ]);

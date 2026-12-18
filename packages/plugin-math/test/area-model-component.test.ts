@@ -566,3 +566,15 @@ test("0045: a stated factor that is not a number or a sum of terms is refused, w
   assert.throws(() => call({ question: "side", first: rows(["12"]), area: rows(["144"]), first_whole: "12" }), /first_whole/u);
   assert.throws(() => call({ question: "factor", area: rows(["24"], ["36"]), second_whole: "12" }), /second_whole/u);
 });
+
+test("0045: a stated factor's numbers are held to a row's coefficient limit (1,000,000), never rounded", () => {
+  // 9007199254740993 is not held exactly by a number (it would read as …992): refused, with the limit in the words.
+  for (const written of ["9007199254740993", "1,000,001", "-1000000.5", "1000001x + 2"]) {
+    assert.throws(() => call({ question: "product", first: rows(["36"]), second: rows(["25"]), first_whole: written, second_whole: "25" }), /first_whole.*1,000,000/u, written);
+  }
+  assert.equal(line(call({ question: "product", first: rows(["600000"], ["400000"]), second: rows(["2"]), first_whole: "1,000,000", second_whole: "2" })), "1,000,000 × 2 = 2,000,000");
+  // Parts are each held to the limit, so their sum can pass it: such a factor, stated, is refused as any factor past it.
+  assert.throws(() => call({ question: "product", first: rows(["900000"], ["900000"]), second: rows(["2"]), first_whole: "1,800,000", second_whole: "2" }), /first_whole.*1,000,000/u);
+  // A long decimal under the limit has no unit to be held on (thousandths at most): refused, never rounded to a near number.
+  assert.throws(() => call({ question: "product", first: rows(["2"], ["0.123"]), second: rows(["1"]), first_whole: "2.123456789", second_whole: "1" }), /first_whole/u);
+});

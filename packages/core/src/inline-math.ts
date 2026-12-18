@@ -8,6 +8,12 @@ export interface InlineTextSegment {
   value: string;
 }
 
+/** A segment with where it sits in the text: `start` to `end`, a formula's delimiters included (decision 0045 §1). */
+export interface InlineTextSpan extends InlineTextSegment {
+  start: number;
+  end: number;
+}
+
 function isEscaped(value: string, cursor: number): boolean {
   let escapes = 0;
   for (let prior = cursor - 1; prior >= 0 && value[prior] === "\\"; prior -= 1) escapes += 1;
@@ -28,14 +34,22 @@ function closingDollar(value: string, start: number, delimiter: "$" | "$$"): num
 }
 
 export function inlineMathSegments(value: string): InlineTextSegment[] {
-  const segments: InlineTextSegment[] = [];
+  return inlineMathSpans(value).map(({ kind, value: text }) => ({ kind, value: text }));
+}
+
+/**
+ * The text's segments, each with its place in the text, so one formula can be changed with the text around it and the
+ * other formulas' own delimiters kept (Coach's formula check, decision 0045 §1).
+ */
+export function inlineMathSpans(value: string): InlineTextSpan[] {
+  const segments: InlineTextSpan[] = [];
   let textStart = 0;
   let cursor = 0;
   const appendMath = (start: number, end: number, delimiterLength: number): boolean => {
     const source = value.slice(start + delimiterLength, end).trim();
     if (!source) return false;
-    if (start > textStart) segments.push({ kind: "text", value: value.slice(textStart, start) });
-    segments.push({ kind: "math", value: source });
+    if (start > textStart) segments.push({ kind: "text", value: value.slice(textStart, start), start: textStart, end: start });
+    segments.push({ kind: "math", value: source, start, end: end + delimiterLength });
     cursor = end + delimiterLength;
     textStart = cursor;
     return true;
@@ -54,6 +68,6 @@ export function inlineMathSegments(value: string): InlineTextSegment[] {
     }
     cursor += 1;
   }
-  if (textStart < value.length) segments.push({ kind: "text", value: value.slice(textStart) });
-  return segments.length ? segments : [{ kind: "text", value }];
+  if (textStart < value.length) segments.push({ kind: "text", value: value.slice(textStart), start: textStart, end: value.length });
+  return segments.length ? segments : [{ kind: "text", value, start: 0, end: value.length }];
 }
