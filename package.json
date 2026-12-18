@@ -88,7 +88,11 @@
       "types": "./dist/packages/web-runtime/src/index.d.ts",
       "default": "./dist/packages/web-runtime/src/index.js"
     },
-    "./web-runtime/testing": {
+    "./web-runtime/math-text": {
+    "types": "./dist/packages/web-runtime/src/math-text.d.ts",
+    "default": "./dist/packages/web-runtime/src/math-text.js"
+  },
+  "./web-runtime/testing": {
       "types": "./dist/packages/web-runtime/src/testing.d.ts",
       "default": "./dist/packages/web-runtime/src/testing.js"
     },

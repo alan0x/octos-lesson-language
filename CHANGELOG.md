@@ -6,7 +6,7 @@
   - **Formulas (web runtime):**
     - Every formula a lesson shows goes through `typesetMath`: board math, each cut line, fragments, and inline `$…$` (`renderInlineText`, which Learn's `LessonText` also uses).
     - A formula KaTeX cannot parse is shown as its source in plain text (class `math-as-text`), never KaTeX's red error text. The teaching observer's `math_errors` counts these as well as `.katex-error`.
-    - `mathRenders(source, displayMode)` (the same parse and settings) and `mathDisplayLines` are exported for hosts and Coach.
+    - `mathRenders(source, displayMode)` (the same parse and settings), `mathDisplayLines` and `mathSource` live in a module without the DOM. Hosts get them from `octos-lesson-language/web-runtime`; Coach gets them from the new subpath `octos-lesson-language/web-runtime/math-text`.
     - No lesson, schema, Canonical or checkpoint change.
   - **`math/area_model@1` (math 0.27.0):**
     - New optional `first_whole` and `second_whole`: a product's factors as the question writes them, either a number or a sum of terms in x and y. They are written only with `question: product`, and a lesson that writes them requires math 0.27.0.

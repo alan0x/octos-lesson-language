@@ -31,7 +31,7 @@ M4 的成对运行（2026-12-17）里有两处课的数学错了：
 - 教学观察器的 `math_errors` 把 `.katex-error` 和 `.math-as-text` 都算进去，所以质量检查还看得到它们。
 
 **检查：**
-- `mathRenders(source, displayMode)` 用同样的解析和设置判断一个公式能不能排版，从 web-runtime 导出，`mathDisplayLines` 也一起导出。
+- `mathRenders(source, displayMode)` 用同样的解析和设置判断一个公式能不能排版。它和 `mathDisplayLines`、`mathSource` 放在一个不用 DOM 的模块里（`web-runtime/src/math-text.ts`，子路径 `octos-lesson-language/web-runtime/math-text`），板书和 Coach 都从这里读。
 - Coach 用它们，先按渲染器的切法切开，再检查，所以 Coach 检查的正是课会显示的东西。
 
 **不变：** 课的格式、Canonical 和 checkpoint 都不变。以前存下来的课，解析不了的公式也写成文字。
