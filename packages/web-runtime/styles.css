@@ -481,6 +481,19 @@
 :where(:scope.presentation-stage) :is(.board-group, .connection-line, .connection-label-badge) { transition: opacity .35s ease; }
 :where(:scope.presentation-stage) .spot-dimmed { opacity: .38; }
 :where(:scope.presentation-stage) .spot-receded { opacity: .2; }
+/* B1 (owner 2026-12-17): the card the spotlight is on carries a teal rule just outside its left edge (the sliders' teal);
+   a marginal note keeps its gold rule beside it. A card with an emphasis mark keeps that mark instead. Paint only: no
+   box moves. */
+:where(:scope.presentation-stage) .board-node.spot-lit:not([class*="emphasis-"]) { box-shadow: -9px 0 0 -6px #168398; }
+:where(:scope.presentation-stage) .board-node.kind-note.spot-lit:not([class*="emphasis-"]) { box-shadow: inset 3px 0 0 #e2c15a, -9px 0 0 -6px #168398; }
+/* A lesson's takeaway (setTakeaways: the math, text and note cards its close names): a gold double underline in the
+   card's bottom padding, #916700 (4.65:1 on the board). */
+:where(:scope.presentation-stage) .board-node.takeaway:not([class*="emphasis-"]) {
+  background-image: linear-gradient(#916700, #916700), linear-gradient(#916700, #916700);
+  background-size: calc(100% - 24px) 2px, calc(100% - 24px) 2px;
+  background-position: 12px calc(100% - 9px), 12px calc(100% - 4px);
+  background-repeat: no-repeat;
+}
 }
 @keyframes write-in { from { opacity: 0; clip-path: inset(0 100% 0 0); } to { opacity: 1; clip-path: inset(0 0 0 0); } }
 @keyframes pointer-pulse { to { transform: scale(1.25); } }

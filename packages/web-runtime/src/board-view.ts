@@ -2520,6 +2520,8 @@ export class InfiniteBoardView {
   private presentation: BoardPresentation = "card";
   /** The cards the host spotlights (`setSpotlight`); empty spotlights nothing. */
   private spotlight: string[] = [];
+  /** The cards the host marks as a lesson's takeaway (`setTakeaways`): its close's math, text and note cards. */
+  private takeaways = new Set<string>();
   private beatTargets: string[] = [];
   private stepContextTargets: string[] = [];
   /** The Beat's targets an animation left out of frame, framed once it has ended. */
@@ -3449,6 +3451,19 @@ export class InfiniteBoardView {
     this.applySpotlight();
   }
 
+  /**
+   * The cards a stage board marks as a lesson's takeaway (B1, owner 2026-12-17): the cards its close names, once the
+   * host says the lesson has reached them. Only math, text and note cards are marked (never a figure), and only on the
+   * stage; a card with an emphasis mark keeps that mark instead.
+   */
+  setTakeaways(targetIds: readonly string[]): void {
+    const next = new Set(targetIds);
+    const current = this.takeaways ?? new Set<string>();
+    if (next.size === current.size && [...next].every((id) => current.has(id))) return;
+    this.takeaways = next;
+    this.applySpotlight();
+  }
+
   /** The spotlight state each card is drawn with: "lit", "dimmed", "receded", or none when nothing is dimmed. */
   getSpotlightStates(): Record<string, "lit" | "dimmed" | "receded"> {
     return Object.fromEntries([...this.nodeElements.keys()].flatMap((id) => {
@@ -3488,7 +3503,15 @@ export class InfiniteBoardView {
       element.classList.toggle("spot-dimmed", state === "dimmed");
       element.classList.toggle("spot-receded", state === "receded");
     };
-    for (const [id, element] of this.nodeElements) mark(element, stateOf(id));
+    // A lit card carries spot-lit too (B1: the stage's focus accent is drawn from the spotlight itself), and a takeaway
+    // card (setTakeaways) carries takeaway.
+    const takeawayKinds = new Set(["math", "text", "note"]);
+    for (const [id, element] of this.nodeElements) {
+      const state = stateOf(id);
+      mark(element, state);
+      element.classList.toggle("spot-lit", state === "lit");
+      element.classList.toggle("takeaway", this.presentation === "stage" && Boolean(this.takeaways?.has(id)) && takeawayKinds.has(String(board?.nodes[id]?.kind ?? "")));
+    }
     // A frame or a line about several cards takes the strongest state among them.
     const strongest = (ids: string[]) => {
       const found = ids.map(stateOf);

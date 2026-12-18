@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **B1 paint-only stage polish** (owner 2026-12-17; draft). On the stage the spotlit card carries `spot-lit`: a teal rule (`#168398`) just outside its left edge, drawn from the spotlight itself; a note keeps its gold rule and an emphasis mark keeps its own paint. `setTakeaways(ids)` marks a lesson's takeaway cards (math, text and note only, never a figure) with a gold double underline (`#916700`) in the card's bottom padding. Paint only: no box moves.
 - **A2 correctness: plain-text fallback for formulas, and area_model's stated factors** (decision 0045, owner 2026-12-17). A stated factor's numbers are held to the coefficient limit (1,000,000); `inlineMathSpans` gives each inline segment's place in the text.
   - **Formulas (web runtime):**
     - Every formula a lesson shows goes through `typesetMath`: board math, each cut line, fragments, and inline `$…$` (`renderInlineText`, which Learn's `LessonText` also uses).

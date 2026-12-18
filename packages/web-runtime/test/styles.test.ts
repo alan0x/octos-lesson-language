@@ -101,7 +101,8 @@ test("the stage presentation changes only paint, so every card keeps its box (No
   const rules = [...styles.matchAll(/([^{}]*presentation-stage[^{}]*)\{([^}]*)\}/g)];
   assert.ok(rules.length >= 8, `found ${rules.length} stage rules`);
   // Paint only: no border width or style, padding, margin, size, font, display or position.
-  const paint = new Set(["border-color", "background", "box-shadow", "transition", "content", "opacity", "transform", "color", "animation"]);
+  // B1: the takeaway's double underline is a background image (paint), placed in the card's own padding.
+  const paint = new Set(["border-color", "background", "background-image", "background-size", "background-position", "background-repeat", "box-shadow", "transition", "content", "opacity", "transform", "color", "animation"]);
   for (const [, selector, body] of rules) {
     for (const declaration of body.split(";").map((part) => part.trim()).filter(Boolean)) {
       const property = declaration.split(":")[0]!.trim();
