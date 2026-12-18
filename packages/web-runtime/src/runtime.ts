@@ -1,4 +1,4 @@
-import { checkComponentAnswer, checkNumericAnswer, checkNumericRow, numericRowBlanks, scene3dViewForIntent, type AuthoringCardStudentTask, type AuthoringComponentAnswerStudentTask, type AuthoringComponentStudentTask, type AuthoringStudentTask, type CanonicalEvent, type Delivery, type PracticeStep } from "../../core/src/index.js";
+import { checkComponentAnswer, checkNumericAnswer, checkNumericRow, numericRowBlanks, scene3dViewForIntent, type AuthoringCardStudentTask, type AuthoringComponentAnswerStudentTask, type AuthoringComponentStudentTask, type AuthoringStudentTask, type CanonicalAction, type CanonicalEvent, type Delivery, type PracticeStep } from "../../core/src/index.js";
 import {
   SET_ACTION_OP, componentCardAt, componentDefinition, componentParameterValue, componentPracticeStart, componentTargetMet, componentTaskStart, learnerCanSet,
   parameterAddress, parameterValue, planLessonSet, withParameter,
@@ -375,13 +375,43 @@ function visibleContentLength(value: unknown): number {
   return 0;
 }
 
+/**
+ * Living Math lite (decision 0046): how a mark, a link and a continued line's highlight play on the stage clock. Each
+ * is drawn within its operation's slot, from the slot's start (a highlight from the end of the line's write-in), and
+ * is then held as drawn; the slot is at least as long as the drawing and a short hold.
+ */
+export const MATH_ANNOTATION_TIMING = Object.freeze({
+  /** A mark's stroke. */
+  markMs: 600,
+  /** A link's arc. */
+  linkMs: 800,
+  /** A continued line's write-in (the board's `write-in` animation), before its highlight starts. */
+  writeInMs: 340,
+  /** The highlight fading in and settling to a faint tint. */
+  highlightMs: 900,
+  /** Held as drawn before the next operation. */
+  holdMs: 250,
+});
+
+/** Where an operation's drawing starts and how long it lasts, in base milliseconds into its slot (decision 0046). */
+export function mathAnnotationWindow(action: CanonicalAction | undefined): { start: number; length: number } | undefined {
+  if (action?.op === "math.mark") return { start: 0, length: MATH_ANNOTATION_TIMING.markMs };
+  if (action?.op === "math.link") return { start: 0, length: MATH_ANNOTATION_TIMING.linkMs };
+  if (action?.op === "board.create" && action.node?.kind === "math" && typeof action.node.continues === "string") {
+    return { start: MATH_ANNOTATION_TIMING.writeInMs, length: MATH_ANNOTATION_TIMING.highlightMs };
+  }
+  return undefined;
+}
+
 function actionBaseDelay(operation: PlaybackOperation): number {
   const action = operation.action;
   if (!action) return 650;
+  const annotation = mathAnnotationWindow(action);
+  if (action.op === "math.mark" || action.op === "math.link") return annotation!.start + annotation!.length + MATH_ANNOTATION_TIMING.holdMs;
   if (action.op === "board.create") {
     const kind = typeof action.node?.kind === "string" ? action.node.kind : "";
     const length = visibleContentLength(action.node?.content);
-    if (kind === "math") return 1_100 + Math.min(2_200, length * 55);
+    if (kind === "math") return Math.max(1_100 + Math.min(2_200, length * 55), annotation ? annotation.start + annotation.length + MATH_ANNOTATION_TIMING.holdMs : 0);
     if (kind === "table") return 1_600 + Math.min(1_800, length * 12);
     if (["diagram", "plot", "image", "ink", "shape"].includes(kind)) return 1_800;
     if (kind === "text" || kind === "note") {
@@ -520,6 +550,8 @@ export class BrowserLessonSession {
   private parameterAnimation?: ParameterAnimation;
   private parameterAnimationTimer?: ReturnType<typeof setTimeout>;
   private parameterAnimationStartedAt?: number;
+  /** Frames for hosts while a mark, a link or a highlight is drawn (decision 0046); never the clock. */
+  private mathAnnotationFrameTimer?: ReturnType<typeof setTimeout>;
   private parameterAnimationStartProgress = 0;
   /** A learner's gesture on a component control, from its start: the value before it and how it is made. */
   private readonly pendingParameterOperations = new Map<string, { nodeId: string; path: string; before: number | boolean | string; input: StudentInputMethod }>();
@@ -763,12 +795,77 @@ export class BrowserLessonSession {
    * player itself, and every checkpoint, already hold the card where the set ends.
    */
   get projection(): PlaybackProjection {
-    const snapshot = this.player.snapshot;
+    const snapshot = this.withMathAnnotationProgress(this.player.snapshot);
     const animation = this.parameterAnimation;
     const node = animation ? snapshot.board?.nodes?.[animation.nodeId] : undefined;
     if (!animation || !node || !snapshot.board) return snapshot;
     const shown = componentCardAt(node.content as unknown as ComponentCardState, this.parameterAnimationArgs(animation));
     return { ...snapshot, board: { ...snapshot.board, nodes: { ...snapshot.board.nodes, [animation.nodeId]: { ...node, content: shown as never } } } };
+  }
+
+  /**
+   * How far the current operation's mark, link or highlight is drawn (decision 0046), from 0 to 1, or undefined when
+   * the current operation draws none (everything already on the board is drawn whole). A pure function of how far
+   * the stage clock is into the operation's slot: paused, it stands; after a seek or a reload, it is where the slot
+   * stands (the slot's remaining wait is what the clock keeps); with reduced motion it is 1.
+   */
+  mathAnnotationProgress(): { action_id: string; progress: number } | undefined {
+    const operation = this.currentFrame?.operation;
+    const window = operation?.type === "action.apply" ? mathAnnotationWindow(operation.action) : undefined;
+    if (!operation?.action || !window) return undefined;
+    if (this.options.reducedMotion) return { action_id: operation.action.action_id, progress: 1 };
+    const elapsed = this.slotElapsedBaseMs(operation);
+    // The write-in is the board's CSS animation, in real time: at another speed it ends at another point of the slot.
+    const start = window.start * (window.start ? this.speed : 1);
+    return { action_id: operation.action.action_id, progress: Math.min(1, Math.max(0, (elapsed - start) / window.length)) };
+  }
+
+  /** Base milliseconds of the current operation's slot already played: its whole slot less the wait still left. */
+  private slotElapsedBaseMs(operation: PlaybackOperation): number {
+    if (this.scheduledBaseDelay === undefined) return Number.POSITIVE_INFINITY;
+    const slot = this.frameBaseDelay(operation) * this.spreadFor(operation);
+    const running = this.timer !== undefined && this.timerStartedAt !== undefined
+      ? Math.max(0, this.clockNow() - this.timerStartedAt) * this.scheduledSpeed : 0;
+    return Math.max(0, slot - Math.max(0, this.scheduledBaseDelay - running));
+  }
+
+  /** The snapshot with the current mark, link or highlight's progress on its node (decision 0046). */
+  private withMathAnnotationProgress(snapshot: PlaybackProjection): PlaybackProjection {
+    const current = this.mathAnnotationProgress();
+    const action = this.currentFrame?.operation.action;
+    if (!current || current.progress >= 1 || !snapshot.board || !action) return snapshot;
+    const nodes = snapshot.board.nodes;
+    const at = (nodeId: string | undefined, change: (node: (typeof nodes)[string]) => (typeof nodes)[string]) => {
+      const node = nodeId ? nodes[nodeId] : undefined;
+      return node ? { ...snapshot, board: { ...snapshot.board!, nodes: { ...nodes, [nodeId!]: change(node) } } } : snapshot;
+    };
+    if (action.op === "board.create") return at(action.node?.id, (node) => ({ ...node, continues_progress: current.progress }));
+    const holder = action.op === "math.mark" ? action.mark?.target.node_id : action.link?.to.node_id;
+    const field = action.op === "math.mark" ? "marks" : "links";
+    return at(holder, (node) => ({
+      ...node,
+      [field]: (node[field] as Array<Record<string, unknown>> | undefined)?.map((item) => item.id === action.action_id ? { ...item, progress: current.progress } : item),
+    }));
+  }
+
+  /** While a mark, a link or a highlight is being drawn, hosts are told each frame (the clock itself is the slot's). */
+  private scheduleMathAnnotationFrames(): void {
+    this.stopMathAnnotationFrames();
+    const first = this.mathAnnotationProgress();
+    if (!this.playing || !first || first.progress >= 1) return;
+    const frame = () => {
+      this.mathAnnotationFrameTimer = undefined;
+      if (!this.playing) return;
+      const current = this.mathAnnotationProgress();
+      this.emit();
+      if (current && current.progress < 1) this.mathAnnotationFrameTimer = setTimeout(frame, 16);
+    };
+    this.mathAnnotationFrameTimer = setTimeout(frame, 16);
+  }
+
+  private stopMathAnnotationFrames(): void {
+    if (this.mathAnnotationFrameTimer !== undefined) clearTimeout(this.mathAnnotationFrameTimer);
+    this.mathAnnotationFrameTimer = undefined;
   }
   /** Component cards the lesson is changing now: their controls are locked until the change ends (decision 0032 §4). */
   get lockedComponentCards(): string[] { return this.parameterAnimation && this.playing ? [this.parameterAnimation.nodeId] : []; }
@@ -3200,6 +3297,7 @@ export class BrowserLessonSession {
     if (this.timer !== undefined) clearTimeout(this.timer);
     this.scheduledSpeed = this.speed;
     this.timerStartedAt = this.clockNow();
+    this.scheduleMathAnnotationFrames();
     const delay = Math.max(18, this.scheduledBaseDelay / this.scheduledSpeed);
     this.timer = setTimeout(() => {
       // Measured on the stage's time: while a clip drives it and stalls, the wait is not over yet.
@@ -3221,6 +3319,7 @@ export class BrowserLessonSession {
   }
 
   private freezeScheduledDelay(): void {
+    this.stopMathAnnotationFrames();
     if (
       this.timer === undefined ||
       this.timerStartedAt === undefined ||
@@ -3240,6 +3339,7 @@ export class BrowserLessonSession {
   }
 
   private discardScheduledDelay(): void {
+    this.stopMathAnnotationFrames();
     if (this.timer !== undefined) clearTimeout(this.timer);
     this.timer = undefined;
     this.timerStartedAt = undefined;

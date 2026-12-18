@@ -60,6 +60,12 @@ export interface WriteAction extends BaseAction {
   place: Placement;
   /** The learner ink selection this card was made from, as the learner confirmed it. */
   source?: { selection: string; confirmed_by: "learner" };
+  /**
+   * A math card only (decision 0046): the earlier math card this line continues. The player lightly highlights the
+   * parts of this line that are new against that one, after it is written. Not a placement (`place.relation:
+   * "continues"` positions a card); a card may have either, both or neither.
+   */
+  continues?: Alias;
 }
 
 export interface ReviseAction extends BaseAction {
@@ -81,6 +87,34 @@ export interface ConnectAction extends BaseAction {
   from: LocalReference;
   to: LocalReference;
   relation: string;
+  label?: string;
+}
+
+/**
+ * A run of a math card's formula (decision 0046): `text` is LaTeX matched against the line's units, spacing aside; the
+ * `nth` match (default 1). A run the line does not have is skipped by the player, silently.
+ */
+export interface MathTarget {
+  node: LocalReference;
+  text: string;
+  nth?: number;
+}
+
+/** Marks a run of a math card's formula: a loop around it, a line under it, or a box (decision 0046). */
+export interface MarkAction extends BaseAction {
+  do: "mark";
+  target: MathTarget;
+  style: "loop" | "underline" | "box";
+  /** At most 12 characters, beside the mark. */
+  label?: string;
+}
+
+/** An arc from a run of one math card's formula to a run of another's, or of the same one (decision 0046). */
+export interface LinkAction extends BaseAction {
+  do: "link";
+  from: MathTarget;
+  to: MathTarget;
+  /** At most 12 characters, on the arc. */
   label?: string;
 }
 
@@ -163,6 +197,8 @@ export type AuthoringAction =
   | ReviseAction
   | EmphasizeAction
   | ConnectAction
+  | MarkAction
+  | LinkAction
   | GroupAction
   | FocusAction
   | PointAction
@@ -539,6 +575,17 @@ export interface CanonicalAction {
   tap?: { kind: CardTapKind; place: number };
   /** scene3d.view: a highlighted part to show, or a named view. */
   view?: { show?: CanonicalTarget; preset?: "front" | "top" | "side" | "isometric" };
+  /** math.mark (decision 0046). */
+  mark?: { target: CanonicalMathTarget; style: "loop" | "underline" | "box"; label?: string };
+  /** math.link (decision 0046). */
+  link?: { from: CanonicalMathTarget; to: CanonicalMathTarget; label?: string };
+}
+
+/** A run of a math node's formula (decision 0046). */
+export interface CanonicalMathTarget {
+  node_id: string;
+  text: string;
+  nth: number;
 }
 
 export interface CanonicalEvent {

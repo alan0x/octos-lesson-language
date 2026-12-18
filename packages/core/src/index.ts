@@ -45,8 +45,10 @@ import type {
   AuthoringVariableStudentTask,
   CanonicalAction,
   CanonicalEvent,
+  CanonicalMathTarget,
   CanonicalTarget,
   EmphasizeAction,
+  MathTarget,
   JsonObject,
   NormalizationHost,
   Placement,
@@ -111,7 +113,14 @@ const ACTION_FIELDS = new Set([
   "from", "to", "relation", "label", "emphasis", "members", "targets",
   "intent", "expression", "reason",
   "variable", "value", "easing", "duration_intent", "source", "show", "preset", "tap", "at",
+  "continues", "style",
 ]);
+/** A mark's styles (decision 0046). */
+const MARK_STYLES = new Set(["loop", "underline", "box"]);
+/** A mark's or a link's label, in characters (decision 0046). */
+export const MATH_ANNOTATION_LABEL_MAX = 12;
+/** A target's text, in characters (decision 0046): a run of one line. */
+export const MATH_TARGET_TEXT_MAX = 240;
 
 export class OllError extends Error {
   readonly code: string;
@@ -2386,12 +2395,33 @@ function validatePlacement(place: Placement, path: string, registry: Registry): 
   }
 }
 
+/** A run of a math card's formula (decision 0046): its card, its text, and which match. */
+function validateMathTarget(target: unknown, path: string): void {
+  requireObject(target, path);
+  const record = target as JsonObject;
+  for (const key of Object.keys(record)) {
+    if (key !== "node" && key !== "text" && key !== "nth") fail("OLL_INVALID_OPERATION_PAYLOAD", `${path}/${key}`, `Unknown target field '${key}'`);
+  }
+  requireAlias(record.node, `${path}/node`);
+  requireString(record.text, `${path}/text`);
+  if (!record.text.trim() || [...record.text].length > MATH_TARGET_TEXT_MAX) fail("OLL_INVALID_OPERATION_PAYLOAD", `${path}/text`, `A target's text has 1 to ${MATH_TARGET_TEXT_MAX} characters`);
+  if (record.nth !== undefined && !(Number.isInteger(record.nth) && record.nth >= 1 && record.nth <= 9)) {
+    fail("OLL_INVALID_OPERATION_PAYLOAD", `${path}/nth`, "A target's nth is an integer from 1 to 9");
+  }
+}
+
 function validateActionPayload(action: AuthoringAction, path: string): void {
   for (const field of Object.keys(action)) {
     if (!ACTION_FIELDS.has(field)) fail("OLL_INVALID_OPERATION_PAYLOAD", `${path}/${field}`, `Unknown action field '${field}'`);
   }
   if (action.do !== "write" && "source" in action) {
     fail("OLL_INVALID_OPERATION_PAYLOAD", `${path}/source`, "Only a new card has a source");
+  }
+  if (action.do !== "write" && "continues" in action) {
+    fail("OLL_INVALID_OPERATION_PAYLOAD", `${path}/continues`, "Only a new math card continues another");
+  }
+  if (action.do !== "mark" && "style" in action) {
+    fail("OLL_INVALID_OPERATION_PAYLOAD", `${path}/style`, "Only a mark has a style");
   }
   if (action.do === "write") {
     requireAlias(action.as, `${path}/as`);
@@ -2413,6 +2443,21 @@ function validateActionPayload(action: AuthoringAction, path: string): void {
     requireString(action.from, `${path}/from`);
     requireString(action.to, `${path}/to`);
     requireString(action.relation, `${path}/relation`);
+  } else if (action.do === "mark" || action.do === "link") {
+    // Decision 0046: no alias (a mark or a link is no target in v0.1); its targets are runs of formulas.
+    if ("as" in action) fail("OLL_INVALID_OPERATION_PAYLOAD", `${path}/as`, `A ${action.do} has no alias`);
+    if (action.do === "mark") {
+      validateMathTarget(action.target, `${path}/target`);
+      if (!MARK_STYLES.has(action.style)) fail("OLL_INVALID_OPERATION_PAYLOAD", `${path}/style`, "A mark's style is loop, underline or box");
+    } else {
+      validateMathTarget(action.from, `${path}/from`);
+      validateMathTarget(action.to, `${path}/to`);
+    }
+    if (action.label !== undefined) {
+      requireString(action.label, `${path}/label`);
+      const length = [...action.label].length;
+      if (!action.label.trim() || length > MATH_ANNOTATION_LABEL_MAX) fail("OLL_INVALID_OPERATION_PAYLOAD", `${path}/label`, `A ${action.do}'s label has 1 to ${MATH_ANNOTATION_LABEL_MAX} characters`);
+    }
   } else if (action.do === "group") {
     requireAlias(action.as, `${path}/as`);
     requireString(action.role, `${path}/role`);
@@ -2543,6 +2588,15 @@ export function validateAuthoringLesson(document: AuthoringLesson, resourceConte
   const inkNodes = new Map<string, Placement["relation"]>();
   // Number lines of this lesson, so a revision is checked by the same rules (decision 0013).
   const numberLineNodes = new Set<string>();
+  /** Math cards written so far (decision 0046: what a line continues, and what a mark or a link targets). */
+  // Decision 0046: each math card with where it plays (beat, phase, place in the beat), so a mark, a link or a
+  // continued line names one already on the board when it plays, not merely one listed before it.
+  const mathWrites = new Map<string, readonly [number, number, number]>();
+  let beatSequence = 0;
+  const playsAt = (action: { when?: ActionPhase }, actionIndex: number) =>
+    [beatSequence, ["before_speech", "during_speech", "after_speech"].indexOf(action.when ?? "during_speech"), actionIndex] as const;
+  const playsBefore = (written: readonly [number, number, number] | undefined, at: readonly [number, number, number]) =>
+    written !== undefined && (written[0] !== at[0] ? written[0] < at[0] : written[1] !== at[1] ? written[1] < at[1] : written[2] < at[2]);
   const fractionModelNodes = new Set<string>();
   const dataChartNodes = new Set<string>();
   /** Component cards (decision 0032) as the lesson's own calls and sets leave them, in playback order. */
@@ -2637,6 +2691,7 @@ export function validateAuthoringLesson(document: AuthoringLesson, resourceConte
 
     step.beats.forEach((beat, beatIndex) => {
       const beatPath = `${stepPath}/beats/${beatIndex}`;
+      beatSequence += 1;
       requireObject(beat, beatPath);
       requireAlias(beat.key, `${beatPath}/key`);
       if (beatKeys.has(beat.key)) fail("OLL_DUPLICATE_ALIAS", `${beatPath}/key`, `Beat '${beat.key}' is duplicated`);
@@ -2779,7 +2834,26 @@ export function validateAuthoringLesson(document: AuthoringLesson, resourceConte
             tapCard.validateContent(cardContentAt(tapCard, action.content, bareBindings(action.content), initials), `${actionPath}/content`,
               (failPath, message) => fail("OLL_INVALID_OPERATION_PAYLOAD", failPath, `As its variables start it: ${message}`), { start: true });
           }
+          if (action.continues !== undefined) {
+            // Decision 0046: an earlier math card of this lesson, still shown.
+            if (action.kind !== "math") fail("OLL_INVALID_OPERATION_PAYLOAD", `${actionPath}/continues`, "Only a math card continues another");
+            requireAlias(action.continues, `${actionPath}/continues`);
+            if (!playsBefore(mathWrites.get(action.continues), playsAt(action, actionIndex))) fail("OLL_INVALID_REFERENCE", `${actionPath}/continues`, `'${action.continues}' is not a math card this lesson has written by the time this line plays`);
+            requireVisible(action.continues, `${actionPath}/continues`);
+          }
           register(registry, action.as, "node", `${actionPath}/as`, fragments);
+          if (action.kind === "math") mathWrites.set(action.as, playsAt(action, actionIndex));
+          return;
+        }
+
+        if (action.do === "mark" || action.do === "link") {
+          // Decision 0046: each target is a math card this lesson wrote earlier and still shows. Its text is matched by
+          // the player, which skips a run the line does not have.
+          const targets = action.do === "mark" ? [["target", action.target] as const] : [["from", action.from] as const, ["to", action.to] as const];
+          for (const [field, target] of targets) {
+            if (!playsBefore(mathWrites.get(target.node), playsAt(action, actionIndex))) fail("OLL_INVALID_REFERENCE", `${actionPath}/${field}/node`, `'${target.node}' is not a math card this lesson has written by the time this plays (its beat, then before, during and after the speech)`);
+            requireVisible(target.node, `${actionPath}/${field}/node`);
+          }
           return;
         }
 
@@ -3147,6 +3221,11 @@ function buildCanonicalRegistry(document: AuthoringLesson, host: NormalizationHo
   return registry;
 }
 
+/** A run of a math card's formula, at its node (decision 0046); `nth` written out. */
+function canonicalMathTarget(registry: Registry, target: MathTarget): CanonicalMathTarget {
+  return { node_id: requireRegistryId(registry, target.node), text: target.text, nth: target.nth ?? 1 };
+}
+
 function canonicalTarget(registry: Registry, value: string): CanonicalTarget {
   const { alias, fragment } = splitTarget(value, "target");
   const entry = registry.get(alias);
@@ -3214,6 +3293,8 @@ function normalizeAction(
         content,
         placement: normalizePlacement(registry, action.place),
         ...(action.source ? { source: structuredClone(action.source) } : {}),
+        // Decision 0046: the node this math line continues (the player highlights what is new against it).
+        ...(action.continues !== undefined ? { continues: requireRegistryId(registry, action.continues) } : {}),
         ...(host.regionId ? { region_id: host.regionId } : {}),
       },
     };
@@ -3251,6 +3332,20 @@ function normalizeAction(
         easing: action.easing ?? "linear",
         duration_intent: action.duration_intent ?? "normal",
       },
+    };
+  }
+  if (action.do === "mark") {
+    return {
+      action_id: actionId,
+      op: "math.mark",
+      mark: { target: canonicalMathTarget(registry, action.target), style: action.style, ...(action.label !== undefined ? { label: action.label } : {}) },
+    };
+  }
+  if (action.do === "link") {
+    return {
+      action_id: actionId,
+      op: "math.link",
+      link: { from: canonicalMathTarget(registry, action.from), to: canonicalMathTarget(registry, action.to), ...(action.label !== undefined ? { label: action.label } : {}) },
     };
   }
   if (action.do === "connect") {
@@ -3628,6 +3723,20 @@ export function applyCanonicalAction(state: SemanticBoardState, action: Canonica
     if (!canonicalTargetExists(state, action.connection.from)) fail("OLL_REFERENCE_NOT_FOUND", "action.connection.from", "Connection source not found");
     if (!canonicalTargetExists(state, action.connection.to)) fail("OLL_REFERENCE_NOT_FOUND", "action.connection.to", "Connection target not found");
     state.connections[action.connection.id] = structuredClone(action.connection);
+  } else if (action.op === "math.mark" || action.op === "math.link") {
+    // Decision 0046: a mark is kept on the node it marks, a link on the node it ends at (each a list, made when first
+    // needed, so a board without either is as before). A run the formula does not have is the player's to skip.
+    const annotation = action.op === "math.mark" ? action.mark : action.link;
+    if (!annotation) fail("OLL_INVALID_EVENT", "action", `${action.op} requires ${action.op === "math.mark" ? "mark" : "link"}`);
+    const targets = action.op === "math.mark" ? [action.mark!.target] : [action.link!.from, action.link!.to];
+    for (const target of targets) {
+      const node = state.nodes[target?.node_id];
+      if (!node) fail("OLL_REFERENCE_NOT_FOUND", "action", `Math node '${String(target?.node_id)}' not found`);
+      if (node.kind !== "math") fail("OLL_INVALID_EVENT", "action", `'${target.node_id}' is not a math node`);
+    }
+    const holder = state.nodes[targets.at(-1)!.node_id]!;
+    const field = action.op === "math.mark" ? "marks" : "links";
+    holder[field] = [...(holder[field] ?? []), { id: action.action_id, ...structuredClone(annotation) }];
   } else if (action.op === "board.group") {
     if (!action.group) fail("OLL_INVALID_EVENT", "action.group", "board.group requires group");
     if (state.groups[action.group.id]) fail("OLL_DUPLICATE_GROUP_ID", "action.group.id", `Group '${action.group.id}' already exists`);

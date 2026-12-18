@@ -242,6 +242,25 @@ Geometry 和 Plot 节点可以用 `content.bindings` 把自己的数值字段绑
 }
 ```
 
+### `mark` 和 `link`（决定 0046，player 0.31.0）
+
+`mark` 在一个数学卡片的公式里圈出、划线或框出一段；`link` 用一条弧把两段（可以在两张卡片上）连起来。`text` 是这一段的 LaTeX，按公式的单元匹配，空格不算；`nth` 是第几次出现（默认 1）。`label` 最多 12 个字。两者都没有别名。
+
+```json
+{"do": "mark", "target": {"node": "step-3", "text": "\\lg 3", "nth": 2}, "style": "loop", "label": "约掉"}
+{"do": "link", "from": {"node": "fact-1", "text": "\\log_2 3"}, "to": {"node": "step-2", "text": "\\log_2 3"}}
+```
+
+目标卡片必须是这一课前面写过、还显示着的数学卡片。公式里没有这一段（或公式不能切成单元），播放器就不画，不报错。
+
+### 数学行的 `continues`（决定 0046）
+
+数学卡片的 `write` 可以写 `continues: <前面一张数学卡片的别名>`：这一行写完后，播放器把它和那一行相比新出现的部分轻轻标亮。它不是摆放位置（`place.relation: "continues"` 管位置），两者互不影响。
+
+```json
+{"do": "write", "as": "step-3", "kind": "math", "role": "derivation", "content": {"latex": "mn = \\frac{\\lg 4}{\\lg 2} = 2"}, "place": {"relation": "below", "anchor": "step-2"}, "continues": "step-2"}
+```
+
 ### `group`
 
 ```json

@@ -72,6 +72,7 @@ import katex from "katex";
 import { KATEX_OPTIONS, mathDisplayLines, mathSource } from "./math-text.js";
 // Formula text and the parse check, shared with Coach without the board (decision 0045 §1).
 export { mathDisplayLines, mathRenders, mathSource } from "./math-text.js";
+import { renderMathAnnotations } from "./math-annotations.js";
 import type { ImageAssetResolver } from "./assets.js";
 import {
   describeBoardTarget,
@@ -2751,6 +2752,7 @@ export class InfiniteBoardView {
           this.positionNodes(this.layout);
           this.syncGroups(board, this.layout, operation?.action);
           this.renderConnections(board, this.layout);
+          renderMathAnnotations(board, this.nodeElements, this.layout.nodes, this.world);
           this.applySpotlight();
           this.renderPointer(board, this.layout, operation);
           return;
@@ -2819,6 +2821,7 @@ export class InfiniteBoardView {
     this.positionNodes(layout);
     this.syncGroups(board, layout, operation?.action);
     this.renderConnections(board, layout);
+    renderMathAnnotations(board, this.nodeElements, layout.nodes, this.world);
     this.applySpotlight();
     this.renderPointer(board, layout, operation);
     if (heldBaseAnchor && this.heldBaseCamera) {
@@ -3918,6 +3921,7 @@ export class InfiniteBoardView {
   private clearBoard(): void {
     for (const element of this.nodeElements.values()) { disposePlotExplorer(element); disposeGeometryExplorer(element); disposeScene3d(element); }
     this.nodes.replaceChildren(); this.groups.replaceChildren(); this.connections.replaceChildren(); this.connectionLabels.replaceChildren();
+    this.world.querySelector(":scope > svg.math-annotation-layer")?.remove();
     this.nodeElements.clear(); this.nodeContentSignatures.clear(); this.numberLineWindows.clear(); this.inkShownStrokes.clear(); this.plotsAwaitingRemeasure.clear(); this.nodeMeasurements.clear(); this.groupElements.clear(); this.blockElements.clear(); for (const id of Object.keys(this.equalsX)) delete this.equalsX[id]; this.layout = undefined; this.layoutMeasuredSizes = undefined; this.layoutSemanticSizes = undefined;
     this.lastAttentionTargets = [];
     this.lastFramedScene = undefined;
