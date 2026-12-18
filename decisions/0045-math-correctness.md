@@ -29,6 +29,7 @@ M4 的成对运行（2026-12-17）里有两处课的数学错了：
   - 文字里的 `$…$`（`renderInlineText`，Learn 的 `LessonText` 用的也是它）。
 - 它用 `throwOnError: true` 让 KaTeX 排版。解析失败时，元素里写公式的源文字，用公式的字体、不是红色，并加上 `math-as-text`。
 - 教学观察器的 `math_errors` 把 `.katex-error` 和 `.math-as-text` 都算进去，所以质量检查还看得到它们。
+- 文字里的公式写成源文字时，和前后的文字一起换行（`.inline-math.math-as-text`）。
 
 **检查：**
 - `mathRenders(source, displayMode)` 用同样的解析和设置判断一个公式能不能排版。它和 `mathDisplayLines`、`mathSource` 放在一个不用 DOM 的模块里（`web-runtime/src/math-text.ts`，子路径 `octos-lesson-language/web-runtime/math-text`），板书和 Coach 都从这里读。
@@ -47,6 +48,7 @@ M4 的成对运行（2026-12-17）里有两处课的数学错了：
 **读法：**
 - 一个数，按系数的读法：千位逗号、小数、分数、带分数、负号。
 - 或者 x、y 的项相加：`x + 2`、`2x − 3`、`x² + 5x + 6`、`3xy`。
+- 整个因数外面的一对括号读掉：`(x + 2)`、`（36）`。
 - 别的写法都拒绝，并说明怎么写，例如 `9 × 4`、`36 apples`、`3a + 1`、`x^3`。
 - 写成空的，按 core 对可选文字的规则（负责人 2026-12-12）当作没写，并有记录。
 

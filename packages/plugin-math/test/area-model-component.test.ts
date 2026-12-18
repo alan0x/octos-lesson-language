@@ -543,6 +543,9 @@ test("0045: the second factor, decimals, mixed numbers, thousands commas and exp
   assert.deepEqual(call({ question: "product", first: rows(["1", 2], ["5", 1], ["6"]), second: rows(["1"]), first_whole: "x² + 5x + 6", second_whole: "1" }).settled ?? [], []);
   assert.deepEqual(call({ question: "product", first: rows(["3", 1, 1]), second: rows(["2", 0, 1]), first_whole: "3xy", second_whole: "2y" }).settled ?? [], []);
   assert.deepEqual(call({ question: "product", first: rows(["1", 1], ["-3"]), second: rows(["2"]), first_whole: "x − 3", second_whole: "2" }).settled ?? [], []);
+  // A factor in brackets, as a product writes it: one pair around the whole factor (full-width too) is read away.
+  assert.deepEqual(call({ question: "product", first: rows(["1", 1], ["2"]), second: rows(["1", 1], ["3"]), first_whole: "(x + 2)", second_whole: "（x + 3）" }).settled ?? [], []);
+  assert.deepEqual(call({ question: "product", first: rows(["30"], ["6"]), second: rows(["25"]), first_whole: "(36)", second_whole: "25" }).settled ?? [], []);
 });
 
 test("0045: a lesson written before 0045 (no stated factor) is drawn from its parts, as before", () => {
@@ -552,7 +555,7 @@ test("0045: a lesson written before 0045 (no stated factor) is drawn from its pa
 });
 
 test("0045: a stated factor that is not a number or a sum of terms is refused, with words; it belongs only to product", () => {
-  for (const written of ["9 × 4", "36 apples", "3a + 1", "x^3", "1".repeat(41)]) {
+  for (const written of ["9 × 4", "36 apples", "3a + 1", "x^3", "1".repeat(41), "(x + 2)(x + 3)", "((x + 2))"]) {
     assert.throws(() => call({ question: "product", first: rows(["36"]), second: rows(["25"]), first_whole: written, second_whole: "25" }), /first_whole/u, written);
   }
   // Written empty, it is read as left out with a record (core's rule for an optional text, owner 2026-12-12): drawn from the parts.

@@ -170,14 +170,17 @@ function factorOf(args: JsonObject, name: "first" | "second", placeValue: boolea
 
 /**
  * A stated factor read from its text (decision 0045 §2): a number as a coefficient is written (36, 1,717, 2.65, 3/4,
- * 1 1/2, −3) or a sum of terms in x and y (x + 2, 2x − 3, x² + 5x + 6, xy). Undefined text: nothing stated. Anything
+ * 1 1/2, −3) or a sum of terms in x and y (x + 2, 2x − 3, x² + 5x + 6, xy), in one pair of brackets or none ((x + 2)). Undefined text: nothing stated. Anything
  * else is a problem, and the words say how to write it.
  */
 export function readWrittenTerms(raw: unknown): { terms: Term[]; units: string[]; mixed: boolean } | { problem: string } | { none: true } {
   if (raw === undefined) return { none: true };
   const how = "is the factor as the question writes it: a number (36, 2.65, 1 1/2) or a sum of terms in x and y (x + 2, 2x − 3)";
   if (typeof raw !== "string" || raw.length > STATED_FACTOR_LENGTH) return { problem: how };
-  const text = raw.replace(/[−–]/gu, "-").replace(/²/gu, "^2").replace(/\s+/gu, " ").trim();
+  let text = raw.replace(/[−–]/gu, "-").replace(/²/gu, "^2").replace(/（/gu, "(").replace(/）/gu, ")").replace(/\s+/gu, " ").trim();
+  // A factor in brackets, as a product writes it ((x + 2)(x + 3)): one pair around the whole factor is read away.
+  const bracketed = /^\((.*)\)$/u.exec(text);
+  if (bracketed && !/[()]/u.test(bracketed[1]!)) text = bracketed[1]!.trim();
   // Cut before each + or - that follows a term (not the leading sign, not a sign after another sign).
   const pieces: string[] = [];
   let current = "";
