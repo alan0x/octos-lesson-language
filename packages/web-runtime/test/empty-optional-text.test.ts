@@ -34,7 +34,8 @@ test("the inventory: every optional text input of every first-party component, t
     all_fields: any.reduce((sum, entry) => sum + entry.top.length + entry.rows.length, 0), all_components: any.length,
   };
   console.log(JSON.stringify({ counts, by_component: Object.fromEntries(any.map((entry) => [entry.id, [...entry.top, ...entry.rows]])) }));
-  assert.deepEqual(counts, { top_fields: 47, top_components: 31, all_fields: 56, all_components: 33 });
+  // area_model's first_whole and second_whole (decision 0045 §2) are the last two.
+  assert.deepEqual(counts, { top_fields: 49, top_components: 31, all_fields: 58, all_components: 33 });
 });
 
 test("an empty or spaces-only optional text draws the card and facts of the call without it, recorded, never refused", () => {

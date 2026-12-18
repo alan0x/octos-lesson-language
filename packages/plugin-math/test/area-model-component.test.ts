@@ -494,3 +494,87 @@ test("side and factor orientation, as the meanings state: side's given side down
   assert.equal(sides(pictureOf(common).rows), "3");
   assert.equal(sides(pictureOf(common).columns), "2x | 3");
 });
+
+// --- Decision 0045 §2: a product's stated factors (owner 2026-12-17, U2-m4: 36 × 25 drawn as 13 × 25 = 325) ---
+
+test("0045: parts that do not add up to the stated factor are drawn as the stated factor, recorded (U2-m4's call)", () => {
+  // The call U2-m4's model wrote, with the stated factors Coach now asks for: 9 and 4 are a factor split of 36, not its parts.
+  const card = call({ question: "product", first: rows(["9"], ["4"]), second: rows(["25"]), first_whole: "36", second_whole: "25", split: "given" });
+  assert.equal(line(card), "36 × 25 = 900");
+  assert.equal(sides(pictureOf(card).columns), "30 | 6");
+  assert.equal(sides(pictureOf(card).rows), "25");
+  assert.equal(cellsText(card), "750 150");
+  assert.equal(factsOf(card).total!.value, 900);
+  assert.deepEqual(reasons(card), ["the parts 9 + 4 make 13, not the factor the question states (36): drawn as 36, split by place value"]);
+  assert.equal(card.settled![0]!.field, "first");
+  assert.equal(card.frame.split, undefined, "no Split: the stated factor is drawn by place value");
+  drawsInside(card, "U2-m4");
+  sweep(card, "U2-m4");
+});
+
+test("0045: parts that add up to the stated factor are drawn as written, with no record, and keep their Split", () => {
+  const card = call({ question: "product", first: rows(["30"], ["6"]), second: rows(["20"], ["5"]), first_whole: "36", second_whole: "25" });
+  assert.equal(line(card), "36 × 25 = 900");
+  assert.equal(sides(pictureOf(card).columns), "30 | 6");
+  assert.equal(sides(pictureOf(card).rows), "20 | 5");
+  assert.deepEqual(card.settled ?? [], []);
+  assert.deepEqual(card.frame.split, { axis: "columns", total: 36, first: 30 });
+  // One row with split place_value, and a compensation split (100 − 2 for 98), both add up: drawn as before.
+  assert.equal(sides(pictureOf(call({ question: "product", first: rows(["47"]), second: rows(["3"]), first_whole: "47", second_whole: "3", split: "place_value" })).columns), "40 | 7");
+  const compensation = call({ question: "product", first: rows(["100"], ["-2"]), second: rows(["25"]), first_whole: "98", second_whole: "25" });
+  assert.equal(line(compensation), "98 × 25 = 2,450");
+  assert.deepEqual(compensation.settled ?? [], []);
+});
+
+test("0045: the second factor, decimals, mixed numbers, thousands commas and expressions are compared exactly", () => {
+  const second = call({ question: "product", first: rows(["36"]), second: rows(["5"], ["5"]), first_whole: "36", second_whole: "25" });
+  assert.equal(line(second), "36 × 25 = 900");
+  assert.equal(sides(pictureOf(second).rows), "20 | 5");
+  assert.deepEqual(reasons(second), ["the parts 5 + 5 make 10, not the factor the question states (25): drawn as 25, split by place value"]);
+  assert.deepEqual(call({ question: "product", first: rows(["2"], ["0.65"]), second: rows(["4"]), first_whole: "2.65", second_whole: "4" }).settled ?? [], []);
+  assert.deepEqual(call({ question: "product", first: rows(["1"], ["1/2"]), second: rows(["4"]), first_whole: "1 1/2", second_whole: "4" }).settled ?? [], []);
+  assert.deepEqual(call({ question: "product", first: rows(["1,000"], ["717"]), second: rows(["3"]), first_whole: "1,717", second_whole: "3" }).settled ?? [], []);
+  // Terms in x: x + 2 as x and 2 adds up; written as 2x and 1 it does not, and is drawn term by term.
+  assert.deepEqual(call({ question: "product", first: rows(["1", 1], ["2"]), second: rows(["1", 1], ["3"]), first_whole: "x + 2", second_whole: "x + 3" }).settled ?? [], []);
+  const wrong = call({ question: "product", first: rows(["2", 1], ["1"]), second: rows(["1", 1], ["3"]), first_whole: "x + 2", second_whole: "x + 3" });
+  assert.equal(line(wrong), "(x + 2)(x + 3) = x² + 5x + 6");
+  assert.equal(sides(pictureOf(wrong).columns), "x | 2");
+  assert.match(reasons(wrong)[0]!, /^the parts 2x \+ 1 make 2x \+ 1, not the factor the question states \(x \+ 2\): drawn as x \+ 2, term by term$/u);
+  assert.deepEqual(call({ question: "product", first: rows(["1", 2], ["5", 1], ["6"]), second: rows(["1"]), first_whole: "x² + 5x + 6", second_whole: "1" }).settled ?? [], []);
+  assert.deepEqual(call({ question: "product", first: rows(["3", 1, 1]), second: rows(["2", 0, 1]), first_whole: "3xy", second_whole: "2y" }).settled ?? [], []);
+  assert.deepEqual(call({ question: "product", first: rows(["1", 1], ["-3"]), second: rows(["2"]), first_whole: "x − 3", second_whole: "2" }).settled ?? [], []);
+  // A factor in brackets, as a product writes it: one pair around the whole factor (full-width too) is read away.
+  assert.deepEqual(call({ question: "product", first: rows(["1", 1], ["2"]), second: rows(["1", 1], ["3"]), first_whole: "(x + 2)", second_whole: "（x + 3）" }).settled ?? [], []);
+  assert.deepEqual(call({ question: "product", first: rows(["30"], ["6"]), second: rows(["25"]), first_whole: "(36)", second_whole: "25" }).settled ?? [], []);
+});
+
+test("0045: a lesson written before 0045 (no stated factor) is drawn from its parts, as before", () => {
+  const card = call({ question: "product", first: rows(["9"], ["4"]), second: rows(["25"]) });
+  assert.equal(line(card), "13 × 25 = 325");
+  assert.deepEqual(card.settled ?? [], []);
+});
+
+test("0045: a stated factor that is not a number or a sum of terms is refused, with words; it belongs only to product", () => {
+  for (const written of ["9 × 4", "36 apples", "3a + 1", "x^3", "1".repeat(41), "(x + 2)(x + 3)", "((x + 2))"]) {
+    assert.throws(() => call({ question: "product", first: rows(["36"]), second: rows(["25"]), first_whole: written, second_whole: "25" }), /first_whole/u, written);
+  }
+  // Written empty, it is read as left out with a record (core's rule for an optional text, owner 2026-12-12): drawn from the parts.
+  const empty = call({ question: "product", first: rows(["9"], ["4"]), second: rows(["25"]), first_whole: "", second_whole: "25" });
+  assert.equal(line(empty), "13 × 25 = 325");
+  assert.equal(empty.settled!.length, 1);
+  assert.equal(empty.settled![0]!.field, "first_whole");
+  assert.throws(() => call({ question: "side", first: rows(["12"]), area: rows(["144"]), first_whole: "12" }), /first_whole/u);
+  assert.throws(() => call({ question: "factor", area: rows(["24"], ["36"]), second_whole: "12" }), /second_whole/u);
+});
+
+test("0045: a stated factor's numbers are held to a row's coefficient limit (1,000,000), never rounded", () => {
+  // 9007199254740993 is not held exactly by a number (it would read as …992): refused, with the limit in the words.
+  for (const written of ["9007199254740993", "1,000,001", "-1000000.5", "1000001x + 2"]) {
+    assert.throws(() => call({ question: "product", first: rows(["36"]), second: rows(["25"]), first_whole: written, second_whole: "25" }), /first_whole.*1,000,000/u, written);
+  }
+  assert.equal(line(call({ question: "product", first: rows(["600000"], ["400000"]), second: rows(["2"]), first_whole: "1,000,000", second_whole: "2" })), "1,000,000 × 2 = 2,000,000");
+  // Parts are each held to the limit, so their sum can pass it: such a factor, stated, is refused as any factor past it.
+  assert.throws(() => call({ question: "product", first: rows(["900000"], ["900000"]), second: rows(["2"]), first_whole: "1,800,000", second_whole: "2" }), /first_whole.*1,000,000/u);
+  // A long decimal under the limit has no unit to be held on (thousandths at most): refused, never rounded to a near number.
+  assert.throws(() => call({ question: "product", first: rows(["2"], ["0.123"]), second: rows(["1"]), first_whole: "2.123456789", second_whole: "1" }), /first_whole/u);
+});

@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **A2 correctness: plain-text fallback for formulas, and area_model's stated factors** (decision 0045, owner 2026-12-17). A stated factor's numbers are held to the coefficient limit (1,000,000); `inlineMathSpans` gives each inline segment's place in the text.
+  - **Formulas (web runtime):**
+    - Every formula a lesson shows goes through `typesetMath`: board math, each cut line, fragments, and inline `$…$` (`renderInlineText`, which Learn's `LessonText` also uses).
+    - A formula KaTeX cannot parse is shown as its source in plain text (class `math-as-text`), never KaTeX's red error text. The teaching observer's `math_errors` counts these as well as `.katex-error`.
+    - `mathRenders(source, displayMode)` (the same parse and settings), `mathDisplayLines` and `mathSource` live in a module without the DOM. Hosts get them from `octos-lesson-language/web-runtime`; Coach gets them from the new subpath `octos-lesson-language/web-runtime/math-text`.
+    - No lesson, schema, Canonical or checkpoint change.
+  - **`math/area_model@1` (math 0.27.0):**
+    - New optional `first_whole` and `second_whole`: a product's factors as the question writes them, either a number or a sum of terms in x and y. They are written only with `question: product`, and a lesson that writes them requires math 0.27.0.
+    - When a factor's parts do not add up to its stated factor (compared exactly), the card draws the stated factor (a number by place value, a sum term by term) and records why. So U2-m4's `first: [9, 4]` with `first_whole: "36"` draws 36 × 25 = 900, not 13 × 25 = 325.
+    - Lessons without them draw as before.
+
 - **Stage clock and narration resume** (North Star M2, owner 2026-12-17; web runtime only: no schema, lesson, Canonical or checkpoint profile change; hosts that pass nothing new behave as before, except that a resumed speech phase now waits for its clip). Draft, unmerged.
   - **`session.stagePosition`**: `{ seekGeneration, beatId, phase, phaseMs, playing, timing, speechDone, speechOffsetMs }`, read-only. `phaseMs` is the time into the current phase, frozen while paused. `seekGeneration` changes on every seek, reset and `seekStage`. `speechOffsetMs` is where the host's clip should start for the current request.
   - **`options.now`**: the stage clock's time source, `Date.now` by default. Every animation and wait is measured on it.

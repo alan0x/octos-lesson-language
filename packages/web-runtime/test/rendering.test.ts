@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { boundaryPoint, computeConnectionRoute, routePath, stackConnectionLabel } from "../src/connection-layout.js";
 import { angleControlValue, cameraFocusTargets, cardHeading, connectionDisplayLabel, diagramConnectionGeometry, diagramLayout, emphasisClassName, fitMathScale, focusTargetsInRegion, geometryArcPath, geometryViewport, inlineMathSegments, isPlainTextMathContent, mathCardWidth, mathDisplayLines, mathSource, supportingVisualFocusTargets, variableAnimationFocusTargets, wrapDiagramLabel } from "../src/board-view.js";
+import { inlineMathSpans } from "../../core/src/index.js";
 import { normalizeScene3dView, projectScene3dPoint, roundSolidFacets, scene3dSectionIntersections } from "../src/scene3d.js";
 import { boardToViewportPoint, HOLD_CENTER_SHARE_NEW, holdsTeachingFrame, planFocusCamera, planRevealCamera, TeachingCameraAuthority, viewportToBoardPoint } from "../src/camera.js";
 import {
@@ -231,6 +232,12 @@ test("ordinary text separates explicit inline LaTeX without treating unmatched d
       { kind: "text", value: "，费用为 $5" },
     ],
   );
+  // Each segment's place in the text, delimiters included (decision 0045 §1): adjacent formulas keep their own.
+  const spanned = "\\(x+1\\)\\(x-1\\) and $\\frac{1$";
+  assert.deepEqual(inlineMathSpans(spanned).map((span) => [span.kind, spanned.slice(span.start, span.end)]), [
+    ["math", "\\(x+1\\)"], ["math", "\\(x-1\\)"], ["text", " and "], ["math", "$\\frac{1$"],
+  ]);
+  assert.deepEqual(inlineMathSpans(""), [{ kind: "text", value: "", start: 0, end: 0 }]);
   assert.deepEqual(inlineMathSegments("普通文字不含公式"), [
     { kind: "text", value: "普通文字不含公式" },
   ]);
@@ -1211,4 +1218,20 @@ test("a card's heading is its title or label, never its role (owner, 2026-11-27)
   assert.equal(cardHeading({ kind: "number_line", role: "main_visual", content: { title: "Round 347 to the nearest ten" } } as never), "Round 347 to the nearest ten");
   assert.equal(cardHeading({ kind: "diagram", role: "main_visual", content: { label: "The water cycle" } } as never), "The water cycle");
   assert.equal(cardHeading({ kind: "ink", role: "learner_ink", content: { title: "Mine" } } as never), "", "learner ink speaks for itself");
+});
+
+test("0045 §1: a formula KaTeX cannot parse is shown as its source, never KaTeX's red error", async () => {
+  const { mathRenders, typesetMath } = await import("../src/board-view.js");
+  // U1-m4's unclosed brace, an array column spec KaTeX lacks, an environment it lacks: none typesets.
+  for (const source of ["A = \\frac{A_0}{\\sin(\\theta)", "\\begin{array}{r@{\\quad}l} & 3.45 \\\\ + & 2.80 \\end{array}", "\\begin{rarray}{r} 3.75 \\end{rarray}", "6.\\text{___}"]) {
+    assert.equal(mathRenders(source, true), false, source);
+    assert.equal(mathRenders(source, false), false, source);
+    // The failure path touches only the element: the source as its text, marked for the teaching observer.
+    const classes = new Set<string>();
+    const element = { textContent: "", replaceChildren() { this.textContent = ""; }, classList: { add: (name: string) => classes.add(name) } };
+    typesetMath(source, element as unknown as HTMLElement, true);
+    assert.equal(element.textContent, source);
+    assert.ok(classes.has("math-as-text"));
+  }
+  for (const source of ["A = \\frac{A_0}{\\sin(\\theta)}", "\\begin{array}{rl} & 3.45 \\\\ + & 2.80 \\end{array}", "36 \\times 25 = 900"]) assert.equal(mathRenders(source, true), true, source);
 });

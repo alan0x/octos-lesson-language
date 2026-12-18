@@ -11,7 +11,7 @@ import type { ComponentDefinition, ComponentFact, ComponentParameter, ParameterA
 import type { JsonObject } from "../../core/src/types.js";
 import {
   ZERO, allConstant, bracketed, collect, divideExpressions, divideNumbers, expressionText, factorSum, isConstant, isInteger, isZero, joinParts,
-  multiply, numberText, placeValueSplit, productText, rational, rationalOfHeld, rnum, sumOf, sumText, termOf, termText,
+  multiply, numberText, placeValueSplit, productText, rational, rationalOfHeld, rnum, sameExpression, sumOf, sumText, termOf, termText,
   type Factored, type NumberStyle, type Part, type Term,
 } from "./algebra-terms.js";
 import { NUMBER_LINE_UNITS, readWrittenNumber, unitOf, writtenText } from "./number-line-common.js";
@@ -21,6 +21,8 @@ export const AREA_MODEL_COMPONENT_ID = "math/area_model";
 export const AREA_MODEL_COMPONENT_FEATURE = "plugin:math/area-model@1";
 /** The math plugin version that introduces 0042's components (§17); the integrator raises the manifest to it. */
 export const ALGEBRA_AREA_PLUGIN_VERSION = "0.25.0";
+/** The math plugin version that adds a product's stated factors, `first_whole` and `second_whole` (decision 0045 §2). */
+export const STATED_FACTOR_PLUGIN_VERSION = "0.27.0";
 
 const QUESTIONS = ["product", "side", "factor"] as const;
 type Question = typeof QUESTIONS[number];
@@ -42,10 +44,21 @@ const rowsParameter = (name: string, meaning: string, when: ComponentParameter["
   name, meaning, type: "rows", required: false, allowed: { min_rows: 1, max_rows: AREA_LIMITS.rows }, access: "hidden", required_when: when, rows: { fields: termFields(COEFFICIENT) },
 });
 
+// A product's factor as the question states it (decision 0045 §2, owner 2026-12-17: 36 × 25 drawn as 13 × 25 = 325 from
+// the parts 9 and 4). Optional to OLL, so a lesson written before keeps playing; Coach asks the model for both.
+/** A stated factor's most characters: a factor such as 12,345.67 or 2x² − 3xy + 1 fits (every text input has a length, owner 2026-12-11). */
+export const STATED_FACTOR_LENGTH = 40;
+const wholeParameter = (name: string, meaning: string): ComponentParameter => ({
+  name, meaning, type: "text", required: false, allowed: { max_length: STATED_FACTOR_LENGTH }, access: "hidden", optional_when: { parameter: "question", in: ["product"] },
+  since: STATED_FACTOR_PLUGIN_VERSION,
+});
+
 const SIGNATURE: readonly ComponentParameter[] = [
   { name: "question", meaning: "what the question asks: product (two factors given: the partial products and the total), side (the area and one side given: the other side) or factor (a sum given: its factors)", type: "choice", required: true, allowed: { choices: QUESTIONS }, access: "hidden" },
   rowsParameter("first", "for product the first factor, drawn across the top (one column per part); for side the side that is given, drawn down the left (one row of the rectangle per part): one list row per part, in the question's order (47 as 40 and 7, or one list row 47 with split place_value; x + 2 as x and 2)", { parameter: "question", in: ["product", "side"] }),
   rowsParameter("second", "the second factor, drawn down the left (one row of the rectangle per part): one list row per part", { parameter: "question", equals: "product" }),
+  wholeParameter("first_whole", "for product the first factor as the question writes it (36, 2.65, 1 1/2, x + 2); first is its parts, which add up to it"),
+  wholeParameter("second_whole", "for product the second factor as the question writes it; second is its parts, which add up to it"),
   rowsParameter("area", "for side the area that is given (the other side is drawn across the top); for factor the sum to factorise, drawn with the first bracketed factor across the top and the rest down the left (a common factor alone: down the left); one list row per term, in the question's order (24 + 36; x² + 5x + 6)", { parameter: "question", in: ["side", "factor"] }),
   { name: "split", meaning: "given (each row is a part) or place_value (a factor written as one number is split by place value: 47 into 40 + 7, 2.65 into 2 + 0.6 + 0.05)", type: "choice", required: false, default: "given", allowed: { choices: ["given", "place_value"] }, access: "hidden" },
   { name: "view", meaning: "grid (each cell its partial product written in it) or tiles (the rectangle laid with tiles: unit squares for whole numbers to 12; algebra tiles, the x², x, y and unit tiles, for terms in x and y)", type: "choice", required: false, default: "grid", allowed: { choices: ["grid", "tiles"] }, access: "hidden" },
@@ -63,10 +76,12 @@ const rowsOf = (args: JsonObject, name: string): JsonObject[] => (Array.isArray(
 const termsOf = (args: JsonObject, name: string): Term[] => rowsOf(args, name).map((row) => termOf(rationalOfHeld(row.coefficient, row.unit ?? "1"), whole(row.x), whole(row.y)));
 const whole = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? Math.max(0, Math.round(value)) : 0);
 const ROWS = ["first", "second", "area"] as const;
+const WHOLES = ["first_whole", "second_whole"] as const;
 
 /** How the lesson's numbers are written (§2): decimals when it wrote one (and no fraction), mixed when it wrote a mixed number. */
 export function styleOf(args: JsonObject): NumberStyle {
-  const kinds = ROWS.flatMap((name) => rowsOf(args, name).map((row) => unitOf(row.unit ?? "1").kind));
+  const stated = WHOLES.flatMap((name) => { const read = readWrittenTerms(args[name]); return "terms" in read ? read.units : []; });
+  const kinds = [...ROWS.flatMap((name) => rowsOf(args, name).map((row) => unitOf(row.unit ?? "1").kind)), ...stated.map((unit) => unitOf(unit).kind)];
   return { decimal: kinds.includes("decimal") && !kinds.includes("fraction"), mixed: args.mixed === true };
 }
 
@@ -131,6 +146,76 @@ function partsFor(name: string, terms: readonly Term[], placeValue: boolean, sty
 }
 
 /**
+ * A product's factor (decision 0045 §2): its parts as the lesson wrote them, or, when they do not add up to the factor
+ * the question states (`first_whole`, `second_whole`), the stated factor itself, recorded: a number split by place
+ * value, a sum term by term. So the card's product is always the stated product. A lesson without a stated factor (one
+ * written before 0045) is drawn from its parts, as before.
+ */
+function factorOf(args: JsonObject, name: "first" | "second", placeValue: boolean, style: NumberStyle, notes: Note[]): { terms: Term[]; parts: Part[] } {
+  const terms = termsOf(args, name);
+  const read = readWrittenTerms(args[`${name}_whole`]);
+  if (!("terms" in read) || sameExpression(terms, read.terms)) return { terms, parts: partsFor(name, terms, placeValue, style, notes) };
+  const stated = read.terms;
+  const number = stated.length === 1 && isConstant(stated[0]!);
+  const partsText = sumText(terms.map((term) => [term]), style), statedText = expressionText(stated, style);
+  notes.push({
+    flag: `whole_${name}`,
+    record: {
+      field: name, from: { [name]: partsText }, to: { [name]: statedText },
+      reason: `the parts ${partsText} make ${expressionText(collect(terms), style) || "0"}, not the factor the question states (${statedText}): drawn as ${statedText}${number ? ", split by place value" : ", term by term"}`,
+    },
+  });
+  return { terms: stated, parts: partsFor(name, stated, number, style, notes) };
+}
+
+/**
+ * A stated factor read from its text (decision 0045 §2): a number as a coefficient is written (36, 1,717, 2.65, 3/4,
+ * 1 1/2, −3) or a sum of terms in x and y (x + 2, 2x − 3, x² + 5x + 6, xy), in one pair of brackets or none ((x + 2)). Undefined text: nothing stated. Anything
+ * else is a problem, and the words say how to write it.
+ */
+export function readWrittenTerms(raw: unknown): { terms: Term[]; units: string[]; mixed: boolean } | { problem: string } | { none: true } {
+  if (raw === undefined) return { none: true };
+  const how = "is the factor as the question writes it: a number (36, 2.65, 1 1/2) or a sum of terms in x and y (x + 2, 2x − 3)";
+  if (typeof raw !== "string" || raw.length > STATED_FACTOR_LENGTH) return { problem: how };
+  let text = raw.replace(/[−–]/gu, "-").replace(/²/gu, "^2").replace(/（/gu, "(").replace(/）/gu, ")").replace(/\s+/gu, " ").trim();
+  // A factor in brackets, as a product writes it ((x + 2)(x + 3)): one pair around the whole factor is read away.
+  const bracketed = /^\((.*)\)$/u.exec(text);
+  if (bracketed && !/[()]/u.test(bracketed[1]!)) text = bracketed[1]!.trim();
+  // Cut before each + or - that follows a term (not the leading sign, not a sign after another sign).
+  const pieces: string[] = [];
+  let current = "";
+  for (const char of text) {
+    if ((char === "+" || char === "-") && /[0-9a-z)]\s*$/iu.test(current)) { pieces.push(current); current = ""; }
+    current += char;
+  }
+  pieces.push(current);
+  const terms: Term[] = [], units: string[] = [];
+  let mixed = false;
+  for (const piece of pieces) {
+    const match = /^([+-]?)\s*([^xy]*?)\s*(x(?:\^2)?)?\s*(y(?:\^2)?)?$/u.exec(piece.trim());
+    if (!match || (!match[2] && !match[3] && !match[4])) return { problem: how };
+    const [, signText, numberText_, xText, yText] = match;
+    let coefficient = rational(1), unit = "1";
+    if (numberText_) {
+      const grouped = GROUPED.exec(numberText_);
+      const written = grouped ? `${grouped[1]}${grouped[2]!.replace(/,/gu, "")}${grouped[3] ?? ""}` : numberText_;
+      const number = readWrittenNumber(written);
+      if ("problem" in number) return { problem: how };
+      const value = number as { value: { n: number; d: number }; unit: { text: string } };
+      // A row's coefficient is at most AREA_COEFFICIENT_MAGNITUDE, so a stated term is too: past it a number is no
+      // longer held exactly (9007199254740993 reads as …992).
+      if (!(Math.abs(value.value.n / value.value.d) <= AREA_COEFFICIENT_MAGNITUDE)) return { problem: `${how}; each number at most ${AREA_COEFFICIENT_MAGNITUDE.toLocaleString("en-US")}` };
+      coefficient = rationalOfHeld(value.value.n / value.value.d, value.unit.text);
+      unit = value.unit.text;
+      if (MIXED.test(written)) mixed = true;
+    }
+    terms.push(termOf(signText === "-" ? rational(-coefficient.n, coefficient.d) : coefficient, xText ? (xText.endsWith("2") ? 2 : 1) : 0, yText ? (yText.endsWith("2") ? 2 : 1) : 0));
+    units.push(unit);
+  }
+  return { terms, units, mixed };
+}
+
+/**
  * A factor as the question wrote it, for the line under the rectangle: its terms in the question's order ((x − y²), not
  * (−y² + x)), unless like terms are to be collected (a factor written as parts 40 and 7 is 47).
  */
@@ -149,8 +234,8 @@ export function areaModelOf(args: JsonObject): AreaModel {
   const notes: Note[] = [];
   let model: AreaModel;
   if (question === "product") {
-    const first = termsOf(args, "first"), second = termsOf(args, "second");
-    const columns = partsFor("first", first, placeValue, style, notes), rows = partsFor("second", second, placeValue, style, notes);
+    const { terms: first, parts: columns } = factorOf(args, "first", placeValue, style, notes);
+    const { terms: second, parts: rows } = factorOf(args, "second", placeValue, style, notes);
     const product = multiply(first, second);
     model = {
       question, style, numbers: allConstant([...first, ...second]), columns, rows, cells: cellsOf(columns, rows), unsplit: false, view: "grid", product, notes,
@@ -290,6 +375,11 @@ function read(args: JsonObject, fail: (path: string, message: string) => never, 
       if (MIXED.test(text)) mixed = true;
       return { ...row, coefficient: value.value.n / value.value.d, unit: value.unit.text };
     });
+  }
+  for (const name of WHOLES) {
+    const stated = readWrittenTerms(args[name]);
+    if ("problem" in stated) fail(`${at}/${name}`, `'${name}' ${stated.problem}`);
+    if ("terms" in stated && stated.mixed) mixed = true;
   }
   if (mixed) out.mixed = true;
   return out;

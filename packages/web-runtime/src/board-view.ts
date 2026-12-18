@@ -69,6 +69,9 @@ import { PLUGIN_PICTURE_KINDS } from "./teaching-layout.js";
 export { inlineMathSegments, type InlineTextSegment } from "../../core/src/index.js";
 import type { PlaybackOperation } from "../../player-core/src/index.js";
 import katex from "katex";
+import { KATEX_OPTIONS, mathDisplayLines, mathSource } from "./math-text.js";
+// Formula text and the parse check, shared with Coach without the board (decision 0045 §1).
+export { mathDisplayLines, mathRenders, mathSource } from "./math-text.js";
 import type { ImageAssetResolver } from "./assets.js";
 import {
   describeBoardTarget,
@@ -170,6 +173,21 @@ function setRect(element: HTMLElement, rect: Rect): void {
  * board cards do, replacing the element's content. Hosts use it for lesson text they draw themselves
  * (titles, practice prompts, questions), so `$` means the same on every card.
  */
+/**
+ * A formula typeset into the element, or, when KaTeX cannot parse it (an unclosed brace, an environment KaTeX lacks), its
+ * source as plain text in the formula's place (decision 0045 §1, owner 2026-12-17): a learner never sees KaTeX's red
+ * error text. The element is marked `math-as-text`, which the teaching observer counts.
+ */
+export function typesetMath(source: string, element: HTMLElement, displayMode: boolean): void {
+  try {
+    katex.render(source, element, { ...KATEX_OPTIONS, displayMode, throwOnError: true });
+  } catch {
+    element.replaceChildren();
+    element.classList.add("math-as-text");
+    element.textContent = source;
+  }
+}
+
 export function renderInlineText(element: HTMLElement, value: string): void {
   element.replaceChildren();
   const segments = inlineMathSegments(value);
@@ -183,13 +201,7 @@ export function renderInlineText(element: HTMLElement, value: string): void {
       }
       const math = document.createElement("span");
       math.className = "inline-math";
-      katex.render(segment.value, math, {
-        displayMode: false,
-        throwOnError: false,
-        strict: "ignore",
-        trust: false,
-        output: "htmlAndMathml",
-      });
+      typesetMath(segment.value, math, false);
       element.append(math);
     }
   }
@@ -401,17 +413,6 @@ function plotVariableSignature(node: Record<string, any>, variables: Record<stri
   return JSON.stringify(referencedPlotVariables(expressions, variables));
 }
 
-export function mathSource(content: Record<string, any>): string {
-  const raw = Array.isArray(content.fragments)
-    ? content.fragments.map((fragment: Record<string, any>) => text(fragment.latex || fragment.text)).filter(Boolean).join(" ")
-    : text(content.latex || content.expression || content.statement || content.rule || content.derivation || content.result || content.text);
-  const trimmed = raw.trim();
-  if (trimmed.startsWith("$$") && trimmed.endsWith("$$")) return trimmed.slice(2, -2).trim();
-  if (trimmed.startsWith("\\[") && trimmed.endsWith("\\]")) return trimmed.slice(2, -2).trim();
-  if (trimmed.startsWith("$") && trimmed.endsWith("$")) return trimmed.slice(1, -1).trim();
-  return trimmed;
-}
-
 export function isPlainTextMathContent(content: Record<string, any>): boolean {
   return typeof content.text === "string"
     && content.text.trim().length > 0
@@ -422,67 +423,6 @@ export function isPlainTextMathContent(content: Record<string, any>): boolean {
     && !content.derivation
     && !content.result
     && !Array.isArray(content.fragments);
-}
-
-export function mathDisplayLines(source: string): string[] {
-  const parts = topLevelImplicationParts(source).map((part) => part.trim()).filter(Boolean);
-  if (parts.length < 2 || (parts.length === 2 && source.length < 52)) {
-    return [source];
-  }
-  return [parts[0]!, ...parts.slice(1).map((part) => `\\Rightarrow ${part}`)];
-}
-
-const IMPLICATION_ARROWS = ["=>", "⟹", "⇒", "\\Rightarrow", "\\Longrightarrow", "\\implies"] as const;
-
-/**
- * The formula cut at its implication arrows, only where the formula is at its top level: an arrow inside braces, an
- * environment (\begin{aligned} … \end{aligned}) or \left … \right belongs to that part, which a cut would leave
- * unclosed for KaTeX to show in red (the figure's paid run 2, FIG-07: an aligned proof with \implies on each line).
- */
-/** KaTeX's commands with an optional argument in brackets: \sqrt[3]{x}, and the labelled arrows (\xrightarrow[below]{above}). */
-const OPTIONAL_ARGUMENT_COMMANDS = /^(?:sqrt|x(?:[lL]eft|[rR]ight|hook|mapsto|twohead|longequal|tofrom)[A-Za-z]*)$/u;
-
-function topLevelImplicationParts(source: string): string[] {
-  const parts: string[] = [];
-  let depth = 0;
-  // The optional argument of a command that takes one ([…] after \sqrt or a labelled arrow's name, spaces allowed:
-  // \xrightarrow [p \implies q]{…}) holds its arrows too (Codex review of #140); a bracket anywhere else, after \in
-  // included, is the formula's own text (an interval [0, 1)).
-  let optional = 0;
-  let start = 0;
-  let index = 0;
-  while (index < source.length) {
-    const rest = source.slice(index);
-    const command = /^\\([A-Za-z]+)/u.exec(rest)?.[1];
-    if (depth === 0) {
-      // A command arrow ends at its name (\Rightarrowtail is not one); => in <=> or ==> is not one either (review of #140).
-      const arrow = IMPLICATION_ARROWS.find((each) => rest.startsWith(each)
-        && !(each.startsWith("\\") && /^[A-Za-z]/u.test(rest.slice(each.length)))
-        && !(each === "=>" && /[<=]$/u.test(source.slice(0, index))));
-      if (arrow) {
-        parts.push(source.slice(start, index));
-        index += arrow.length;
-        start = index;
-        continue;
-      }
-    }
-    if (command === "begin" || command === "left") { depth += 1; index += command.length + 1; continue; }
-    if (command === "end" || command === "right") { depth = Math.max(0, depth - 1); index += command.length + 1; continue; }
-    if (command) {
-      index += command.length + 1;
-      const opening = /^\s*\[/u.exec(source.slice(index));
-      if (opening && OPTIONAL_ARGUMENT_COMMANDS.test(command)) { depth += 1; optional += 1; index += opening[0].length; }
-      continue;
-    }
-    if (rest[0] === "]" && optional > 0) { depth = Math.max(0, depth - 1); optional -= 1; index += 1; continue; }
-    // An escaped character (\{, \}, a \\ line break) is the formula's own text, never a brace.
-    if (rest.startsWith("\\")) { index += 2; continue; }
-    if (rest[0] === "{") depth += 1;
-    else if (rest[0] === "}") depth = Math.max(0, depth - 1);
-    index += 1;
-  }
-  parts.push(source.slice(start));
-  return parts;
 }
 
 export function fitMathScale(contentWidth: number, availableWidth: number): number {
@@ -589,7 +529,7 @@ function renderMath(parent: HTMLElement, node: Record<string, any>): void {
     for (const fragment of fragments) {
       const part = document.createElement("span"); part.className = "math-fragment"; part.dataset.id = text(fragment.id);
       applyEmphasisClass(part, latestEmphasis(node, text(fragment.id)));
-      katex.render(text(fragment.latex || fragment.text), part, { displayMode: false, throwOnError: false, strict: "ignore", trust: false, output: "htmlAndMathml" });
+      typesetMath(text(fragment.latex || fragment.text), part, false);
       element.append(part);
     }
     parent.append(element); return;
@@ -602,13 +542,13 @@ function renderMath(parent: HTMLElement, node: Record<string, any>): void {
     for (const line of lines) {
       const part = document.createElement("div");
       part.className = "math-line";
-      katex.render(line, part, { displayMode: true, throwOnError: false, strict: "ignore", trust: false, output: "htmlAndMathml" });
+      typesetMath(line, part, true);
       element.append(part);
     }
     parent.append(element);
     return;
   }
-  katex.render(source, element, { displayMode: true, throwOnError: false, strict: "ignore", trust: false, output: "htmlAndMathml" });
+  typesetMath(source, element, true);
   parent.append(element);
 }
 

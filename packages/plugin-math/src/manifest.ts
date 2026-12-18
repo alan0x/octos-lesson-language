@@ -37,8 +37,9 @@ export const MATH_PLUGIN_MANIFEST = {
   // 0041); their lessons require player 0.26.0. 0.25.0: algebra and area, the components `math/area_model@1`,
   // `math/fraction_product@1`, `math/algebra_tiles@1` and `math/balance@1` (decision 0042); their lessons require player 0.26.0.
   // 0.26.0: probability and sets, the components `math/chance@1`, `math/sample_space@1`, `math/venn@1` and
-  // `math/two_way@1` (decision 0043); their lessons require player 0.26.0.
-  version: "0.26.0",
+  // `math/two_way@1` (decision 0043); their lessons require player 0.26.0. 0.27.0: a product's stated factors on
+  // `math/area_model@1`, `first_whole` and `second_whole` (decision 0045 §2); a lesson that writes them requires it.
+  version: "0.27.0",
   // Every subject plugin depends on the shared tools (decision 0012).
   depends: { shared: "0.4.0" },
   ollCore: ">=0.10.0",

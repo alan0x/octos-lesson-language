@@ -426,10 +426,11 @@ test("a parameter added later is a feature of its own, named after the component
   assert.deepEqual(componentParameterUses(laterRowField, { path: "rows.r2.value" }), ["plugin:shared/bar-chart-rows-value@1"]);
   assert.deepEqual(componentParameterUses(laterRowField, { args: fruitCall.args }), ["plugin:shared/bar-chart-rows-value@1"]);
   // The bar chart's show_table came in shared 0.4.0 (decision 0034 §2), part_whole's layout in math 0.20.0 (decision
-  // 0036 §1); no other first-party parameter is later.
+  // 0036 §1), area_model's stated factors in math 0.27.0 (decision 0045 §2); no other first-party parameter is later.
   for (const definition of FIRST_PARTY_COMPONENTS) {
     const later = definition === BAR_CHART_COMPONENT ? { "plugin:shared/bar-chart-show-table@1": "0.4.0" }
-      : definition.id === "math/part_whole" ? { "plugin:math/part-whole-layout@1": "0.20.0" } : {};
+      : definition.id === "math/part_whole" ? { "plugin:math/part-whole-layout@1": "0.20.0" }
+        : definition.id === "math/area_model" ? { "plugin:math/area-model-first-whole@1": "0.27.0", "plugin:math/area-model-second-whole@1": "0.27.0" } : {};
     assert.deepEqual(componentFeatures(definition), { [definition.feature]: definition.plugin.version, ...later }, definition.id);
   }
 });
