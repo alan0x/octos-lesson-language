@@ -3509,8 +3509,9 @@ export class InfiniteBoardView {
     for (const [id, element] of this.nodeElements) {
       const state = stateOf(id);
       mark(element, state);
-      // Only the spotlight's own cards: an annotation that follows its lit card is not accented itself.
-      element.classList.toggle("spot-lit", state === "lit" && this.spotlight.includes(id));
+      // Only the spotlight's own cards, never ink: an annotation that follows its lit card, or ink the spotlight names, is
+      // not accented itself.
+      element.classList.toggle("spot-lit", state === "lit" && this.spotlight.includes(id) && board?.nodes[id]?.kind !== "ink");
       element.classList.toggle("takeaway", this.presentation === "stage" && Boolean(this.takeaways?.has(id)) && takeawayKinds.has(String(board?.nodes[id]?.kind ?? "")));
     }
     // A frame or a line about several cards takes the strongest state among them.

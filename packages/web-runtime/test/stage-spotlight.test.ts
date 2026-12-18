@@ -113,6 +113,18 @@ test("B1: the lit card carries spot-lit (the stage's focus accent comes from the
   assert.ok(!classes("b").has("spot-lit"));
 });
 
+test("B1: ink the spotlight names explicitly carries no spot-lit; the card beside it does", () => {
+  const { view } = harness();
+  const board = (view as unknown as { board: { nodes: Record<string, { kind: string }> } }).board;
+  board.nodes["ink-on-a"]!.kind = "ink";
+  const classes = (id: string) => (view as unknown as { nodeElements: Map<string, ReturnType<typeof fakeElement>> }).nodeElements.get(id)!.classes;
+  view.setPresentation("stage");
+  view.setSpotlight(["a", "ink-on-a"]);
+  assert.ok(classes("a").has("spot-lit"));
+  assert.ok(!classes("ink-on-a").has("spot-lit"));
+  assert.ok(!classes("ink-on-a").has("spot-dimmed") && !classes("ink-on-a").has("spot-receded"), "the ink itself stays lit");
+});
+
 test("B1: takeaways mark the close's math, text and note cards on the stage only, never a figure", () => {
   const { view } = harness();
   const board = (view as unknown as { board: { nodes: Record<string, { kind: string }> } }).board;
