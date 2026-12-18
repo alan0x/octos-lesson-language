@@ -104,6 +104,8 @@ test("B1: the lit card carries spot-lit (the stage's focus accent comes from the
   view.setPresentation("stage");
   assert.ok(classes("a").has("spot-lit"));
   assert.ok(!classes("b").has("spot-lit") && !classes("c").has("spot-lit"));
+  // Ink written on the lit card follows its spotlight state but carries no accent of its own.
+  assert.ok(!classes("ink-on-a").has("spot-lit"));
   view.setSpotlight(["b"]);
   assert.ok(!classes("a").has("spot-lit") && classes("b").has("spot-lit"));
   // A finished lesson (an empty spotlight) lights nothing.
