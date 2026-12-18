@@ -18,6 +18,8 @@ export {
   diagramConnectionGeometry,
   focusTargetsInRegion,
   inlineMathSegments,
+  mathDisplayLines,
+  mathRenders,
   renderInlineText,
   wrapDiagramLabel,
   mathSource,

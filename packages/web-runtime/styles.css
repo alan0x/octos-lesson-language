@@ -32,6 +32,9 @@
 .math-render.math-lines { display: flex; min-height: 0; flex-direction: column; align-items: stretch; gap: .24em; overflow: visible; }
 .math-render.math-lines .math-line { min-width: 0; }
 .math-render.math-lines .katex-display { min-width: 0; overflow: visible; }
+/* A formula KaTeX cannot parse, shown as its source (decision 0045 §1): plain, wrapped, never KaTeX's red error. */
+.math-as-text { font-family: KaTeX_Main, "Times New Roman", serif; white-space: pre-wrap; overflow-wrap: anywhere; color: inherit; }
+.math-render.math-as-text, .math-render .math-line.math-as-text { display: block; text-align: center; font-size: 20px; line-height: 1.55; }
 .math-render.math-plain-text { display: block; min-height: 0; overflow: visible; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 20px; line-height: 1.55; }
 .math-render.math-fragments { display: flex; align-items: center; justify-content: center; align-content: center; flex-wrap: wrap; column-gap: .12em; row-gap: .3em; }
 .inline-math { display: inline-block; max-width: 100%; vertical-align: baseline; white-space: nowrap; }

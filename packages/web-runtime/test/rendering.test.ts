@@ -1212,3 +1212,19 @@ test("a card's heading is its title or label, never its role (owner, 2026-11-27)
   assert.equal(cardHeading({ kind: "diagram", role: "main_visual", content: { label: "The water cycle" } } as never), "The water cycle");
   assert.equal(cardHeading({ kind: "ink", role: "learner_ink", content: { title: "Mine" } } as never), "", "learner ink speaks for itself");
 });
+
+test("0045 §1: a formula KaTeX cannot parse is shown as its source, never KaTeX's red error", async () => {
+  const { mathRenders, typesetMath } = await import("../src/board-view.js");
+  // U1-m4's unclosed brace, an array column spec KaTeX lacks, an environment it lacks: none typesets.
+  for (const source of ["A = \\frac{A_0}{\\sin(\\theta)", "\\begin{array}{r@{\\quad}l} & 3.45 \\\\ + & 2.80 \\end{array}", "\\begin{rarray}{r} 3.75 \\end{rarray}", "6.\\text{___}"]) {
+    assert.equal(mathRenders(source, true), false, source);
+    assert.equal(mathRenders(source, false), false, source);
+    // The failure path touches only the element: the source as its text, marked for the teaching observer.
+    const classes = new Set<string>();
+    const element = { textContent: "", replaceChildren() { this.textContent = ""; }, classList: { add: (name: string) => classes.add(name) } };
+    typesetMath(source, element as unknown as HTMLElement, true);
+    assert.equal(element.textContent, source);
+    assert.ok(classes.has("math-as-text"));
+  }
+  for (const source of ["A = \\frac{A_0}{\\sin(\\theta)}", "\\begin{array}{rl} & 3.45 \\\\ + & 2.80 \\end{array}", "36 \\times 25 = 900"]) assert.equal(mathRenders(source, true), true, source);
+});

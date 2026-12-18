@@ -170,6 +170,37 @@ function setRect(element: HTMLElement, rect: Rect): void {
  * board cards do, replacing the element's content. Hosts use it for lesson text they draw themselves
  * (titles, practice prompts, questions), so `$` means the same on every card.
  */
+/** KaTeX's settings for every formula a lesson shows. */
+const KATEX_OPTIONS = { strict: "ignore", trust: false, output: "htmlAndMathml" } as const;
+
+/**
+ * Whether KaTeX typesets this source as a lesson shows it (decision 0045 §1): the same parse and settings as
+ * `typesetMath`, so a host or Coach can tell beforehand which formulas a lesson would show as plain text.
+ */
+export function mathRenders(source: string, displayMode: boolean): boolean {
+  try {
+    katex.renderToString(source, { ...KATEX_OPTIONS, displayMode, throwOnError: true });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A formula typeset into the element, or, when KaTeX cannot parse it (an unclosed brace, an environment KaTeX lacks), its
+ * source as plain text in the formula's place (decision 0045 §1, owner 2026-12-17): a learner never sees KaTeX's red
+ * error text. The element is marked `math-as-text`, which the teaching observer counts.
+ */
+export function typesetMath(source: string, element: HTMLElement, displayMode: boolean): void {
+  try {
+    katex.render(source, element, { ...KATEX_OPTIONS, displayMode, throwOnError: true });
+  } catch {
+    element.replaceChildren();
+    element.classList.add("math-as-text");
+    element.textContent = source;
+  }
+}
+
 export function renderInlineText(element: HTMLElement, value: string): void {
   element.replaceChildren();
   const segments = inlineMathSegments(value);
@@ -183,13 +214,7 @@ export function renderInlineText(element: HTMLElement, value: string): void {
       }
       const math = document.createElement("span");
       math.className = "inline-math";
-      katex.render(segment.value, math, {
-        displayMode: false,
-        throwOnError: false,
-        strict: "ignore",
-        trust: false,
-        output: "htmlAndMathml",
-      });
+      typesetMath(segment.value, math, false);
       element.append(math);
     }
   }
@@ -589,7 +614,7 @@ function renderMath(parent: HTMLElement, node: Record<string, any>): void {
     for (const fragment of fragments) {
       const part = document.createElement("span"); part.className = "math-fragment"; part.dataset.id = text(fragment.id);
       applyEmphasisClass(part, latestEmphasis(node, text(fragment.id)));
-      katex.render(text(fragment.latex || fragment.text), part, { displayMode: false, throwOnError: false, strict: "ignore", trust: false, output: "htmlAndMathml" });
+      typesetMath(text(fragment.latex || fragment.text), part, false);
       element.append(part);
     }
     parent.append(element); return;
@@ -602,13 +627,13 @@ function renderMath(parent: HTMLElement, node: Record<string, any>): void {
     for (const line of lines) {
       const part = document.createElement("div");
       part.className = "math-line";
-      katex.render(line, part, { displayMode: true, throwOnError: false, strict: "ignore", trust: false, output: "htmlAndMathml" });
+      typesetMath(line, part, true);
       element.append(part);
     }
     parent.append(element);
     return;
   }
-  katex.render(source, element, { displayMode: true, throwOnError: false, strict: "ignore", trust: false, output: "htmlAndMathml" });
+  typesetMath(source, element, true);
   parent.append(element);
 }
 

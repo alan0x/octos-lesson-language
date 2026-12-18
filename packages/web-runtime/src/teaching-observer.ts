@@ -274,7 +274,7 @@ export function collectTeachingObservation(input: {
     focus_fits_readably: fitsReadably(focalNodes, usable, minimumFontSize(focalElements)),
     active_targets_fit_readably: fitsReadably(activeTargets, usable, minimumFontSize(activeIds.map((id) => elementById(world, id)).filter(Boolean) as Element[])),
     min_focal_body_font_px: minimumFontSize(focalElements), min_focal_diagram_edge_px: minimumDiagramEdge(focalElements),
-    math_errors: world.querySelectorAll(".katex-error").length, content_overflows: [...new Set(contentOverflows)],
+    math_errors: world.querySelectorAll(".katex-error, .math-as-text").length, content_overflows: [...new Set(contentOverflows)],
     label_node_overlaps: labelNodeOverlaps, duplicate_internal_connections: duplicateInternalConnections,
     image_load_failures: imageLoadFailures, image_pending: imagePending,
     node_instances: nodeInstances, remounted_nodes: [],
