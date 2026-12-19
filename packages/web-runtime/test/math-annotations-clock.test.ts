@@ -187,3 +187,38 @@ test("external narration (as Learn plays): a mark during the speech, paused part
   const restored = new BrowserLessonSession(duringEvents(), store, "during", external);
   assert.ok(Math.abs(restored.mathAnnotationProgress()!.progress - before) < 0.03, `restored: ${restored.mathAnnotationProgress()!.progress} vs ${before}`);
 });
+
+test("a Beat that only marks and links names the cards they are on: from its start, after a seek into it and restored", () => {
+  const annotating = (): AuthoringLesson => ({
+    dsl: "octos.lesson", version: "0.1", profile: "authoring",
+    lesson: { mode: "explain", language: "en-US", title: "Logs", goals: ["Look"] },
+    steps: [{ key: "s", purpose: "Look", beats: [
+      { key: "b1", say: "First.", actions: [math("a", "mn = \\log_2 3 \\cdot \\log_3 4"), math("b", "mn = \\frac{\\lg 3}{\\lg 2} \\cdot \\frac{\\lg 4}{\\lg 3}")] },
+      { key: "b2", say: "Look at these.", actions: [
+        { do: "mark", target: { node: "b", text: "\\lg 3", nth: 2 }, style: "loop", when: "after_speech" },
+        { do: "link", from: { node: "a", text: "\\log_2 3" }, to: { node: "b", text: "\\lg 2" }, when: "after_speech" },
+      ] },
+    ] }],
+    close: { summary: "Done.", focus: ["b"] },
+  } as unknown as AuthoringLesson);
+  const lessonEvents = normalizeAuthoringLesson(annotating(), { lessonId: "annotating", boardId: "board", baseRevision: 0, regionIntent: "new_topic" });
+  const store = new MemoryStore();
+  const session = new BrowserLessonSession(lessonEvents, store, "annotating", { reducedMotion: false });
+  const [b1, b2] = session.outline[0]!.beats;
+  const ids = (list: string[]) => list.map((id) => id.split(":").pop()).sort();
+  assert.deepEqual(ids(b1!.focus_targets), ["a", "b"]);
+  assert.deepEqual(ids(b2!.focus_targets), ["a", "b"]);
+  // At the Beat's start, before either drawing: the camera hint already names both cards.
+  session.seekToBeat(b2!.id, "start");
+  assert.deepEqual(ids(session.attentionTargets), ["a", "b"]);
+  toBefore(session, "math.mark");
+  assert.equal(session.stagePosition.beatId, b2!.id);
+  assert.equal(markOf(session), undefined, "nothing drawn yet");
+  assert.deepEqual(ids(session.compositionTargets), ["a", "b"]);
+  // Restored there from the saved progress (a reload), and viewed at its end.
+  const restored = new BrowserLessonSession(lessonEvents, store, "annotating", { reducedMotion: false });
+  assert.equal(restored.stagePosition.beatId, b2!.id);
+  assert.deepEqual(ids(restored.compositionTargets), ["a", "b"]);
+  session.seekToBeat(b2!.id, "end");
+  assert.deepEqual(ids(session.attentionTargets), ["a", "b"]);
+});
