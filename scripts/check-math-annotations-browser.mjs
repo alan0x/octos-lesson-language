@@ -36,7 +36,7 @@ const lessons = {
     { key: "b2", say: "Change the base.", actions: [math("b", "mn = \\frac{\\lg 3}{\\lg 2} \\cdot \\frac{\\lg 4}{\\lg 3}", { anchor: "a", continues: "a" })] },
     { key: "b3", say: "The lg 3 cancels.", actions: [
       { do: "mark", when: "after_speech", target: { node: "b", text: "\\lg 3", nth: 1 }, style: "loop", label: "cancels" },
-      { do: "mark", when: "after_speech", target: { node: "b", text: "\\lg 3", nth: 2 }, style: "loop" },
+      { do: "mark", when: "after_speech", target: { node: "b", text: "\\lg 3", nth: 2 }, style: "loop", label: "too" },
       { do: "link", when: "after_speech", from: { node: "a", text: "\\log_2 3" }, to: { node: "b", text: "\\frac{\\lg 3}{\\lg 2}" }, label: "same" },
       { do: "mark", when: "after_speech", target: { node: "b", text: "\\lg 7" }, style: "box" }] },
     { key: "b4", say: "So mn is two.", actions: [math("c", "mn = \\frac{\\lg 4}{\\lg 2} = 2", { anchor: "b", continues: "b" }),
@@ -62,15 +62,15 @@ const events = Object.fromEntries(Object.entries(lessons).map(([name, lesson]) =
 // A glyph each mark must hold (loop, box) or sit under (underline): [card, the glyph's text in the visible formula,
 // which one (1 the first, -1 the last)], by the mark's label or, without one, its place among the card's marks.
 const glyphs = {
-  algebra: { cancels: ["b", "3", 1], "b#2": ["b", "3", -1], answer: ["c", "2", -1] },
+  algebra: { cancels: ["b", "3", 1], too: ["b", "3", -1], answer: ["c", "2", -1] },
   physics: { result: ["c", "4", -1] },
   trig: { new: ["b", "tan", 1] },
 };
 // What each lesson draws when played to the end.
 const expected = {
-  algebra: { marks: 3, links: 1, highlighted: ["b", "c"], plain: ["a"] },
-  physics: { marks: 1, links: 1, highlighted: ["b", "c"], plain: ["a", "d"] },
-  trig: { marks: 1, links: 1, highlighted: ["b"], plain: ["a"] },
+  algebra: { marks: 3, links: 1, labels: 4, highlighted: ["b", "c"], plain: ["a"] },
+  physics: { marks: 1, links: 1, labels: 1, highlighted: ["b", "c"], plain: ["a", "d"] },
+  trig: { marks: 1, links: 1, labels: 1, highlighted: ["b"], plain: ["a"] },
 };
 
 const bundle = await build({
@@ -147,6 +147,33 @@ const playToEnd = (page, name) => page.evaluate(async ({ events, name, glyphs })
     links: [...(layer?.querySelectorAll("path.math-link") ?? [])].map((path) => ({ id: path.dataset.id, d: path.getAttribute("d"), box: box(path) })),
     highlights: [...(layer?.querySelectorAll("rect.math-highlight") ?? [])].map((rect) => ({ node: rect.dataset.id.split(":").pop(), box: box(rect) })),
     labels: [...(layer?.querySelectorAll(".math-annotation-label text") ?? [])].map((text) => text.textContent),
+    // Labels and link strokes over the formulas' glyphs (every text node of every visible formula); a link's two ends
+    // (its first and last 15%, where it meets its targets) left out.
+    covered: (() => {
+      const glyphRects = [];
+      for (const formula of document.querySelectorAll("#board .board-node .katex-html")) {
+        const walker = document.createTreeWalker(formula, NodeFilter.SHOW_TEXT);
+        for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+          if (!text.textContent.trim()) continue;
+          const range = document.createRange(); range.selectNodeContents(text);
+          for (const r of range.getClientRects()) if (r.width > 0.5 && r.height > 0.5) glyphRects.push({ r, text: text.textContent.trim() });
+        }
+      }
+      const area = (a, b) => Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)) * Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
+      const labels = [...(layer?.querySelectorAll(".math-annotation-label") ?? [])].flatMap((group) => {
+        const r = group.getBoundingClientRect();
+        return glyphRects.filter((g) => area(r, g.r) > 2).map((g) => `label ${group.textContent} on ${g.text}`);
+      });
+      const strokes = [...(layer?.querySelectorAll("path.math-link") ?? [])].flatMap((path) => {
+        const length = path.getTotalLength(), matrix = path.getScreenCTM(), hits = new Set();
+        for (let t = 0.15; t <= 0.85; t += 0.01) {
+          const p = path.getPointAtLength(length * t).matrixTransform(matrix);
+          for (const g of glyphRects) if (p.x >= g.r.left && p.x <= g.r.right && p.y >= g.r.top && p.y <= g.r.bottom) hits.add(g.text);
+        }
+        return [...hits].map((text) => `link ${path.dataset.id} through ${text}`);
+      });
+      return [...labels, ...strokes];
+    })(),
     measurementIds: document.querySelectorAll('#board [id^="lm"]').length,
     twins: document.querySelectorAll(".math-twin, [data-math-twin]").length,
   };
@@ -187,6 +214,8 @@ try {
       for (const alias of want.highlighted) check(drawn.highlights.some((each) => each.node === alias), `${at}: ${alias}'s new parts are highlighted`);
       for (const alias of want.plain) check(!drawn.highlights.some((each) => each.node === alias), `${at}: ${alias} has no highlight`);
       for (const each of drawn.highlights) check(drawn.nodes[each.node] && inside(each.box, drawn.nodes[each.node].box, 4), `${at}: a highlight stays within its card ${each.node}`);
+      check(drawn.covered.length === 0, `${at}: labels and links leave the formulas' glyphs clear: ${drawn.covered.join("; ")}`);
+      check(drawn.labels.length === want.labels, `${at}: ${want.labels} labels drawn (each found a clear place): ${drawn.labels.join(", ")}`);
       check(drawn.measurementIds === 0, `${at}: the visible formulas carry no measurement id: ${drawn.measurementIds}`);
       check(drawn.twins === 0, `${at}: no measurement twin is left on the page: ${drawn.twins}`);
       if (shots) await page.screenshot({ path: join(shots, `${viewport.width}-${name}-end.png`) });
@@ -274,13 +303,20 @@ try {
     await toMark(true, "clock-reduced");
     await frames();
     const reduced = await offset();
-    const clock = { isMark, paused, later, soughtSame, soughtBack, reduced };
-    report.push(`clock at ${viewport.width}: paused half way dashoffset ${paused.toFixed(3)} (700 ms later ${later.toFixed(3)}); sought to where it stands ${soughtSame.toFixed(3)}, a quarter back ${soughtBack.toFixed(3)}; reduced motion ${reduced}`);
+    // The host does not say: the page's own setting (prefers-reduced-motion) is followed.
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await toMark(undefined, "clock-page-reduced");
+    await frames();
+    const pageReduced = await offset();
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    const clock = { isMark, paused, later, soughtSame, soughtBack, reduced, pageReduced };
+    report.push(`clock at ${viewport.width}: paused half way dashoffset ${paused.toFixed(3)} (700 ms later ${later.toFixed(3)}); sought to where it stands ${soughtSame.toFixed(3)}, a quarter back ${soughtBack.toFixed(3)}; reduced motion ${reduced}, the page's reduced motion ${pageReduced}`);
     check(clock.isMark && clock.paused > 0.2 && clock.paused < 0.8, `paused half way the mark is part drawn: ${clock.paused}`);
     check(clock.later === clock.paused, `paused, it stays: ${clock.paused} -> ${clock.later}`);
     check(Math.abs(clock.soughtSame - clock.paused) < 0.03, `a seek to where the stage stands leaves the mark as it was: ${clock.paused} -> ${clock.soughtSame}`);
     check(Math.abs(clock.soughtBack - (clock.paused + 0.25)) < 0.03, `a seek a quarter of the mark back undraws a quarter: ${clock.paused} -> ${clock.soughtBack}`);
     check(clock.reduced === 0, `with reduced motion the mark is whole at once: ${clock.reduced}`);
+    check(clock.pageReduced === 0, `with the page asking for reduced motion (the host silent) the mark is whole at once: ${clock.pageReduced}`);
     if (shots) await page.screenshot({ path: join(shots, `${viewport.width}-algebra-reduced.png`) });
     check(errors.length === 0, `no page errors at ${viewport.width}: ${errors.join(" | ")}`);
     await page.close();

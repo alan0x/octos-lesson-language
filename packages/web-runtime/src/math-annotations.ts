@@ -84,15 +84,18 @@ function unitRects(line: MeasuredLine, units: ReadonlyArray<LatexUnit>): Rect[] 
   });
 }
 
-/** The box of a target's nth run over the node's lines in order, or undefined (skipped silently). */
-export function targetBox(lines: ReadonlyArray<MeasuredLine>, text: string, nth: number): Box | undefined {
+/** The box of a target's nth run over the node's lines in order, with its line's box, or undefined (skipped silently). */
+export function targetBox(lines: ReadonlyArray<MeasuredLine>, text: string, nth: number): (Box & { line: Box }) | undefined {
   let seen = 0;
   for (const line of lines) {
     for (let k = 1; k <= 9; k += 1) {
       const units = resolveLatexTarget(line.chunks, text, k);
       if (!units) break;
       seen += 1;
-      if (seen === nth) return unionBox(unitRects(line, units));
+      if (seen !== nth) continue;
+      const box = unionBox(unitRects(line, units));
+      const lineBox = unionBox(unitRects(line, line.chunks.units));
+      return box && lineBox ? { ...box, line: lineBox } : undefined;
     }
   }
   return undefined;
@@ -160,19 +163,84 @@ export function markPath(style: string, box: Box, id: string): string {
   return `M${points[0]} L${points.slice(1).join(" ")}`;
 }
 
-/** An arc from one box to another (world coordinates), bowing to the left of the two, and where its label sits. */
-export function linkPath(from: Box, to: Box, id: string): { d: string; label: { x: number; y: number } } {
-  const random = seeded(id);
-  const start = { x: from.x + from.width / 2, y: from.y + from.height + 2 };
-  const end = { x: to.x + to.width / 2, y: to.y - 2 };
-  const reversed = end.y < start.y;
-  const a = reversed ? { x: from.x + from.width / 2, y: from.y - 2 } : start;
-  const b = reversed ? { x: to.x + to.width / 2, y: to.y + to.height + 2 } : end;
-  const bow = 28 + Math.min(60, Math.abs(b.y - a.y) * 0.25) + (random() - 0.5) * 6;
-  const left = Math.min(a.x, b.x) - bow;
-  const c1 = { x: left, y: a.y + (b.y - a.y) * 0.15 }, c2 = { x: left, y: a.y + (b.y - a.y) * 0.85 };
-  const label = { x: 0.125 * a.x + 0.375 * c1.x + 0.375 * c2.x + 0.125 * b.x, y: 0.125 * a.y + 0.375 * c1.y + 0.375 * c2.y + 0.125 * b.y };
-  return { d: `M${a.x.toFixed(1)},${a.y.toFixed(1)} C${c1.x.toFixed(1)},${c1.y.toFixed(1)} ${c2.x.toFixed(1)},${c2.y.toFixed(1)} ${b.x.toFixed(1)},${b.y.toFixed(1)}`, label };
+interface Point { x: number; y: number }
+const LABEL_HEIGHT = 20;
+const labelWidth = (text: string) => 8 + [...text].length * 11;
+const overlaps = (a: Rect, b: Rect, margin = 0) =>
+  a.x < b.x + b.width + margin && b.x < a.x + a.width + margin && a.y < b.y + b.height + margin && b.y < a.y + a.height + margin;
+const inside = (point: Point, rect: Rect, margin = 0) =>
+  point.x >= rect.x - margin && point.x <= rect.x + rect.width + margin && point.y >= rect.y - margin && point.y <= rect.y + rect.height + margin;
+const inflate = (rect: Rect, by: number): Rect => ({ x: rect.x - by, y: rect.y - by, width: rect.width + 2 * by, height: rect.height + 2 * by });
+
+/** The first of `centers` where a label of `text` covers nothing in `blocked`; undefined when every one does. */
+export function placeLabel(text: string, centers: ReadonlyArray<Point>, blocked: ReadonlyArray<Rect>): Point | undefined {
+  const width = labelWidth(text);
+  return centers.find((center) => {
+    const rect = { x: center.x - width / 2, y: center.y - LABEL_HEIGHT / 2, width, height: LABEL_HEIGHT };
+    return !blocked.some((other) => overlaps(rect, other, 2));
+  });
+}
+
+/** Where a mark's label may sit, in order: beside its target (above, below, right, left), then outside its line. */
+export function markLabelCenters(style: string, target: Box & { line: Box }, text: string): Point[] {
+  const pad = 8, half = labelWidth(text) / 2, cx = target.x + target.width / 2, cy = target.y + target.height / 2, line = target.line;
+  const above = { x: cx, y: target.y - pad - LABEL_HEIGHT / 2 - 2 }, below = { x: cx, y: target.y + target.height + pad + LABEL_HEIGHT / 2 + 2 };
+  return [
+    ...(style === "underline" ? [below, above] : [above, below]),
+    { x: target.x + target.width + pad + 4 + half, y: cy },
+    { x: target.x - pad - 4 - half, y: cy },
+    { x: cx, y: line.y - LABEL_HEIGHT / 2 - 6 },
+    { x: cx, y: line.y + line.height + LABEL_HEIGHT / 2 + 6 },
+    { x: line.x + line.width + 8 + half, y: cy },
+    { x: line.x - 8 - half, y: cy },
+  ];
+}
+
+const bezier = (a: Point, c1: Point, c2: Point, b: Point, t: number): Point => {
+  const u = 1 - t;
+  return { x: u * u * u * a.x + 3 * u * u * t * c1.x + 3 * u * t * t * c2.x + t * t * t * b.x, y: u * u * u * a.y + 3 * u * u * t * c1.y + 3 * u * t * t * c2.y + t * t * t * b.y };
+};
+
+/**
+ * A curve from one box to another (world coordinates) that crosses as little ink as it can: it leaves each box from the
+ * middle of one of its sides, outward, and of every pair of sides and two reaches the one crossing the fewest points of
+ * `blocked` (the boxes themselves are where it may touch) wins, then the one passing least over `cards` (the other
+ * cards' bodies), then the shortest. The same boxes give the same curve. `along` are points on it; `labelCenters` where
+ * its label may sit, from the middle out.
+ */
+export function linkPath(from: Box, to: Box, blocked: ReadonlyArray<Rect> = [], cards: ReadonlyArray<Rect> = []): { d: string; crossings: number; along: Point[]; labelCenters: Point[] } {
+  const sides = (box: Box) => [
+    { at: { x: box.x + box.width / 2, y: box.y - 3 }, out: { x: 0, y: -1 } },
+    { at: { x: box.x + box.width / 2, y: box.y + box.height + 3 }, out: { x: 0, y: 1 } },
+    { at: { x: box.x - 3, y: box.y + box.height / 2 }, out: { x: -1, y: 0 } },
+    { at: { x: box.x + box.width + 3, y: box.y + box.height / 2 }, out: { x: 1, y: 0 } },
+  ];
+  const free = [inflate(from, 6), inflate(to, 6)];
+  let best: { a: Point; c1: Point; c2: Point; b: Point; crossings: number; over: number; length: number } | undefined;
+  for (const start of sides(from)) for (const end of sides(to)) for (const share of [0.35, 0.7]) {
+    const a = start.at, b = end.at;
+    const reach = 24 + share * Math.hypot(b.x - a.x, b.y - a.y);
+    const c1 = { x: a.x + start.out.x * reach, y: a.y + start.out.y * reach }, c2 = { x: b.x + end.out.x * reach, y: b.y + end.out.y * reach };
+    let crossings = 0, over = 0, length = 0, previous = a;
+    for (let step = 1; step <= 48; step += 1) {
+      const point = bezier(a, c1, c2, b, step / 48);
+      length += Math.hypot(point.x - previous.x, point.y - previous.y);
+      previous = point;
+      if (free.some((rect) => inside(point, rect))) continue;
+      if (blocked.some((rect) => inside(point, rect, 2))) crossings += 1;
+      if (cards.some((rect) => inside(point, rect))) over += 1;
+    }
+    const better = !best || crossings < best.crossings || (crossings === best.crossings && (over < best.over || (over === best.over && length < best.length - 0.5)));
+    if (better) best = { a, c1, c2, b, crossings, over, length };
+  }
+  const { a, c1, c2, b } = best!;
+  const f = (point: Point) => `${point.x.toFixed(1)},${point.y.toFixed(1)}`;
+  return {
+    d: `M${f(a)} C${f(c1)} ${f(c2)} ${f(b)}`,
+    crossings: best!.crossings,
+    along: Array.from({ length: 25 }, (_unused, step) => bezier(a, c1, c2, b, step / 24)),
+    labelCenters: [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8].map((t) => bezier(a, c1, c2, b, t)),
+  };
 }
 
 /** The highlight's strength as it is drawn: fades in, then settles to a faint tint (kept). */
@@ -254,6 +322,37 @@ export function renderMathAnnotations(
     }
     return measured.get(id);
   };
+  // The ink a label or a link should not cover, in world coordinates: a measured line's units, else the formula
+  // parts (KaTeX's .base boxes) or the whole card; and every label placed so far.
+  const worldRect = world.getBoundingClientRect();
+  const scale = worldRect.width ? world.offsetWidth / worldRect.width : 1;
+  const toWorld = (rect: DOMRect): Rect => ({ x: (rect.left - worldRect.left) * scale, y: (rect.top - worldRect.top) * scale, width: rect.width * scale, height: rect.height * scale });
+  // Labels are placed last, clear of the ink, every mark and every link: [text, where it may sit, its group, progress, id].
+  const pendingLabels: Array<[string, Point[], SVGGElement, number, string]> = [];
+  const drawnExtents: Array<[string, Rect]> = [];
+  const cardRect = new Map<string, Rect>();
+  let ink: Rect[] | undefined;
+  const visible = () => Object.values(board.nodes).filter((node) => elements.get(node.id) && rects[node.id] && !node.hidden);
+  const blocked = (): Rect[] => {
+    ink ??= visible().flatMap((node) => {
+      const element = elements.get(node.id)!;
+      const lines = measured.get(node.id);
+      if (lines) return lines.flatMap((line) => unitRects(line, line.chunks.units));
+      const parts = [...element.querySelectorAll(".katex-html .base")].map((part) => toWorld(part.getBoundingClientRect()));
+      return (parts.length ? parts : [toWorld(element.getBoundingClientRect())]).filter((rect) => rect.width > 0 && rect.height > 0);
+    });
+    return ink;
+  };
+  const cardsBut = (ids: ReadonlyArray<string>): Rect[] => visible().filter((node) => !ids.includes(node.id)).map((node) => {
+    if (!cardRect.has(node.id)) cardRect.set(node.id, toWorld(elements.get(node.id)!.getBoundingClientRect()));
+    return cardRect.get(node.id)!;
+  });
+  // Every annotated node is measured first, so the ink is the same whichever is drawn first.
+  for (const node of Object.values(board.nodes)) {
+    if (node.kind !== "math") continue;
+    if ((node.marks as unknown[] | undefined)?.length || typeof node.continues === "string") linesOf(node.id);
+    for (const link of (node.links ?? []) as Array<Record<string, any>>) { linesOf(String(link.from?.node_id ?? "")); linesOf(String(link.to?.node_id ?? "")); }
+  }
   const highlights = svg("g", {}, "math-highlights");
   layer.append(highlights);
   for (const node of Object.values(board.nodes)) {
@@ -282,11 +381,12 @@ export function renderMathAnnotations(
       if (!box) continue;
       const progress = clampProgress(mark.progress);
       const drawn: SVGElement[] = [stroke(markPath(String(mark.style), box, String(mark.id)), `math-mark math-mark-${String(mark.style)}`, progress, String(mark.id))];
-      if (typeof mark.label === "string" && mark.label) {
-        const below = mark.style === "underline";
-        drawn.push(label(mark.label, box.x + box.width / 2, below ? box.y + box.height + 20 : box.y - 18, progress, "math-annotation-label", String(mark.id)));
+      {
       }
-      layer.append(onCards(node.id, drawn));
+      const group = onCards(node.id, drawn);
+      layer.append(group);
+      drawnExtents.push([String(mark.id), inflate(box, 8)]);
+      if (typeof mark.label === "string" && mark.label) pendingLabels.push([mark.label, markLabelCenters(String(mark.style), box, mark.label), group, progress, String(mark.id)]);
     }
     for (const link of links) {
       const ends = [link.from, link.to].map((end: Record<string, any> | undefined) => {
@@ -295,10 +395,22 @@ export function renderMathAnnotations(
       });
       if (!ends[0] || !ends[1]) continue;
       const progress = clampProgress(link.progress);
-      const route = linkPath(ends[0], ends[1], String(link.id));
-      const drawn: SVGElement[] = [stroke(route.d, "math-link", progress, String(link.id))];
-      if (typeof link.label === "string" && link.label) drawn.push(label(link.label, route.label.x, route.label.y, progress, "math-annotation-label", String(link.id)));
-      layer.append(onCards(`${String(link.from?.node_id)} ${String(link.to?.node_id)}`, drawn));
+      const route = linkPath(ends[0], ends[1], blocked(), cardsBut([String(link.from?.node_id), String(link.to?.node_id)]));
+      const group = onCards(`${String(link.from?.node_id)} ${String(link.to?.node_id)}`, [stroke(route.d, "math-link", progress, String(link.id))]);
+      layer.append(group);
+      // A link's label sits on its own stroke, never on another's.
+      drawnExtents.push(...route.along.map((point): [string, Rect] => [`link:${String(link.id)}`, { x: point.x - 3, y: point.y - 3, width: 6, height: 6 }]));
+      if (typeof link.label === "string" && link.label) pendingLabels.push([link.label, route.labelCenters, group, progress, String(link.id)]);
     }
+  }
+  // Each label at the first place beside its mark or along its link that covers no formula, card, mark, link or other
+  // label; none when no place is.
+  const placed: Rect[] = [];
+  for (const [text, centers, group, progress, id] of pendingLabels) {
+    const center = placeLabel(text, centers, [...blocked(), ...drawnExtents.filter(([owner]) => owner !== `link:${id}`).map(([, rect]) => rect), ...placed]);
+    if (!center) continue;
+    const width = labelWidth(text);
+    placed.push({ x: center.x - width / 2, y: center.y - LABEL_HEIGHT / 2, width, height: LABEL_HEIGHT });
+    group.append(label(text, center.x, center.y, progress, "math-annotation-label", id));
   }
 }

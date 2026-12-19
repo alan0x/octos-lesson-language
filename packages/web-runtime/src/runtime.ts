@@ -807,13 +807,14 @@ export class BrowserLessonSession {
    * How far the current operation's mark, link or highlight is drawn (decision 0046), from 0 to 1, or undefined when
    * the current operation draws none (everything already on the board is drawn whole). A pure function of how far
    * the stage clock is into the operation's slot: paused, it stands; after a seek or a reload, it is where the slot
-   * stands (the slot's remaining wait is what the clock keeps); with reduced motion it is 1.
+   * stands (the slot's remaining wait is what the clock keeps); with reduced motion (as the host says, or as the page
+   * asks when the host does not say) it is 1.
    */
   mathAnnotationProgress(): { action_id: string; progress: number } | undefined {
     const operation = this.currentFrame?.operation;
     const window = operation?.type === "action.apply" ? mathAnnotationWindow(operation.action) : undefined;
     if (!operation?.action || !window) return undefined;
-    if (this.options.reducedMotion) return { action_id: operation.action.action_id, progress: 1 };
+    if (this.demonstrationsAtOnce()) return { action_id: operation.action.action_id, progress: 1 };
     const elapsed = this.slotElapsedBaseMs(operation);
     // The write-in is the board's CSS animation, in real time: at another speed it ends at another point of the slot.
     const start = window.start * (window.start ? this.speed : 1);
