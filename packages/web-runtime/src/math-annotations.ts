@@ -201,35 +201,60 @@ const bezier = (a: Point, c1: Point, c2: Point, b: Point, t: number): Point => {
   return { x: u * u * u * a.x + 3 * u * u * t * c1.x + 3 * u * t * t * c2.x + t * t * t * b.x, y: u * u * u * a.y + 3 * u * u * t * c1.y + 3 * u * t * t * c2.y + t * t * t * b.y };
 };
 
+const routes = new Map<string, ReturnType<typeof routeLink>>();
+
 /**
- * A curve from one box to another (world coordinates) that crosses as little ink as it can: it leaves each box from the
- * middle of one of its sides, outward, and of every pair of sides and two reaches the one crossing the fewest points of
- * `blocked` (the boxes themselves are where it may touch) wins, then the one passing least over `cards` (the other
- * cards' bodies), then the shortest. The same boxes give the same curve. `along` are points on it; `labelCenters` where
- * its label may sit, from the middle out.
+ * A curve from one box to another (world coordinates) that crosses as little ink as it can: it leaves each box from a
+ * point on one of its sides (a quarter, half or three quarters along), outward, and of every pair of such points and
+ * six reaches the one crossing the fewest points of `blocked` (the boxes themselves are where it may touch) wins, then
+ * the one passing least over `cards` (the other cards' bodies), then the shortest. The same boxes give the same curve
+ * (and it is kept while they do). `along` are points on it; `labelCenters` where its label may sit, from the middle out.
  */
 export function linkPath(from: Box, to: Box, blocked: ReadonlyArray<Rect> = [], cards: ReadonlyArray<Rect> = []): { d: string; crossings: number; along: Point[]; labelCenters: Point[] } {
-  const sides = (box: Box) => [
-    { at: { x: box.x + box.width / 2, y: box.y - 3 }, out: { x: 0, y: -1 } },
-    { at: { x: box.x + box.width / 2, y: box.y + box.height + 3 }, out: { x: 0, y: 1 } },
-    { at: { x: box.x - 3, y: box.y + box.height / 2 }, out: { x: -1, y: 0 } },
-    { at: { x: box.x + box.width + 3, y: box.y + box.height / 2 }, out: { x: 1, y: 0 } },
-  ];
+  const round = (rect: Rect) => [rect.x, rect.y, rect.width, rect.height].map((value) => Math.round(value)).join(",");
+  const key = [from, to].map(round).join("|") + "#" + blocked.map(round).join(";") + "#" + cards.map(round).join(";");
+  let route = routes.get(key);
+  if (!route) {
+    route = routeLink(from, to, blocked, cards);
+    if (routes.size > 200) routes.clear();
+    routes.set(key, route);
+  }
+  return route;
+}
+
+function routeLink(from: Box, to: Box, blocked: ReadonlyArray<Rect>, cards: ReadonlyArray<Rect>): { d: string; crossings: number; along: Point[]; labelCenters: Point[] } {
+  const sides = (box: Box) => [0.25, 0.5, 0.75].flatMap((at) => [
+    { at: { x: box.x + box.width * at, y: box.y - 3 }, out: { x: 0, y: -1 } },
+    { at: { x: box.x + box.width * at, y: box.y + box.height + 3 }, out: { x: 0, y: 1 } },
+    { at: { x: box.x - 3, y: box.y + box.height * at }, out: { x: -1, y: 0 } },
+    { at: { x: box.x + box.width + 3, y: box.y + box.height * at }, out: { x: 1, y: 0 } },
+  ]);
   const free = [inflate(from, 6), inflate(to, 6)];
+  const span = Math.hypot(to.x - from.x, to.y - from.y) + from.width + to.width;
+  // Only ink and cards a curve could reach.
+  const area = inflate(unionBox([from, to])!, 1.5 * span + 60);
+  const ink = blocked.filter((rect) => overlaps(rect, area)), bodies = cards.filter((rect) => overlaps(rect, area));
   let best: { a: Point; c1: Point; c2: Point; b: Point; crossings: number; over: number; length: number } | undefined;
-  for (const start of sides(from)) for (const end of sides(to)) for (const share of [0.35, 0.7]) {
+  for (const start of sides(from)) for (const end of sides(to)) for (const share of [0.2, 0.35, 0.5, 0.7, 1, 1.4]) {
     const a = start.at, b = end.at;
     const reach = 24 + share * Math.hypot(b.x - a.x, b.y - a.y);
     const c1 = { x: a.x + start.out.x * reach, y: a.y + start.out.y * reach }, c2 = { x: b.x + end.out.x * reach, y: b.y + end.out.y * reach };
-    let crossings = 0, over = 0, length = 0, previous = a;
-    for (let step = 1; step <= 48; step += 1) {
-      const point = bezier(a, c1, c2, b, step / 48);
+    // Sampled every 3 px or so of its control polygon (a curve is never longer), so no glyph falls between two samples.
+    const steps = Math.max(48, Math.ceil((Math.hypot(c1.x - a.x, c1.y - a.y) + Math.hypot(c2.x - c1.x, c2.y - c1.y) + Math.hypot(b.x - c2.x, b.y - c2.y)) / 3));
+    let crossings = 0, over = 0, length = 0, previous = a, worse = false;
+    for (let step = 1; step <= steps; step += 1) {
+      const point = bezier(a, c1, c2, b, step / steps);
       length += Math.hypot(point.x - previous.x, point.y - previous.y);
       previous = point;
       if (free.some((rect) => inside(point, rect))) continue;
-      if (blocked.some((rect) => inside(point, rect, 2))) crossings += 1;
-      if (cards.some((rect) => inside(point, rect))) over += 1;
+      if (ink.some((rect) => inside(point, rect, 2))) {
+        crossings += 1;
+        // Already worse than the best so far: no need to follow it further.
+        if (best && crossings > best.crossings) { worse = true; break; }
+      }
+      if (bodies.some((rect) => inside(point, rect))) over += 1;
     }
+    if (worse) continue;
     const better = !best || crossings < best.crossings || (crossings === best.crossings && (over < best.over || (over === best.over && length < best.length - 0.5)));
     if (better) best = { a, c1, c2, b, crossings, over, length };
   }
