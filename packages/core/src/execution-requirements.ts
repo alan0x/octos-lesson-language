@@ -27,7 +27,7 @@ import type { ComponentDefinition } from "./component-types.js";
 import { FIRST_PARTY_COMPONENTS, SET_ACTION_OP, componentFeatures, componentParameterUses } from "./components.js";
 
 /** Executable feature versions, independent of the npm prerelease label. */
-export const OLL_PLAYER_EXECUTION_VERSION = "0.30.0";
+export const OLL_PLAYER_EXECUTION_VERSION = "0.31.0";
 export const OLL_EXECUTION_FEATURES: Readonly<Record<string, string>> = Object.freeze({
   "canonical:0.1": "0.1.0",
   ...Object.fromEntries(OLL_NODE_KINDS.map(kind => [`node:${kind}`, "0.1.0"])),
@@ -137,6 +137,11 @@ export const OLL_EXECUTION_FEATURES: Readonly<Record<string, string>> = Object.f
   // also its plugin's feature.
   "node:component": "0.26.0",
   "action:lesson.parameter.set": "0.26.0",
+  // Decision 0046: a mark on a run of a formula, an arc between two runs, and a math line that continues another (its
+  // new parts lightly highlighted). An older player knows neither action, and would draw the line with no highlight.
+  "action:math.mark": "0.31.0",
+  "action:math.link": "0.31.0",
+  "math:continues": "0.31.0",
 });
 
 /** The component a call names, at its major version (`shared/bar_chart@1`), when the content is a call. */
@@ -475,6 +480,7 @@ export function deriveExecutionRequirements(events: readonly CanonicalEvent[], o
           const relation = action.node.placement?.relation;
           if (relation === "annotates" || relation === "replaces" || relation === "continues") add(`placement:${relation}`, `${actionPath}/node/placement`);
           if (action.node.source !== undefined) add("write-source", `${actionPath}/node/source`);
+          if (action.node.continues !== undefined) add("math:continues", `${actionPath}/node/continues`);
           kinds.set(action.node.id, String(action.node.kind));
           content(action.node.content, `${actionPath}/node/content`, String(action.node.kind));
           if (action.node.kind === "component") {

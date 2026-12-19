@@ -55,7 +55,10 @@
     "check:make-ten-browser": "npm run build && node scripts/check-make-ten-browser.mjs",
     "check:place-value-times-ten-browser": "npm run build && node scripts/check-place-value-times-ten-browser.mjs",
     "check:place-value-compare-browser": "npm run build && node scripts/check-place-value-compare-browser.mjs",
-    "check:demonstration-pace-browser": "npm run build && node scripts/check-demonstration-pace-browser.mjs"
+    "check:demonstration-pace-browser": "npm run build && node scripts/check-demonstration-pace-browser.mjs",
+    "check:math-annotations-browser": "npm run build && node scripts/check-math-annotations-browser.mjs",
+    "check:latex-allowlist": "node scripts/derive-latex-allowlist.mjs --check",
+    "check:latex-twin-browser": "npm run build && node scripts/check-latex-twin-browser.mjs"
   },
   "devDependencies": {
     "@types/node": "^26.1.1",
@@ -92,6 +95,10 @@
     "types": "./dist/packages/web-runtime/src/math-text.d.ts",
     "default": "./dist/packages/web-runtime/src/math-text.js"
   },
+    "./core/latex-chunks": {
+      "types": "./dist/packages/core/src/latex-chunks.d.ts",
+      "default": "./dist/packages/core/src/latex-chunks.js"
+    },
   "./web-runtime/testing": {
       "types": "./dist/packages/web-runtime/src/testing.d.ts",
       "default": "./dist/packages/web-runtime/src/testing.js"

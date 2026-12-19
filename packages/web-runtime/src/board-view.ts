@@ -72,6 +72,7 @@ import katex from "katex";
 import { KATEX_OPTIONS, mathDisplayLines, mathSource } from "./math-text.js";
 // Formula text and the parse check, shared with Coach without the board (decision 0045 §1).
 export { mathDisplayLines, mathRenders, mathSource } from "./math-text.js";
+import { renderMathAnnotations } from "./math-annotations.js";
 import type { ImageAssetResolver } from "./assets.js";
 import {
   describeBoardTarget,
@@ -2751,6 +2752,7 @@ export class InfiniteBoardView {
           this.positionNodes(this.layout);
           this.syncGroups(board, this.layout, operation?.action);
           this.renderConnections(board, this.layout);
+          renderMathAnnotations(board, this.nodeElements, this.layout.nodes, this.world);
           this.applySpotlight();
           this.renderPointer(board, this.layout, operation);
           return;
@@ -2819,6 +2821,7 @@ export class InfiniteBoardView {
     this.positionNodes(layout);
     this.syncGroups(board, layout, operation?.action);
     this.renderConnections(board, layout);
+    renderMathAnnotations(board, this.nodeElements, layout.nodes, this.world);
     this.applySpotlight();
     this.renderPointer(board, layout, operation);
     if (heldBaseAnchor && this.heldBaseCamera) {
@@ -3536,6 +3539,10 @@ export class InfiniteBoardView {
     for (const [id, element] of this.groupElements) mark(element, strongest(membersOf(id)));
     for (const element of this.connections.querySelectorAll<SVGElement>(".connection-line[data-id]")) mark(element, strongest(membersOf(element.dataset.id!)));
     for (const element of this.connectionLabels.querySelectorAll<SVGElement>(".connection-label-badge[data-id]")) mark(element, strongest(membersOf(element.dataset.id!)));
+    // Marks, links and highlights (decision 0046) with the cards they are drawn on.
+    for (const element of this.world?.querySelectorAll<SVGElement>(":scope > svg.math-annotation-layer [data-nodes]") ?? []) {
+      mark(element, strongest(element.dataset.nodes!.split(" ").flatMap((id) => membersOf(id))));
+    }
   }
 
   /** The current Beat's own targets (focus, pointer, created cards), supplied by the host. */
@@ -3918,6 +3925,7 @@ export class InfiniteBoardView {
   private clearBoard(): void {
     for (const element of this.nodeElements.values()) { disposePlotExplorer(element); disposeGeometryExplorer(element); disposeScene3d(element); }
     this.nodes.replaceChildren(); this.groups.replaceChildren(); this.connections.replaceChildren(); this.connectionLabels.replaceChildren();
+    this.world.querySelector(":scope > svg.math-annotation-layer")?.remove();
     this.nodeElements.clear(); this.nodeContentSignatures.clear(); this.numberLineWindows.clear(); this.inkShownStrokes.clear(); this.plotsAwaitingRemeasure.clear(); this.nodeMeasurements.clear(); this.groupElements.clear(); this.blockElements.clear(); for (const id of Object.keys(this.equalsX)) delete this.equalsX[id]; this.layout = undefined; this.layoutMeasuredSizes = undefined; this.layoutSemanticSizes = undefined;
     this.lastAttentionTargets = [];
     this.lastFramedScene = undefined;

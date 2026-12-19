@@ -56,6 +56,9 @@ export const OLL_ACTION_NAMES = [
   "tap",
   // Sets a component card's parameter (decision 0032 §3).
   "set",
+  // Marks a run of a formula, or links two runs (decision 0046).
+  "mark",
+  "link",
 ] as const;
 
 export type OllActionName = typeof OLL_ACTION_NAMES[number];

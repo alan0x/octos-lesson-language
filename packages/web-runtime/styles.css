@@ -461,6 +461,13 @@
 .board-group.focus-arrive { animation: group-focus-arrive .72s cubic-bezier(.22,1,.36,1); }
 .group-label { position: absolute; left: 14px; top: -11px; padding: 3px 9px; border-radius: 999px; background: #e9f0ec; color: #45645d; font-size: 10px; }
 .connection-line { fill: none; stroke: #6e8d86; stroke-width: 2; marker-end: url(#arrowhead); }
+/* Living Math lite (decision 0046): marks, links and a continued line's new parts, over the board's formulas. */
+.math-annotation-layer { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; z-index: 2; }
+.math-mark { fill: none; stroke: #c8553d; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.math-link { fill: none; stroke: #2f6f9f; stroke-width: 2.2; stroke-linecap: round; }
+.math-highlight { fill: #ffd34d; mix-blend-mode: multiply; }
+.math-annotation-label rect { fill: rgba(255,253,247,.97); stroke: #e5c8b9; stroke-width: 1; }
+.math-annotation-label text { fill: #7a3d2c; font: 600 13px/1 ui-sans-serif, system-ui, sans-serif; }
 .connection-label-badge rect { fill: rgba(250,248,242,.97); stroke: #c9d5d1; stroke-width: 1; }
 .connection-label { fill: #52605c; font: 11px/1 ui-sans-serif, system-ui, sans-serif; }
 .teacher-pointer { position: absolute; width: 26px; height: 26px; display: grid; place-items: center; border-radius: 50%; color: #ef5d69; font-size: 19px; box-shadow: 0 0 0 3px rgba(255,255,255,.95), 0 0 0 6px rgba(239,93,105,.6), 0 0 18px 8px rgba(239,93,105,.35); filter: drop-shadow(0 3px 5px rgba(0,0,0,.2)); animation: pointer-pulse .8s infinite alternate; pointer-events: none; }
@@ -478,7 +485,7 @@
 :where(:scope.presentation-stage) .board-continued { border-color: transparent; background: transparent; box-shadow: none; }
 :where(:scope.presentation-stage) .lesson-ink-frame { background: none; }
 /* The spotlight: what the lesson is not about now dims; other lessons recede further. */
-:where(:scope.presentation-stage) :is(.board-group, .connection-line, .connection-label-badge) { transition: opacity .35s ease; }
+:where(:scope.presentation-stage) :is(.board-group, .connection-line, .connection-label-badge, .math-annotation-layer [data-nodes]) { transition: opacity .35s ease; }
 :where(:scope.presentation-stage) .spot-dimmed { opacity: .38; }
 :where(:scope.presentation-stage) .spot-receded { opacity: .2; }
 /* B1 (owner 2026-12-17): the card the spotlight is on carries a teal rule just outside its left edge (the sliders' teal);
@@ -503,7 +510,7 @@
   .ink-replay path, .ink-replay polyline, .ink-replay line { animation: none; }
   .oll-board-runtime .world { transition: none; }
   .board-node.focus-arrive, .board-group.focus-arrive { animation: none; }
-  .oll-board-runtime.presentation-stage :is(.board-node, .board-group, .connection-line, .connection-label-badge) { transition: none; }
+  .oll-board-runtime.presentation-stage :is(.board-node, .board-group, .connection-line, .connection-label-badge, .math-annotation-layer [data-nodes]) { transition: none; }
 }
 
 .oll-variable-controls {

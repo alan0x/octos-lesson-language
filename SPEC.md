@@ -806,6 +806,17 @@ Reducer 在创建节点时用当前变量值计算全部 binding。`revise` 一�
 
 连接端点必须在动作执行时存在。
 
+### 9.4.1 `math.mark` 和 `math.link`（决定 0046，player 0.31.0）
+
+```json
+{"action_id": "action-mark-1", "op": "math.mark", "mark": {"target": {"node_id": "node-step-3", "text": "\\lg 3", "nth": 2}, "style": "loop", "label": "约掉"}}
+{"action_id": "action-link-1", "op": "math.link", "link": {"from": {"node_id": "node-fact-1", "text": "\\log_2 3", "nth": 1}, "to": {"node_id": "node-step-2", "text": "\\log_2 3", "nth": 1}}}
+```
+
+目标 node 必须存在且是 `math`。白板状态把 mark 记在它标的 node 的 `marks` 里，把 link 记在它结束的 node 的 `links` 里（每项带 `id` = `action_id`）；没有 mark 和 link 的 node 没有这两个字段。`board.create` 的数学 node 可以带 `continues: <node id>`，播放器把这一行相对那一行新出现的顶层单元轻轻标亮。
+
+画法：`text` 按 `core` 的 `latex-chunks` 切出的单元匹配；匹配不到、或公式不能切开时不画，也不报错。盒子来自隐藏的测量副本（只在副本里允许 `\htmlId`，且只认这次生成的 id），看得见的公式仍然 `trust: false`。三者都在舞台时钟上画：在它们这一步的时间里从 0 画到 1，暂停时停住，seek 和重新载入时停在时钟所在的位置，减少动效时直接画完。
+
 ### 9.5 `board.group`
 
 ```json

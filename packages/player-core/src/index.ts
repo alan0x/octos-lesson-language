@@ -170,6 +170,10 @@ function actionTargetIds(action: PlaybackOperation["action"]): string[] {
     target?.node_id,
     target?.group_id,
     target?.connection_id,
+    // The cards a mark or link is drawn on (decision 0046) are what its Beat is about.
+    action.mark?.target.node_id,
+    action.link?.from.node_id,
+    action.link?.to.node_id,
   ].filter((id): id is string => Boolean(id));
 }
 
