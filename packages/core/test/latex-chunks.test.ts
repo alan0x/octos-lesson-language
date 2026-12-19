@@ -179,6 +179,9 @@ test("continues highlights new top-level atoms (H1-a), and none when nothing is 
   assert.equal(changedLatexAtoms(chunks("x + y"), chunks("p - q")), undefined);
   assert.equal(changedLatexAtoms(chunks(ALGEBRA.E), chunks(ALGEBRA.E)), undefined);
   assert.equal(changedLatexAtoms(chunks("a = b + c"), chunks("a = b")), undefined);
+  // Equally long matches: the one keeping the relation sign wins, so an unchanged = is not lit.
+  assert.deepEqual(changed("F = m a", "a = F / m"), ["a", "F", "/"]);
+  assert.deepEqual(changed("x \\leq y + 1", "y \\leq x + 1"), ["y", "x"]);
 });
 
 test("the fixture's negative cases", () => {

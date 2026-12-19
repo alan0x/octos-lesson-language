@@ -545,15 +545,30 @@ export function resolveLatexTarget(line: LatexChunks, text: string, nth = 1): La
   return undefined;
 }
 
-/** Top-level atom indexes of `next` that are new against `previous` (LCS over atomKeys). undefined when no atom of next is kept, or none is new. */
+/** A relation sign (`=`, `<`, `\\leq` ...), as KaTeX's symbol tables class it, with no script attached. */
+function isRelationKey(key: string): boolean {
+  const command = own(LATEX_COMMANDS, key) ?? own(LATEX_CHAR_MACROS, key);
+  return own(LATEX_MATH_CHARS, key) === "rel" || (command?.class === "rel" && command.args === undefined);
+}
+
+/**
+ * Top-level atom indexes of `next` that are new against `previous`: a longest common subsequence over atomKeys, and among
+ * equally long ones the one that keeps the most relation signs, so an unchanged `=` is not lit when the sides move
+ * (`F = ma` to `a = F/m` keeps `=` and `m`, not `F` and `m`). undefined when no atom of next is kept, or none is new.
+ */
 export function changedLatexAtoms(previous: LatexChunks, next: LatexChunks): number[] | undefined {
   const a = previous.atomKeys, b = next.atomKeys; const n = a.length, m = b.length;
+  // Score = kept atoms * (n + 1) + kept relation signs: length first, relations only break ties.
+  const weight = (key: string): number => (n + 1) + (isRelationKey(key) ? 1 : 0);
   const L = Array.from({ length: n + 1 }, () => new Array<number>(m + 1).fill(0));
-  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i]![j] = a[i] === b[j] ? L[i + 1]![j + 1]! + 1 : Math.max(L[i + 1]![j]!, L[i]![j + 1]!);
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) {
+    const skip = Math.max(L[i + 1]![j]!, L[i]![j + 1]!);
+    L[i]![j] = a[i] === b[j] ? Math.max(skip, L[i + 1]![j + 1]! + weight(a[i]!)) : skip;
+  }
   if (L[0]![0] === 0) return undefined;
   const added: number[] = []; let i = 0, j = 0;
   while (i < n && j < m) {
-    if (a[i] === b[j]) { i++; j++; } else if (L[i + 1]![j]! >= L[i]![j + 1]!) i++; else added.push(next.atomIndexes[j++]!);
+    if (a[i] === b[j] && L[i]![j] === L[i + 1]![j + 1]! + weight(a[i]!)) { i++; j++; } else if (L[i + 1]![j]! >= L[i]![j + 1]!) i++; else added.push(next.atomIndexes[j++]!);
   }
   while (j < m) added.push(next.atomIndexes[j++]!);
   return added.length ? added : undefined;
