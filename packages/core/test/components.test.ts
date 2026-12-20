@@ -396,8 +396,8 @@ test("a component lesson requires player 0.26.0, the call's kind and action, and
   // The web runtime draws component cards and builds their controls (0.26.0); 0.27.0 adds practice targets on them;
   // 0.28.0 card tasks without hints, their target's control marked (decision 0032 amendment 5).
   // 0.29.0 practice queues (decision 0038); 0.30.0 held-back answers and practice openings (decision 0044).
-  // 0.31.0 marks, links and continued math lines (decision 0046).
-  assert.equal(OLL_PLAYER_EXECUTION_VERSION, "0.31.0");
+  // 0.31.0 marks, links and continued math lines (decision 0046); 0.32.0 thinking questions with no answer (0047).
+  assert.equal(OLL_PLAYER_EXECUTION_VERSION, "0.32.0");
 });
 
 // A parameter a component gains after its first version (`since`) is its own feature, so a lesson that writes it, or

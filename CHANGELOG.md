@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **A thinking question may have no reference answer** (decision 0047; player 0.32.0; draft). `reflection.answer` is optional; when written it must still be a non-empty string. Normalization keeps it absent (no empty string or placeholder), and `ReflectionSnapshot.answer` is absent too, so a host shows no reveal control. A lesson with any such question needs `reflections:no_answer` (0.32.0), since an older player would offer to show an answer that is not there; lessons whose questions all have answers need only `reflections` (0.3.0), as before. Incremental restore is unchanged: an appended question keeps playback, a changed one invalidates the checkpoint.
+
 - **Living Math lite: marks, links and a continued line's new parts** (decision 0046, owner 2026-12-18; player 0.31.0; draft). Lessons without them are unchanged.
   - **Authoring:** `mark` `{target: {node, text, nth?}, style: loop | underline | box, label?}` and `link` `{from, to, label?}` on runs of earlier math cards; `continues: <alias>` on a math write names the earlier math line it continues (not a placement). Labels are 1–12 characters, `nth` 1–9. Validation checks structure and references in playback order (beat, then before, during and after the speech, then place in the beat): a mark during the speech on a card written after it is refused, since it would find no card when it plays. Whether the text is in the formula is the player's to find.
   - **Canonical and board state:** `board.create` carries `node.continues`; new ops `math.mark` and `math.link`. A mark is kept in its node's `marks`, a link in its end node's `links` (made when first needed). Features `action:math.mark`, `action:math.link`, `math:continues` (0.31.0).

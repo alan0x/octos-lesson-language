@@ -27,7 +27,7 @@ import type { ComponentDefinition } from "./component-types.js";
 import { FIRST_PARTY_COMPONENTS, SET_ACTION_OP, componentFeatures, componentParameterUses } from "./components.js";
 
 /** Executable feature versions, independent of the npm prerelease label. */
-export const OLL_PLAYER_EXECUTION_VERSION = "0.31.0";
+export const OLL_PLAYER_EXECUTION_VERSION = "0.32.0";
 export const OLL_EXECUTION_FEATURES: Readonly<Record<string, string>> = Object.freeze({
   "canonical:0.1": "0.1.0",
   ...Object.fromEntries(OLL_NODE_KINDS.map(kind => [`node:${kind}`, "0.1.0"])),
@@ -105,6 +105,9 @@ export const OLL_EXECUTION_FEATURES: Readonly<Record<string, string>> = Object.f
   // The lesson taps a card by the card's rules (a demonstration); an older player does not know the action.
   "action:card.tap": "0.14.0",
   "reflections": "0.3.0",
+  // Decision 0047: a thinking question with no reference answer; an older player would offer to show an answer it
+  // does not have.
+  "reflections:no_answer": "0.32.0",
   "binding-hide-undefined": "0.3.0",
   "lesson-mode:learner_taught": "0.6.0",
   "node:ink": "0.6.0",
@@ -443,6 +446,9 @@ export function deriveExecutionRequirements(events: readonly CanonicalEvent[], o
     if (event.lesson?.variables?.length) add("variables", `${path}/lesson/variables`);
     if (event.lesson?.variables?.some((variable) => variable.wrap)) add("variables:wrap", `${path}/lesson/variables`);
     if (event.lesson?.reflections?.length) add("reflections", `${path}/lesson/reflections`);
+    for (const reflection of event.lesson?.reflections ?? []) {
+      if (reflection.answer === undefined) add("reflections:no_answer", `${path}/lesson/reflections/${reflection.as}`);
+    }
     for (const task of event.lesson?.tasks ?? []) {
       if (task.start) add("practice-start", `${path}/lesson/tasks/${task.as}/start`);
       if (task.availability?.queue !== undefined) add("student-tasks:queue", `${path}/lesson/tasks/${task.as}/availability/queue`);

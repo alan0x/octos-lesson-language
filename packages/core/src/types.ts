@@ -428,7 +428,12 @@ export type AuthoringStudentTask =
 export interface AuthoringReflection {
   as: Alias;
   prompt: string;
-  answer: string;
+  /**
+   * The reference answer, kept collapsed until the learner opens it. A question with no single answer (why it works,
+   * what changes if, say it in your own words) has none: the field is left out, never empty
+   * (`reflections:no_answer`, player 0.32.0).
+   */
+  answer?: string;
   /** Board card (node alias; a canonical node ID after normalization) the card sits by. */
   anchor: Alias;
   availability: {
