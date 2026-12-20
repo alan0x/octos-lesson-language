@@ -464,7 +464,8 @@ export function variableAnimationDuration(
 export interface ReflectionSnapshot {
   id: string;
   prompt: string;
-  answer: string;
+  /** The reference answer; absent when the question has none (an open question: nothing to reveal). */
+  answer?: string;
   /** Canonical node ID of the board card that poses the question. */
   anchor: string;
   /** True once the after-lesson window is open. */
@@ -963,13 +964,13 @@ export class BrowserLessonSession {
   /**
    * Thinking questions of this lesson. They become available with the
    * after-lesson window; the host shows each as its own card beside its
-   * anchor, with the answer collapsed.
+   * anchor, with the answer collapsed (a question with no reference answer has none to show).
    */
   get reflections(): ReflectionSnapshot[] {
     return (this.events[0]?.lesson?.reflections ?? []).map((reflection) => ({
       id: reflection.as,
       prompt: reflection.prompt,
-      answer: reflection.answer,
+      ...(reflection.answer === undefined ? {} : { answer: reflection.answer }),
       anchor: reflection.anchor,
       available: this.studentTaskWindowOpen,
     }));

@@ -117,7 +117,7 @@ test("a lesson with the card: schema, validation, normalization, execution requi
     assert.equal(practice.nodes[node.id]!.content.amount, task(lesson).start.values.amount);
   }
   // The compare card (0029) moved the player on since; a times-ten lesson still needs only player 0.19.0.
-  assert.equal(OLL_PLAYER_EXECUTION_VERSION, "0.31.0"); // 0.31.0: marks, links and continued lines (decision 0046)
+  assert.equal(OLL_PLAYER_EXECUTION_VERSION, "0.32.0"); // 0.32.0: thinking questions with no answer (decision 0047)
 });
 
 test("practice: its own problem of the card's shape, counted in at its own start unit, rows fresh", () => {

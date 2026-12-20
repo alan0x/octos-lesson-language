@@ -365,6 +365,29 @@ for (const hasPriorReflection of [false, true]) {
   });
 }
 
+test("a thinking question with no reference answer is offered with no answer, and an appended one keeps playback", () => {
+  const store = new MemoryStore();
+  const prefix = structuredClone(unitCircleEvents.slice(0, 2));
+  const anchor = prefix[1]!.step!.beats.flatMap(beat => Object.values(beat.stage).flat())
+    .find(action => action.op === "board.create")!.node!.id;
+  prefix[0]!.lesson!.reflections = [{ as: "answered", prompt: "What changes?", answer: "The point moves.", anchor,
+    availability: { kind: "after_lesson" } }];
+  const first = new BrowserLessonSession(prefix, store, "open-reflection", { incremental: true });
+  while (first.status !== "waiting") first.advance();
+  const savedCursor = first.cursor;
+  first.pause();
+  const delivered = structuredClone(prefix);
+  delivered[0]!.lesson!.reflections!.push({ as: "open", prompt: "Why does the sine stay the same?", anchor,
+    availability: { kind: "after_lesson" } });
+  const restored = new BrowserLessonSession([structuredClone(delivered[0]!)], store, "open-reflection",
+    { incremental: true, deliveredProgram: delivered });
+  assert.equal(restored.cursor, savedCursor, "an appended open question does not restart the lesson");
+  const [answered, open] = restored.reflections;
+  assert.equal(answered!.answer, "The point moves.");
+  assert.equal(open!.prompt, "Why does the sine stay the same?");
+  assert.equal("answer" in open!, false, "nothing to reveal: no answer field, not an empty one");
+});
+
 for (const change of ["prompt", "answer", "anchor", "remove"] as const) {
   test(`incremental restore rejects an existing reflection ${change} change`, () => {
     const store = new MemoryStore();

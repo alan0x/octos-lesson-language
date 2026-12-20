@@ -1053,6 +1053,50 @@ test("reflections anchor to a written card, normalize to its canonical ID and re
     && error.code === "OLL_INVALID_REFLECTION");
 });
 
+test("a reflection may have no reference answer: it is left out, never empty, and needs player 0.32.0", () => {
+  const lesson = unitCircleLesson();
+  lesson.lesson.reflections = [{
+    as: "think-why",
+    prompt: "为什么半径变了，正弦值却不变？用你自己的话说说。",
+    anchor: "unit-circle",
+    availability: { kind: "after_lesson" },
+  }];
+  assertAuthoringSchema(lesson);
+  const events = normalizeAuthoringLesson(lesson, host);
+  const reflection = events[0]!.lesson!.reflections![0]!;
+  assert.equal("answer" in reflection, false, "no answer is invented");
+  assert.equal(reflection.anchor, `${host.lessonId}:node:unit-circle`);
+  const requirements = deriveExecutionRequirements(events);
+  assert.equal(requirements.minimumPlayerVersion, "0.32.0");
+  assert.ok(requirements.requiredCapabilities.includes("reflections:no_answer"));
+  assert.throws(() => assertExecutionSupported(events, "0.31.0"), /requires player/);
+  assert.doesNotThrow(() => assertExecutionSupported(events, "0.32.0"));
+
+  // A question with its answer keeps needing only the older player, alone or beside an open question.
+  const answered = unitCircleLesson();
+  answered.lesson.reflections = [{ as: "think-radius", prompt: "半径变为原来的几倍？", answer: "两倍。", anchor: "unit-circle",
+    availability: { kind: "after_lesson" } }];
+  const answeredRequirements = deriveExecutionRequirements(normalizeAuthoringLesson(answered, host));
+  assert.equal(answeredRequirements.requiredCapabilities.includes("reflections:no_answer"), false);
+  assert.equal(answeredRequirements.minimumPlayerVersion, "0.3.0");
+  const both = structuredClone(answered);
+  both.lesson.reflections!.push({ ...lesson.lesson.reflections[0]! });
+  assertAuthoringSchema(both);
+  assert.equal(deriveExecutionRequirements(normalizeAuthoringLesson(both, host)).minimumPlayerVersion, "0.32.0");
+
+  // An answer that is written must say something: empty or blank is refused by schema and validator alike.
+  for (const answer of ["", "  "]) {
+    const blank = structuredClone(answered);
+    blank.lesson.reflections![0]!.answer = answer;
+    assert.throws(() => normalizeAuthoringLesson(blank, host), (error) => error instanceof OllError
+      && error.code === "OLL_INVALID_REFLECTION" && error.path === "/lesson/reflections/0/answer");
+  }
+  const notText = structuredClone(answered) as unknown as { lesson: { reflections: Array<Record<string, unknown>> } };
+  notText.lesson.reflections[0]!.answer = null;
+  assert.throws(() => normalizeAuthoringLesson(notText as unknown as AuthoringLesson, host), (error) => error instanceof OllError
+    && error.code === "OLL_INVALID_REFLECTION");
+});
+
 test("numeric answers read whole numbers, decimals, fractions, mixed numbers and full-width input", () => {
   assert.deepEqual(parseNumericAnswer("-12"), { value: -12, form: "integer" });
   assert.deepEqual(parseNumericAnswer("12,450"), { value: 12450, form: "integer" });

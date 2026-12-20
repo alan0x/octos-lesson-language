@@ -710,7 +710,8 @@ function validateReflections(document: AuthoringLesson, registry: Registry): voi
       fail("OLL_DUPLICATE_ALIAS", `${path}/as`, `Reflection '${reflection.as}' is duplicated`);
     }
     aliases.add(reflection.as);
-    for (const field of ["prompt", "answer"] as const) {
+    // A question may have no reference answer; one that is written must say something.
+    for (const field of reflection.answer === undefined ? ["prompt"] as const : ["prompt", "answer"] as const) {
       if (typeof reflection[field] !== "string" || !reflection[field].trim()) {
         fail("OLL_INVALID_REFLECTION", `${path}/${field}`, `Reflection ${field} must not be empty`);
       }
