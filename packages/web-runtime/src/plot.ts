@@ -290,6 +290,29 @@ export function secantMeasurement(a: PlotSample, b: PlotSample): {dx:number;dy:n
   return Number.isFinite(slope) ? {dx,dy,slope} : undefined;
 }
 
+/**
+ * The line through two points, cut to the window (2026-12-20, Phase 3 whiteboard fidelity, fix 2): its two ends on the
+ * window's edges, in mathematical coordinates. A secant drawn only between the points shrinks to nothing as one point
+ * nears the other (about 1 px at x = 1.01 on y = x²), so the lesson's "the secant turns into the tangent" was not seen;
+ * the line through them keeps its direction visible. Undefined where there is no line to draw: the points coincide or
+ * are too close to give a slope (as `secantMeasurement`), a value is not finite, or the line misses the window.
+ */
+export function secantLineInWindow(a: PlotSample, b: PlotSample, x: PlotRange, y: PlotRange): {from: PlotSample; to: PlotSample} | undefined {
+  const measured = secantMeasurement(a, b);
+  if (!measured || ![x.min, x.max, y.min, y.max].every(Number.isFinite) || !(x.max > x.min) || !(y.max > y.min)) return;
+  // Liang–Barsky on the line a + t·(b − a), t unbounded, against the window: exact for any slope, and never a far end
+  // whose screen coordinate is too large for the drawing.
+  const dx = measured.dx, dy = measured.dy;
+  let low = -Infinity, high = Infinity;
+  for (const [p, q] of [[-dx, a.x - x.min], [dx, x.max - a.x], [-dy, a.y - y.min], [dy, y.max - a.y]] as const) {
+    if (p === 0) { if (q < 0) return; continue; }
+    const t = q / p;
+    if (p < 0) low = Math.max(low, t); else high = Math.min(high, t);
+  }
+  if (!(low < high) || !Number.isFinite(low) || !Number.isFinite(high)) return;
+  return { from: { x: a.x + low * dx, y: a.y + low * dy }, to: { x: a.x + high * dx, y: a.y + high * dy } };
+}
+
 
 /** Letterbox equal-unit plots without changing the requested mathematical range. */
 export const PLOT_FRAME_MARGIN = { x: 42, y: 34 } as const;

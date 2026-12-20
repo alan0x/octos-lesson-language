@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **The plot secant is also the line through its two points** (decision 0018 amendment, 2026-12-20; web runtime only). On a curve, `measurement: "secant"` now also draws the line through both points, cut to the window's edges (`.plot-secant-line`, under the segment, thinner and lighter), so its direction stays visible as one point nears the other: on y = x² the segment alone is about 1 px when Q is at x = 1.01. The segment, the Δx and Δy legs and the readout are unchanged. No line on a straight curve (it would draw over the curve itself), when the points coincide or are too close for a slope, or when a point is hidden where the curve has no value. `secantLineInWindow` (plot.ts) clips in mathematical coordinates. No schema, lesson, Canonical or checkpoint change.
+
 - **A thinking question may have no reference answer** (decision 0047; player 0.32.0; draft). `reflection.answer` is optional; when written it must still be a non-empty string. Normalization keeps it absent (no empty string or placeholder), and `ReflectionSnapshot.answer` is absent too, so a host shows no reveal control. A lesson with any such question needs `reflections:no_answer` (0.32.0), since an older player would offer to show an answer that is not there; lessons whose questions all have answers need only `reflections` (0.3.0), as before. Incremental restore is unchanged: an appended question keeps playback, a changed one invalidates the checkpoint.
 
 - **Living Math lite: marks, links and a continued line's new parts** (decision 0046, owner 2026-12-18; player 0.31.0; draft). Lessons without them are unchanged.

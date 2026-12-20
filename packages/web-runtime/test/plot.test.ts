@@ -313,3 +313,30 @@ test("pieces of one function share a series; other curves keep their own, in ord
   assert.equal(onCurveInterval({ to: 0 }, -10), true);
   assert.equal(onCurveInterval({}, 1e9), true);
 });
+
+test("the secant's line through both points is cut to the window's edges (2026-12-20, fix 2)", async () => {
+  const {secantLineInWindow} = await import("../src/plot.js");
+  const x = {min: -1, max: 3}, y = {min: -1, max: 5};
+  const onEdge = (p: {x: number; y: number}) => [Math.abs(p.x - x.min), Math.abs(p.x - x.max), Math.abs(p.y - y.min), Math.abs(p.y - y.max)].some((d) => d < 1e-9);
+  const inside = (p: {x: number; y: number}) => p.x >= x.min - 1e-9 && p.x <= x.max + 1e-9 && p.y >= y.min - 1e-9 && p.y <= y.max + 1e-9;
+  // y = x² from P(1, 1): Q at 2, 1.1 and 1.01 keep a full-width line of the secant's slope.
+  for (const q of [2, 1.1, 1.01, 1.000001, 0.5]) {
+    const line = secantLineInWindow({x: 1, y: 1}, {x: q, y: q * q}, x, y)!;
+    assert.ok(line, `a line at Q = ${q}`);
+    assert.ok(onEdge(line.from) && onEdge(line.to) && inside(line.from) && inside(line.to), `ends on the window's edges at Q = ${q}: ${JSON.stringify(line)}`);
+    const slope = (line.to.y - line.from.y) / (line.to.x - line.from.x);
+    assert.ok(Math.abs(slope - (q + 1)) < 1e-6, `slope ${slope} at Q = ${q}`);
+    assert.ok(Math.hypot(line.to.x - line.from.x, line.to.y - line.from.y) > 2, `long at Q = ${q}`);
+  }
+  // A horizontal line spans the window's width; a very steep one stays finite, on the top and bottom edges.
+  assert.deepEqual(secantLineInWindow({x: 0, y: 2}, {x: 1, y: 2}, x, y), {from: {x: -1, y: 2}, to: {x: 3, y: 2}});
+  const steep = secantLineInWindow({x: 1, y: 1}, {x: 1 + 1e-7, y: 1 + 1e3}, x, y)!;
+  assert.ok(steep && [steep.from, steep.to].every((p) => Number.isFinite(p.x) && inside(p) && (Math.abs(p.y - y.min) < 1e-9 || Math.abs(p.y - y.max) < 1e-9)));
+  // No line: coincident or too close (as the measurement), vertical, not finite, or missing the window.
+  assert.equal(secantLineInWindow({x: 1, y: 1}, {x: 1, y: 1}, x, y), undefined);
+  assert.equal(secantLineInWindow({x: 1, y: 1}, {x: 1 + 1e-12, y: 2}, x, y), undefined);
+  assert.equal(secantLineInWindow({x: 1, y: 1}, {x: 1, y: 4}, x, y), undefined);
+  assert.equal(secantLineInWindow({x: 1, y: 1}, {x: 2, y: NaN}, x, y), undefined);
+  assert.equal(secantLineInWindow({x: 0, y: 10}, {x: 1, y: 10}, x, y), undefined);
+  assert.equal(secantLineInWindow({x: 0, y: 0}, {x: 1, y: 1}, {min: 0, max: 0}, y), undefined);
+});
