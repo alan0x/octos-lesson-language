@@ -573,6 +573,8 @@
 .oll-component-controls-rows[data-target]:not([open]) > summary { border-radius: 6px; background: rgba(217, 142, 4, .14); outline: 3px solid #d98e04; outline-offset: 1px; }
 
 .plot-secant { stroke: #b94735; stroke-width: 2; fill: none; }
+/* The line through the secant's two points, across the window, under the segment (2026-12-20, fix 2). */
+.plot-secant-line { stroke: #b94735; stroke-width: 1.25; stroke-opacity: 0.6; fill: none; }
 .plot-measurement, .plot-control-hint { font-size: 11px; line-height: 1.4; }
 .plot-measurement { margin-top: 5px; color: #3f554f; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .plot-control-hint { color: #6b685e; }

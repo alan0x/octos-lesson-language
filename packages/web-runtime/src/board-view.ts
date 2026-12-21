@@ -128,6 +128,7 @@ import {
 } from "./layout.js";
 import {
   secantMeasurement,
+  secantLineInWindow,
   plotFrame,
   zeroAxisPosition,
   plotPathData,
@@ -893,8 +894,10 @@ function drawPlot(
     // A point hidden where the curve has no value keeps a stale y: there is nothing to measure.
     const hidden = [a, b].find((point) => point.binding_undefined === true);
     const measurement = hidden ? undefined : secantMeasurement(a,b);
+    let secantSegment: SVGLineElement | undefined;
     if (measurement) {
       const line = appendPlotLine(svg, "plot-secant", mapX(a.x), mapY(a.y), mapX(b.x), mapY(b.y));
+      secantSegment = line;
       line.setAttribute("clip-path", `url(#${clipId})`);
       const dx = appendPlotLine(svg, "plot-guide", mapX(a.x), mapY(a.y), mapX(b.x), mapY(a.y));
       const dy = appendPlotLine(svg, "plot-guide", mapX(b.x), mapY(a.y), mapX(b.x), mapY(b.y));
@@ -941,6 +944,16 @@ function drawPlot(
       } catch { if (counted) straight = false; }
     }
     straight = straight && onCurves > 0;
+    // The secant as the line through both points, across the window (2026-12-20, fix 2): drawn under the segment, so
+    // the segment and its Δx, Δy legs read as before, and its direction stays visible as one point nears the other
+    // (the segment alone is about 1 px at x = 1.01 on y = x²). Not on a straight line, where it would only draw over the
+    // curve itself. Points that coincide or are too close for a slope draw no line, as they draw no segment.
+    const through = measurement && secantSegment && !straight ? secantLineInWindow(a, b, xRange, yRange) : undefined;
+    if (through && secantSegment) {
+      const full = appendPlotLine(svg, "plot-secant-line", mapX(through.from.x), mapY(through.from.y), mapX(through.to.x), mapY(through.to.y));
+      full.setAttribute("clip-path", `url(#${clipId})`);
+      svg.insertBefore(full, secantSegment);
+    }
     measurementText = ()=>{
       if (hidden) return text(hidden.label)
         ? ui(parent,"函数在{point}的横坐标处没有定义，不能计算斜率。",{point:text(hidden.label)})

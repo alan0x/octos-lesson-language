@@ -5,6 +5,8 @@
 // - intervals on the axes (domain, range): bar, closed or open ends, arrowheads for unbounded ends, on
 //   the zero axis or the frame edge when 0 is outside the window; a range that flips with the sign of a;
 // - marks hidden while undefined: a symmetry axis at a = 0, x-intercepts that appear as k falls;
+// - the secant as the line through both points (2026-12-20, fix 2): edge to edge, under the segment, on a curve only;
+//   still spanning the window as Q nears P (x = 1.01 on y = x²); none when Q is on P or a point is hidden;
 // - the slope triangle: legs named Δx and Δy, "斜率" on a straight line, "割线斜率" on a curve; it stays
 //   when mark points (intercepts) follow the two references; leg labels stay inside the frame;
 // - coinciding marks keep readable labels: no two overlap, and two identical labels at one spot draw once;
@@ -111,6 +113,14 @@ const cases = {
       [animate("a-on-pole", "n1", -1), animate("b-on-pole", "n1", -3), animate("back", "n1", 0)]);
     return authored;
   })(),
+  // A fixed P(1, 1) and a dragged Q on y = x² (2026-12-20, fix 2): Q walks to 1.1, 1.01, then onto P.
+  approach: (() => {
+    const built = buildFunctionPlot({ as: "graph", role: "main_visual", place: { relation: "new_region" }, axes: axes(-1, 3, -1, 5),
+      curves: [{ expression: "x^2", label: "y = x²" }],
+      samples: [{ x: 1, y: 1, label: "P", x_expression: "1" }, { x: 2, y: 4, label: "Q", x_expression: "n1" }] });
+    return lesson(built.actions[0].content, { variables: [{ as: "n1", initial: 2, min: 0, max: 3, label: "Q 的横坐标", control: { kind: "slider", step: 0.01 } }] },
+      [animate("near", "n1", 1.1), animate("nearer", "n1", 1.01), animate("on", "n1", 1)]);
+  })(),
 };
 const events = Object.fromEntries(Object.entries(cases).map(([name, authored]) => [name, normalizeAuthoringLesson(authored, host(name))]));
 
@@ -192,6 +202,14 @@ try {
         labels: [...svg.querySelectorAll(".plot-label, .plot-leg-label")].map((label) => { const b = label.getBBox(); return { text: label.textContent, x: b.x, right: b.x + b.width, y: b.y, bottom: b.y + b.height }; }),
         legLabelsInFrame: [...svg.querySelectorAll(".plot-leg-label")].every((label) => { const b = label.getBBox(); return b.x >= left - 1 && b.x + b.width <= right + 40 && b.y >= top - 1 && b.y + b.height <= bottom + 14; }),
         secant: svg.querySelectorAll(".plot-secant").length,
+        // The line through the two points (fix 2): its ends in plot coordinates and on the screen, and whether it is
+        // drawn just under the segment.
+        secantLine: [...svg.querySelectorAll(".plot-secant-line")].map((line) => {
+          const [x1, y1, x2, y2] = [line.x1, line.y1, line.x2, line.y2].map((a) => a.baseVal.value);
+          return { from: { x: toX(x1), y: toY(y1) }, to: { x: toX(x2), y: toY(y2) }, px: Math.hypot(x2 - x1, y2 - y1), underSegment: line.nextElementSibling?.classList.contains("plot-secant") === true,
+            onEdges: [[x1, y1], [x2, y2]].every(([px, py]) => Math.min(Math.abs(px - left), Math.abs(px - right), Math.abs(py - top), Math.abs(py - bottom)) < 0.5) };
+        }),
+        segmentPx: [...svg.querySelectorAll(".plot-secant")].map((line) => Math.hypot(line.x2.baseVal.value - line.x1.baseVal.value, line.y2.baseVal.value - line.y1.baseVal.value))[0] ?? 0,
         readout: document.querySelector(".board-node")?.innerText ?? "",
         box: [box.width, box.height],
       });
@@ -238,8 +256,21 @@ try {
   const [line] = await states("line");
   check(line.legs.join(" ") === "Δx Δy", `the slope triangle's legs are named: ${line.legs.join(" ")}`);
   check(line.readout.includes("斜率 = 2") && !line.readout.includes("割线"), `a straight line reads "斜率", not "割线斜率": ${line.readout.replace(/\s+/gu, " ")}`);
+  check(line.secantLine.length === 0, `a straight line draws no line through A and B over itself (fix 2): ${JSON.stringify(line.secantLine)}`);
   const [curve] = await states("curve");
   check(curve.readout.includes("割线斜率 ≈ 1"), `a curve keeps "割线斜率": ${curve.readout.replace(/\s+/gu, " ")}`);
+  const through = curve.secantLine[0];
+  check(curve.secantLine.length === 1 && through.underSegment && through.onEdges && near((through.to.y - through.from.y) / (through.to.x - through.from.x), 1, 0.02),
+    `a curve's secant is also the line through A and B, edge to edge, under the segment, slope 1 (fix 2): ${JSON.stringify(curve.secantLine)}`);
+  const approach = (await states("approach")).filter((state) => !state.stuck);
+  const byQ = new Map(approach.map((state) => [state.variables.n1, state]));
+  for (const [q, slope] of [[2, 3], [1.1, 2.1], [1.01, 2.01]]) {
+    const state = byQ.get(q), full = state?.secantLine[0];
+    check(state && state.secant === 1 && full && full.onEdges && full.px > 150 && near((full.to.y - full.from.y) / (full.to.x - full.from.x), slope, 0.03),
+      `Q at ${q}: the line through P and Q spans the window with slope ${slope} (segment ${state?.segmentPx.toFixed(1)} px): ${JSON.stringify(state?.secantLine)}`);
+  }
+  const onP = byQ.get(1);
+  check(onP && onP.secant === 0 && onP.secantLine.length === 0 && /不能用 Δy\/Δx 计算斜率/u.test(onP.readout), `Q on P: no segment, no line, the readout says why: ${JSON.stringify(onP && { secant: onP.secant, line: onP.secantLine, readout: onP.readout.replace(/\s+/gu, " ") })}`);
   const [tangent] = await states("tangent");
   check(tangent.readout.includes("割线斜率 ≈ 1"), `points on a parabola drawn after a line keep "割线斜率": ${tangent.readout.replace(/\s+/gu, " ")}`);
   const [chord] = await states("chord");
@@ -263,6 +294,7 @@ try {
   check(startPole?.points === 2 && startPole.secant === 1 && /割线斜率/u.test(startPole.readout), `two points and a secant at the start: ${JSON.stringify(startPole)}`);
   check(aPole?.points === 1 && aPole.secant === 0 && aPole.readout.includes("函数在A的横坐标处没有定义") && !/Δx =/u.test(aPole.readout), `A on the pole hides, no secant, the readout says why: ${JSON.stringify(aPole)}`);
   check(bPole?.points === 1 && bPole.secant === 0 && bPole.readout.includes("函数在B的横坐标处没有定义"), `B on the pole hides, no secant: ${JSON.stringify(bPole)}`);
+  check(crossPole.filter((state) => !state.stuck && state.secant === 0).every((state) => state.secantLine.length === 0), "a point hidden on the pole draws no line through the points either (fix 2)");
   check(backPole?.points === 2 && backPole.secant === 1 && /割线斜率 ≈ -0.66667/u.test(backPole.readout), `both come back with the secant: ${JSON.stringify(backPole)}`);
   // The description opens over the card (owner, 2026-12-06): with it open, nothing below it moves or is cut off.
   for (const name of ["described", "longHint"]) {
