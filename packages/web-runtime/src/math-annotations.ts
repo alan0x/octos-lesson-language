@@ -15,6 +15,9 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 interface Box { x: number; y: number; width: number; height: number }
 interface MeasuredLine { chunks: LatexChunks; units: MeasuredUnit[]; offset: { x: number; y: number } }
 interface Rect { x: number; y: number; width: number; height: number }
+/** The space a mark leaves between its target and its stroke, on each side. */
+interface Padding { left: number; right: number; top: number; bottom: number }
+interface Target extends Box { line: Box; padding: (style: string) => Padding }
 
 /** The display lines of a math node as the board draws them, each with its source (the board cuts at arrows). */
 function displayLineSources(node: Record<string, any>): string[] | undefined {
@@ -84,8 +87,40 @@ function unitRects(line: MeasuredLine, units: ReadonlyArray<LatexUnit>): Rect[] 
   });
 }
 
-/** The box of a target's nth run over the node's lines in order, with its line's box, or undefined (skipped silently). */
-export function targetBox(lines: ReadonlyArray<MeasuredLine>, text: string, nth: number): (Box & { line: Box }) | undefined {
+/** What a mark leaves round its target: `most` where there is room, never less than `least`. */
+const MARK_PADDING: Readonly<Record<string, { most: { x: number; y: number }; least: { x: number; y: number } }>> = {
+  loop: { most: { x: 13, y: 10 }, least: { x: 8, y: 6 } },
+  box: { most: { x: 10, y: 8 }, least: { x: 6, y: 5 } },
+  underline: { most: { x: 3, y: 6 }, least: { x: 2, y: 3 } },
+};
+const paddingOf = (style: string) => MARK_PADDING[style] ?? MARK_PADDING.loop!;
+
+/**
+ * A mark's padding on each side of its target: full where nothing is near, less where the line's other ink is (up to
+ * that ink beside it; half way to it above and below, where a fraction's bar runs between the two).
+ */
+export function markPadding(style: string, box: Box, others: ReadonlyArray<Rect>): Padding {
+  const { most, least } = paddingOf(style);
+  const fit = (gap: number, axis: "x" | "y") => Math.max(least[axis], Math.min(most[axis], gap));
+  let left = Infinity, right = Infinity, top = Infinity, bottom = Infinity;
+  for (const other of others) {
+    if (other.y < box.y + box.height && box.y < other.y + other.height) {
+      if (other.x >= box.x + box.width) right = Math.min(right, other.x - box.x - box.width);
+      else if (other.x + other.width <= box.x) left = Math.min(left, box.x - other.x - other.width);
+    } else if (other.x < box.x + box.width && box.x < other.x + other.width) {
+      if (other.y >= box.y + box.height) bottom = Math.min(bottom, (other.y - box.y - box.height) / 2);
+      else top = Math.min(top, (box.y - other.y - other.height) / 2);
+    }
+  }
+  // The two sides of one direction stay nearly even, so the target looks centred.
+  const even = (a: number, b: number): [number, number] => [Math.min(a, b + 3), Math.min(b, a + 3)];
+  const [leftFit, rightFit] = even(fit(left - 2, "x"), fit(right - 2, "x")), [topFit, bottomFit] = even(fit(top, "y"), fit(bottom, "y"));
+  return { left: leftFit, right: rightFit, top: topFit, bottom: bottomFit };
+}
+
+/** The box of a target's nth run over the node's lines in order, with its line's box and the room round it, or
+ * undefined (skipped silently). */
+export function targetBox(lines: ReadonlyArray<MeasuredLine>, text: string, nth: number): Target | undefined {
   let seen = 0;
   for (const line of lines) {
     for (let k = 1; k <= 9; k += 1) {
@@ -95,7 +130,8 @@ export function targetBox(lines: ReadonlyArray<MeasuredLine>, text: string, nth:
       if (seen !== nth) continue;
       const box = unionBox(unitRects(line, units));
       const lineBox = unionBox(unitRects(line, line.chunks.units));
-      return box && lineBox ? { ...box, line: lineBox } : undefined;
+      const others = unitRects(line, line.chunks.units.filter((unit) => !units.includes(unit)));
+      return box && lineBox ? { ...box, line: lineBox, padding: (style) => markPadding(style, box, others) } : undefined;
     }
   }
   return undefined;
@@ -137,35 +173,46 @@ function seeded(id: string): () => number {
   };
 }
 
+const padded = (box: Box, { left, right, top, bottom }: Padding): Rect =>
+  ({ x: box.x - left, y: box.y - top, width: box.width + left + right, height: box.height + top + bottom });
+
 /** The mark's path around (loop, box) or under (underline) a box, in node coordinates. */
-export function markPath(style: string, box: Box, id: string): string {
+export function markPath(style: string, box: Box, id: string, padding: Padding = markPadding(style, box, [])): string {
   const random = seeded(id);
   const wobble = (amount: number) => (random() - 0.5) * amount;
   if (style === "underline") {
-    const y = box.y + box.height + 3;
-    const left = box.x - 2, right = box.x + box.width + 2, middle = (left + right) / 2;
+    const y = box.y + box.height + padding.bottom;
+    const left = box.x - padding.left, right = box.x + box.width + padding.right, middle = (left + right) / 2;
     return `M${left.toFixed(1)},${(y + wobble(1.5)).toFixed(1)} Q${middle.toFixed(1)},${(y + 2 + wobble(1.5)).toFixed(1)} ${right.toFixed(1)},${(y + wobble(1.5)).toFixed(1)}`;
   }
   if (style === "box") {
-    const pad = 4, x0 = box.x - pad, y0 = box.y - pad, x1 = box.x + box.width + pad, y1 = box.y + box.height + pad;
+    const around = padded(box, padding), x0 = around.x, y0 = around.y, x1 = x0 + around.width, y1 = y0 + around.height;
     return `M${(x0 + wobble(1)).toFixed(1)},${y0.toFixed(1)} L${x1.toFixed(1)},${(y0 + wobble(1)).toFixed(1)} L${(x1 + wobble(1)).toFixed(1)},${y1.toFixed(1)} L${x0.toFixed(1)},${(y1 + wobble(1)).toFixed(1)} Z`;
   }
-  // A loop: an ellipse drawn by hand, starting near its top left and overshooting its start a little.
-  const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
-  const rx = box.width / 2 + 7, ry = box.height / 2 + 6;
+  // A loop drawn by hand, starting near its top left and overshooting its start a little. A little squarer than an
+  // ellipse, which would cut the corners of what it goes round; the longer the target, the squarer.
+  const around = padded(box, padding), rx = around.width / 2, ry = around.height / 2, cx = around.x + rx, cy = around.y + ry;
+  const roundness = Math.max(0.5, 0.74 - 0.03 * Math.max(box.width / box.height, box.height / box.width));
+  const squarer = (value: number) => Math.sign(value) * Math.abs(value) ** roundness;
   const points: string[] = [];
-  const start = -2.3 + wobble(0.3), steps = 28, sweep = Math.PI * 2 + 0.35;
+  const start = -2.3 + wobble(0.3), steps = 44, sweep = Math.PI * 2 + 0.35;
   for (let step = 0; step <= steps; step += 1) {
     const angle = start + (sweep * step) / steps;
     const grow = 1 + (step / steps) * 0.06 + wobble(0.025);
-    points.push(`${(cx + Math.cos(angle) * rx * grow).toFixed(1)},${(cy + Math.sin(angle) * ry * grow).toFixed(1)}`);
+    points.push(`${(cx + squarer(Math.cos(angle)) * rx * grow).toFixed(1)},${(cy + squarer(Math.sin(angle)) * ry * grow).toFixed(1)}`);
   }
   return `M${points[0]} L${points.slice(1).join(" ")}`;
 }
 
 interface Point { x: number; y: number }
-const LABEL_HEIGHT = 20;
-const labelWidth = (text: string) => 8 + [...text].length * 11;
+const LABEL_HEIGHT = 28;
+const LABEL_FONT = 13, LABEL_PADDING = 11;
+/** About how wide a character is drawn, in ems: a Chinese character is a full em, twice a Latin letter. */
+const characterWidth = (character: string) =>
+  /[^\u0000-\u024f]/u.test(character) ? 1 : /[mwMW%@]/.test(character) ? 0.95 : /[A-Z]/.test(character) ? 0.74 : /[ijlI.,:;'|! ]/.test(character) ? 0.36 : 0.64;
+/** A label's box: its text as wide as it is drawn, and its padding on both sides. */
+export const labelWidth = (text: string) =>
+  2 * LABEL_PADDING + LABEL_FONT * [...text].reduce((total, character) => total + characterWidth(character), 0);
 const overlaps = (a: Rect, b: Rect, margin = 0) =>
   a.x < b.x + b.width + margin && b.x < a.x + a.width + margin && a.y < b.y + b.height + margin && b.y < a.y + a.height + margin;
 const inside = (point: Point, rect: Rect, margin = 0) =>
@@ -183,7 +230,7 @@ export function placeLabel(text: string, centers: ReadonlyArray<Point>, blocked:
 
 /** Where a mark's label may sit, in order: beside its target (above, below, right, left), then outside its line. */
 export function markLabelCenters(style: string, target: Box & { line: Box }, text: string): Point[] {
-  const pad = 8, half = labelWidth(text) / 2, cx = target.x + target.width / 2, cy = target.y + target.height / 2, line = target.line;
+  const pad = Math.max(paddingOf(style).most.x, paddingOf(style).most.y), half = labelWidth(text) / 2, cx = target.x + target.width / 2, cy = target.y + target.height / 2, line = target.line;
   const above = { x: cx, y: target.y - pad - LABEL_HEIGHT / 2 - 2 }, below = { x: cx, y: target.y + target.height + pad + LABEL_HEIGHT / 2 + 2 };
   return [
     ...(style === "underline" ? [below, above] : [above, below]),
@@ -293,8 +340,8 @@ function stroke(d: string, className: string, progress: number, id: string): SVG
 function label(text: string, x: number, y: number, progress: number, className: string, id: string): SVGGElement {
   const group = svg("g", { opacity: String(Math.max(0, Math.min(1, (progress - 0.6) / 0.4))) }, className);
   group.dataset.id = id;
-  const width = 8 + [...text].length * 11;
-  group.append(svg("rect", { x: String(x - width / 2), y: String(y - 10), width: String(width), height: "20", rx: "9" }));
+  const width = labelWidth(text);
+  group.append(svg("rect", { x: String(x - width / 2), y: String(y - LABEL_HEIGHT / 2), width: String(width), height: String(LABEL_HEIGHT), rx: "11" }));
   const value = svg("text", { x: String(x), y: String(y), "text-anchor": "middle", "dominant-baseline": "middle" });
   value.textContent = text;
   group.append(value);
@@ -405,12 +452,13 @@ export function renderMathAnnotations(
       const box = targetBox(lines!, String(mark.target?.text ?? ""), Number(mark.target?.nth ?? 1));
       if (!box) continue;
       const progress = clampProgress(mark.progress);
-      const drawn: SVGElement[] = [stroke(markPath(String(mark.style), box, String(mark.id)), `math-mark math-mark-${String(mark.style)}`, progress, String(mark.id))];
+      const padding = box.padding(String(mark.style));
+      const drawn: SVGElement[] = [stroke(markPath(String(mark.style), box, String(mark.id), padding), `math-mark math-mark-${String(mark.style)}`, progress, String(mark.id))];
       {
       }
       const group = onCards(node.id, drawn);
       layer.append(group);
-      drawnExtents.push([String(mark.id), inflate(box, 8)]);
+      drawnExtents.push([String(mark.id), inflate(padded(box, padding), 2)]);
       if (typeof mark.label === "string" && mark.label) pendingLabels.push([mark.label, markLabelCenters(String(mark.style), box, mark.label), group, progress, String(mark.id)]);
     }
     for (const link of links) {

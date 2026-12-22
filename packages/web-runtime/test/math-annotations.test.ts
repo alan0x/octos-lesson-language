@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { highlightOpacity, linkPath, markLabelCenters, markPath, newAtoms, placeLabel } from "../src/math-annotations.js";
+import { highlightOpacity, labelWidth, linkPath, markLabelCenters, markPadding, markPath, newAtoms, placeLabel } from "../src/math-annotations.js";
 
 /* Decision 0046: the pure parts of drawing marks, links and a continued line's new parts. */
 
@@ -23,6 +23,37 @@ test("strokes are the same on every draw for the same id, and differ between ids
   }
 });
 
+const pointsOf = (path: string) => [...path.matchAll(/(-?[\d.]+),(-?[\d.]+)/g)].map(([, x, y]) => ({ x: Number(x), y: Number(y) }));
+
+test("a mark keeps clear of its target on every side, its corners included", () => {
+  for (const box of [{ x: 10, y: 20, width: 14, height: 18 }, { x: 10, y: 20, width: 60, height: 20 }, { x: 10, y: 20, width: 260, height: 24 }, { x: 10, y: 20, width: 40, height: 60 }]) {
+    for (const [style, least] of [["loop", 4], ["box", 7]] as const) for (const id of ["m-1", "m-2", "m-3"]) {
+      for (const point of pointsOf(markPath(style, box, id))) {
+        const dx = Math.max(box.x - point.x, point.x - box.x - box.width, 0), dy = Math.max(box.y - point.y, point.y - box.y - box.height, 0);
+        assert.ok(Math.hypot(dx, dy) >= least, `${style} ${box.width}x${box.height} ${id}: ${Math.hypot(dx, dy).toFixed(1)} px from its target`);
+      }
+    }
+    assert.ok(Math.min(...pointsOf(markPath("underline", box, "m-1")).map((point) => point.y)) >= box.y + box.height + 5);
+  }
+});
+
+test("a mark's padding shrinks only on the side where the line's other ink is near, and never to nothing", () => {
+  const box = { x: 100, y: 100, width: 40, height: 20 };
+  const open = markPadding("box", box, []);
+  assert.deepEqual(open, { left: 10, right: 10, top: 8, bottom: 8 });
+  // An equals sign just before it, a denominator just under it.
+  const equals = { x: 80, y: 104, width: 12, height: 12 }, denominator = { x: 110, y: 126, width: 20, height: 20 };
+  assert.deepEqual(markPadding("box", box, [equals, denominator]), { left: 6, right: 9, top: 8, bottom: 5 });
+  // Ink that touches it.
+  assert.equal(markPadding("loop", box, [{ x: 141, y: 100, width: 10, height: 20 }]).right, 8);
+});
+
+test("a label's box is wider than its text, Chinese or Latin, by the same padding", () => {
+  assert.equal(labelWidth("移项") - 2 * 13, 22);
+  assert.equal(labelWidth("两边同时除以二") - 7 * 13, 22);
+  assert.ok(labelWidth("cancels") < labelWidth("移项移项移项移"));
+});
+
 test("a link goes round the ink between its ends, and its label sits where it covers nothing", () => {
   const from = { x: 10, y: 20, width: 40, height: 18 }, to = { x: 30, y: 120, width: 30, height: 18 };
   // A formula line straight between the two ends.
@@ -34,8 +65,8 @@ test("a link goes round the ink between its ends, and its label sits where it co
   // Its label: the first place along it that covers nothing.
   const center = placeLabel("移项", route.labelCenters, [between]);
   assert.ok(center);
-  const width = 8 + 2 * 11;
-  const rect = { x: center!.x - width / 2, y: center!.y - 10, width, height: 20 };
+  const width = labelWidth("移项"), height = 28;
+  const rect = { x: center!.x - width / 2, y: center!.y - height / 2, width, height };
   assert.ok(rect.x > between.x + between.width || rect.x + rect.width < between.x || rect.y > between.y + between.height || rect.y + rect.height < between.y);
   // Another card between the ends, clear of ink: the curve passes it by when it can.
   const card = { x: 70, y: 40, width: 60, height: 70 };

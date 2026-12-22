@@ -5,6 +5,7 @@
 //   line's new parts are highlighted and nothing else is;
 // - a run the formula does not have, and a continued line that keeps nothing of the line before (D6-b), draw nothing
 //   and raise no error;
+// - every label, Chinese or Latin, leaves room between its text and its border;
 // - the visible formulas carry no measurement id (only the hidden twin had trust), and no twin is left on the page;
 // - the stage clock: paused part way, a mark is part drawn and stays so; a seek into its slot lands it part drawn;
 //   with reduced motion it is whole at once.
@@ -45,7 +46,7 @@ const lessons = {
   physics: lessonOf("Newton's second law", [
     { key: "b1", say: "Force is mass times acceleration.", actions: [math("a", "F = ma")] },
     { key: "b2", say: "Solve for a.", actions: [math("b", "a = \\frac{F}{m}", { anchor: "a", continues: "a" }),
-      { do: "link", when: "after_speech", from: { node: "a", text: "m" }, to: { node: "b", text: "m" } }] },
+      { do: "link", when: "after_speech", from: { node: "a", text: "m" }, to: { node: "b", text: "m" }, label: "同一个质量" }] },
     { key: "b3", say: "Put in the numbers.", actions: [math("c", "a = \\frac{12\\,\\text{N}}{3\\,\\text{kg}} = 4\\,\\text{m/s}^2", { anchor: "b", continues: "b" }),
       { do: "mark", when: "after_speech", target: { node: "c", text: "4\\,\\text{m/s}^2" }, style: "underline", label: "result" }] },
     // A line that keeps nothing of the one before: no highlight (D6-b).
@@ -69,7 +70,7 @@ const glyphs = {
 // What each lesson draws when played to the end.
 const expected = {
   algebra: { marks: 3, links: 1, labels: 4, highlighted: ["b", "c"], plain: ["a"] },
-  physics: { marks: 1, links: 1, labels: 1, highlighted: ["b", "c"], plain: ["a", "d"] },
+  physics: { marks: 1, links: 1, labels: 2, highlighted: ["b", "c"], plain: ["a", "d"] },
   trig: { marks: 1, links: 1, labels: 1, highlighted: ["b"], plain: ["a"] },
 };
 
@@ -147,6 +148,11 @@ const playToEnd = (page, name) => page.evaluate(async ({ events, name, glyphs })
     links: [...(layer?.querySelectorAll("path.math-link") ?? [])].map((path) => ({ id: path.dataset.id, d: path.getAttribute("d"), box: box(path) })),
     highlights: [...(layer?.querySelectorAll("rect.math-highlight") ?? [])].map((rect) => ({ node: rect.dataset.id.split(":").pop(), box: box(rect) })),
     labels: [...(layer?.querySelectorAll(".math-annotation-label text") ?? [])].map((text) => text.textContent),
+    // The room each label leaves between its text and its border, in the board's own units.
+    labelRoom: [...(layer?.querySelectorAll(".math-annotation-label") ?? [])].map((group) => {
+      const border = group.querySelector("rect").getBBox(), text = group.querySelector("text");
+      return { text: text.textContent, x: (border.width - text.getComputedTextLength()) / 2, y: (border.height - text.getBBox().height) / 2 };
+    }),
     // Labels and link strokes over the formulas' glyphs (every text node of every visible formula); a link's two ends
     // (its first and last 15%, where it meets its targets) left out.
     covered: (() => {
@@ -216,6 +222,10 @@ try {
       for (const each of drawn.highlights) check(drawn.nodes[each.node] && inside(each.box, drawn.nodes[each.node].box, 4), `${at}: a highlight stays within its card ${each.node}`);
       check(drawn.covered.length === 0, `${at}: labels and links leave the formulas' glyphs clear: ${drawn.covered.join("; ")}`);
       check(drawn.labels.length === want.labels, `${at}: ${want.labels} labels drawn (each found a clear place): ${drawn.labels.join(", ")}`);
+      for (const room of drawn.labelRoom) {
+        report.push(`${at}: label ${room.text} leaves ${room.x.toFixed(1)} px beside its text, ${room.y.toFixed(1)} px above and below`);
+        check(room.x >= 8 && room.x <= 20 && room.y >= 5, `${at}: label ${room.text} keeps clear of its border: ${JSON.stringify(room)}`);
+      }
       check(drawn.measurementIds === 0, `${at}: the visible formulas carry no measurement id: ${drawn.measurementIds}`);
       check(drawn.twins === 0, `${at}: no measurement twin is left on the page: ${drawn.twins}`);
       if (shots) await page.screenshot({ path: join(shots, `${viewport.width}-${name}-end.png`) });
