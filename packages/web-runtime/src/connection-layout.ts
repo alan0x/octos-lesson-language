@@ -1,4 +1,5 @@
 import type { Rect } from "./layout.js";
+import { textWidth } from "./text-width.js";
 
 export interface Point { x: number; y: number }
 
@@ -177,9 +178,12 @@ export function boundaryPoint(rect: Rect, toward: Point): Point {
   return { x: origin.x + dx * scale, y: origin.y + dy * scale };
 }
 
+/** `.connection-label` in styles.css is 11 px; the badge leaves this much on each side of it. */
+const LABEL_FONT = 11, LABEL_PADDING = 16, LABEL_HEIGHT = 28;
+
+/** A label's badge: as wide as its text and its padding, so a long one is placed by the room it really takes. */
 export function connectionLabelWidth(label: string): number {
-  const units = [...label].reduce((total, character) => total + (/[^\u0000-\u00ff]/.test(character) ? 12 : 7), 0);
-  return Math.min(220, Math.max(64, units + 22));
+  return Math.max(64, textWidth(label, LABEL_FONT) + 2 * LABEL_PADDING);
 }
 
 export function computeConnectionRoute(
@@ -253,7 +257,7 @@ export function computeConnectionRoute(
     .map((candidate) => ({ ...candidate, points: compactPoints(candidate.points) }))
     .sort((left, right) => candidateScore(left) - candidateScore(right))[0]!.points;
   const width = connectionLabelWidth(label);
-  const height = 24;
+  const height = LABEL_HEIGHT;
   const candidatesForLabel = labelCandidates(points, width, height);
   return {
     start: points[0]!,

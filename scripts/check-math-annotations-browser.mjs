@@ -5,6 +5,9 @@
 //   line's new parts are highlighted and nothing else is;
 // - a run the formula does not have, and a continued line that keeps nothing of the line before (D6-b), draw nothing
 //   and raise no error;
+// - every label, on a formula or on an arrow between two cards, leaves room between its text and its border;
+// - no mark's stroke, as wide as it is drawn, runs over ink: its target's or, in tight places (beside a script, in a
+//   fraction, between display lines), its neighbours';
 // - the visible formulas carry no measurement id (only the hidden twin had trust), and no twin is left on the page;
 // - the stage clock: paused part way, a mark is part drawn and stays so; a seek into its slot lands it part drawn;
 //   with reduced motion it is whole at once.
@@ -45,7 +48,7 @@ const lessons = {
   physics: lessonOf("Newton's second law", [
     { key: "b1", say: "Force is mass times acceleration.", actions: [math("a", "F = ma")] },
     { key: "b2", say: "Solve for a.", actions: [math("b", "a = \\frac{F}{m}", { anchor: "a", continues: "a" }),
-      { do: "link", when: "after_speech", from: { node: "a", text: "m" }, to: { node: "b", text: "m" } }] },
+      { do: "link", when: "after_speech", from: { node: "a", text: "m" }, to: { node: "b", text: "m" }, label: "同一个质量" }] },
     { key: "b3", say: "Put in the numbers.", actions: [math("c", "a = \\frac{12\\,\\text{N}}{3\\,\\text{kg}} = 4\\,\\text{m/s}^2", { anchor: "b", continues: "b" }),
       { do: "mark", when: "after_speech", target: { node: "c", text: "4\\,\\text{m/s}^2" }, style: "underline", label: "result" }] },
     // A line that keeps nothing of the one before: no highlight (D6-b).
@@ -58,6 +61,18 @@ const lessons = {
       { do: "link", when: "after_speech", from: { node: "a", text: "\\cos^2\\theta" }, to: { node: "b", text: "1" } }] },
   ], "b"),
 };
+lessons.tight = lessonOf("Tight places", [
+  { key: "b1", say: "Look closely.", actions: [math("a", "x^2 + 3x = \\frac{12x}{4} + \\frac{1}{2}"),
+    { do: "mark", when: "after_speech", target: { node: "a", text: "x", nth: 1 }, style: "loop" },
+    { do: "mark", when: "after_speech", target: { node: "a", text: "3" }, style: "loop" },
+    { do: "mark", when: "after_speech", target: { node: "a", text: "12x" }, style: "underline" },
+    { do: "mark", when: "after_speech", target: { node: "a", text: "4" }, style: "box" },
+    { do: "mark", when: "after_speech", target: { node: "a", text: "\\frac{1}{2}" }, style: "loop", label: "½ 第 I 项" }] },
+  { key: "b2", say: "And three lines.", actions: [math("b", "2x + 6 = 12 \\Rightarrow 2x = 6 \\Rightarrow x = 3", { anchor: "a" }),
+    { do: "mark", when: "after_speech", target: { node: "b", text: "6", nth: 1 }, style: "loop" },
+    { do: "mark", when: "after_speech", target: { node: "b", text: "2x = 6" }, style: "loop" },
+    { do: "connect", when: "after_speech", as: "step", from: "a", to: "b", relation: "derives", label: "两边同时减去 6" }] },
+], "b");
 const events = Object.fromEntries(Object.entries(lessons).map(([name, lesson]) => [name, normalizeAuthoringLesson(lesson, host(name))]));
 // A glyph each mark must hold (loop, box) or sit under (underline): [card, the glyph's text in the visible formula,
 // which one (1 the first, -1 the last)], by the mark's label or, without one, its place among the card's marks.
@@ -66,11 +81,13 @@ const glyphs = {
   physics: { result: ["c", "4", -1] },
   trig: { new: ["b", "tan", 1] },
 };
-// What each lesson draws when played to the end.
+// What each lesson draws when played to the end. `narrow`: marks beside a letter or a script nearer than their stroke is
+// wide; those run down the middle of the gap.
 const expected = {
   algebra: { marks: 3, links: 1, labels: 4, highlighted: ["b", "c"], plain: ["a"] },
-  physics: { marks: 1, links: 1, labels: 1, highlighted: ["b", "c"], plain: ["a", "d"] },
+  physics: { marks: 1, links: 1, labels: 2, highlighted: ["b", "c"], plain: ["a", "d"] },
   trig: { marks: 1, links: 1, labels: 1, highlighted: ["b"], plain: ["a"] },
+  tight: { marks: 7, links: 0, labels: 1, highlighted: [], plain: ["a", "b"], connections: 1, narrow: [0, 1] },
 };
 
 const bundle = await build({
@@ -147,6 +164,42 @@ const playToEnd = (page, name) => page.evaluate(async ({ events, name, glyphs })
     links: [...(layer?.querySelectorAll("path.math-link") ?? [])].map((path) => ({ id: path.dataset.id, d: path.getAttribute("d"), box: box(path) })),
     highlights: [...(layer?.querySelectorAll("rect.math-highlight") ?? [])].map((rect) => ({ node: rect.dataset.id.split(":").pop(), box: box(rect) })),
     labels: [...(layer?.querySelectorAll(".math-annotation-label text") ?? [])].map((text) => text.textContent),
+    // The room each label leaves between its text and its border, in the board's own units.
+    labelRoom: [...document.querySelectorAll(".math-annotation-label, .connection-label-badge")].map((group) => {
+      const border = group.querySelector("rect").getBBox(), text = group.querySelector("text");
+      return { text: text.textContent, x: (border.width - text.getComputedTextLength()) / 2, y: (border.height - text.getBBox().height) / 2 };
+    }),
+    connections: document.querySelectorAll(".connection-label-badge").length,
+    // How near each mark's stroke comes to ink, in board units (0 or less: it runs over it). A glyph's ink is measured
+    // from its font, not its line box, which is far taller.
+    strokeRoom: (() => {
+      const context = document.createElement("canvas").getContext("2d"), ink = [];
+      for (const formula of document.querySelectorAll("#board .board-node .katex-html")) {
+        const walker = document.createTreeWalker(formula, NodeFilter.SHOW_TEXT);
+        for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+          const characters = text.textContent.replace(/[\s\u200b]/gu, "");
+          if (!characters) continue;
+          const range = document.createRange(); range.selectNodeContents(text);
+          const r = range.getBoundingClientRect(), style = getComputedStyle(text.parentElement);
+          context.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+          const m = context.measureText(characters), scale = r.height / (m.fontBoundingBoxAscent + m.fontBoundingBoxDescent), baseline = r.top + m.fontBoundingBoxAscent * scale;
+          ink.push({ text: characters, left: r.left - m.actualBoundingBoxLeft * scale, right: r.left + m.actualBoundingBoxRight * scale, top: baseline - m.actualBoundingBoxAscent * scale, bottom: baseline + m.actualBoundingBoxDescent * scale });
+        }
+        for (const bar of formula.querySelectorAll(".frac-line")) { const r = bar.getBoundingClientRect(); ink.push({ text: "bar", left: r.left, right: r.right, top: r.bottom - 1, bottom: r.bottom }); }
+      }
+      return [...(layer?.querySelectorAll("path.math-mark") ?? [])].map((path) => {
+        const length = path.getTotalLength(), matrix = path.getScreenCTM(), half = Number.parseFloat(getComputedStyle(path).strokeWidth) / 2;
+        let nearest = { room: Infinity, text: "" };
+        for (let at = 0; at <= length; at += 0.5) {
+          const p = path.getPointAtLength(at).matrixTransform(matrix);
+          for (const g of ink) {
+            const room = Math.hypot(Math.max(g.left - p.x, p.x - g.right, 0), Math.max(g.top - p.y, p.y - g.bottom, 0)) / matrix.a - half;
+            if (room < nearest.room) nearest = { room, text: g.text };
+          }
+        }
+        return { id: path.dataset.id, style: path.getAttribute("class").split("math-mark-")[1], half, ...nearest };
+      });
+    })(),
     // Labels and link strokes over the formulas' glyphs (every text node of every visible formula); a link's two ends
     // (its first and last 15%, where it meets its targets) left out.
     covered: (() => {
@@ -177,7 +230,7 @@ const playToEnd = (page, name) => page.evaluate(async ({ events, name, glyphs })
     measurementIds: document.querySelectorAll('#board [id^="lm"]').length,
     twins: document.querySelectorAll(".math-twin, [data-math-twin]").length,
   };
-}, { events: events[name], name, glyphs: glyphs[name] });
+}, { events: events[name], name, glyphs: glyphs[name] ?? {} });
 
 const inside = (inner, outer, slack = 2) => inner.x >= outer.x - slack && inner.y >= outer.y - slack
   && inner.x + inner.width <= outer.x + outer.width + slack && inner.y + inner.height <= outer.y + outer.height + slack;
@@ -216,6 +269,15 @@ try {
       for (const each of drawn.highlights) check(drawn.nodes[each.node] && inside(each.box, drawn.nodes[each.node].box, 4), `${at}: a highlight stays within its card ${each.node}`);
       check(drawn.covered.length === 0, `${at}: labels and links leave the formulas' glyphs clear: ${drawn.covered.join("; ")}`);
       check(drawn.labels.length === want.labels, `${at}: ${want.labels} labels drawn (each found a clear place): ${drawn.labels.join(", ")}`);
+      check(drawn.connections === (want.connections ?? 0), `${at}: ${want.connections ?? 0} arrow labels drawn: ${drawn.connections}`);
+      for (const [index, mark] of drawn.strokeRoom.entries()) {
+        report.push(`${at}: mark ${mark.id} (${mark.style}) stays ${mark.room.toFixed(1)} px off ${mark.text}`);
+        check(mark.room > (want.narrow?.includes(index) ? -mark.half : 0), `${at}: mark ${mark.id} (${mark.style}) runs over ${mark.text}: ${mark.room.toFixed(1)} px`);
+      }
+      for (const room of drawn.labelRoom) {
+        report.push(`${at}: label ${room.text} leaves ${room.x.toFixed(1)} px beside its text, ${room.y.toFixed(1)} px above and below`);
+        check(room.x >= 8 && room.x <= 20 && room.y >= 5, `${at}: label ${room.text} keeps clear of its border: ${JSON.stringify(room)}`);
+      }
       check(drawn.measurementIds === 0, `${at}: the visible formulas carry no measurement id: ${drawn.measurementIds}`);
       check(drawn.twins === 0, `${at}: no measurement twin is left on the page: ${drawn.twins}`);
       if (shots) await page.screenshot({ path: join(shots, `${viewport.width}-${name}-end.png`) });
