@@ -989,3 +989,20 @@
 .two-way-answer { fill: #1d2433; font-weight: 700; font-variant-numeric: tabular-nums; }
 .two-way-legend-text { fill: #4f5b57; font-weight: 600; }
 /* two_way end */
+/* sandbox_widget start */
+/* The sandbox widget (decision 0048): a title, the page in its frame with a clear cover over it, and the button that
+   lifts the cover. The cover takes the board's drags and ink; the frame is seen only once its page is ready. */
+.board-node.kind-sandbox_widget { display: flex; flex-direction: column; }
+.sandbox-widget-stage { position: relative; flex: 1 1 auto; min-height: 0; border: 1px solid #d9dedb; border-radius: 8px; background: #fff; overflow: hidden; }
+.sandbox-widget-frame { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #fff; visibility: hidden; }
+.board-node[data-widget-status="ready"] .sandbox-widget-frame { visibility: visible; }
+.sandbox-widget-cover { position: absolute; inset: 0; }
+.sandbox-widget-cover[hidden] { display: none; }
+.board-node.trying .sandbox-widget-stage { border-color: #168398; box-shadow: 0 0 0 2px rgba(22, 131, 152, .25); }
+.sandbox-widget-bar { display: flex; justify-content: flex-end; align-items: center; flex: 0 0 auto; min-height: 44px; }
+.sandbox-widget-try { min-height: 34px; padding: 0 16px; border: 1px solid #168398; border-radius: 17px; background: #fff; color: #116a7b; font: inherit; font-weight: 600; cursor: pointer; }
+.sandbox-widget-try[aria-pressed="true"] { background: #168398; color: #fff; }
+.sandbox-widget-try[hidden] { display: none; }
+.sandbox-widget-words { flex: 1 1 auto; margin: 8px 0 0; padding: 0 0 0 20px; font-size: 17px; line-height: 1.6; color: #4f5b57; overflow: auto; }
+.sandbox-widget-words > [aria-current="true"] { color: #1d2433; font-weight: 600; }
+/* sandbox_widget end */

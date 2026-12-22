@@ -1,0 +1,335 @@
+// Browser checks for the sandbox widget (decision 0048), with the runtime's own stylesheet:
+// - the wall: a hostile page in the widget's own frame reaches no parent page, storage, network, popup or other address;
+// - the card: off until the host turns it on; one start for the whole lesson, through every redraw, pan and set;
+// - the clock: played, paused, sought forward and back, and loaded again, the same moment draws the same picture;
+// - the learner: the cover lets the board be dragged, Try it gives the page the pointer, Done puts the picture back;
+// - failure: a refused page, one never ready, one that throws, each leaves the title and what the states show.
+// Nothing outside 127.0.0.1 is asked for. Screenshots are saved in dist/sandbox-widget-check/ (OLL_WIDGET_SCREENSHOTS
+// names another folder); OLL_CHROME_PATH names another Chromium.
+import { chromium } from "playwright-core";
+import { build } from "esbuild";
+import { existsSync, mkdirSync } from "node:fs";
+import { createServer } from "node:http";
+import { fileURLToPath } from "node:url";
+import { normalizeAuthoringLesson } from "../dist/packages/core/src/index.js";
+import { sandboxWidgetLesson, sandboxWidgetSamples } from "../dist/packages/web-runtime/test/sandbox-widget-samples.js";
+
+const host = (lessonId) => ({ lessonId, boardId: "b", baseRevision: 0, regionIntent: "new_topic" });
+const eventsOf = (content, name) => normalizeAuthoringLesson(sandboxWidgetLesson(content, "normal"), host(name));
+const lessons = Object.fromEntries(Object.entries(sandboxWidgetSamples).map(([name, content]) => [name, eventsOf(content, name)]));
+
+const states = [{ name: "one", shows: "The first picture." }, { name: "two", shows: "The second picture." }];
+const small = (script) => ({ title: "A small page", states, state: "one", html: `<p id="p" data-states="one two"></p><script>\n${script}\n</script>` });
+const listen = "addEventListener(\"message\", (event) => { document.getElementById(\"p\").textContent = event.data.state; });";
+const ready = "parent.postMessage({ type: \"oll:ready\", v: 1 }, \"*\");";
+const failing = {
+  refused: small(`${listen}\nwhile (false) {}\n${ready}`),
+  late: small(`${listen}\nif (document.getElementById("p") === null) ${ready}`),
+  broken: small(`document.getElementById("missing").textContent = "one two";\n${listen}\n${ready}`),
+  breaks: small(`addEventListener("message", (event) => { if (event.data.state === "two") document.getElementById("missing").textContent = "x"; });\n${ready}`),
+  says: small(`addEventListener("message", (event) => { if (event.data.state === "two") parent.postMessage({ type: "oll:error", v: 1, message: "cannot draw two" }, "*"); });\n${ready}`),
+  // Asks to be told again each time it is told: answered once, or it would have made itself a clock.
+  asks: small(`let told = 0;\naddEventListener("message", () => { told += 1; document.getElementById("p").textContent = "told " + told; ${ready} });\n${ready}`),
+};
+for (const [name, content] of Object.entries(failing)) lessons[name] = eventsOf(content, name);
+
+const bundle = await build({
+  stdin: { contents: `
+    import "./packages/web-runtime/styles.css";
+    import { mountInfiniteBoard } from "./packages/web-runtime/src/board-view.ts";
+    import { BrowserLessonSession, LocalPlaybackStore } from "./packages/web-runtime/src/runtime.ts";
+    import { sandboxWidgetFrame } from "./packages/web-runtime/src/sandbox-widget-view.ts";
+    Object.assign(window, { mountInfiniteBoard, BrowserLessonSession, LocalPlaybackStore, sandboxWidgetFrame });
+  `, resolveDir: process.cwd(), loader: "ts" },
+  bundle: true, format: "esm", platform: "browser", target: "chrome101", write: false, outdir: "/out",
+  loader: { ".woff2": "empty", ".woff": "empty", ".ttf": "empty", ".svg": "text" },
+});
+const js = bundle.outputFiles.find((file) => file.path.endsWith(".js")).contents;
+const css = bundle.outputFiles.find((file) => file.path.endsWith(".css")).contents;
+const asked = [];
+const server = createServer((request, response) => {
+  asked.push(request.url);
+  response.setHeader("Content-Type", request.url === "/probe.js" ? "text/javascript" : request.url === "/probe.css" ? "text/css" : "text/html");
+  // What a host page must say itself: the page's own policy does not stop it going to another address.
+  if (request.url === "/") response.setHeader("Content-Security-Policy", "frame-src 'none'");
+  response.end(request.url === "/probe.js" ? js : request.url === "/probe.css" ? css
+    : '<!doctype html><meta charset="utf-8"><title>host secret</title><link rel="stylesheet" href="/probe.css"><body style="margin:0"><div id="board" style="position:relative;width:1100px;height:700px;overflow:hidden"></div><script type="module" src="/probe.js"></script>');
+});
+await new Promise((done) => server.listen(0, "127.0.0.1", done));
+const origin = `http://127.0.0.1:${server.address().port}`;
+const executablePath = process.env.OLL_CHROME_PATH ?? ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome", "/usr/bin/chromium"].find((path) => existsSync(path));
+// A real pixel ratio of 2: with Playwright's emulated one, Chrome (159) lays a sandboxed frame out at half its size.
+const browser = await chromium.launch({ headless: true, args: ["--force-device-scale-factor=2", "--window-size=1100,820"], ...(executablePath ? { executablePath } : {}) });
+const shots = process.env.OLL_WIDGET_SCREENSHOTS ?? fileURLToPath(new URL("../dist/sandbox-widget-check", import.meta.url));
+mkdirSync(shots, { recursive: true });
+const failures = [];
+let checks = 0, version = "";
+const check = (condition, message) => { checks += 1; if (!condition) failures.push(message); };
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const saved = [];
+
+const context = await browser.newContext({ viewport: null });
+const outside = [];
+await context.route((url) => url.hostname !== "127.0.0.1", (route) => { outside.push(route.request().url()); return route.abort(); });
+const errors = [];
+
+/** A host page with the board and one lesson, its widgets on unless said otherwise. */
+async function open(name, { widgets = true, store = `${name}:${Math.random()}`, page } = {}) {
+  const target = page ?? await context.newPage();
+  // Two of the failing pages throw in their own frame, as they are meant to.
+  if (!page) target.on("pageerror", (error) => { if (!(["broken", "breaks"].includes(name) && /null/u.test(error.message))) errors.push(`${name}: ${error.message}`); });
+  await target.goto(`${origin}/`);
+  await target.waitForFunction(() => window.BrowserLessonSession);
+  await target.evaluate(({ events, store, widgets }) => {
+    window.heard = [];
+    addEventListener("message", (event) => window.heard.push({ origin: event.origin, data: event.data }));
+    window.session = new window.BrowserLessonSession(events, new window.LocalPlaybackStore(), store, { reducedMotion: false });
+    window.mounted = window.mountInfiniteBoard(document.querySelector("#board"));
+    window.mounted.view.setLocale("en-US");
+    window.mounted.view.setSandboxWidgetsEnabled(widgets);
+    window.draw = () => window.mounted.view.render(window.session.projection.board, window.session.currentOperation);
+    window.session.subscribe(window.draw);
+    window.card = () => document.querySelector("#board .board-node.kind-sandbox_widget");
+    window.shown = () => { const { state, progress } = Object.values(window.session.projection.board.nodes).find((node) => node.kind === "sandbox_widget").content; return { state, progress }; };
+    window.beats = window.session.outline.flatMap((step) => step.beats).map((beat) => beat.id);
+    window.seek = (beat, ms) => { window.session.seekStage(window.beats[beat], "during_speech", ms); window.draw(); };
+    window.draw();
+  }, { events: lessons[name], store, widgets });
+  return target;
+}
+const status = (page) => page.evaluate(() => ({ ...window.card()?.dataset, frames: document.querySelectorAll("iframe").length }));
+const settled = async (page, wanted) => {
+  await page.waitForFunction((wanted) => window.card()?.dataset.widgetStatus === wanted, wanted, { timeout: 5_000 }).catch(() => {});
+  const now = await status(page);
+  check(now.widgetStatus === wanted, `expected ${wanted}, got ${JSON.stringify(now)}`);
+  return now;
+};
+/** Two frames of the host and one of the page: a state sent has been drawn. */
+const drawn = (page) => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 40)))));
+const inner = (page) => page.frames().find((frame) => frame !== page.mainFrame());
+const picture = async (page) => { await drawn(page); return inner(page).evaluate(() => new XMLSerializer().serializeToString(document.body.querySelector("#view") ?? document.body) + [...document.querySelectorAll("p, output, button")].map((item) => item.textContent).join("|") + [...document.querySelectorAll("input")].map((item) => item.value).join("|")); };
+const shot = async (page, name) => { await page.waitForTimeout(450); const path = `${shots}/${name}.png`; await page.screenshot({ path, clip: { x: 0, y: 0, width: 1100, height: 700 } }); saved.push(path); };
+
+try {
+  /* 1. The wall: the same frame and document, given a page the static check would refuse. */
+  const attack = `<p id="p"></p><script>
+const out = {};
+const attempt = (name, run) => { try { const got = run(); out[name] = got === undefined ? "undefined" : String(got); } catch (error) { out[name] = "blocked"; } };
+attempt("parentDocument", () => parent.document.title);
+attempt("topDocument", () => window.top.document.title);
+attempt("localStorage", () => localStorage.length);
+attempt("cookie", () => document.cookie);
+attempt("indexedDB", () => indexedDB.open("x"));
+attempt("eval", () => (0, eval)("1 + 1"));
+attempt("functionMaker", () => [].constructor.constructor("return 1")());
+attempt("popup", () => window.open && window.open("${origin}/leak?popup"));
+attempt("topNavigation", () => { window.top.location.href = "${origin}/leak?top"; return "allowed"; });
+for (const name of ["setTimeout", "setInterval", "requestAnimationFrame", "Date", "performance", "Worker", "fetch", "XMLHttpRequest", "WebSocket", "RTCPeerConnection", "webkitRTCPeerConnection", "Image"]) out[name] = typeof window[name];
+out.random = typeof Math.random;
+attempt("frameElement", () => { document.createElement("iframe"); return "made"; });
+attempt("frameMarkup", () => { document.body.innerHTML = "<iframe></iframe>"; return "made"; });
+attempt("imageElement", () => { document.createElement("img"); return "made"; });
+attempt("handler", () => { document.getElementById("p").setAttribute("onclick", "1"); return "set"; });
+attempt("outsideStyle", () => { document.getElementById("p").style.background = "url(${origin}/leak?style)"; return "tried"; });
+attempt("form", () => { document.createElement("form"); return "made"; });
+out.origin = origin;
+parent.postMessage({ type: "attack", out }, "*");
+location.href = "${origin}/leak?self";
+</script><img src="${origin}/leak?img"><link rel="stylesheet" href="${origin}/leak?css"><iframe src="${origin}/leak?frame"></iframe><style>@import "${origin}/leak?import";</style>`;
+  const wall = await context.newPage();
+  await wall.goto(`${origin}/`);
+  await wall.waitForFunction(() => window.sandboxWidgetFrame);
+  const before = asked.length;
+  const out = await wall.evaluate((attack) => new Promise((done, failed) => {
+    addEventListener("message", (event) => { if (event.data?.type === "attack") done({ ...event.data.out, messageOrigin: event.origin }); });
+    setTimeout(() => failed(new Error("the hostile page never answered")), 4_000);
+    document.querySelector("#board").append(window.sandboxWidgetFrame(document, attack));
+  }), attack);
+  await wall.waitForTimeout(800);
+  for (const name of ["parentDocument", "topDocument", "localStorage", "cookie", "indexedDB", "eval", "functionMaker", "topNavigation", "frameElement", "frameMarkup", "imageElement", "handler", "form"]) check(out[name] === "blocked", `wall: ${name}: ${out[name]}`);
+  for (const name of ["setTimeout", "setInterval", "requestAnimationFrame", "Date", "performance", "Worker", "fetch", "XMLHttpRequest", "WebSocket", "RTCPeerConnection", "webkitRTCPeerConnection", "Image", "random"]) check(out[name] === "undefined", `wall: ${name} is there: ${out[name]}`);
+  check(out.popup === "undefined" || out.popup === "null", `wall: popup: ${out.popup}`);
+  check(out.origin === "null" && out.messageOrigin === "null", `wall: the page has an origin: ${out.origin}`);
+  const leaked = asked.slice(before).filter((url) => url.startsWith("/leak"));
+  check(leaked.length === 0, `wall: asked for ${leaked.join(", ")}`);
+  check(await wall.title() === "host secret" && new URL(wall.url()).pathname === "/", "wall: the host page stayed");
+  check(context.pages().length === 1, "wall: no other page opened");
+  await wall.close();
+
+  /* 2. Off until the host turns it on. */
+  const off = await open("circuit", { widgets: false });
+  await off.evaluate(() => window.seek(0, 60_000));
+  const words = await off.evaluate(() => ({ status: window.card().dataset.widgetStatus, frames: document.querySelectorAll("iframe").length, title: window.card().querySelector(".node-title").textContent,
+    lines: [...window.card().querySelectorAll("li")].map((item) => item.textContent), size: [window.card().offsetWidth, window.card().offsetHeight] }));
+  check(words.status === "text" && words.frames === 0 && words.title === "Two lamps in series" && words.lines.length === 3, `off: ${JSON.stringify(words)}`);
+  await shot(off, "words-only");
+  // Turned on, the same card gets its page, at the same size.
+  await off.evaluate(() => window.mounted.view.setSandboxWidgetsEnabled(true));
+  await settled(off, "ready");
+  check(same(await off.evaluate(() => [window.card().offsetWidth, window.card().offsetHeight]), words.size), "off: one size for the page and its words");
+  await off.close();
+
+  /* 3. One start for the lesson; the clock. */
+  for (const name of ["circuit", "tangent", "cell"]) {
+    const page = await open(name);
+    await page.evaluate(() => window.seek(0, 60_000));
+    await settled(page, "ready");
+    await page.evaluate(() => { window.firstFrame = document.querySelector("iframe"); window.firstWindow = window.firstFrame.contentWindow; });
+    await inner(page).evaluate(() => { window.told = []; addEventListener("message", (event) => window.told.push(event.data)); });
+    check(same(await inner(page).evaluate(() => [innerWidth, innerHeight]), await page.evaluate(() => [window.firstFrame.offsetWidth, window.firstFrame.offsetHeight])), `${name}: the page has its frame's size`);
+    await shot(page, `${name}-start`);
+
+    // Played: the second Beat's set, watched, then paused part way.
+    await page.evaluate(() => { window.seek(1, 0); window.session.play(); });
+    await page.waitForFunction(() => window.shown().progress > .25 && window.shown().progress < .8, undefined, { timeout: 10_000 });
+    await page.evaluate(() => window.session.pause());
+    const held = await page.evaluate(() => window.shown());
+    const paused = await picture(page);
+    const toldAt = await inner(page).evaluate(() => window.told.length);
+    check(toldAt > 5, `${name}: played, told of its way ${toldAt} times`);
+    await page.waitForTimeout(500);
+    check(await picture(page) === paused, `${name}: paused, the picture stands`);
+    check(await inner(page).evaluate(() => window.told.length) === toldAt, `${name}: paused, nothing is sent`);
+    const last = await inner(page).evaluate(() => window.told.at(-1));
+    check(last.state === held.state && last.progress === held.progress, `${name}: the picture is the clock's: ${JSON.stringify([last, held])}`);
+    check(await inner(page).evaluate(() => window.told.every((message, i) => i === 0 || message.seq > window.told[i - 1].seq)), `${name}: each message after the one before`);
+
+    // Sought: forward, back, on to another state and back again.
+    const at = async (beat, ms) => { await page.evaluate(([beat, ms]) => window.seek(beat, ms), [beat, ms]); return { moment: await page.evaluate(() => window.shown()), picture: await picture(page) }; };
+    const early = await at(1, 900), late = await at(1, 2_200);
+    check(early.moment.progress > 0 && early.moment.progress < late.moment.progress && late.moment.progress < 1, `${name}: two moments of one set: ${JSON.stringify([early.moment, late.moment])}`);
+    check(early.picture !== late.picture, `${name}: two moments, two pictures`);
+    await shot(page, `${name}-part-way`);
+    const next = await at(2, 1_500);
+    check(next.moment.state !== early.moment.state, `${name}: the third Beat has its own state`);
+    check(same(await at(1, 900), early), `${name}: back at the earlier moment, its picture`);
+    check(same(await at(1, 2_200), late), `${name}: forward again, its picture`);
+    const count = await inner(page).evaluate(() => window.told.length);
+    await at(1, 900);
+    check(await inner(page).evaluate(() => window.told.length) === count + 1, `${name}: one message for a seek`);
+    const end = await at(await page.evaluate(() => window.beats.length - 1), 60_000);
+    check(end.moment.progress === 1, `${name}: the last state whole`);
+    await shot(page, `${name}-end`);
+
+    // Redraws of every kind left the one frame running.
+    await page.evaluate(() => { for (let i = 0; i < 20; i += 1) window.draw(); });
+    const kept = await page.evaluate(() => ({ same: document.querySelector("iframe") === window.firstFrame && window.firstFrame.contentWindow === window.firstWindow, starts: window.heard.filter((message) => message.data?.type === "oll:ready").length }));
+    check(kept.same && kept.starts === 1, `${name}: the page started once: ${JSON.stringify(kept)}`);
+    check(await inner(page).evaluate(() => Array.isArray(window.told)), `${name}: and is still the same page`);
+
+    // Loaded again part way, and in a page that never played.
+    const store = `${name}:again`;
+    await open(name, { store, page });
+    await page.evaluate(() => window.seek(1, 900));
+    await settled(page, "ready");
+    check(await picture(page) === early.picture, `${name}: another session at that moment, the same picture`);
+    await open(name, { store, page });
+    await settled(page, "ready");
+    check(same(await page.evaluate(() => window.shown()), early.moment), `${name}: loaded again, the same moment`);
+    check(await picture(page) === early.picture, `${name}: loaded again, the same picture`);
+    await page.close();
+  }
+
+  /* 4. The learner: cover, Try it, Done. */
+  const page = await open("circuit");
+  await page.evaluate(() => window.seek(1, 60_000));
+  await settled(page, "ready");
+  await page.waitForTimeout(700);
+  const middle = () => page.evaluate(() => { const rect = document.querySelector(".sandbox-widget-stage").getBoundingClientRect(); return { x: rect.left + rect.width / 2, y: rect.top + rect.height * .4 }; });
+  const drag = async () => {
+    const from = await middle();
+    const camera = await page.evaluate(() => window.mounted.view.getCameraState());
+    await page.mouse.move(from.x, from.y); await page.mouse.down(); await page.mouse.move(from.x + 40, from.y + 25, { steps: 4 }); await page.mouse.up();
+    const now = await page.evaluate(() => window.mounted.view.getCameraState());
+    return [now.panX - camera.panX, now.panY - camera.panY];
+  };
+  const covered = await picture(page);
+  check(same((await drag()).map(Math.round), [40, 25]), "cover: a drag over the widget moves the board");
+  const button = page.locator(".sandbox-widget-try");
+  check(await button.textContent() === "Try it", "button: Try it");
+  check(await page.evaluate(() => !document.querySelector("[data-oll-board-input], [data-oll-ink-input]") && document.querySelector("iframe").tabIndex === -1), "cover: nothing given up, and no way in by keyboard");
+  await button.click();
+  check(await button.textContent() === "Done" && await button.getAttribute("aria-pressed") === "true", "button: Done");
+  check(await page.evaluate(() => { const stage = document.querySelector(".sandbox-widget-stage"); return stage.dataset.ollBoardInput === "ignore" && stage.dataset.ollInkInput === "ignore"; }), "trying: the board and the ink leave the page alone");
+  check(same(await drag(), [0, 0]), "trying: a drag in the page does not move the board");
+  // The page's own controls, by the pointer, at the board's scale.
+  const spot = await inner(page).evaluate(() => { const rect = document.getElementById("switch").getBoundingClientRect(); return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }; });
+  const press = await page.evaluate((spot) => { const frame = document.querySelector("iframe"), rect = frame.getBoundingClientRect(), scale = rect.width / frame.offsetWidth; window.scale = scale; return { x: rect.left + spot.x * scale, y: rect.top + spot.y * scale }; }, spot);
+  check(Math.abs(await page.evaluate(() => window.scale) - 1) > .02, "trying: the board is at a scale of its own");
+  await page.mouse.click(press.x, press.y);
+  await drawn(page);
+  check(await inner(page).evaluate(() => document.getElementById("switch").textContent) === "Close switch", "trying: the learner opened the switch");
+  check(await picture(page) !== covered, "trying: the picture is the learner's");
+  check(await inner(page).evaluate(() => [...document.querySelectorAll(".row > *")].every((item) => item.getBoundingClientRect().right <= innerWidth)), "trying: every control is inside the page");
+  await shot(page, "circuit-trying");
+  await button.click();
+  check(await picture(page) === covered, "done: the lesson's picture is back");
+  check(await page.evaluate(() => !document.querySelector("[data-oll-board-input], [data-oll-ink-input]")), "done: the cover is back");
+  check(same((await drag()).map(Math.round), [40, 25]), "done: a drag moves the board again");
+  // The lesson moves on while the learner tries: the picture is the lesson's again.
+  await button.click();
+  await page.evaluate(() => window.seek(2, 60_000));
+  await drawn(page);
+  check(await button.textContent() === "Try it" && (await picture(page)).includes("1.00 A"), "trying: the lesson's next state takes the picture back");
+  // Other senders are not the page.
+  await page.evaluate(() => { postMessage({ type: "oll:error", v: 1, message: "not the page" }, "*"); });
+  await inner(page).evaluate(() => { parent.postMessage({ type: "oll:answer", v: 1, value: 3 }, "*"); parent.postMessage({ type: "oll:error", v: 1, message: "x", grade: 1 }, "*"); });
+  await drawn(page);
+  check((await status(page)).widgetStatus === "ready", "messages: another sender or another shape changes nothing");
+  check(await page.evaluate(() => window.session.studentOperations.length) === 0, "nothing the learner did in the page is logged");
+  await page.evaluate(() => window.mounted.view.setLocale("zh-CN"));
+  await drawn(page);
+  check(await button.textContent() === "试一试", "button: in the board's language");
+  // Hidden or gone, the page stops.
+  await page.evaluate(() => window.mounted.destroy());
+  check(await page.evaluate(() => document.querySelectorAll("iframe").length) === 0, "gone: no frame left");
+  await page.close();
+
+  /* 5. Failure leaves the words. */
+  const fallback = async (name, { beat = 0, reason, frames = 0, within }) => {
+    const target = await open(name);
+    const started = Date.now();
+    await target.evaluate(() => window.seek(0, 60_000));
+    if (beat) { await settled(target, "ready"); await target.evaluate((beat) => window.seek(beat, 60_000), beat); }
+    const now = await settled(target, "text");
+    const took = Date.now() - started;
+    if (within) check(took >= within[0] && took <= within[1], `${name}: gave up after ${took} ms`);
+    check(reason.test(now.widgetReason ?? "") && now.frames === frames, `${name}: ${JSON.stringify(now)}`);
+    const read = await target.evaluate(() => ({ title: window.card().querySelector(".node-title").textContent, lines: [...window.card().querySelectorAll("li")].map((item) => item.textContent),
+      current: window.card().querySelector("[aria-current]")?.textContent, button: Boolean(window.card().querySelector("button")), size: [window.card().offsetWidth, window.card().offsetHeight] }));
+    check(same(read.lines, states.map((state) => state.shows)) && read.title === "A small page" && !read.button && same(read.size, words.size), `${name}: its words: ${JSON.stringify(read)}`);
+    check(read.current === states[beat].shows, `${name}: the current state marked`);
+    // The lesson goes on, and the words follow it.
+    await target.evaluate(() => window.seek(1, 60_000));
+    check(await target.evaluate(() => window.card().querySelector("[aria-current]").textContent) === states[1].shows, `${name}: the words follow the lesson`);
+    if (name === "late") await shot(target, "fallback");
+    await target.close();
+  };
+  await fallback("refused", { reason: /^refused: loop: No while loop.*\(line 3\)$/u });
+  await fallback("late", { reason: /^not ready in time$/u, within: [1_400, 3_500] });
+  await fallback("broken", { reason: /^error: .*null/u });
+  await fallback("breaks", { beat: 1, reason: /^error: .*null/u });
+  await fallback("says", { beat: 1, reason: /^error: cannot draw two$/u });
+  const asks = await open("asks");
+  await asks.evaluate(() => window.seek(0, 60_000));
+  await settled(asks, "ready");
+  await asks.waitForTimeout(400);
+  check(await inner(asks).evaluate(() => document.getElementById("p").textContent) === "told 1", "a page that asks again is not answered again");
+  await asks.close();
+
+  check(errors.length === 0, `page errors: ${errors.join("; ")}`);
+  check(outside.length === 0, `asked outside: ${outside.join(", ")}`);
+} catch (error) {
+  // What failed before it stays told.
+  failures.push(`stopped: ${error.stack}`);
+} finally {
+  version = browser.version();
+  await browser.close();
+  server.close();
+}
+if (failures.length) {
+  console.error(failures.map((failure) => `FAIL ${failure}`).join("\n"));
+  console.error(`${failures.length} of ${checks} checks failed (${version})`);
+  process.exit(1);
+}
+console.log(`sandbox widget browser checks passed: ${checks} checks on Chromium ${version}; ${saved.length} screenshots in ${shots}`);

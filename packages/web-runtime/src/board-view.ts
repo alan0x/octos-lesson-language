@@ -1,6 +1,8 @@
 import { bindUi, ui, setBoardUiLocale, disposeBoardUiLocale } from "./ui-localization.js";
 import { COMPONENT_PLOT_WORDS, presentComponentCards } from "./component-cards.js";
 import { COMPONENT_KIND } from "../../core/src/components.js";
+import { SANDBOX_WIDGET_KIND, type SandboxWidgetContent } from "../../core/src/sandbox-widget.js";
+import { disposeSandboxWidget, syncSandboxWidget } from "./sandbox-widget-view.js";
 import { regularPolygonGeometry } from "../../core/src/regular-polygon.js";
 import { disposePlotExplorer, renderPlotExplorer, updatePlotExplorer } from "./plot-explorer.js";
 import { disposeGeometryExplorer, renderGeometryExplorer } from "./geometry-explorer.js";
@@ -326,6 +328,7 @@ const PRIMARY_TEACHING_VISUAL_KINDS = new Set<string>([
   "image",
   "ink",
   "table",
+  SANDBOX_WIDGET_KIND,
   ...PLUGIN_PICTURE_KINDS,
 ]);
 
@@ -2615,6 +2618,7 @@ export class InfiniteBoardView {
   private cameraFrame?: number;
   private cameraNotifyUntil = 0;
   private inputOwner: BoardInputOwner = "runtime";
+  private sandboxWidgetsEnabled = false;
   private viewportInsets: ViewportInsets = {};
   private automaticCameraMinimumScale = .18;
   private automaticCameraMaximumScale = 1.3;
@@ -2718,6 +2722,17 @@ export class InfiniteBoardView {
     hostWindow.addEventListener("keyup", this.handleKeyUp);
     hostWindow.addEventListener("blur", this.handleWindowBlur);
     this.transform();
+  }
+
+  /**
+   * Runs the pages of sandbox widgets (decision 0048). Off until the host says so: then a widget's card is its title and
+   * what each state shows. A host turns it on only where a page in a frame cannot reach anything of the host's: its
+   * own page has `frame-src 'none'`, and no native bridge is given to frames.
+   */
+  setSandboxWidgetsEnabled(enabled: boolean): void {
+    if (this.disposed || enabled === this.sandboxWidgetsEnabled) return;
+    this.sandboxWidgetsEnabled = enabled;
+    if (this.renderedSemanticBoard) this.render(this.renderedSemanticBoard, this.renderedOperation);
   }
 
   /**
@@ -3907,7 +3922,7 @@ export class InfiniteBoardView {
     this.viewport.ownerDocument.fonts?.removeEventListener("loadingdone", this.handleFontsLoaded);
     if (this.fontReflowFrame !== undefined) this.hostWindow.cancelAnimationFrame(this.fontReflowFrame);
     if (this.plotRemeasureTimer !== undefined) this.hostWindow.clearTimeout(this.plotRemeasureTimer);
-    for (const element of this.nodeElements.values()) { disposePlotExplorer(element); disposeGeometryExplorer(element); disposeScene3d(element); }
+    for (const element of this.nodeElements.values()) { disposePlotExplorer(element); disposeGeometryExplorer(element); disposeScene3d(element); disposeSandboxWidget(element); }
     this.viewport.removeEventListener("wheel", this.handleWheel);
     this.viewport.removeEventListener("pointerdown", this.handlePointerDown);
     this.viewport.removeEventListener("contextmenu", this.handleContextMenu);
@@ -3936,7 +3951,7 @@ export class InfiniteBoardView {
   }
 
   private clearBoard(): void {
-    for (const element of this.nodeElements.values()) { disposePlotExplorer(element); disposeGeometryExplorer(element); disposeScene3d(element); }
+    for (const element of this.nodeElements.values()) { disposePlotExplorer(element); disposeGeometryExplorer(element); disposeScene3d(element); disposeSandboxWidget(element); }
     this.nodes.replaceChildren(); this.groups.replaceChildren(); this.connections.replaceChildren(); this.connectionLabels.replaceChildren();
     this.world.querySelector(":scope > svg.math-annotation-layer")?.remove();
     this.nodeElements.clear(); this.nodeContentSignatures.clear(); this.numberLineWindows.clear(); this.inkShownStrokes.clear(); this.plotsAwaitingRemeasure.clear(); this.nodeMeasurements.clear(); this.groupElements.clear(); this.blockElements.clear(); for (const id of Object.keys(this.equalsX)) delete this.equalsX[id]; this.layout = undefined; this.layoutMeasuredSizes = undefined; this.layoutSemanticSizes = undefined;
@@ -3958,11 +3973,12 @@ export class InfiniteBoardView {
       disposePlotExplorer(element);
       disposeGeometryExplorer(element);
       disposeScene3d(element);
+      disposeSandboxWidget(element);
       element.remove(); this.nodeElements.delete(id); this.nodeContentSignatures.delete(id); this.plotsAwaitingRemeasure.delete(id); this.nodeMeasurements.delete(id);
     }
     for (const node of Object.values(board.nodes)) {
       const kind = String(node.kind ?? "text");
-      const fixedVisualSize = kind === "geometry" || kind === "scene3d"
+      const fixedVisualSize = kind === "geometry" || kind === "scene3d" || kind === SANDBOX_WIDGET_KIND
         || (kind === "diagram" && Array.isArray(node.content?.elements))
         || (node.placement?.relation === "annotates" && node.content?.annotation !== undefined)
         // Ink kept at the size it was drawn is exactly that size.
@@ -3983,7 +3999,7 @@ export class InfiniteBoardView {
       if (layout.blocks?.[node.id] || (node.placement?.relation === "continues" && layout.blocks && !layout.blocks[node.id])) element.classList.add("continued");
       element.dataset.kind = kind;
       // The corner tag names a tape picture drawn on a counters card by what it is (decision 0036), not "counters".
-      const tag = kind === "counters" ? tapeCardTag(node.content) : kind === "number_line" ? numberLineCardTag(node.number_line_view) : undefined;
+      const tag = kind === "counters" ? tapeCardTag(node.content) : kind === "number_line" ? numberLineCardTag(node.number_line_view) : kind === SANDBOX_WIDGET_KIND ? "demo" : undefined;
       if (tag) element.dataset.tag = tag;
       else delete element.dataset.tag;
       element.dataset.plotViewScope = board.board_id;
@@ -3996,6 +4012,7 @@ export class InfiniteBoardView {
         + JSON.stringify(kind === "scene3d" ? this.scene3dViews[node.id] ?? null : null)
         + (kind === "plot" ? plotVariableSignature(node, variableValues) + JSON.stringify(plotAnimation ?? null) : "")
         + (kind === "scene3d" ? scene3dVariableSignature(node, variableValues) : "")
+        + (kind === SANDBOX_WIDGET_KIND ? String(this.sandboxWidgetsEnabled) : "")
         + (kind === "base_ten_trade" ? JSON.stringify([this.cardTapHandler?.live(node.id) ?? false, this.cardNotices.get(node.id) ?? ""]) : "")
         + (kind === "place_value_chart" ? JSON.stringify([this.cardTapHandler?.live(node.id) ?? false, this.cardNotices.get(node.id) ?? "", this.placeValueBands(node.content)]) : "")
         + (kind === "place_value_trade" ? JSON.stringify([this.cardTapHandler?.live(node.id) ?? false, this.cardNotices.get(node.id) ?? "", this.cardRefusals.get(node.id) ?? null]) : "")
@@ -4111,6 +4128,11 @@ export class InfiniteBoardView {
         } : undefined;
         if (compareContext) {
           try { updated = updatePlaceValueCompare(element, node.content ?? {}, compareContext); } catch { updated = false; }
+        }
+        // A sandbox widget is always brought to its state in place: its frame, drawn again, would start again.
+        if (kind === SANDBOX_WIDGET_KIND) {
+          syncSandboxWidget(element, node.content as unknown as SandboxWidgetContent, { enabled: this.sandboxWidgetsEnabled });
+          updated = true;
         }
         if (!updated) {
           if (cardContext) this.stopCardSteps(node.id);

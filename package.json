@@ -43,6 +43,7 @@
     "check:fraction-model-browser": "npm run build && node scripts/check-fraction-model-browser.mjs",
     "data-chart:test-page": "npm run build && node scripts/data-chart-test-page.mjs",
     "check:data-chart-browser": "npm run build && node scripts/check-data-chart-browser.mjs",
+    "check:sandbox-widget-browser": "npm run build && node scripts/check-sandbox-widget-browser.mjs",
     "check:component-browser": "npm run build && node scripts/check-component-browser.mjs",
     "check:component-plot-browser": "npm run build && node scripts/check-component-plot-browser.mjs",
     "check:data-chart-components-browser": "npm run build && node scripts/check-data-chart-components-browser.mjs",
@@ -99,6 +100,10 @@
       "types": "./dist/packages/core/src/latex-chunks.d.ts",
       "default": "./dist/packages/core/src/latex-chunks.js"
     },
+    "./core/sandbox-widget-check": {
+      "types": "./dist/packages/core/src/sandbox-widget-check.d.ts",
+      "default": "./dist/packages/core/src/sandbox-widget-check.js"
+    },
   "./web-runtime/testing": {
       "types": "./dist/packages/web-runtime/src/testing.d.ts",
       "default": "./dist/packages/web-runtime/src/testing.js"
@@ -149,8 +154,10 @@
     "PLAYBACK.md"
   ],
   "dependencies": {
+    "acorn": "8.19.2",
     "ajv": "^8.20.0",
     "js-draw": "1.33.0",
-    "katex": "^0.18.1"
+    "katex": "^0.18.1",
+    "parse5": "8.1.1"
   }
 }

@@ -5,6 +5,7 @@ import {
   type ComponentCardState, type ComponentDefinition,
 } from "../../core/src/components.js";
 import { spotlightTargets } from "./spotlight.js";
+import { SANDBOX_WIDGET_KIND } from "../../core/src/sandbox-widget.js";
 import { createStudentParameterOperation, type StudentParameterOperation } from "./student-operations.js";
 import { baseTenMat, baseTenSliderMove, type BaseTenRefusal, type BaseTenStep, type BaseTenTap } from "../../plugin-math/src/base-ten-trade.js";
 import { BASE_TEN_TRADE_CARD, tapCardKind, type CardTap, type TapCardKind } from "../../core/src/cards.js";
@@ -88,11 +89,16 @@ type PhaseCheckpoint = {
 };
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 
+const easedProgress = ({ easing, progress }: Pick<ParameterAnimation, "easing" | "progress">): number => easing === "ease_in_out"
+  ? (progress < .5 ? 2 * progress ** 2 : 1 - (-2 * progress + 2) ** 2 / 2) : progress;
+
 /** A lesson's `set` of a number on a component card as it plays (decision 0032 §3). */
 interface ParameterAnimation {
   action_id: string; nodeId: string; path: string; start: Record<string, unknown>;
   from: number; to: number; integer: boolean; progress: number;
   easing: "linear" | "ease_in_out"; duration_intent: "brief" | "normal" | "extended";
+  /** A sandbox widget's state on its way (decision 0048): the card holds the state, and its progress goes from 0 to 1. */
+  widget?: true;
 }
 
 /**
@@ -800,7 +806,9 @@ export class BrowserLessonSession {
     const animation = this.parameterAnimation;
     const node = animation ? snapshot.board?.nodes?.[animation.nodeId] : undefined;
     if (!animation || !node || !snapshot.board) return snapshot;
-    const shown = componentCardAt(node.content as unknown as ComponentCardState, this.parameterAnimationArgs(animation));
+    const shown = animation.widget
+      ? { ...node.content, progress: easedProgress(animation) }
+      : componentCardAt(node.content as unknown as ComponentCardState, this.parameterAnimationArgs(animation));
     return { ...snapshot, board: { ...snapshot.board, nodes: { ...snapshot.board.nodes, [animation.nodeId]: { ...node, content: shown as never } } } };
   }
 
@@ -3201,6 +3209,15 @@ export class BrowserLessonSession {
     const nodeId = action.target!.node_id!;
     for (const key of [...this.pendingParameterOperations.keys()]) if (key.startsWith(`${nodeId}|`)) this.logParameterOperation(key);
     if (this.options.reducedMotion || !action.parameter) return;
+    if (this.player.snapshot.board?.nodes?.[nodeId]?.kind === SANDBOX_WIDGET_KIND) {
+      // Its page never moves by itself, so a page that asks for less motion is answered here.
+      if (this.demonstrationsAtOnce()) return;
+      this.parameterAnimation = {
+        action_id: action.action_id, nodeId, path: action.parameter.path, start: {}, from: 0, to: 1, integer: false, progress: 0,
+        easing: action.parameter.easing, duration_intent: action.parameter.duration_intent, widget: true,
+      };
+      return;
+    }
     const definition = componentDefinition(before.component);
     const change = planLessonSet(definition, before, action.parameter.path, action.parameter.value);
     const address = parameterAddress(definition.signature, change.end, action.parameter.path);
@@ -3232,10 +3249,7 @@ export class BrowserLessonSession {
   private parameterAnimationArgs(animation: NonNullable<BrowserLessonSession["parameterAnimation"]>): Record<string, unknown> {
     const definition = componentDefinition((this.player.snapshot.board!.nodes[animation.nodeId]!.content as unknown as ComponentCardState).component);
     const address = parameterAddress(definition.signature, animation.start, animation.path);
-    const eased = animation.easing === "ease_in_out"
-      ? (animation.progress < .5 ? 2 * animation.progress ** 2 : 1 - (-2 * animation.progress + 2) ** 2 / 2)
-      : animation.progress;
-    const raw = animation.from + (animation.to - animation.from) * (animation.integer ? animation.progress : eased);
+    const raw = animation.from + (animation.to - animation.from) * (animation.integer ? animation.progress : easedProgress(animation));
     const value = animation.integer ? Math.round(raw) : raw;
     return withParameter(animation.start, address, value);
   }
@@ -3591,10 +3605,13 @@ export class BrowserLessonSession {
     const card = animation ? snapshot.board?.nodes?.[animation.nodeId]?.content as unknown as ComponentCardState | undefined : undefined;
     // It ends where the board holds the set's end (the canonical target, as resolved).
     let ends = false;
-    try { ends = Boolean(card?.component) && Math.abs((componentParameterValue(card!, animation!.path) as number) - animation!.to) < 1e-9; } catch { ends = false; }
+    // A sandbox widget holds the state it was set to; its progress is the clock's alone.
+    const widget = animation?.widget === true && snapshot.board?.nodes?.[animation.nodeId]?.kind === SANDBOX_WIDGET_KIND;
+    if (widget) ends = (card as unknown as { state?: unknown }).state === operation?.action?.parameter?.value;
+    else try { ends = Boolean(card?.component) && Math.abs((componentParameterValue(card!, animation!.path) as number) - animation!.to) < 1e-9; } catch { ends = false; }
     if (animation && operation?.type === "action.apply" && operation.action?.action_id === animation.action_id
       && operation.action.op === SET_ACTION_OP && operation.action.target?.node_id === animation.nodeId
-      && operation.action.parameter?.path === animation.path && card?.component && ends
+      && operation.action.parameter?.path === animation.path && (card?.component || widget) && ends
       && Number.isFinite(animation.progress) && animation.progress >= 0 && animation.progress < 1
       && Number.isFinite(animation.from) && Number.isFinite(animation.to) && animation.start && typeof animation.start === "object") {
       const { duration_ms: _duration, ...descriptor } = animation;

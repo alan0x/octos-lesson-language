@@ -41,5 +41,15 @@ const [harnessApp, harnessInk] = await Promise.all([
 if (harnessApp.includes("Octos student ink") || !harnessInk.includes("Octos student ink")) {
   throw new Error("Harness must load js-draw only through the lazy ink entry bundle");
 }
+// The parsers of the sandbox widget's static check are loaded only for a lesson with a widget (decision 0048).
+if (!packageJson.exports?.["./core/sandbox-widget-check"]) throw new Error("package exports must expose the sandbox widget's static check");
+if (harnessApp.includes("so it cannot tell them apart")) {
+  throw new Error("Harness must load the sandbox widget's static check, and its parsers, only through a lazy chunk");
+}
+// A host may write its bundle inside a script element, where an opening script tag as text can end its reading.
+for (const name of ["sandbox-widget", "sandbox-widget-check"]) {
+  const source = await readFile(fileURLToPath(new URL(`../dist/packages/core/src/${name}.js`, import.meta.url)), "utf8");
+  if (/<\/?script/iu.test(source)) throw new Error(`${name} must not hold a script tag as text`);
+}
 
 console.log(`[check-package-contents] verified Schema, optional Ink Runtime, notices, and lazy Harness split`);

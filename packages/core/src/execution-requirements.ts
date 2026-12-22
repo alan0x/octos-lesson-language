@@ -27,7 +27,7 @@ import type { ComponentDefinition } from "./component-types.js";
 import { FIRST_PARTY_COMPONENTS, SET_ACTION_OP, componentFeatures, componentParameterUses } from "./components.js";
 
 /** Executable feature versions, independent of the npm prerelease label. */
-export const OLL_PLAYER_EXECUTION_VERSION = "0.32.0";
+export const OLL_PLAYER_EXECUTION_VERSION = "0.33.0";
 export const OLL_EXECUTION_FEATURES: Readonly<Record<string, string>> = Object.freeze({
   "canonical:0.1": "0.1.0",
   ...Object.fromEntries(OLL_NODE_KINDS.map(kind => [`node:${kind}`, "0.1.0"])),
@@ -145,6 +145,8 @@ export const OLL_EXECUTION_FEATURES: Readonly<Record<string, string>> = Object.f
   "action:math.mark": "0.31.0",
   "action:math.link": "0.31.0",
   "math:continues": "0.31.0",
+  // Decision 0048: a page in a sandboxed frame. An older player has no such card (its `set` was a component's only).
+  "node:sandbox_widget": "0.33.0",
 });
 
 /** The component a call names, at its major version (`shared/bar_chart@1`), when the content is a call. */
