@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { boundaryPoint, computeConnectionRoute, routePath, stackConnectionLabel } from "../src/connection-layout.js";
+import { boundaryPoint, computeConnectionRoute, connectionLabelWidth, routePath, stackConnectionLabel } from "../src/connection-layout.js";
 import { angleControlValue, cameraFocusTargets, cardHeading, connectionDisplayLabel, diagramConnectionGeometry, diagramLayout, emphasisClassName, fitMathScale, focusTargetsInRegion, geometryArcPath, geometryViewport, inlineMathSegments, isPlainTextMathContent, mathCardWidth, mathDisplayLines, mathSource, supportingVisualFocusTargets, variableAnimationFocusTargets, wrapDiagramLabel } from "../src/board-view.js";
 import { inlineMathSpans } from "../../core/src/index.js";
 import { normalizeScene3dView, projectScene3dPoint, roundSolidFacets, scene3dSectionIntersections } from "../src/scene3d.js";
@@ -467,6 +467,17 @@ test("connection labels stack instead of covering one another", () => {
   assert.equal(routePath(first), routePath(second), "label avoidance must not bend or move the connector");
   assert.equal(first.label.hidden, undefined);
   assert.equal(second.label.hidden, undefined);
+});
+
+test("a connection's label leaves room round its text, however long, and still fits between two cards", () => {
+  // Chinese is 1 em at 11 px; Latin about two thirds.
+  assert.equal(connectionLabelWidth("两边同时除以二") - 7 * 11, 32);
+  assert.equal(connectionLabelWidth("把左边的每一项都移到等号右边并且同时改变符号") - 22 * 11, 32);
+  assert.ok(connectionLabelWidth("divide both sides by two") >= 24 * 11 * 0.5 + 32);
+  const from = { x: 120, y: 100, width: 400, height: 130 }, to = { x: 120, y: 284, width: 400, height: 130 };
+  const route = stackConnectionLabel(computeConnectionRoute(from, to, "推导出"), [from, to], [from, to]);
+  assert.equal(route.label.height, 28);
+  assert.ok(!route.label.hidden && route.label.y - 14 > from.y + from.height && route.label.y + 14 < to.y);
 });
 
 test("vertical card connections stay between their endpoints instead of detouring to a far edge", () => {
