@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { insideInkZones, NativeInkZones, routeInkPress } from "../src/ink-zones.js";
+import { boardContactsRest, insideInkZones, NativeInkZones, routeInkPress } from "../src/ink-zones.js";
 
 const box = { left: 100, top: 50, right: 200, bottom: 90 };
 const press = { inZone: true, pointerType: "touch", writing: "none", boardGesture: false } as const;
@@ -37,6 +37,17 @@ test("a pen in a box writes although the palm landed first", () => {
   assert.equal(routeInkPress({ ...press, pointerType: "pen", boardGesture: true }), "write");
   assert.equal(routeInkPress({ ...press, pointerType: "pen", writing: "other" }), "write");
   assert.equal(routeInkPress({ ...press, pointerType: "pen", inZone: false }), "board");
+});
+
+test("a finger in a box writes over a hand that only rests on the board, and pinches with one that moves", () => {
+  const rest = { ...press, boardGesture: true, boardResting: true };
+  assert.equal(routeInkPress(rest), "write");
+  assert.equal(routeInkPress({ ...rest, inZone: false }), "board");
+  assert.equal(routeInkPress({ ...rest, writing: "other" }), "ignore");
+  assert.equal(boardContactsRest([], 1000), false, "held by something else, such as the middle button");
+  assert.equal(boardContactsRest([{ at: 0, moved: false }], 299), false, "two fingers of a pinch land together");
+  assert.equal(boardContactsRest([{ at: 0, moved: false }], 300), true);
+  assert.equal(boardContactsRest([{ at: 0, moved: false }, { at: 0, moved: true }], 900), false);
 });
 
 test("a palm between two pen strokes neither writes nor moves the board", () => {

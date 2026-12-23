@@ -36,6 +36,17 @@ export function inkZonesMessage(zones: readonly InkZone[] | null): string {
  */
 export type InkPressRoute = "write" | "board" | "ignore";
 
+/** How long the contacts on the board have lain still when a finger beside them means to write, not to pinch. */
+export const RESTING_CONTACT_MS = 300;
+/** A resting hand still wavers a little. */
+export const RESTING_CONTACT_PX = 12;
+
+/** Whether everything that touches the board only rests there: a palm that landed before the writing finger. */
+export function boardContactsRest(contacts: Iterable<{ at: number; moved: boolean }>, now: number): boolean {
+  const all = [...contacts];
+  return all.length > 0 && all.every((contact) => !contact.moved && now - contact.at >= RESTING_CONTACT_MS);
+}
+
 export function routeInkPress(press: {
   inZone: boolean;
   pointerType: string;
@@ -43,13 +54,15 @@ export function routeInkPress(press: {
   writing: "none" | "pen" | "other";
   /** Whether the board is being dragged or pinched now. */
   boardGesture: boolean;
+  /** Whether what holds the board only rests on it (`boardContactsRest`). */
+  boardResting?: boolean;
   /** A touch while a pen is, or just was, in use. */
   palm?: boolean;
 }): InkPressRoute {
   // A pen in a box writes whatever else touches the screen: the palm often lands before it.
   if (press.inZone && press.pointerType === "pen" && press.writing !== "pen") return "write";
   if (press.writing !== "none" || press.palm) return "ignore";
-  if (press.boardGesture || !press.inZone) return "board";
+  if (!press.inZone || (press.boardGesture && !press.boardResting)) return "board";
   return "write";
 }
 

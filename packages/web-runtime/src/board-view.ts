@@ -2563,6 +2563,8 @@ export class InfiniteBoardView {
   private readonly releasedPresses = new WeakSet<Event>();
   /** Where a camera move was going when a press stopped it: it goes on there if the press moves nothing. */
   private interruptedGlide?: CameraState;
+  /** A stroke is being drawn or erased: an interrupted move waits for its end (`holdCameraForInk`). */
+  private inkHoldsCamera = false;
   private variableDragging?: {
     alias: string;
     operationId?: string;
@@ -2871,6 +2873,15 @@ export class InfiniteBoardView {
           // Commit compensation without animating a passive layout change.
           this.world.getBoundingClientRect();
           this.world.style.transition = transition;
+          // A move that waits for a press to end was toward these cards: it goes where they are now.
+          const waiting = this.interruptedGlide;
+          if (waiting) {
+            this.interruptedGlide = {
+              panX: waiting.panX + (stableAnchor.x - current.x) * waiting.scale,
+              panY: waiting.panY + (stableAnchor.y - current.y) * waiting.scale,
+              scale: waiting.scale,
+            };
+          }
         }
       }
     }
@@ -2892,6 +2903,7 @@ export class InfiniteBoardView {
       Math.min(this.automaticCameraMinimumScale, current.scale), Math.min(this.automaticCameraMaximumScale, current.scale));
     // Never closer than the learner's view: past the automatic range, the card is only moved into view.
     const camera = fitted.scale > current.scale + 1e-6 ? planRevealCamera(unionRects(rects), current, viewport, this.viewportInsets) : fitted;
+    this.interruptedGlide = undefined;
     this.panX = camera.panX;
     this.panY = camera.panY;
     this.scale = camera.scale;
@@ -3262,6 +3274,24 @@ export class InfiniteBoardView {
    * pinches, with a pen, a finger or a mouse. Call it from a capture-phase handler and let the event through.
    */
   takePointer(event: PointerEvent): void { this.releasedPresses.add(event); }
+
+  /**
+   * The ink layer took a press that draws or erases: a camera move running now stops where it is seen, so that the
+   * stroke lies where it was drawn. Returns whether one was running. It goes on after `releaseCameraAfterInk`.
+   */
+  holdCameraForInk(): boolean {
+    this.inkHoldsCamera = true;
+    return this.interruptGlide();
+  }
+
+  releaseCameraAfterInk(): void {
+    if (!this.inkHoldsCamera) return;
+    this.inkHoldsCamera = false;
+    if (this.gesture.isActive()) return;
+    // Another request took the camera meanwhile: the next move glides again.
+    if (!this.interruptedGlide && this.cameraAuthority.layoutReframeAllowed) this.viewport.classList.remove("manual-navigation");
+    this.resumeInterruptedGlide();
+  }
 
   /**
    * Aborts any in-flight pan/pinch without changing input ownership. The ink
@@ -3674,6 +3704,7 @@ export class InfiniteBoardView {
       this.automaticCameraMaximumScale,
       options.parts?.length ? options.parts : undefined,
     );
+    this.interruptedGlide = undefined;
     this.cameraAuthority.holdHostCamera(options.exclusive === true);
     this.lastFramedScene = undefined;
     this.panX = camera.panX;
@@ -3737,6 +3768,13 @@ export class InfiniteBoardView {
     return target;
   }
 
+  /** Stops a running camera move for a press, to go on after it unless a newer request took the camera. */
+  private interruptGlide(): boolean {
+    const target = this.freezeAtVisibleCamera();
+    if (target) this.interruptedGlide = target;
+    return target !== undefined;
+  }
+
   /** Moves the camera with its transition, also right after manual navigation, which has none. */
   private glideTo(camera: CameraState): void {
     this.viewport.classList.remove("manual-navigation");
@@ -3750,6 +3788,7 @@ export class InfiniteBoardView {
 
   /** A press that stopped a camera move without moving the board: the move goes on to where it was going. */
   private resumeInterruptedGlide(): void {
+    if (this.inkHoldsCamera) return;
     const target = this.interruptedGlide;
     this.interruptedGlide = undefined;
     if (target) this.glideTo(target);
@@ -3925,6 +3964,7 @@ export class InfiniteBoardView {
     if (base || frame) {
       // The planner keeps a frame that already fits, and a scale it can: it starts where a camera never held is.
       // Across a change of board or lesson there is no such camera, and it starts from the current one.
+      this.interruptedGlide = undefined;
       if (base) {
         this.panX = base.panX;
         this.panY = base.panY;
@@ -3969,6 +4009,7 @@ export class InfiniteBoardView {
   private markLearnerMove(): void {
     const interrupted = this.interruptedGlide;
     this.interruptedGlide = undefined;
+    this.cameraAuthority.leaveExactView();
     if (!this.cameraAuthority.learnerHoldAvailable) return;
     this.beginManualNavigation();
     if (!this.cameraAuthority.beginLearnerNavigation()) return;
@@ -4747,6 +4788,8 @@ export class InfiniteBoardView {
    */
   private focusRects(targetIds: string[], requestedRects: Rect[], board: SemanticBoardState, ownTargets = this.beatTargets): void {
     if (targetIds.length) this.lastAttentionTargets = [...targetIds];
+    // A press may have stopped an older move (`interruptGlide`): this request replaces it, also when it moves nothing.
+    this.interruptedGlide = undefined;
     const { camera, scene, held, withinFrame } = this.planTeachingFrame(targetIds, requestedRects, board, ownTargets);
     const beat = this.operation?.beat_id;
     if (held) {
@@ -4958,14 +5001,15 @@ export class InfiniteBoardView {
     // still pending. Both are pan candidates — the multi-pointer gesture
     // recognizer already tolerates a pen stroke happening alongside.
     // A host with writing zones also releases every press outside them (`takePointer`), pen and mouse included.
-    const inkReleasedTouchPan = this.inputOwner === "ink"
-      && (event.pointerType === "touch" || this.releasedPresses.has(event));
+    const released = this.releasedPresses.has(event);
+    const inkReleasedTouchPan = released || (this.inputOwner === "ink" && event.pointerType === "touch");
     if (
       (this.inputOwner !== "runtime" && !auxiliaryPan && !spacePan && !inkReleasedTouchPan)
       || boardInputTargetsInteractiveUi(event.composedPath())
     ) return;
-    // A tap on a card the learner works on (decision 0023) is the card's, not a pan.
-    const tapTarget = settledTapTarget((event.target as Element).closest?.("[data-oll-tap]") ?? null, event.clientX, event.clientY);
+    // A tap on a card the learner works on (decision 0023) is the card's, not a pan. A press the ink layer left to the
+    // board (`takePointer`) is the board's wherever it lands: it may be the second finger of a pinch.
+    const tapTarget = released ? null : settledTapTarget((event.target as Element).closest?.("[data-oll-tap]") ?? null, event.clientX, event.clientY);
     if (tapTarget && !auxiliaryPan && !spacePan && event.button === 0 && (tapTarget === SWALLOWED_TAP || this.tapCard(tapTarget, studentInputMethod(event.pointerType)))) {
       event.preventDefault();
       event.stopPropagation();
@@ -5024,7 +5068,7 @@ export class InfiniteBoardView {
     }
     // Middle-button autoscroll and other button defaults would fight the pan.
     if (auxiliaryPan || spacePan) event.preventDefault();
-    if (!this.gesture.isActive()) this.interruptedGlide = this.freezeAtVisibleCamera();
+    if (!this.gesture.isActive()) this.interruptGlide();
     this.beginManualNavigation();
     // A finger or mouse on a number line card may pinch its line, or move the line when it is zoomed in
     // (decision 0024); the recognizer follows at most two pointers, and so does this.

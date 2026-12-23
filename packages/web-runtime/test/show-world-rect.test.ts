@@ -164,3 +164,92 @@ test("an exact view is of a place, not of cards, until the learner or another re
     assert.equal(authority.followsCards, true);
   }
 });
+
+const stopped = { panX: 0, panY: -150, scale: 1 };
+
+for (const request of ["focusWorldRect", "focusRects", "showWorldRect"] as const) {
+  test(`a press during a move does not bring that move back after a newer ${request}`, () => {
+    const h = harness();
+    h.view.showWorldRect(page);
+    h.screen.seen = { ...stopped };
+    h.press(1, 400, 300);
+    if (request === "focusWorldRect") h.view.focusWorldRect({ x: 2000, y: 0, width: 400, height: 300 }, { exclusive: true });
+    else if (request === "showWorldRect") h.view.showWorldRect({ ...page, y: 1200 });
+    else {
+      h.view.planTeachingFrame = () => ({ camera: { panX: -700, panY: 5, scale: .8 }, held: false, withinFrame: false });
+      h.view.focusRects([], [], {}, []);
+    }
+    const asked = h.camera();
+    assert.notDeepEqual(asked, { panX: 0, panY: -600, scale: 1 });
+    h.lift(1, 400, 300);
+    assert.deepEqual(h.camera(), asked);
+  });
+}
+
+test("a stroke stops a camera move where it is seen, and the move goes on when it ends", () => {
+  const h = harness();
+  assert.equal(h.view.holdCameraForInk(), false, "nothing moves");
+  h.view.releaseCameraAfterInk();
+  assert.equal(h.moves.length, 0);
+  h.view.showWorldRect(page);
+  h.screen.seen = { ...stopped };
+  assert.equal(h.view.holdCameraForInk(), true);
+  assert.deepEqual(h.moves.at(-1), { ...stopped, glides: false });
+  assert.equal(h.view.holdCameraForInk(), false, "a second pen finds it at rest");
+  // A palm that taps the board meanwhile does not set it moving under the pen.
+  h.press(2, 700, 400, "touch");
+  h.lift(2, 700, 400);
+  assert.deepEqual(h.camera(), stopped);
+  h.view.releaseCameraAfterInk();
+  assert.deepEqual(h.moves.at(-1), { panX: 0, panY: -600, scale: 1, glides: true });
+});
+
+test("a newer request during a stroke is not undone when it ends", () => {
+  const h = harness();
+  h.view.showWorldRect(page);
+  h.screen.seen = { ...stopped };
+  h.view.holdCameraForInk();
+  h.view.focusWorldRect({ x: 2000, y: 0, width: 400, height: 300 }, { exclusive: true });
+  const asked = h.camera();
+  h.view.releaseCameraAfterInk();
+  assert.deepEqual(h.camera(), asked);
+});
+
+test("moving the board ends an exact view, whether or not the host holds the camera for the learner", () => {
+  for (const hold of [false, true]) {
+    const h = harness();
+    h.view.setLearnerHold(hold);
+    h.view.showWorldRect(page);
+    h.press(1, 400, 300);
+    assert.equal(h.view.cameraAuthority.followsCards, false, "a press alone moves nothing");
+    h.move(1, 420, 300);
+    assert.equal(h.view.cameraAuthority.followsCards, true);
+  }
+});
+
+test("a press the ink layer left to the board is the board's on a live card and a lesson's control too", () => {
+  const taps: string[] = [], drags: string[] = [];
+  const h = harness();
+  h.view.tapCard = () => { taps.push("card"); return true; };
+  h.view.variableInputHandler = (alias: string) => { drags.push(alias); };
+  h.view.board = { nodes: {}, variables: { a: { value: 1, min: 0, max: 5 } } };
+  const svg = { viewBox: { baseVal: { width: 100, height: 100 } }, getBoundingClientRect: () => ({ left: 0, top: 0, width: 100, height: 100 }) };
+  const control = { closest: () => svg, dataset: { ollVariableControl: "a", angleCenterX: "50", angleCenterY: "50" } };
+  const card = { classList: { contains: () => false }, dataset: { ollTap: "piece:0" }, closest: () => null, getBoundingClientRect: () => ({ left: 0, top: 0, right: 900, bottom: 500, width: 900, height: 500 }) };
+  const target = { closest: (selector: string) => selector === "[data-oll-tap]" ? card : selector === "[data-oll-variable-control]" ? control : null };
+  const pinch = (owner: string) => {
+    h.view.inputOwner = owner;
+    h.press(1, 400, 300, "touch");
+    const second = { pointerId: 2, clientX: 500, clientY: 300, pointerType: "touch", button: 0, target, composedPath: () => [], preventDefault() {}, stopPropagation() {} } as unknown as PointerEvent;
+    h.view.takePointer(second);
+    h.view.onPointerDown(second);
+    h.move(2, 600, 300);
+    const { scale } = h.view;
+    h.lift(1, 400, 300); h.lift(2, 600, 300);
+    Object.assign(h.view, { panX: 0, panY: 0, scale: 1 });
+    return scale;
+  };
+  assert.equal(pinch("ink"), 2);
+  assert.equal(pinch("runtime"), 2);
+  assert.deepEqual([taps, drags], [[], []]);
+});

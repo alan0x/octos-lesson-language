@@ -72,8 +72,9 @@ import {
   type SelectionToolAccess,
 } from "./selection-lock.js";
 import { planInkVectorUpdate } from "./vector-update.js";
-import { insideInkZones, NativeInkZones, routeInkPress, type InkZone } from "./ink-zones.js";
+import { boardContactsRest, insideInkZones, NativeInkZones, RESTING_CONTACT_PX, routeInkPress, type InkZone } from "./ink-zones.js";
 import { collectNativeInkExclusionRects } from "./native-ink-exclusion.js";
+import { NativeInkPresses, type InkCamera, type NativePress } from "./native-ink-presses.js";
 import { smoothedInkPathData } from "./native-ink-path.js";
 import { InkContentGeometryCache } from "./content-geometry-cache.js";
 
@@ -137,7 +138,8 @@ export interface MountInkRuntimeOptions {
   /**
    * Where the learner may write now, in viewport CSS px (`clientX`/`clientY`); `null` for anywhere, which is also what
    * leaving it out means. While drawing or erasing, a press outside every zone is the board's: one pointer pans it and
-   * two pinch it, with a pen, a finger or a mouse. A contact that lands while a stroke is being written is ignored.
+   * two pinch it, with a pen, a finger or a mouse. A contact that lands while a stroke is being written is ignored,
+   * and a hand that already rests on the board does not keep a pen or a finger in a zone from writing.
    * While the answer is `null` input is routed as if the option were left out.
    * It is asked at every press and camera frame; call `refreshInkZones()` when the zones change for another reason.
    */
@@ -179,6 +181,8 @@ interface NativeInkBridge {
 
 /** Throttle for re-measuring controls that native ink must not draw over, and how long zones stand still first. */
 const NATIVE_INK_EXCLUSION_REFRESH_MS = 120;
+/** How long a stroke of the APK waits for the page's own event of the same touch before it is judged by itself. */
+const NATIVE_INK_PRESS_WAIT_MS = 150;
 
 type NativeInkWindow = Window & {
   OctosNativeInk?: NativeInkBridge;
@@ -188,6 +192,15 @@ type NativeInkWindow = Window & {
 interface NativeInkPointer {
   points: Array<{ x: number; y: number; pressure: number; time: number }>;
   pointerType: "pen" | "touch";
+  first: NativeInkSample;
+  /** The page's event of the same touch. */
+  press?: NativePress;
+  /** Until that event has come: what was drawn meanwhile, and whether the stroke has ended. */
+  waiting?: { samples: NativeInkSample[]; ended: boolean; timer: ReturnType<typeof setTimeout> };
+}
+
+function boardPointUnder(point: { x: number; y: number }, camera: InkCamera): { x: number; y: number } {
+  return { x: (point.x - camera.panX) / camera.scale, y: (point.y - camera.panY) / camera.scale };
 }
 
 export class InkRuntime {
@@ -224,6 +237,9 @@ export class InkRuntime {
   private readonly nativeDomPointers = new Map<number, string>();
   /** Contacts that landed while a stroke was being written: nobody's until they lift. */
   private readonly ignoredPointers = new Map<number, string>();
+  /** Contacts on the board outside the writing zones. */
+  private readonly boardContacts = new Map<number, { type: string; x: number; y: number; at: number; moved: boolean }>();
+  private readonly nativeInkPresses = new NativeInkPresses();
   private nativeInkZones?: NativeInkZones;
   private nativeInkExclusionTimer?: ReturnType<typeof setTimeout>;
   private nativeInkExclusionObserver?: MutationObserver;
@@ -495,18 +511,17 @@ export class InkRuntime {
 
   private appendNativeInkPoints(
     pointer: NativeInkPointer,
-    samples: NativeInkSample[],
+    samples: readonly NativeInkSample[],
   ): void {
     const viewportRect = this.options.viewport.getBoundingClientRect();
-    const minimumBoardDistance = .2 / Math.max(.01, this.renderedCamera.scale);
+    const camera = pointer.press?.camera;
+    const minimumBoardDistance = .2 / Math.max(.01, (camera ?? this.renderedCamera).scale);
     for (const sample of samples) {
       if (!sample || !Number.isFinite(sample.x) || !Number.isFinite(sample.y)) {
         continue;
       }
-      const boardPoint = this.options.board.viewportToBoard({
-        x: sample.x - viewportRect.left,
-        y: sample.y - viewportRect.top,
-      });
+      const point = { x: sample.x - viewportRect.left, y: sample.y - viewportRect.top };
+      const boardPoint = camera ? boardPointUnder(point, camera) : this.options.board.viewportToBoard(point);
       const previous = pointer.points.at(-1);
       if (
         previous
@@ -526,10 +541,7 @@ export class InkRuntime {
     const bridge = this.nativeInkBridge;
     const pointerId = Number(batch?.pointerId);
     if (!bridge || !Number.isInteger(pointerId)) return;
-    const cancel = () => {
-      this.nativeInkPointers.delete(pointerId);
-      try { bridge.cancel(pointerId); } catch { /* Activity may be closing. */ }
-    };
+    const cancel = () => this.cancelNativeInk(pointerId);
     if (this.modeValue !== "draw") {
       cancel();
       return;
@@ -537,19 +549,32 @@ export class InkRuntime {
     const samples = Array.isArray(batch?.points) ? batch.points : [];
     if (batch.action === "down") {
       const first = samples[0];
+      // With zones the page has decided already whose this touch is, or is about to. That holds, wherever the zones
+      // are by the time the APK's message arrives.
+      const press = first && this.nativeInkPresses.take(first.x, first.y, first.time);
+      const zones = this.inkZones(true);
       // An APK without `setInkZones` draws anywhere: outside the zones its line is taken back.
-      if (!first || !insideInkZones(this.inkZones(true), first.x, first.y) || inkInputTargetsInteractiveUi(
+      if (!first || (press ? !press.ink : !insideInkZones(zones, first.x, first.y) || inkInputTargetsInteractiveUi(
         this.nativeInputPathAt(first.x, first.y),
-      )) {
+      ))) {
         cancel();
         return;
       }
       const pointer: NativeInkPointer = {
         points: [],
+        first,
         pointerType: batch.pointerType === "pen" ? "pen" : "touch",
+        ...(press ? { press } : {}),
       };
       this.nativeInkPointers.set(pointerId, pointer);
-      this.appendNativeInkPoints(pointer, samples);
+      if (press || zones === null) this.appendNativeInkPoints(pointer, samples);
+      else {
+        pointer.waiting = {
+          samples: [...samples],
+          ended: false,
+          timer: setTimeout(() => this.settleNativeInk(pointerId, pointer, true), NATIVE_INK_PRESS_WAIT_MS),
+        };
+      }
       return;
     }
     const pointer = this.nativeInkPointers.get(pointerId);
@@ -557,13 +582,70 @@ export class InkRuntime {
       cancel();
       return;
     }
-    this.appendNativeInkPoints(pointer, samples);
     if (batch.action === "cancel") {
       cancel();
       return;
     }
-    if (batch.action !== "up") return;
+    if (pointer.waiting) {
+      pointer.waiting.samples.push(...samples);
+      pointer.waiting.ended = batch.action === "up";
+      return;
+    }
+    this.appendNativeInkPoints(pointer, samples);
+    if (batch.action === "up") this.commitNativeInk(pointerId, pointer);
+  }
 
+  private cancelNativeInk(pointerId: number): void {
+    clearTimeout(this.nativeInkPointers.get(pointerId)?.waiting?.timer);
+    this.nativeInkPointers.delete(pointerId);
+    try { this.nativeInkBridge?.cancel(pointerId); } catch { /* Activity may be closing. */ }
+  }
+
+  /** Strokes that came before the page's event of their touch: decided once it is here, or `overdue`. */
+  private settleNativeInk(pointerId: number, pointer: NativeInkPointer, overdue = false): void {
+    const { waiting, first } = pointer;
+    if (this.nativeInkPointers.get(pointerId) !== pointer) return;
+    if (!waiting) {
+      pointer.press ??= this.nativeInkPresses.take(first.x, first.y, first.time);
+      return;
+    }
+    const press = this.nativeInkPresses.take(first.x, first.y, first.time, overdue);
+    if (!press && !overdue) return;
+    const ink = press ? press.ink : routeInkPress({
+      inZone: insideInkZones(this.inkZones(true), first.x, first.y),
+      pointerType: pointer.pointerType,
+      writing: this.writingNow(),
+      boardGesture: this.options.board.isGestureActive(),
+    }) === "write";
+    if (!ink) {
+      this.cancelNativeInk(pointerId);
+      return;
+    }
+    clearTimeout(waiting.timer);
+    pointer.waiting = undefined;
+    if (press) pointer.press = press;
+    this.appendNativeInkPoints(pointer, waiting.samples);
+    if (waiting.ended) this.commitNativeInk(pointerId, pointer);
+  }
+
+  private writingNow(): "none" | "pen" | "other" {
+    const strokes = [...this.nativeDomPointers.values(), ...[...this.activePointers.values()]
+      .map((pointer) => pointer.device === PointerDevice.Pen || pointer.device === PointerDevice.Eraser ? "pen" : "touch")];
+    return strokes.length === 0 ? "none" : strokes.includes("pen") ? "pen" : "other";
+  }
+
+  /** A press drawing or erasing: the board stands still under it, where it is seen, also in the middle of a move. */
+  private holdBoardForInk(): void {
+    if (this.options.board.holdCameraForInk()) this.updateWorldLayer(this.options.board.getCameraState());
+  }
+
+  /** Once nothing writes any more the board goes on to where it was going. */
+  private releaseBoardAfterInk(): void {
+    if (this.nativeDomPointers.size === 0 && this.activePointers.size === 0) this.options.board.releaseCameraAfterInk();
+  }
+
+  private commitNativeInk(pointerId: number, pointer: NativeInkPointer): void {
+    const bridge = this.nativeInkBridge;
     this.nativeInkPointers.delete(pointerId);
     const points = pointer.points;
     if (points.length > 0) {
@@ -576,7 +658,7 @@ export class InkRuntime {
       // at the same stable thickness.
       const pressure = .5;
       const width = this.getTool(PenTool).getThickness() * pressure
-        / Math.max(.01, this.renderedCamera.scale);
+        / Math.max(.01, (pointer.press?.camera ?? this.renderedCamera).scale);
       const stroke = Stroke.fromStroked(path, {
         color: Color4.fromHex(this.penColor),
         width,
@@ -584,7 +666,7 @@ export class InkRuntime {
       this.editor.dispatch(this.editor.image.addComponent(stroke));
     }
     const acknowledge = () => {
-      try { bridge.acknowledge(pointerId); } catch { /* Activity may be closing. */ }
+      try { bridge?.acknowledge(pointerId); } catch { /* Activity may be closing. */ }
     };
     // Wait until the committed SVG has reached a browser paint before removing
     // the native preview, avoiding an empty compositing frame on old WebViews.
@@ -752,44 +834,64 @@ export class InkRuntime {
       const event = rawEvent as PointerEvent;
       if (event.pointerType === "pen") this.lastPenActiveAt = event.timeStamp;
       if (this.modeValue === "navigate") return;
-      if (inkInputTargetsInteractiveUi(rawEvent.composedPath())) return;
-      const nativePress = this.nativeInkBridge !== null
+      const interactive = inkInputTargetsInteractiveUi(rawEvent.composedPath());
+      const apkPress = this.nativeInkBridge !== null
         && this.modeValue === "draw"
         && (event.pointerType === "touch" || event.pointerType === "pen");
+      // The other end of a pen erases, in draw mode too.
+      const eraserTip = event.pointerType === "pen" && (event.button === 5 || (event.buttons & 0x20) !== 0);
+      let nativePress = apkPress;
+      /** Holds a stroke the APK draws from this touch to the decision made here. */
+      const decide = (ink: boolean): void => {
+        if (!apkPress || !(ink || this.options.inkZones)) return;
+        this.nativeInkPresses.add({ pointerId: event.pointerId, x: event.clientX, y: event.clientY, at: event.timeStamp, ink });
+        for (const [id, pointer] of [...this.nativeInkPointers]) this.settleNativeInk(id, pointer);
+      };
+      if (interactive) {
+        decide(false);
+        return;
+      }
       // With writing zones every press belongs to one side from the start: ink inside a box, the board outside.
       // Without any (`null`) everything below decides, as on a board that never had them.
       const zones = (this.modeValue === "draw" || this.modeValue === "erase")
-        && event.button === 0 && !this.options.board.isPanOverrideActive() ? this.inkZones(nativePress) : null;
+        && (event.button === 0 || eraserTip) && !this.options.board.isPanOverrideActive() ? this.inkZones(nativePress) : null;
       if (zones) {
         // The first contact of its kind: any other still listed lifted where this layer could not see it.
         if (event.isPrimary) {
           for (const pointers of [this.nativeDomPointers, this.ignoredPointers]) {
             for (const [id, type] of pointers) if (type === event.pointerType) pointers.delete(id);
           }
+          for (const [id, { type }] of this.boardContacts) if (type === event.pointerType) this.boardContacts.delete(id);
         }
-        const strokes = [...this.nativeDomPointers.values(), ...[...this.activePointers.values()]
-          .map((pointer) => pointer.device === PointerDevice.Pen || pointer.device === PointerDevice.Eraser ? "pen" : "touch")];
         const route = routeInkPress({
           inZone: insideInkZones(zones, event.clientX, event.clientY),
           pointerType: event.pointerType,
-          writing: strokes.length === 0 ? "none" : strokes.includes("pen") ? "pen" : "other",
+          writing: this.writingNow(),
           boardGesture: this.options.board.isGestureActive(),
+          boardResting: boardContactsRest(this.boardContacts.values(), event.timeStamp),
           palm: event.pointerType === "touch" && shouldIgnoreTouchForPalmRejection(event.timeStamp, this.lastPenActiveAt),
         });
+        if (route === "write" && eraserTip) nativePress = false;
         if (route === "board") {
+          decide(false);
+          this.boardContacts.set(event.pointerId, { type: event.pointerType, x: event.clientX, y: event.clientY, at: event.timeStamp, moved: false });
           this.options.board.takePointer(event);
           return;
         }
         if (route === "ignore") {
+          decide(false);
           this.ignoredPointers.set(event.pointerId, event.pointerType);
           event.preventDefault();
           event.stopPropagation();
           return;
         }
-        // Only a pen gets here with the board in hand (a palm that landed first): the paper stays still under it.
+        // Here with the board in hand only over a palm that landed first: it lets go, and the paper stays still.
         if (this.options.board.isGestureActive()) this.options.board.abortActiveGesture();
+        this.boardContacts.clear();
       }
       if (nativePress) {
+        this.holdBoardForInk();
+        decide(true);
         this.nativeDomPointers.set(event.pointerId, event.pointerType);
         event.preventDefault();
         event.stopPropagation();
@@ -804,7 +906,7 @@ export class InkRuntime {
       // InfiniteBoardView.onPointerDown in packages/web-runtime/src/board-view.ts
       // (the auxiliaryPan/spacePan path). Touch long-press in select mode is
       // arbitrated below instead of being intercepted immediately.
-      if (event.button !== 0 || this.options.board.isPanOverrideActive()) return;
+      if ((event.button !== 0 && !(zones && eraserTip)) || this.options.board.isPanOverrideActive()) return;
       // Palm rejection: while a pen is (or just was) active, a touch contact
       // is a resting palm, not drawing input. It is not tracked or dispatched,
       // and it is NOT intercepted, so it bubbles to the board as a pan
@@ -843,10 +945,14 @@ export class InkRuntime {
       }
       event.preventDefault();
       event.stopPropagation();
+      if (zones && eraserTip) decide(false);
+      if (this.modeValue !== "select") this.holdBoardForInk();
       dispatchDown(event);
     };
     const onPointerMove = (rawEvent: Event) => {
       const event = rawEvent as PointerEvent;
+      const contact = this.boardContacts.get(event.pointerId);
+      if (contact && Math.hypot(event.clientX - contact.x, event.clientY - contact.y) > RESTING_CONTACT_PX) contact.moved = true;
       if (event.pointerType === "pen" && this.nativeDomPointers.has(event.pointerId)) this.lastPenActiveAt = event.timeStamp;
       if (this.nativeDomPointers.has(event.pointerId) || this.ignoredPointers.has(event.pointerId)) {
         event.preventDefault();
@@ -874,9 +980,13 @@ export class InkRuntime {
     };
     const onPointerUp = (rawEvent: Event) => {
       const event = rawEvent as PointerEvent;
-      if (this.nativeDomPointers.delete(event.pointerId) || this.ignoredPointers.delete(event.pointerId)) {
+      this.boardContacts.delete(event.pointerId);
+      if (this.nativeInkBridge) this.nativeInkPresses.lift(event.pointerId, this.options.board.getCameraState());
+      const native = this.nativeDomPointers.delete(event.pointerId);
+      if (native || this.ignoredPointers.delete(event.pointerId)) {
         event.preventDefault();
         event.stopPropagation();
+        if (native) this.releaseBoardAfterInk();
         return;
       }
       if (pendingMarquee && event.pointerId === pendingMarquee.pointerId) {
@@ -897,6 +1007,7 @@ export class InkRuntime {
       event.preventDefault();
       event.stopPropagation();
       dispatchUp(event);
+      this.releaseBoardAfterInk();
     };
     add("pointerdown", onPointerDown);
     add("pointermove", onPointerMove);
@@ -935,10 +1046,14 @@ export class InkRuntime {
       }
       this.stopNativeInkExclusions();
       this.nativeInkZones?.dispose();
+      for (const pointer of this.nativeInkPointers.values()) clearTimeout(pointer.waiting?.timer);
       this.nativeInkPointers.clear();
+      this.nativeInkPresses.clear();
       this.nativeDomPointers.clear();
       this.ignoredPointers.clear();
+      this.boardContacts.clear();
       this.activePointers.clear();
+      this.releaseBoardAfterInk();
       discardPendingMarquee();
     };
   }
@@ -1147,13 +1262,10 @@ export class InkRuntime {
       restrictSelectionToTranslation(selection as unknown as SelectionToolAccess);
     }
     if (mode !== "draw") {
-      for (const pointerId of this.nativeInkPointers.keys()) {
-        try { this.nativeInkBridge?.cancel(pointerId); } catch {
-          /* Activity may be closing. */
-        }
-      }
-      this.nativeInkPointers.clear();
+      for (const pointerId of [...this.nativeInkPointers.keys()]) this.cancelNativeInk(pointerId);
+      this.nativeInkPresses.clear();
       this.nativeDomPointers.clear();
+      this.releaseBoardAfterInk();
     }
     this.syncNativeInkCapture();
     this.emit();

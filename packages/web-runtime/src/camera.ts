@@ -89,6 +89,11 @@ export class TeachingCameraAuthority {
     return true;
   }
 
+  /** The learner moved the board, whether or not that holds the camera (`setLearnerHold`): the exact view is over. */
+  leaveExactView(): void {
+    this.exactHost = false;
+  }
+
   get followsCards(): boolean {
     return !this.exactHost;
   }
