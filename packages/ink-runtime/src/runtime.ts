@@ -138,6 +138,7 @@ export interface MountInkRuntimeOptions {
    * Where the learner may write now, in viewport CSS px (`clientX`/`clientY`); `null` for anywhere, which is also what
    * leaving it out means. While drawing or erasing, a press outside every zone is the board's: one pointer pans it and
    * two pinch it, with a pen, a finger or a mouse. A contact that lands while a stroke is being written is ignored.
+   * While the answer is `null` input is routed as if the option were left out.
    * It is asked at every press and camera frame; call `refreshInkZones()` when the zones change for another reason.
    */
   inkZones?: () => readonly InkZone[] | null;
@@ -421,11 +422,10 @@ export class InkRuntime {
     if (this.options.inkZones) this.nativeInkZones?.update(this.options.inkZones());
   }
 
-  /** Whether a stroke may start here. The APK's own answer where it draws, so both always agree. */
-  private mayWriteAt(x: number, y: number, native: boolean): boolean {
-    if (!this.options.inkZones) return true;
-    const zones = native && this.nativeInkZones ? this.nativeInkZones.zones : this.options.inkZones();
-    return insideInkZones(zones, x, y);
+  /** Where a stroke may start now. The APK's own list where it draws, so that both always agree. */
+  private inkZones(native: boolean): readonly InkZone[] | null {
+    if (!this.options.inkZones) return null;
+    return native && this.nativeInkZones ? this.nativeInkZones.zones : this.options.inkZones();
   }
 
   /**
@@ -538,7 +538,7 @@ export class InkRuntime {
     if (batch.action === "down") {
       const first = samples[0];
       // An APK without `setInkZones` draws anywhere: outside the zones its line is taken back.
-      if (!first || !this.mayWriteAt(first.x, first.y, true) || inkInputTargetsInteractiveUi(
+      if (!first || !insideInkZones(this.inkZones(true), first.x, first.y) || inkInputTargetsInteractiveUi(
         this.nativeInputPathAt(first.x, first.y),
       )) {
         cancel();
@@ -757,11 +757,10 @@ export class InkRuntime {
         && this.modeValue === "draw"
         && (event.pointerType === "touch" || event.pointerType === "pen");
       // With writing zones every press belongs to one side from the start: ink inside a box, the board outside.
-      if (
-        this.options.inkZones
-        && (this.modeValue === "draw" || this.modeValue === "erase")
-        && event.button === 0 && !this.options.board.isPanOverrideActive()
-      ) {
+      // Without any (`null`) everything below decides, as on a board that never had them.
+      const zones = (this.modeValue === "draw" || this.modeValue === "erase")
+        && event.button === 0 && !this.options.board.isPanOverrideActive() ? this.inkZones(nativePress) : null;
+      if (zones) {
         // The first contact of its kind: any other still listed lifted where this layer could not see it.
         if (event.isPrimary) {
           for (const pointers of [this.nativeDomPointers, this.ignoredPointers]) {
@@ -771,7 +770,7 @@ export class InkRuntime {
         const strokes = [...this.nativeDomPointers.values(), ...[...this.activePointers.values()]
           .map((pointer) => pointer.device === PointerDevice.Pen || pointer.device === PointerDevice.Eraser ? "pen" : "touch")];
         const route = routeInkPress({
-          inZone: this.mayWriteAt(event.clientX, event.clientY, nativePress),
+          inZone: insideInkZones(zones, event.clientX, event.clientY),
           pointerType: event.pointerType,
           writing: strokes.length === 0 ? "none" : strokes.includes("pen") ? "pen" : "other",
           boardGesture: this.options.board.isGestureActive(),

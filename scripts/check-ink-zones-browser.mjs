@@ -49,6 +49,7 @@ async function open(bridge) {
     view.setLearnerHold(true);
     const box = { x: 100, y: 200, width: 300, height: 100 };
     const ink = window.mountInkRuntime({ board: view, viewport, storageKey: 'k', documentId: 'd', locale: 'en', inkZones: () => {
+      if (window.anywhere) return null;
       const { panX, panY, scale } = view.getCameraState();
       const left = panX + box.x * scale, top = panY + box.y * scale;
       return [{ left, top, right: left + box.width * scale, bottom: top + box.height * scale }];
@@ -114,6 +115,14 @@ async function inThePage() {
   await h.reset();
   await drags.mouse(100, 250, 300, 0);
   check((await h.state()).strokes < strokes, 'and erases in the box');
+
+  // No zones: the whole board is for writing again, and a second finger does what it did without the option.
+  await h.page.evaluate(() => { window.anywhere = true; window.ink.setMode('draw'); });
+  const written = (await h.state()).strokes;
+  await drags.mouse(600, 400, 50, 0);
+  now = await h.state();
+  check(at(now.camera, 0, 0) && now.strokes === written + 1, `with null zones a drag anywhere writes (${say(now)})`);
+  await h.page.evaluate(() => { window.anywhere = false; });
 
   // The glide: from what is seen, stopped by a drag, finished after a tap.
   const next = () => h.page.evaluate(() => window.view.showWorldRect({ x: 0, y: 600, width: 960, height: 540 }));
