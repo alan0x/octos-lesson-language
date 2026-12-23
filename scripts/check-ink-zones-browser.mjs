@@ -190,8 +190,36 @@ async function withNativeInk(kind) {
   await h.close();
 }
 
+/** Lesson cards beside the page are laid out again while the camera is on its way to it, and once it is there. */
+async function besideMovingCards() {
+  const h = await open();
+  const cards = (x, show) => h.page.evaluate(([x, show]) => {
+    if (show) window.view.showWorldRect(show, { exclusive: true });
+    const card = (id) => ({ id, kind: 'note', role: 'support', content: { text: id }, region_id: 'lesson', state: 'active' });
+    window.lesson ??= { board_id: 'b', revision: 1, nodes: { one: card('one'), two: card('two') }, connections: {}, groups: {}, focus: [], applied_lessons: [], applied_steps: [], applied_actions: [] };
+    window.view.setRegionLayouts({ lesson: { x, y: 90, flow: 'teaching' } });
+    if (!window.drawn) window.view.render(window.lesson, null);
+    window.drawn = true;
+    return window.view.getRegionBoundsMap().lesson?.x;
+  }, [x, show]);
+  const first = await cards(1000);
+  await h.page.evaluate(() => window.view.focusWorldRect({ x: 1000, y: 0, width: 960, height: 540 }, { exclusive: true }));
+  await h.page.waitForTimeout(950);
+  const second = await cards(1200, { x: 0, y: 600, width: 960, height: 540 });
+  check(second - first === 200, `the cards moved (${first} to ${second})`);
+  await h.page.waitForTimeout(950);
+  let { camera } = await h.state();
+  check(at(camera, 0, -600), `cards that move do not stop the move to the page (${say(camera)})`);
+  await h.page.evaluate(() => window.view.showWorldRect({ x: 900, y: 0, width: 960, height: 540 }, { exclusive: true }));
+  await h.page.waitForTimeout(950);
+  await cards(1300);
+  ({ camera } = await h.state());
+  check(at(camera, -900, 0), `nor take the page with them (${say(camera)})`);
+  await h.close();
+}
+
 try {
-  await Promise.all([inThePage(), withNativeInk('current'), withNativeInk('older')]);
+  await Promise.all([besideMovingCards(), inThePage(), withNativeInk('current'), withNativeInk('older')]);
   check(!errors.length, `Browser errors: ${errors.join('; ')}`);
   console.log('ink zones browser checks: ok');
 } finally {

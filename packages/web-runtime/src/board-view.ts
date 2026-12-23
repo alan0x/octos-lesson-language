@@ -2781,7 +2781,8 @@ export class InfiniteBoardView {
       }
     }
     // While the learner holds the camera (North Star M1b), a new operation's reflow keeps the cards they look at still.
-    const stableAnchor = (!teachingCameraChanged || this.cameraAuthority.learnerHeld) && this.board?.board_id === board?.board_id
+    // A host's exact view is of a place on the board, which stays where it is when cards move, also on the way there.
+    const stableAnchor = (!teachingCameraChanged || this.cameraAuthority.learnerHeld) && this.cameraAuthority.followsCards && this.board?.board_id === board?.board_id
       ? this.captureReflowAnchor(board) : undefined;
     // The camera teaching left keeps its own cards still too, as a camera never held would.
     const heldBaseAnchor = this.cameraAuthority.learnerHeld && this.heldBaseCamera && this.board?.board_id === board?.board_id
@@ -3705,7 +3706,7 @@ export class InfiniteBoardView {
     this.interruptedGlide = undefined;
     this.abortActiveGesture();
     this.freezeAtVisibleCamera();
-    this.cameraAuthority.holdHostCamera(options.exclusive === true);
+    this.cameraAuthority.holdHostCamera(options.exclusive === true, true);
     this.lastFramedScene = undefined;
     this.glideTo({
       panX: (view.width - rect.width * scale) / 2 - rect.x * scale,

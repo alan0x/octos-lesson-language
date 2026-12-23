@@ -148,3 +148,19 @@ test("two released fingers pinch the board", () => {
   h.move(1, 405, 300);
   assert.deepEqual(h.camera(), { ...camera, panX: camera.panX + 5 }, "one finger goes on panning, without a jump");
 });
+
+test("an exact view is of a place, not of cards, until the learner or another request moves the camera", () => {
+  const authority = new TeachingCameraAuthority();
+  const show = () => { authority.holdHostCamera(true, true); assert.equal(authority.followsCards, false); };
+  assert.equal(authority.followsCards, true);
+  show();
+  authority.beginManualNavigation(); // a press that moved nothing
+  assert.equal(authority.followsCards, false);
+  authority.beginLearnerNavigation();
+  assert.equal(authority.followsCards, true);
+  for (const leave of [() => authority.holdHostCamera(true), () => authority.releaseHostCamera(), () => authority.releaseLearnerHold(), () => authority.reset()]) {
+    show();
+    leave();
+    assert.equal(authority.followsCards, true);
+  }
+});
