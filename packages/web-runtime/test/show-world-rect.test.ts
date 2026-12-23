@@ -167,7 +167,7 @@ test("an exact view is of a place, not of cards, until the learner or another re
 
 const stopped = { panX: 0, panY: -150, scale: 1 };
 
-for (const request of ["focusWorldRect", "focusRects", "showWorldRect"] as const) {
+for (const request of ["focusWorldRect", "focusRects", "showWorldRect", "fit"] as const) {
   test(`a press during a move does not bring that move back after a newer ${request}`, () => {
     const h = harness();
     h.view.showWorldRect(page);
@@ -175,6 +175,10 @@ for (const request of ["focusWorldRect", "focusRects", "showWorldRect"] as const
     h.press(1, 400, 300);
     if (request === "focusWorldRect") h.view.focusWorldRect({ x: 2000, y: 0, width: 400, height: 300 }, { exclusive: true });
     else if (request === "showWorldRect") h.view.showWorldRect({ ...page, y: 1200 });
+    else if (request === "fit") {
+      h.view.layout = { bounds: { x: 2000, y: 0, width: 400, height: 300 } };
+      h.view.fit();
+    }
     else {
       h.view.planTeachingFrame = () => ({ camera: { panX: -700, panY: 5, scale: .8 }, held: false, withinFrame: false });
       h.view.focusRects([], [], {}, []);

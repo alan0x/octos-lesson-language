@@ -3873,6 +3873,7 @@ export class InfiniteBoardView {
 
   fit(): void {
     if (!this.layout) return;
+    this.interruptedGlide = undefined;
     const camera = planFocusCamera(
       [this.layout.bounds],
       { panX: this.panX, panY: this.panY, scale: this.scale },
@@ -5071,9 +5072,10 @@ export class InfiniteBoardView {
     if (!this.gesture.isActive()) this.interruptGlide();
     this.beginManualNavigation();
     // A finger or mouse on a number line card may pinch its line, or move the line when it is zoomed in
-    // (decision 0024); the recognizer follows at most two pointers, and so does this.
+    // (decision 0024); the recognizer follows at most two pointers, and so does this. One the ink layer left to the
+    // board moves the board, wherever it lands.
     if (this.lineGesturePointers.size < 2 || this.lineGesturePointers.has(event.pointerId)) {
-      const card = auxiliaryPan || spacePan ? null : (event.target as Element).closest?.(".board-node[data-kind='number_line']") ?? null;
+      const card = auxiliaryPan || spacePan || released ? null : (event.target as Element).closest?.(".board-node[data-kind='number_line']") ?? null;
       const line = numberLineZoomControl(card);
       this.lineGesturePointers.set(event.pointerId, card && line ? { card, onLine: line.onLine(event.target) } : undefined);
     }

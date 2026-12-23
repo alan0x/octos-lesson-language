@@ -41,10 +41,18 @@ export const RESTING_CONTACT_MS = 300;
 /** A resting hand still wavers a little. */
 export const RESTING_CONTACT_PX = 12;
 
+/** A contact on the board: where it has been still, and since when. */
+export interface BoardContact { x: number; y: number; at: number }
+
+/** Follows a contact. Once it has gone further than a resting hand wavers, its rest begins anew where it is then. */
+export function moveBoardContact(contact: BoardContact, x: number, y: number, now: number): void {
+  if (Math.hypot(x - contact.x, y - contact.y) > RESTING_CONTACT_PX) Object.assign(contact, { x, y, at: now });
+}
+
 /** Whether everything that touches the board only rests there: a palm that landed before the writing finger. */
-export function boardContactsRest(contacts: Iterable<{ at: number; moved: boolean }>, now: number): boolean {
+export function boardContactsRest(contacts: Iterable<BoardContact>, now: number): boolean {
   const all = [...contacts];
-  return all.length > 0 && all.every((contact) => !contact.moved && now - contact.at >= RESTING_CONTACT_MS);
+  return all.length > 0 && all.every((contact) => now - contact.at >= RESTING_CONTACT_MS);
 }
 
 export function routeInkPress(press: {

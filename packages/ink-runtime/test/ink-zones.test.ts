@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { boardContactsRest, insideInkZones, NativeInkZones, routeInkPress } from "../src/ink-zones.js";
+import { boardContactsRest, insideInkZones, moveBoardContact, NativeInkZones, routeInkPress } from "../src/ink-zones.js";
 
 const box = { left: 100, top: 50, right: 200, bottom: 90 };
 const press = { inZone: true, pointerType: "touch", writing: "none", boardGesture: false } as const;
@@ -45,9 +45,23 @@ test("a finger in a box writes over a hand that only rests on the board, and pin
   assert.equal(routeInkPress({ ...rest, inZone: false }), "board");
   assert.equal(routeInkPress({ ...rest, writing: "other" }), "ignore");
   assert.equal(boardContactsRest([], 1000), false, "held by something else, such as the middle button");
-  assert.equal(boardContactsRest([{ at: 0, moved: false }], 299), false, "two fingers of a pinch land together");
-  assert.equal(boardContactsRest([{ at: 0, moved: false }], 300), true);
-  assert.equal(boardContactsRest([{ at: 0, moved: false }, { at: 0, moved: true }], 900), false);
+  const palm = { x: 600, y: 400, at: 0 };
+  assert.equal(boardContactsRest([palm], 299), false, "two fingers of a pinch land together");
+  assert.equal(boardContactsRest([palm], 300), true);
+  assert.equal(boardContactsRest([palm, { x: 0, y: 0, at: 700 }], 900), false);
+});
+
+test("a palm that shifted rests again from its last real movement on, without lifting", () => {
+  const palm = { x: 600, y: 400, at: 0 };
+  moveBoardContact(palm, 608, 405, 200);
+  assert.equal(palm.at, 0, "it only wavers");
+  moveBoardContact(palm, 622, 400, 400);
+  assert.equal(boardContactsRest([palm], 699), false);
+  moveBoardContact(palm, 625, 402, 650);
+  assert.equal(boardContactsRest([palm], 700), true);
+  // A finger that keeps moving never rests.
+  for (let now = 700; now <= 2000; now += 50) moveBoardContact(palm, palm.x + 13, 400, now);
+  assert.equal(boardContactsRest([palm], 2000), false);
 });
 
 test("a palm between two pen strokes neither writes nor moves the board", () => {

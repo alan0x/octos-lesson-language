@@ -44,6 +44,7 @@ async function open(bridge) {
       window.OctosNativeInk = { configure() {}, cancel: log('cancel'), acknowledge: log('acknowledge'), setExclusionRects: log('exclude') };
       if (bridge === 'current') window.OctosNativeInk.setInkZones = log('zones');
     }
+    window.addEventListener('pointerdown', (event) => { window.lastPress = event.timeStamp; }, true);
     const viewport = document.querySelector('#board');
     const { view } = window.mountInfiniteBoard(viewport, () => undefined);
     view.setLearnerHold(true);
@@ -67,6 +68,10 @@ async function open(bridge) {
     pen: (type, x, y) => cdp.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1, pointerType: 'pen' }),
     state: () => page.evaluate(() => ({ camera: window.view.getCameraState(), strokes: window.ink.state.component_count, native: window.native })),
     reset: async () => { await page.evaluate(() => window.view.showWorldRect({ x: 0, y: 0, width: 960, height: 540 })); await page.waitForTimeout(950); },
+    /** A message of the stand-in for the app. `time`: when the touch was, by the app's own clock. */
+    batch: (action, x, y, id = 7, time) => page.evaluate(([action, x, y, id, time]) => window.__octosNativeInkBatch({ pointerId: id, action, pointerType: 'touch', points: [{ x, y, ...(time ? { time } : {}) }] }), [action, x, y, id, time]),
+    lastPress: () => page.evaluate(() => 5_000_000 + window.lastPress),
+    cancelled: (id) => page.evaluate((id) => window.native.some(([name, stroke]) => name === 'cancel' && stroke === id), id),
     close: () => context.close(),
   };
 }
@@ -216,8 +221,7 @@ async function withNativeInk(kind) {
   const h = await open(kind);
   const zones = async () => (await h.state()).native.filter(([name]) => name === 'zones').map(([, list]) => list);
   if (kind === 'current') check((await zones()).at(-1) === '[100,200,400,300]', `the app knows the box (${say(await zones())})`);
-  const batch = (action, x, y, id = 7) => h.page.evaluate(([action, x, y, id]) => window.__octosNativeInkBatch({ pointerId: id, action, pointerType: 'touch', points: [{ x, y }] }), [action, x, y, id]);
-  const cancelled = async (id) => (await h.state()).native.some(([name, stroke]) => name === 'cancel' && stroke === id);
+  const { batch, cancelled } = h;
   // Outside the box. Only an older app draws there, and its line is taken back.
   await h.touch('touchStart', [1, 600, 400]);
   if (kind === 'older') await batch('down', 600, 400);
@@ -275,13 +279,18 @@ async function withNativeInk(kind) {
   now = await h.state();
   check(Math.abs(now.camera.scale - 1.2) < .01 && now.strokes === strokes && await cancelled(23), `a pinch with a finger in the box only zooms (${say(now)})`);
   // The box has moved under the place of the press before the message comes.
-  strokes = await home();
+  strokes = await home() + 1;
+  await h.touch('touchStart', [1, 130, 220]);
+  await batch('down', 130, 220, 19, await h.lastPress());
+  await h.touch('touchEnd');
+  await batch('up', 140, 230, 19);
   await h.touch('touchStart', [1, 450, 250]);
+  const dragged = await h.lastPress();
   await h.touch('touchMove', [1, 520, 250]);
   await h.touch('touchMove', [1, 580, 250]);
   await h.touch('touchEnd');
   await h.page.waitForTimeout(250);
-  await batch('down', 450, 250, 24);
+  await batch('down', 450, 250, 24, dragged);
   await batch('up', 460, 260, 24);
   now = await h.state();
   check(now.strokes === strokes && await cancelled(24), `a late message of a drag draws nothing (${say(now)})`);
@@ -323,6 +332,169 @@ async function withNativeInk(kind) {
   await h.close();
 }
 
+/** The app's messages and the page's own events of the same touches, far apart. */
+async function nativeOutOfStep(kind) {
+  const h = await open(kind);
+  const { batch, cancelled } = h, wait = (ms) => h.page.waitForTimeout(ms);
+  const boundsAt = (x, y) => h.page.evaluate(([x, y]) => window.ink.strokeBoundsAt({ x, y }, 3), [x, y]);
+  const home = async () => { await h.reset(); await wait(200); return (await h.state()).strokes; };
+  const show = async (y) => { await h.page.evaluate((y) => window.view.showWorldRect({ x: 0, y, width: 960, height: 540 }), y); await wait(1150); };
+
+  // Before the clocks are known: two touches at one place on the screen, the board moved between them, and both told late.
+  let strokes = await home();
+  const line = async (x, y) => { await h.touch('touchStart', [1, x, y]); await h.touch('touchMove', [1, x + 60, y]); await h.touch('touchEnd'); };
+  const told = async (id, x, y) => { await batch('down', x, y, id); await batch('move', x + 30, y, id); await batch('up', x + 60, y, id); };
+  await line(200, 270);
+  await show(-50);
+  await line(200, 270);
+  await show(0);
+  await told(1, 200, 270);
+  check(await boundsAt(230, 270) && !await boundsAt(230, 220), 'the first of two strokes at one place on the screen is the first');
+  await told(2, 200, 270);
+  check(await boundsAt(230, 220) && (await h.state()).strokes === strokes + 2, 'and the second the second');
+  // A drag that brings the box under the place where it began, then a stroke there. The newer app draws nothing at a drag.
+  strokes = await home();
+  await h.touch('touchStart', [1, 450, 250]);
+  await h.touch('touchMove', [1, 500, 250]);
+  await h.touch('touchMove', [1, 550, 250]);
+  await h.touch('touchEnd');
+  await wait(250);
+  await line(430, 250);
+  await line(450, 250);
+  await told(4, 430, 250);
+  if (kind === 'older') await told(3, 450, 250);
+  await told(5, 450, 250);
+  let now = await h.state();
+  check(now.strokes === strokes + 2 && !await cancelled(5) && await cancelled(3) === (kind === 'older'), `a drag does not take the place of the stroke after it (${say(now)})`);
+
+  // Two fingers, one in the box, whose own events come only after the app's stroke was taken for writing.
+  for (const complete of [false, true]) {
+    const id = complete ? 11 : 10;
+    strokes = await home();
+    await batch('down', 300, 250, id);
+    if (complete) await batch('up', 290, 245, id);
+    await wait(220);
+    if (complete) check((await h.state()).strokes === strokes + 1, 'judged by the box as long as nothing else is known');
+    await h.touch('touchStart', [1, 600, 400]);
+    await h.touch('touchStart', [1, 600, 400], [2, 300, 250]);
+    await h.touch('touchMove', [1, 630, 415], [2, 270, 235]);
+    if (!complete) { await batch('move', 270, 235, id); await batch('up', 270, 235, id); }
+    await h.touch('touchEnd');
+    now = await h.state();
+    check(Math.abs(now.camera.scale - 1.2) < .01 && now.strokes === strokes && (complete || await cancelled(id)), `a pinch heard of late only zooms (${say(now)})`);
+  }
+
+  // A resting palm, and a stroke whose own event does not come in time; a palm that shifted and rests again.
+  strokes = await home();
+  await h.touch('touchStart', [1, 600, 400]);
+  await wait(350);
+  await batch('down', 150, 230, 20);
+  await wait(220);
+  await h.touch('touchMove', [1, 640, 420]);
+  await batch('move', 200, 230, 20);
+  await batch('up', 250, 230, 20);
+  now = await h.state();
+  check(at(now.camera, 0, 0) && now.strokes === strokes + 1 && !await cancelled(20), `a palm does not take back what is written beside it (${say(now)})`);
+  await h.touch('touchEnd');
+  strokes = await home();
+  await h.touch('touchStart', [1, 600, 400]);
+  await h.touch('touchMove', [1, 622, 400]);
+  await wait(450);
+  const shifted = (await h.state()).camera;
+  await h.touch('touchStart', [1, 622, 400], [2, 180, 250]);
+  await batch('down', 180, 250, 21);
+  await h.touch('touchMove', [1, 623, 401], [2, 280, 250]);
+  await batch('up', 280, 250, 21);
+  await h.touch('touchEnd');
+  now = await h.state();
+  check(at(now.camera, shifted.panX, shifted.panY) && now.strokes === strokes + 1, `a palm that shifted and rests again keeps no finger from writing (${say(now)})`);
+
+  // The app's message comes first while the board glides, and the page hears of the touch late or never.
+  await h.page.evaluate(() => { window.anywhere = true; window.ink.refreshInkZones(); });
+  for (const heard of [true, false]) {
+    await home();
+    const glide = await h.page.evaluate(async (heard) => {
+      const pause = (ms) => new Promise((done) => setTimeout(done, ms)), id = heard ? 30 : 31;
+      const tell = (action, x) => window.__octosNativeInkBatch({ pointerId: id, action, pointerType: 'touch', points: [{ x, y: 420 }] });
+      const touch = (type, x) => document.querySelector('#board').dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, isPrimary: true, pointerId: 3, pointerType: 'touch', button: 0, buttons: 1, clientX: x, clientY: 420 }));
+      window.view.showWorldRect({ x: 0, y: 600, width: 960, height: 540 });
+      await pause(70);
+      tell('down', 500);
+      const { panY } = window.view.getCameraState();
+      await pause(60);
+      if (heard) touch('pointerdown', 500);
+      for (let x = 520; x <= 700; x += 20) { await pause(16); tell('move', x); }
+      const end = window.view.getCameraState().panY;
+      tell('up', 700);
+      if (heard) touch('pointerup', 700);
+      const drawn = window.ink.strokeBoundsAt({ x: 600, y: 420 - panY }, 4);
+      await pause(950);
+      return { panY, end, drawn, after: window.view.getCameraState() };
+    }, heard);
+    check(glide.panY < -1 && glide.panY > -599 && glide.end === glide.panY && glide.drawn?.height < 8 && glide.drawn.width > 190, `the app's stroke stops a gliding board at once (${say(glide)})`);
+    check(at(glide.after, 0, -600), `which goes on afterwards (${say(glide.after)})`);
+  }
+  await h.page.evaluate(() => { window.anywhere = false; window.ink.refreshInkZones(); });
+
+  // The board itself has moved in the window before a stroke is told.
+  strokes = await home();
+  await line(150, 290);
+  await h.page.evaluate(() => Object.assign(document.querySelector('#board').style, { left: '60px', top: '40px' }));
+  await told(40, 150, 290);
+  const lying = await boundsAt(180, 290);
+  await h.page.evaluate(() => Object.assign(document.querySelector('#board').style, { left: '', top: '' }));
+  check(lying && Math.abs(lying.x - 150) < 8 && Math.abs(lying.y - 290) < 8, `a late stroke lies where it was drawn, wherever the board is in the window (${say(lying)})`);
+
+  // The space bar pans, in the box and outside, whichever message comes first.
+  for (const [x, first] of [[600, true], [180, true], [180, false]]) {
+    strokes = await home();
+    const id = 50 + x + Number(first);
+    await h.page.keyboard.down('Space');
+    if (first) await batch('down', x, 270, id);
+    await h.touch('touchStart', [1, x, 270]);
+    if (!first) await batch('down', x, 270, id);
+    await h.touch('touchMove', [1, x + 40, 290]);
+    await batch('up', x + 40, 290, id);
+    await h.touch('touchEnd');
+    await h.page.keyboard.up('Space');
+    await wait(200);
+    now = await h.state();
+    check(at(now.camera, 40, 20) && now.strokes === strokes && await cancelled(id), `with the space bar held a touch pans (${say(now)})`);
+  }
+  await h.close();
+}
+
+/** Two fingers on a number line: the board's with ink and zones, the line's without ink. */
+async function onANumberLine() {
+  const h = await open();
+  await h.page.evaluate(() => {
+    const line = { id: 'line', kind: 'number_line', role: 'main_visual', content: { range: { min: -17, max: 17 }, ticks: { step: 1 } }, region_id: 'lesson', state: 'active' };
+    window.view.setRegionLayouts({ lesson: { x: 460, y: 200, flow: 'teaching' } });
+    window.view.render({ board_id: 'b', revision: 1, nodes: { line }, connections: {}, groups: {}, focus: [], applied_lessons: [], applied_steps: [], applied_actions: [] }, null);
+  });
+  const pinch = async (mode) => {
+    await h.page.evaluate((mode) => window.ink.setMode(mode), mode);
+    await h.reset();
+    const place = await h.page.evaluate(() => {
+      window.view.showWorldRect({ x: 0, y: 0, width: 960, height: 540 });
+      const { left, top, width, height } = document.querySelector('.number-line-view svg').getBoundingClientRect();
+      return { x: Math.min(left + width / 2, 860), y: top + height / 2 };
+    });
+    const ticks = () => h.page.evaluate(() => document.querySelector('.number-line-view').textContent);
+    const before = await ticks();
+    await h.touch('touchStart', [1, place.x - 40, place.y]);
+    await h.touch('touchStart', [1, place.x - 40, place.y], [2, place.x + 40, place.y]);
+    await h.touch('touchMove', [1, place.x - 80, place.y], [2, place.x + 80, place.y]);
+    await h.touch('touchEnd');
+    return { line: await ticks() !== before, scale: (await h.state()).camera.scale };
+  };
+  const reading = await pinch('navigate');
+  check(reading.line && Math.abs(reading.scale - 1) < .01, `without ink a pinch on a number line zooms it (${say(reading)})`);
+  const writing = await pinch('draw');
+  check(!writing.line && Math.abs(writing.scale - 2) < .02, `with ink it zooms the board (${say(writing)})`);
+  await h.close();
+}
+
 /** Lesson cards beside the page are laid out again while the camera is on its way to it, and once it is there. */
 async function besideMovingCards() {
   const h = await open();
@@ -352,7 +524,7 @@ async function besideMovingCards() {
 }
 
 try {
-  await Promise.all([besideMovingCards(), inThePage(), withNativeInk('current'), withNativeInk('older')]);
+  await Promise.all([besideMovingCards(), inThePage(), withNativeInk('current'), withNativeInk('older'), nativeOutOfStep('current'), nativeOutOfStep('older'), onANumberLine()]);
   check(!errors.length, `Browser errors: ${errors.join('; ')}`);
   console.log('ink zones browser checks: ok');
 } finally {
