@@ -1,0 +1,78 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { insideInkZones, NativeInkZones, routeInkPress } from "../src/ink-zones.js";
+
+const box = { left: 100, top: 50, right: 200, bottom: 90 };
+const press = { inZone: true, pointerType: "touch", writing: "none", boardGesture: false } as const;
+
+test("no zones is anywhere, an empty list is nowhere", () => {
+  assert.equal(insideInkZones(null, 5, 5), true);
+  assert.equal(insideInkZones([], 150, 60), false);
+  assert.equal(insideInkZones([box], 100, 50), true);
+  assert.equal(insideInkZones([box], 200, 60), false);
+  assert.equal(insideInkZones([box], 150, 49), false);
+});
+
+for (const pointerType of ["pen", "touch", "mouse"]) {
+  test(`a ${pointerType} writes in a box and moves the board outside it`, () => {
+    assert.equal(routeInkPress({ ...press, pointerType }), "write");
+    assert.equal(routeInkPress({ ...press, pointerType, inZone: false }), "board");
+  });
+}
+
+test("a second finger joins the gesture on the board, also when it lands in a box", () => {
+  assert.equal(routeInkPress({ ...press, boardGesture: true }), "board");
+  assert.equal(routeInkPress({ ...press, boardGesture: true, inZone: false }), "board");
+});
+
+test("a contact during a stroke is nobody's: a resting palm neither ends it nor moves the paper", () => {
+  for (const inZone of [true, false]) {
+    for (const writing of ["pen", "other"] as const) {
+      assert.equal(routeInkPress({ ...press, inZone, writing }), "ignore");
+    }
+  }
+});
+
+test("a pen in a box writes although the palm landed first", () => {
+  assert.equal(routeInkPress({ ...press, pointerType: "pen", boardGesture: true }), "write");
+  assert.equal(routeInkPress({ ...press, pointerType: "pen", writing: "other" }), "write");
+  assert.equal(routeInkPress({ ...press, pointerType: "pen", inZone: false }), "board");
+});
+
+test("a palm between two pen strokes neither writes nor moves the board", () => {
+  assert.equal(routeInkPress({ ...press, palm: true }), "ignore");
+  assert.equal(routeInkPress({ ...press, palm: true, inZone: false }), "ignore");
+});
+
+test("the APK hears 'nowhere' as soon as the boxes move and the new ones once they stand still", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const sent: string[] = [];
+  const zones = new NativeInkZones((message) => sent.push(message), 120);
+  zones.update([box]);
+  assert.deepEqual(sent, ["[]"]);
+  assert.deepEqual(zones.zones, [], "the page decides by what the APK knows");
+  t.mock.timers.tick(100);
+  // The camera moves on: the wait starts again, and nothing is sent twice for a list that has not changed.
+  zones.update([{ ...box, left: 120 }]);
+  zones.update([{ ...box, left: 120.2 }]);
+  t.mock.timers.tick(100);
+  assert.deepEqual(sent, ["[]", "[]"]);
+  t.mock.timers.tick(20);
+  assert.deepEqual(sent.at(-1), "[120,50,200,90]");
+  assert.deepEqual(zones.zones, [{ ...box, left: 120 }]);
+  zones.update([{ ...box, left: 119.8 }]);
+  assert.equal(sent.length, 3, "less than a pixel is not a move");
+});
+
+test("no zones and no boxes on screen are told at once, and leaving gives the APK the whole board back", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const sent: string[] = [];
+  const zones = new NativeInkZones((message) => sent.push(message), 120);
+  zones.update(null);
+  zones.update([{ ...box, right: 100 }]);
+  assert.deepEqual(sent, ["null", "[]"], "an empty rectangle is no zone");
+  zones.update([box]);
+  zones.dispose();
+  t.mock.timers.tick(500);
+  assert.equal(sent.at(-1), "null", "a list still waiting is not sent after the end");
+});

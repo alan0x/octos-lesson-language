@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Exact camera moves and writing zones, for host content laid out in screens of its own** (web and ink runtimes; no schema, lesson, Canonical or checkpoint change; hosts that use neither keep their behaviour, except for a press during a camera move, below).
+  - **`view.showWorldRect(rect, { scale?, exclusive? })`** shows exactly that rectangle, centred. Nothing is planned: insets, automatic scale limits and floating UI do not change where it lands, so the same request ends at the same camera from any start. It ends a gesture on the board and glides from what is on screen, also after manual navigation (which switched the transition off, so the board snapped).
+  - **A press during a camera move** takes the board where it is seen. It used to jump to the end of the move first. A press that moves nothing lets the move finish.
+  - **`mountInkRuntime({ inkZones })`** says where the learner may write (viewport px; `null` for anywhere). While drawing or erasing, a press outside every zone is the board's: one pointer pans, two pinch, with a pen, a finger or a mouse. A contact that lands while a stroke is being written is ignored, so a resting palm neither ends the stroke nor moves the paper. `refreshInkZones()` asks again when the zones change without a camera move.
+  - **Android bridge:** the optional `setInkZones(json)` gives native ink the same zones: `[]` as soon as they move, the new list once they have stood still for 120 ms, `null` for anywhere. A bridge without it keeps `setExclusionRects`, and a line it draws outside the zones is taken back.
+  - **`view.takePointer(event)`** and **`view.isGestureActive()`** are what the ink layer uses for this.
+
 - **Living Math marks and labels, and the labels on arrows between cards, leave room round their text** (web runtime only; no schema, lesson, Canonical or checkpoint change).
   - **Labels:** a mark's or link's label is as wide as its text is drawn plus 11 px on each side, and 28 px high (was 20): it was sized at 11 px a character, so a Chinese label of five characters touched its border. A label on an arrow between cards has 16 px on each side (was 11) and is 28 px high (was 24), with no upper limit on its width, which long labels ran past. Both use one width estimate by character (`text-width.ts`).
   - **Marks:** measured from the glyphs as drawn, not their taller line boxes (`MeasuredUnit.ink`). With room round it, a loop keeps up to 13 px clear of its target (was 7 × 6), a box 10 px (was 4), an underline 8 px (was 3). Near other ink (a fraction's bar, a script, the next display line) the padding gives way so the stroke, 2.4 px wide, stays off it; in a gap narrower than the stroke the mark runs down the middle (`markPadding`).
