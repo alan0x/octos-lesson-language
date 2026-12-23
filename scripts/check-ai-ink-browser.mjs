@@ -31,7 +31,7 @@ try {
   const check=(ok,msg)=>{if(!ok)throw new Error(msg);};
   const viewport=document.querySelector('#board');
   const camera={panX:0,panY:0,scale:1};
-  const board={setInputOwner:()=>{},getCameraState:()=>camera,subscribeCamera:(fn)=>{fn(camera);return()=>{};},viewportToBoard:p=>p};
+  const board={setInputOwner:()=>{},getCameraState:()=>camera,subscribeCamera:(fn)=>{fn(camera);return()=>{};},viewportToBoard:p=>p,isPanOverrideActive:()=>false,isGestureActive:()=>false,abortActiveGesture:()=>{},holdCameraForInk:()=>false,releaseCameraAfterInk:()=>{}};
   const mount=()=>window.InkRuntime.mount({board,viewport,storageKey:'probe',documentId:'probe',autosaveDelayMs:10});
   let ink=mount();await ink.ready;
   check(await ink.writeAiPaths('turn-A',['M20 20 L100 20 L100 40 L20 40 Z']),'first write');
@@ -148,7 +148,7 @@ try {
  });
  const move = await page.evaluate(async () => {
    const viewport=document.querySelector('#board'), camera={panX:0,panY:0,scale:1};
-   const board={setInputOwner:()=>{},getCameraState:()=>camera,subscribeCamera:fn=>{fn(camera);return()=>{};},viewportToBoard:p=>p};
+   const board={setInputOwner:()=>{},getCameraState:()=>camera,subscribeCamera:fn=>{fn(camera);return()=>{};},viewportToBoard:p=>p,isPanOverrideActive:()=>false,isGestureActive:()=>false,abortActiveGesture:()=>{},holdCameraForInk:()=>false,releaseCameraAfterInk:()=>{}};
    const ink=window.InkRuntime.mount({board,viewport,storageKey:'pointer-move',documentId:'pointer-move'});
    await ink.ready;await ink.writeAiPaths('move',['M200 200 L350 200 L350 280 L200 280 Z']);
    ink.setMode('select');window.pointerInk=ink;
