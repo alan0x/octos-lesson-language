@@ -77,7 +77,7 @@ export function routeInkPress(press: {
 /**
  * The zones the APK works with. It decides at touch-down, before the page hears of the touch, so it must never hold
  * the rectangles of a board that has moved on: it gets "nowhere" as soon as they change, and the new ones once they
- * have stood still for `settleMs`.
+ * have stood still for `settleMs`. A stationary board relocated by layout can publish its new bounds and boxes together.
  */
 export class NativeInkZones {
   private sent?: string;
@@ -90,20 +90,25 @@ export class NativeInkZones {
   /** What the APK was last told, which is also what the page must decide a finger or pen press by. */
   get zones(): readonly InkZone[] | null { return this.current; }
 
-  update(measured: readonly InkZone[] | null): void {
+  update(measured: readonly InkZone[] | null, immediate = false): void {
     const zones = settledInkZones(measured);
     const message = inkZonesMessage(zones);
-    if (message === this.latest) return;
+    if (!immediate && message === this.latest) {
+      // Retry a failed block or final list without extending the quiet period.
+      if (this.timer === undefined) this.tell(zones, message);
+      else this.tell([]);
+      return;
+    }
     this.latest = message;
     this.stopTimer();
-    if (!zones?.length) {
-      this.tell(zones);
+    if (immediate || !zones?.length) {
+      this.tell(zones, message);
       return;
     }
     this.tell([]);
     this.timer = setTimeout(() => {
       this.timer = undefined;
-      this.tell(zones);
+      this.tell(zones, message);
     }, this.settleMs);
   }
 
@@ -120,11 +125,15 @@ export class NativeInkZones {
     this.timer = undefined;
   }
 
-  private tell(zones: InkZone[] | null): void {
-    this.current = zones;
-    const message = inkZonesMessage(zones);
+  private tell(zones: InkZone[] | null, message = inkZonesMessage(zones)): void {
     if (message === this.sent) return;
-    this.send(message);
-    this.sent = message;
+    try {
+      this.send(message);
+      this.sent = message;
+      this.current = zones;
+    } catch {
+      // The bridge may be temporarily unavailable. Keep routing by the last
+      // successful message and retry on the next projection.
+    }
   }
 }

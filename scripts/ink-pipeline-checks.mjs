@@ -164,3 +164,138 @@ export async function checkInkPipeline() {
   await restored.destroy();
   check(restoredExports() === 0 && writes.length === 3, 'restored document stays clean');
 }
+
+export async function checkCaptureRefresh() {
+  const { ink, view, OctosNativeInk: bridge } = window;
+  const board = document.querySelector('#board');
+  const check = (ok, message) => { if (!ok) throw new Error(message); };
+  const messages = [];
+  bridge.setInkZones = (message) => messages.push(message);
+  let zones = null;
+  ink.options.inkZones = () => zones;
+  ink.refreshInkZones();
+  await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('missing settlement for permission change')), 3000);
+    const stop = view.subscribeCameraSettled(() => {
+      stop();
+      clearTimeout(timer);
+      zones = [];
+      ink.refreshInkZones();
+      zones = null;
+      ink.refreshInkZones();
+      resolve();
+    });
+    view.showWorldRect({ x: 0, y: 0, width: 960, height: 540 });
+  });
+  check(messages.join() === 'null,[],null', 'explicit permission changes publish inside the same settlement frame');
+
+  let fail = true;
+  bridge.setInkZones = (message) => {
+    if (fail) { fail = false; throw new Error('bridge unavailable'); }
+    messages.push(message);
+  };
+  zones = [];
+  ink.refreshInkZones();
+  check(messages.at(-1) === 'null', 'failed block was not delivered');
+  ink.refreshInkZones();
+  check(messages.at(-1) === '[]', 'identical block retried after bridge recovery');
+
+  // A fixed-height parent and a resized sibling leave all observed sizes unchanged.
+  document.body.style.height = '540px';
+  const sibling = document.createElement('div');
+  board.before(sibling);
+  ink.options.inkZones = ({ viewport: { left, top } }) =>
+    [{ left: left + 100, top: top + 200, right: left + 400, bottom: top + 300 }];
+  ink.refreshInkZones();
+  await new Promise((resolve) => setTimeout(resolve, 180));
+  check(messages.at(-1) === '[100,200,400,300]', 'initial zone');
+  let bounds;
+  bridge.configure = (_enabled, ...args) => { bounds = args.slice(0, 4); };
+  view.getCameraSnapshot();
+  sibling.style.height = '150px';
+  const press = (type) => board.dispatchEvent(new PointerEvent(type, {
+    bubbles: true, cancelable: true, isPrimary: true, pointerId: 8, pointerType: 'pen',
+    button: 0, buttons: type === 'pointerup' ? 0 : 1, clientX: 150, clientY: 375,
+  }));
+  press('pointerdown');
+  check(bounds?.join() === '0,150,960,690', 'pen-down refreshes relocated capture bounds');
+  check(messages.at(-1) === '[100,350,400,450]', 'relocated zone published immediately');
+  check(ink.nativeDomPointers.has(8) && !view.isGestureActive(), 'relocated press routes to native ink');
+  press('pointerup');
+  sibling.remove();
+  await ink.destroy();
+}
+
+export async function checkInkEdits() {
+  const board = document.querySelector('#board');
+  const check = (ok, message) => { if (!ok) throw new Error(message); };
+  const mount = (save) => window.mountInkRuntime({
+    board: window.view, viewport: board, storageKey: 'edits', documentId: 'edits',
+    store: { load: () => null, save }, autosaveDelayMs: 60000,
+  });
+  const path = 'M 150 200 L 190 200 L 190 240 Z';
+  const send = (type, x) => board.dispatchEvent(new PointerEvent(type, {
+    bubbles: true, cancelable: true, isPrimary: true, pointerId: 9, pointerType: 'mouse',
+    button: 0, buttons: type === 'pointerup' ? 0 : 1, clientX: x, clientY: 220,
+  }));
+  for (const size of [1, 101]) {
+    const writes = [];
+    const ink = mount((_key, record) => writes.push(record));
+    await ink.ready;
+    await ink.writeAiPaths('selection', Array(size).fill(path));
+    ink.selectAll();
+    const assertSaved = (label, expected) => {
+      const svg = new DOMParser().parseFromString(writes.at(-1).svg, 'image/svg+xml').documentElement;
+      document.body.append(svg);
+      const paths = [...svg.querySelectorAll('path')];
+      const translated = paths.filter((item) => item.getBBox().x === 250).length;
+      svg.remove();
+      check(paths.length === size && translated === expected,
+        label + ': expected ' + expected + ' translated of ' + size + ', got ' + translated + ' of ' + paths.length);
+    };
+    const stop = ink.subscribe(() => ink.serialize());
+    send('pointerdown', 170);
+    send('pointermove', 270);
+    check(!ink.editor.image.getAllComponents().some((component) => component.isSelectable()), 'selection detached');
+    ink.setPenWidth(6); // Trigger a subscriber read while the image is missing the selection.
+    const duringDrag = ink.saveNow();
+    send('pointerup', 270);
+    ink.serialize();
+    await Promise.all([duringDrag, ink.saveNow()]);
+    check(writes.length === 2, 'only the initial and completed images were persisted');
+    assertSaved('selection move', size);
+    stop();
+    if (size === 101) {
+      for (const direction of ['undo', 'redo']) {
+        const completion = ink[direction]();
+        ink.serialize();
+        await completion;
+        await ink.saveNow();
+        assertSaved(direction, direction === 'undo' ? 0 : size);
+      }
+    }
+    await ink.destroy();
+  }
+
+  for (const persistent of [false, true]) {
+    const attempts = [];
+    let started;
+    const firstWrite = new Promise((resolve) => { started = resolve; });
+    const ink = mount((_key, record) => {
+      attempts.push(record);
+      if (attempts.length === 1) return new Promise((_, reject) => started(reject));
+      if (persistent) throw new Error('still offline');
+    });
+    await ink.ready;
+    const writing = ink.writeAiPaths('retry', [path]).catch((error) => error.message);
+    const rejectFirst = await Promise.race([firstWrite, writing]);
+    check(typeof rejectFirst === 'function', 'first save is in flight');
+    const closed = ink.destroy().then(() => 'saved', (error) => error.message);
+    await Promise.resolve();
+    rejectFirst(new Error('offline'));
+    check(await writing === 'offline', 'original writer sees the failure');
+    check(await closed === (persistent ? 'still offline' : 'saved'), 'teardown reports the final attempt');
+    check(attempts.length === 2 && attempts[0].svg === attempts[1].svg
+      && attempts.every((record) => record.document_version === 1), 'one ordered retry of the same revision');
+  }
+}

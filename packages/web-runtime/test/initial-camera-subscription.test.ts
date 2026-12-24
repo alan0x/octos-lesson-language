@@ -27,7 +27,7 @@ function createTransitionHarness(manualNavigation = false) {
       getComputedStyle() {
         reads.camera++;
         const { scale, panX, panY } = visible;
-        return { transform: "matrix(" + [scale, 0, 0, scale, panX, panY].join(",") + ")" };
+        return { transitionDuration: "0.68s", transform: "matrix(" + [scale, 0, 0, scale, panX, panY].join(",") + ")" };
       },
       requestAnimationFrame(callback: FrameRequestCallback) {
         frames.push(callback);
@@ -205,4 +205,58 @@ test("a paused glide is not an arrival and an immediate move settles on its firs
   h.frameAt(816, { panX: 160, panY: 60, scale: .78 });
   assert.deepEqual(arrivals, [160]);
   assert.equal(h.frames.length, 0);
+});
+
+test("a settlement listener added during delivery only receives the next move", () => {
+  const h = createTransitionHarness();
+  const arrivals: number[] = [];
+  const stop = h.view.subscribeCameraSettled(() => {
+    stop();
+    Object.assign(h.view, { panX: 160 });
+    h.startInitialTransition();
+    h.view.subscribeCameraSettled(({ camera }) => arrivals.push(camera.panX));
+  });
+  h.finishTransition();
+  assert.deepEqual(arrivals, []);
+  h.frameAt(816, { panX: 160, panY: 60, scale: .78 });
+  assert.deepEqual(arrivals, [160]);
+});
+
+test("an unobserved move does not replay to a late settlement listener", () => {
+  const h = createTransitionHarness();
+  h.startInitialTransition();
+  h.finishTransition();
+  const arrivals: number[] = [];
+  h.view.subscribeCameraSettled(({ camera }) => arrivals.push(camera.panX));
+  assert.equal(h.frames.length, 0);
+  h.finishTransition();
+  assert.deepEqual(arrivals, []);
+  h.startInitialTransition();
+  h.finishTransition();
+  assert.deepEqual(arrivals, [80]);
+});
+
+test("without getAnimations, transform events guard rounded frames until end, cancel or timeout", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const h = createTransitionHarness();
+  const board = h.view as unknown as {
+    world: EventTarget;
+    onCameraTransitionStart(event: TransitionEvent): void;
+    onCameraTransitionEnd(event: TransitionEvent): void;
+  };
+  Object.assign(board.world, { getAnimations: undefined });
+  const event = (type: string) => ({ target: board.world, propertyName: "transform", type } as TransitionEvent);
+  const arrivals: number[] = [];
+  h.view.subscribeCameraSettled(({ camera }) => arrivals.push(camera.panX));
+  for (const [index, end] of ["transitionend", "transitioncancel", "timeout"].entries()) {
+    h.startInitialTransition();
+    board.onCameraTransitionStart(event("transitionstart"));
+    h.frameAt(650, { panX: 79.999, panY: 60, scale: .78 });
+    assert.equal(arrivals.length, index);
+    if (end === "timeout") t.mock.timers.tick(2000);
+    else board.onCameraTransitionEnd(event(end));
+    h.finishTransition();
+    assert.equal(arrivals.length, index + 1);
+    assert.equal(h.frames.length, 0);
+  }
 });

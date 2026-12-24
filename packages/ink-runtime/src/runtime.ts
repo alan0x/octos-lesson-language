@@ -25,6 +25,7 @@ import {
   Vec2,
   __js_draw__version,
   type AbstractComponent,
+  type Command,
 } from "js-draw";
 import type {
   CameraSnapshot,
@@ -224,9 +225,20 @@ interface InkExport {
   readonly containsAiWriting: boolean;
 }
 
+// js-draw pushes history (and emits CommandDone) before async apply finishes.
+// Observe the actual result, including commands dispatched by the selection tool.
+class InkEditor extends Editor {
+  onEdit?: (result: void | Promise<void>) => void | Promise<void>;
+
+  override dispatchNoAnnounce(command: Command, addToHistory = false): void | Promise<void> {
+    const result = super.dispatchNoAnnounce(command, addToHistory);
+    return addToHistory && this.onEdit ? this.onEdit(result) : result;
+  }
+}
+
 export class InkRuntime {
   readonly ready: Promise<void>;
-  private editor: Editor;
+  private editor: InkEditor;
   private modeValue: InkMode = "navigate";
   private selectedComponents: AbstractComponent[] = [];
   private selectionRevision = 0;
@@ -243,6 +255,8 @@ export class InkRuntime {
   private metadataRevision = 0;
   private savedMetadataRevision = 0;
   private exported?: InkExport;
+  private readonly pendingEdits = new Set<Promise<void>>();
+  private selectionDrag?: { done: Promise<void>; finish: () => void };
   private saving?: InkExport;
   private vectorComponentRefs: Map<string, AbstractComponent> | null = null;
   private vectorRevision = -1;
@@ -325,14 +339,14 @@ export class InkRuntime {
     }
   }
 
-  private createEditor(): Editor {
+  private createEditor(): InkEditor {
     const documentLocale = this.host.ownerDocument.documentElement.lang;
     const userLocales = this.options.locale
       ? [this.options.locale]
       : documentLocale
         ? [documentLocale]
         : this.host.ownerDocument.defaultView?.navigator.languages;
-    return new Editor(this.host, {
+    return new InkEditor(this.host, {
       wheelEventsEnabled: false,
       // The host board owns zoom, including small whole-course overviews.
       // Clamping its transform here makes ViewportChanged fight the board
@@ -394,20 +408,34 @@ export class InkRuntime {
         this.editor.viewport.resetTransform(this.expectedViewportTransform);
       }
     });
-    this.editor.notifier.on(EditorEventType.CommandDone, (event) => {
-      if (event.kind !== EditorEventType.CommandDone || this.suppressSave) return;
-      // A stroke is timed when the command that drew it is done. Strokes loaded
-      // from a saved document keep the time they were saved with, or none.
-      stampInkComponentsDrawnAt(
-        this.editor.image.getAllComponents().filter((component) => !this.loadedComponents.has(component)),
-        Date.now(),
-      );
+    this.editor.onEdit = (result) => this.suppressSave ? result : this.finishEdit(result);
+  }
+
+  private finishEdit(result: void | Promise<void>, undo = false): void | Promise<void> {
+    const commit = () => {
+      if (!undo) {
+        // Strokes loaded from a saved document keep their original time.
+        stampInkComponentsDrawnAt(
+          this.editor.image.getAllComponents().filter((component) => !this.loadedComponents.has(component)),
+          Date.now(),
+        );
+      }
       this.documentChanged();
+    };
+    if (!result) return commit();
+    const pending = result.finally(() => {
+      this.pendingEdits.delete(pending);
+      commit();
     });
-    this.editor.notifier.on(EditorEventType.CommandUndone, (event) => {
-      if (event.kind !== EditorEventType.CommandUndone || this.suppressSave) return;
-      this.documentChanged();
-    });
+    this.pendingEdits.add(pending);
+    return pending;
+  }
+
+  private finishSelectionDrag(cancel = false): void {
+    if (!this.selectionDrag) return;
+    if (cancel) this.getTool(SelectionTool).onGestureCancel();
+    this.selectionDrag.finish();
+    this.selectionDrag = undefined;
   }
 
   private documentChanged(): void {
@@ -452,6 +480,11 @@ export class InkRuntime {
     if (moved || resized) void this.editor.queueRerender();
   }
 
+  private nativeBoundsChanged({ left, top, right, bottom }: CameraSnapshot["viewport"]): boolean {
+    const config = this.nativeConfiguration;
+    return !config || config[1] !== left || config[2] !== top || config[3] !== right || config[4] !== bottom;
+  }
+
   private syncNativeInkCapture(frame?: CameraSnapshot): void {
     const bridge = this.nativeInkBridge;
     const hostWindow = this.options.viewport.ownerDocument.defaultView;
@@ -459,8 +492,11 @@ export class InkRuntime {
     const snapshot = frame ?? this.options.board.getCameraSnapshot();
     // The APK must have the zones before capture is enabled, even when
     // moving the board leaves every argument to configure unchanged.
-    this.projectInkZones(snapshot);
     const rect = snapshot.viewport;
+    // A reflow can relocate a stationary board between frames. Publish its
+    // new boxes together with the bounds, without a camera debounce.
+    const relocated = snapshot.settled && !!this.nativeConfiguration && this.nativeBoundsChanged(rect);
+    if (relocated || snapshot !== this.projectedFrame) this.projectInkZones(snapshot, relocated);
     this.configureNativeInk(bridge, [
       this.modeValue === "draw", rect.left, rect.top, rect.right, rect.bottom,
       hostWindow.devicePixelRatio || 1, this.penColor, Math.max(.5, this.getTool(PenTool).getThickness() * .5),
@@ -484,12 +520,9 @@ export class InkRuntime {
     if (this.nativeInkZones) this.projectInkZones(this.options.board.getCameraSnapshot());
   }
 
-  private projectInkZones(snapshot: CameraSnapshot): void {
-    // A host can also call refreshInkZones from its live camera listener.
-    // Only deduplicate within that dispatch. Independent refreshes must work
-    // even if the camera and viewport haven't moved.
-    if (!this.nativeInkZones || !this.options.inkZones || snapshot === this.projectedFrame) return;
-    this.nativeInkZones.update(this.options.inkZones(snapshot));
+  private projectInkZones(snapshot: CameraSnapshot, immediate = false): void {
+    if (!this.nativeInkZones || !this.options.inkZones) return;
+    this.nativeInkZones.update(this.options.inkZones(snapshot), immediate);
     this.projectedFrame = snapshot;
   }
 
@@ -803,9 +836,9 @@ export class InkRuntime {
     if (candidateBridge && typeof candidateBridge.configure === "function") {
       this.nativeInkBridge = candidateBridge;
       if (this.options.inkZones && typeof candidateBridge.setInkZones === "function") {
-        this.nativeInkZones = new NativeInkZones((message) => {
-          try { candidateBridge.setInkZones?.(message); } catch { /* Activity may be closing. */ }
-        }, NATIVE_INK_EXCLUSION_REFRESH_MS);
+        this.nativeInkZones = new NativeInkZones(
+          (message) => candidateBridge.setInkZones!(message), NATIVE_INK_EXCLUSION_REFRESH_MS,
+        );
       }
       hostWindow.__octosNativeInkBatch = (batch) =>
         this.handleNativeInkBatch(batch);
@@ -848,7 +881,15 @@ export class InkRuntime {
       this.syncEditorCamera(snapshot.camera);
       const point = pointerBoardPoint(event, snapshot);
       if (this.modeValue === "select") {
-        if (this.selectedComponents.length > 0) this.selectionRegionValid = false;
+        if (this.selectedComponents.length > 0) {
+          this.selectionRegionValid = false;
+          // The selection tool detaches the strokes until pointer-up.
+          if (!this.selectionDrag) {
+            let finish!: () => void;
+            const done = new Promise<void>((resolve) => { finish = resolve; });
+            this.selectionDrag = { done, finish };
+          }
+        }
         this.selectionInput = event.pointerType === "touch"
           ? "touch"
           : event.pointerType === "pen"
@@ -899,6 +940,7 @@ export class InkRuntime {
         allPointers: allPointers(),
       });
       this.activePointers.delete(pointer.id);
+      if (!this.activePointers.size) this.finishSelectionDrag();
       try { inputTarget.releasePointerCapture(event.pointerId); } catch { /* Synthetic tests may not support capture. */ }
       if (this.modeValue === "select" && this.selectedComponents.length > 0) {
         this.selectionTransformEnabled = true;
@@ -960,6 +1002,8 @@ export class InkRuntime {
         decide(false, typeof this.nativeInkBridge?.setExclusionRects === "function");
         return;
       }
+      const snapshot = this.options.board.getCameraSnapshot();
+      if (apkPress && this.nativeBoundsChanged(snapshot.viewport)) this.syncNativeInkCapture(snapshot);
       if (panOverride) {
         // Outside the zones nothing is drawn that would ever claim this press.
         decide(false, this.nativeInkZones !== undefined && !insideInkZones(this.inkZones(true), event.clientX, event.clientY));
@@ -967,7 +1011,6 @@ export class InkRuntime {
       }
       // With writing zones every press belongs to one side from the start: ink inside a box, the board outside.
       // Without any (`null`) everything below decides, as on a board that never had them.
-      const snapshot = this.options.board.getCameraSnapshot();
       const zones = (this.modeValue === "draw" || this.modeValue === "erase")
         && (event.button === 0 || eraserTip) ? this.inkZones(nativePress, snapshot) : null;
       if (zones) {
@@ -1259,7 +1302,7 @@ export class InkRuntime {
       selection_mode: this.selectionMode,
       selection_transform_enabled: this.selectionTransformEnabled,
       document_version: this.documentVersion,
-      saved: this.changeRevision === this.savedChangeRevision && this.metadataRevision === this.savedMetadataRevision,
+      saved: !this.pendingEdits.size && this.changeRevision === this.savedChangeRevision && this.metadataRevision === this.savedMetadataRevision,
     };
   }
 
@@ -1342,6 +1385,7 @@ export class InkRuntime {
   }
 
   setMode(mode: InkMode): void {
+    this.finishSelectionDrag(true);
     this.modeValue = mode;
     this.selectionTransformEnabled = false;
     this.selectionRegionValid = false;
@@ -1375,10 +1419,18 @@ export class InkRuntime {
     this.emit();
   }
 
-  undo(): void | Promise<void> { return this.provisionalStrokes.step(this.editor.history, "undo"); }
-  redo(): void | Promise<void> { return this.provisionalStrokes.step(this.editor.history, "redo"); }
+  private stepHistory(direction: "undo" | "redo"): void | Promise<void> {
+    const history = this.editor.history;
+    const available = direction === "undo" ? history.undoStackSize : history.redoStackSize;
+    if (!available) return;
+    return this.finishEdit(this.provisionalStrokes.step(history, direction), direction === "undo");
+  }
+
+  undo(): void | Promise<void> { return this.stepHistory("undo"); }
+  redo(): void | Promise<void> { return this.stepHistory("redo"); }
 
   selectAll(): void {
+    this.finishSelectionDrag(true);
     if (this.modeValue !== "select") this.setMode("select");
     const selection = this.getTool(SelectionTool);
     selection.setEnabled(true);
@@ -1387,7 +1439,10 @@ export class InkRuntime {
     selection.setSelection(this.editor.image.getAllComponents());
   }
 
-  clearSelection(): void { this.getTool(SelectionTool).clearSelection(); }
+  clearSelection(): void {
+    this.finishSelectionDrag(true);
+    this.getTool(SelectionTool).clearSelection();
+  }
 
   /**
    * The box of the stroke under a board point (within `tolerance` board units),
@@ -1456,10 +1511,12 @@ export class InkRuntime {
     // Export can itself assign durable component IDs. Key the immutable string
     // by the resulting metadata revision, and never retain a mutable SVG tree.
     const svg = this.exportSvg().outerHTML;
-    return this.exported = {
+    const snapshot = {
       documentId, svg, revision: this.changeRevision, metadataRevision: this.metadataRevision,
       containsAiWriting: this.aiWritingRecords.length > 0,
     };
+    if (!this.selectionDrag && !this.pendingEdits.size && !this.suppressSave) this.exported = snapshot;
+    return snapshot;
   }
 
   private rememberSaved(snapshot: InkExport): void {
@@ -1565,6 +1622,10 @@ export class InkRuntime {
     if (this.restoreFailure) return Promise.reject(this.restoreFailure);
     if (this.saveTimer) clearTimeout(this.saveTimer);
     this.saveTimer = undefined;
+    // Pointer-up can start a chunked transform. Recheck both barriers before
+    // taking the immutable snapshot, even for autosave and teardown.
+    if (this.selectionDrag) return this.selectionDrag.done.then(() => this.saveNow());
+    if (this.pendingEdits.size) return Promise.all(this.pendingEdits).then(() => this.saveNow());
     const snapshot = this.currentExport();
     if (this.saving === snapshot) return this.saveQueue;
     this.saving = snapshot;
@@ -1727,6 +1788,7 @@ export class InkRuntime {
   destroy(): Promise<void> {
     if (this.destroyPromise) return this.destroyPromise;
     if (this.saveTimer) clearTimeout(this.saveTimer);
+    this.finishSelectionDrag(true);
     this.unsubscribeCamera();
     this.removeInputListeners();
     const hostWindow = this.host.ownerDocument.defaultView;
@@ -1739,17 +1801,18 @@ export class InkRuntime {
     this.destroyPromise = (async () => {
       try { await this.ready; }
       catch { /* Keep a failed restore read-only; never replace the saved source. */ }
-      let saveFailure: unknown;
       try {
-        if (!this.restoreFailure) await this.saveNow();
-      } catch (cause) {
-        saveFailure = cause;
+        if (!this.restoreFailure) {
+          // Drain the queue first. A failed write must not count as the
+          // final attempt, even when it was saving this exact revision.
+          await this.saveQueue.catch(() => null);
+          await this.saveNow();
+        }
       } finally {
         this.listeners.clear();
         this.editor.remove();
         this.unmountWorldLayer();
       }
-      if (saveFailure) throw saveFailure;
     })();
     return this.destroyPromise;
   }

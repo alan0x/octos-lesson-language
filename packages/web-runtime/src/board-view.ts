@@ -2630,7 +2630,8 @@ export class InfiniteBoardView {
   private regionLayouts: Record<string, RegionLayoutConstraint> = {};
   private readonly cameraAuthority = new TeachingCameraAuthority();
   private cameraFrame?: number;
-  private cameraPending = false;
+  private cameraPending?: symbol;
+  private transitionTimeout?: ReturnType<typeof setTimeout>;
   private publishing?: CameraSnapshot;
   private viewportBounds?: CameraSnapshot["viewport"];
   private viewportTime?: CSSNumberish | null;
@@ -2692,11 +2693,34 @@ export class InfiniteBoardView {
     });
   };
   private readonly hostWindow: Window;
+  private readonly handleCameraTransitionStart = (event: TransitionEvent): void => this.onCameraTransitionStart(event);
   private readonly handleCameraTransitionEnd = (event: TransitionEvent): void => this.onCameraTransitionEnd(event);
+
+  private onCameraTransitionStart(event: TransitionEvent): void {
+    if (event.target !== this.world || event.propertyName !== "transform" || typeof this.world.getAnimations === "function") return;
+    // Some WebViews expose transition events but no animation list. Allow
+    // extra time beyond the longest CSS duration in case the end event is lost.
+    const durations = this.hostWindow.getComputedStyle(this.world).transitionDuration || "1s";
+    const longest = Math.max(0, ...durations.split(",").map((value) =>
+      parseFloat(value) * (value.trim().endsWith("ms") ? 1 : 1000)));
+    clearTimeout(this.transitionTimeout);
+    this.transitionTimeout = setTimeout(() => {
+      this.transitionTimeout = undefined;
+      this.scheduleCameraNotifications();
+    }, longest + 500);
+    this.followCamera();
+  }
 
   private onCameraTransitionEnd(event: TransitionEvent): void {
     if (event.target !== this.world || event.propertyName !== "transform") return;
+    clearTimeout(this.transitionTimeout);
+    this.transitionTimeout = undefined;
     this.visibleCamera = undefined;
+    // A replacement transition may start in the same event batch.
+    if (event.type === "transitioncancel") {
+      this.scheduleCameraNotifications();
+      return;
+    }
     // An already queued animation frame will pick up the final transform.
     if (this.cameraFrame === undefined) this.publishCamera();
   }
@@ -2726,6 +2750,8 @@ export class InfiniteBoardView {
     this.hostWindow = hostWindow;
     setBoardUiLocale(viewport, "zh-CN");
     this.stopViewportTracking = this.trackViewport();
+    world.addEventListener("transitionstart", this.handleCameraTransitionStart);
+    world.addEventListener("transitioncancel", this.handleCameraTransitionEnd);
     world.addEventListener("transitionend", this.handleCameraTransitionEnd);
     // Font metrics may settle after the last playback operation. Coalesce font
     // events, and never let a disposed board schedule another render.
@@ -3121,6 +3147,10 @@ export class InfiniteBoardView {
     // Origin can change without a resize (scroll, reflow, or a translated
     // ancestor). Never carry a rectangle across frames, even during a glide.
     const resize = typeof ResizeObserver === "function" ? new ResizeObserver(invalidate) : undefined;
+    // A sibling can move the viewport without resizing any ancestor.
+    const shifts = typeof PerformanceObserver === "function" && PerformanceObserver.supportedEntryTypes?.includes("layout-shift")
+      ? new PerformanceObserver(invalidate) : undefined;
+    shifts?.observe({ type: "layout-shift" });
     const movement = new MutationObserver(invalidate);
     const containers: HTMLElement[] = [];
     for (let node: HTMLElement | null = this.viewport; node; node = node.parentElement) {
@@ -3145,6 +3175,7 @@ export class InfiniteBoardView {
     return () => {
       resize?.disconnect();
       movement.disconnect();
+      shifts?.disconnect();
       this.viewport.removeEventListener("pointerdown", press, true);
       win.removeEventListener("resize", invalidate);
       win.removeEventListener("scroll", invalidate, true);
@@ -3213,8 +3244,9 @@ export class InfiniteBoardView {
   }
 
   private transformRunning(): boolean {
-    return this.world.getAnimations?.().some((animation) => "transitionProperty" in animation
-      && animation.transitionProperty === "transform" && animation.playState === "running") ?? false;
+    if (typeof this.world.getAnimations !== "function") return this.transitionTimeout !== undefined;
+    return this.world.getAnimations().some((animation) => "transitionProperty" in animation
+      && animation.transitionProperty === "transform" && animation.playState === "running");
   }
 
   /** Replays the visible frame immediately. The first argument remains the camera state. */
@@ -3223,14 +3255,23 @@ export class InfiniteBoardView {
     const snapshot = this.getCameraSnapshot();
     this.withSnapshot(snapshot, () => listener(snapshot.camera, snapshot));
     if (!snapshot.settled) this.followCamera();
-    return () => this.cameraListeners.delete(listener);
+    return () => {
+      this.cameraListeners.delete(listener);
+      this.clearUnobservedMove();
+    };
   }
 
   /** Once per completed movement, including immediate moves. No initial replay. */
   subscribeCameraSettled(listener: (snapshot: CameraSnapshot) => void): () => void {
     this.settledListeners.add(listener);
-    if (this.cameraPending || !this.getCameraSnapshot().settled) this.followCamera();
-    return () => this.settledListeners.delete(listener);
+    const snapshot = this.getCameraSnapshot();
+    // During an arrival callback the published frame can still describe the
+    // previous destination even though a new move has already started.
+    if (!this.cameraPending && (!snapshot.settled || !this.reachedTarget(snapshot.camera))) this.followCamera();
+    return () => {
+      this.settledListeners.delete(listener);
+      this.clearUnobservedMove();
+    };
   }
 
   private withSnapshot(snapshot: CameraSnapshot, notify: () => void): void {
@@ -4168,6 +4209,9 @@ export class InfiniteBoardView {
     this.activeRegionId = undefined;
     this.stopViewportTracking();
     this.settledListeners.clear();
+    clearTimeout(this.transitionTimeout);
+    this.world.removeEventListener("transitionstart", this.handleCameraTransitionStart);
+    this.world.removeEventListener("transitioncancel", this.handleCameraTransitionEnd);
     this.world.removeEventListener("transitionend", this.handleCameraTransitionEnd);
     this.cameraListeners.clear();
     this.learnerHoldListeners.clear();
@@ -4682,11 +4726,17 @@ export class InfiniteBoardView {
 
   private transform(): void {
     this.applyTransform();
+    this.cameraPending = undefined;
     this.followCamera();
   }
 
+  private clearUnobservedMove(): void {
+    if (!this.cameraListeners.size && !this.settledListeners.size) this.cameraPending = undefined;
+  }
+
   private followCamera(): void {
-    this.cameraPending = true;
+    if (!this.cameraListeners.size && !this.settledListeners.size) return;
+    this.cameraPending ??= Symbol();
     this.scheduleCameraNotifications();
   }
 
@@ -4712,6 +4762,8 @@ export class InfiniteBoardView {
       && previous.viewport.width === snapshot.viewport.width && previous.viewport.height === snapshot.viewport.height) return;
     this.lastFrame = snapshot;
     this.lastPixelRatio = this.hostWindow.devicePixelRatio;
+    const move = this.cameraPending;
+    const arrivals = move && snapshot.settled ? [...this.settledListeners] : [];
     this.withSnapshot(snapshot, () => {
       for (const listener of this.cameraListeners) listener(snapshot.camera, snapshot);
       // A listener may have started a different move. A press that paused
@@ -4719,9 +4771,9 @@ export class InfiniteBoardView {
       if (this.cameraFrame !== undefined || this.gesture.isActive() || this.interruptedGlide) return;
       if (!snapshot.settled || !this.reachedTarget(snapshot.camera)) {
         this.followCamera();
-      } else if (this.cameraPending) {
-        this.cameraPending = false;
-        for (const listener of this.settledListeners) listener(snapshot);
+      } else if (move && this.cameraPending === move) {
+        this.cameraPending = undefined;
+        for (const listener of arrivals) listener(snapshot);
       }
     });
   }

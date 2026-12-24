@@ -120,3 +120,33 @@ test("forty projections block capture once and settle 120 ms after the last chan
   assert.deepEqual(sent, ["null", "[]", "[140,50,200,90]", "[]", "null"]);
   assert.equal(zones.zones, null);
 });
+
+test("failed bridge messages retry on the next identical projection, including after debounce", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const sent: string[] = [];
+  let fail = false;
+  const zones = new NativeInkZones((message) => {
+    if (fail) {
+      fail = false;
+      throw new Error("bridge unavailable");
+    }
+    sent.push(message);
+  }, 120);
+  zones.update(null);
+  fail = true;
+  zones.update([box]);
+  assert.equal(zones.zones, null);
+  zones.update([box]);
+  assert.deepEqual(zones.zones, []);
+  fail = true;
+  t.mock.timers.tick(120);
+  assert.deepEqual(zones.zones, []);
+  zones.update([box]);
+  zones.update([box]);
+  assert.deepEqual(zones.zones, [box]);
+  fail = true;
+  zones.update(null);
+  assert.deepEqual(zones.zones, [box]);
+  zones.update(null);
+  assert.deepEqual(sent, ["null", "[]", "[100,50,200,90]", "null"]);
+});

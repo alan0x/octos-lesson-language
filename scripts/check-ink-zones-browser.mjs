@@ -1,6 +1,6 @@
 // Browser checks for writing zones and exact camera moves: a press in a box writes and one outside it moves the board,
 // with a mouse, a pen and fingers, in the page and with a stand-in for the Android app's native ink.
-import { checkInkPipeline } from './ink-pipeline-checks.mjs';
+import { checkInkPipeline, checkInkEdits, checkCaptureRefresh } from './ink-pipeline-checks.mjs';
 import { chromium } from 'playwright-core';
 import { build } from 'esbuild';
 import { existsSync } from 'node:fs';
@@ -592,6 +592,10 @@ try {
   await pipeline.page.evaluate(() => { window.deferEditor = true; });
   await pipeline.page.evaluate(checkInkPipeline);
   await pipeline.close();
+  const regression = await open('current');
+  await regression.page.evaluate(checkCaptureRefresh);
+  await regression.page.evaluate(checkInkEdits);
+  await regression.close();
   await Promise.all([besideMovingCards(), inThePage(), withNativeInk('current'), withNativeInk('older'), nativeOutOfStep('current'), nativeOutOfStep('older'), onANumberLine()]);
   check(!errors.length, `Browser errors: ${errors.join('; ')}`);
   console.log('ink zones browser checks: ok');
