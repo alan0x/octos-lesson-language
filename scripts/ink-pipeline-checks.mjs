@@ -213,15 +213,49 @@ export async function checkCaptureRefresh() {
   bridge.configure = (_enabled, ...args) => { bounds = args.slice(0, 4); };
   view.getCameraSnapshot();
   sibling.style.height = '150px';
-  const press = (type) => board.dispatchEvent(new PointerEvent(type, {
+  const press = (type, x = 150) => board.dispatchEvent(new PointerEvent(type, {
     bubbles: true, cancelable: true, isPrimary: true, pointerId: 8, pointerType: 'pen',
-    button: 0, buttons: type === 'pointerup' ? 0 : 1, clientX: 150, clientY: 375,
+    button: 0, buttons: type === 'pointerup' ? 0 : 1, clientX: x, clientY: 375,
   }));
+  // The old native zone rejected this press, so there will be no batch.
+  ink.syncEditorCamera({ panX: -80, panY: 50, scale: 2 });
   press('pointerdown');
   check(bounds?.join() === '0,150,960,690', 'pen-down refreshes relocated capture bounds');
   check(messages.at(-1) === '[100,350,400,450]', 'relocated zone published immediately');
-  check(ink.nativeDomPointers.has(8) && !view.isGestureActive(), 'relocated press routes to native ink');
-  press('pointerup');
+  check(!view.isGestureActive(), 'relocated press does not pan');
+  const down = ink.activePointers.get(8);
+  check(down?.screenPos.x === 150 && down.screenPos.y === 225, 'fallback uses the visible camera at pointerdown');
+  press('pointermove', 180);
+  press('pointerup', 210);
+  check(ink.state.component_count === 1 && ink.strokeBoundsAt({ x: 180, y: 225 }, 0),
+    'first press after relocation commits ink under the pen without a native batch');
+  const batch = (action, x) => window.__octosNativeInkBatch({
+    pointerId: 7, action, pointerType: 'pen', points: [{ x, y: 375 }],
+  });
+  press('pointerdown');
+  check(ink.nativeDomPointers.has(8), 'next press returns to native capture');
+  batch('down', 150);
+  press('pointerup', 210);
+  batch('up', 210);
+  check(ink.state.component_count === 2, 'next press at the same position uses refreshed native capture');
+  // Both zones cover this press. A batch already waiting for its DOM event owns it.
+  sibling.style.height = '160px';
+  batch('down', 250);
+  press('pointerdown', 250);
+  check(ink.nativeDomPointers.has(8), 'a waiting native batch keeps the press');
+  press('pointermove', 280);
+  press('pointerup', 310);
+  batch('up', 310);
+  check(ink.state.component_count === 3 && ink.strokeBoundsAt({ x: 280, y: 215 }, 0),
+    'native-first relocated press commits exactly once');
+  sibling.style.height = '170px';
+  press('pointerdown', 300);
+  press('pointermove', 330);
+  press('pointerup', 360);
+  batch('down', 300);
+  batch('up', 360);
+  check(ink.state.component_count === 4 && ink.strokeBoundsAt({ x: 330, y: 205 }, 0),
+    'a late native batch cannot duplicate the DOM stroke');
   sibling.remove();
   await ink.destroy();
 }
@@ -238,32 +272,45 @@ export async function checkInkEdits() {
     bubbles: true, cancelable: true, isPrimary: true, pointerId: 9, pointerType: 'mouse',
     button: 0, buttons: type === 'pointerup' ? 0 : 1, clientX: x, clientY: 220,
   }));
+  const assertSaved = (record, label, size, expected) => {
+    const svg = new DOMParser().parseFromString(record.svg, 'image/svg+xml').documentElement;
+    document.body.append(svg);
+    const paths = [...svg.querySelectorAll('path')];
+    const translated = paths.filter((item) => item.getBBox().x === 250).length;
+    svg.remove();
+    check(paths.length === size && translated === expected,
+      label + ': expected ' + expected + ' translated of ' + size + ', got ' + translated + ' of ' + paths.length);
+  };
   for (const size of [1, 101]) {
     const writes = [];
     const ink = mount((_key, record) => writes.push(record));
     await ink.ready;
     await ink.writeAiPaths('selection', Array(size).fill(path));
     ink.selectAll();
-    const assertSaved = (label, expected) => {
-      const svg = new DOMParser().parseFromString(writes.at(-1).svg, 'image/svg+xml').documentElement;
-      document.body.append(svg);
-      const paths = [...svg.querySelectorAll('path')];
-      const translated = paths.filter((item) => item.getBBox().x === 250).length;
-      svg.remove();
-      check(paths.length === size && translated === expected,
-        label + ': expected ' + expected + ' translated of ' + size + ', got ' + translated + ' of ' + paths.length);
+    const expected = {
+      source: await ink.captureSelectionSnapshot(),
+      selectionRevision: ink.state.selection_revision,
+      contentRevision: ink.state.content_revision,
+    };
+    const rejectStale = async (phase) => {
+      check(ink.state.content_revision === expected.contentRevision
+        && ink.state.selection_revision === expected.selectionRevision, phase + ' still has pre-move revisions');
+      const error = await ink.replaceSelectionWithAiPaths('stale', [path], expected).catch((cause) => cause);
+      check(error.code === 'INK_INVALID_RECORD', phase + ' rejects a stale replacement');
     };
     const stop = ink.subscribe(() => ink.serialize());
     send('pointerdown', 170);
     send('pointermove', 270);
     check(!ink.editor.image.getAllComponents().some((component) => component.isSelectable()), 'selection detached');
+    if (size === 1) await rejectStale('active drag');
     ink.setPenWidth(6); // Trigger a subscriber read while the image is missing the selection.
     const duringDrag = ink.saveNow();
     send('pointerup', 270);
+    if (size === 101) await rejectStale('chunked move');
     ink.serialize();
     await Promise.all([duringDrag, ink.saveNow()]);
     check(writes.length === 2, 'only the initial and completed images were persisted');
-    assertSaved('selection move', size);
+    assertSaved(writes.at(-1), 'selection move', size, size);
     stop();
     if (size === 101) {
       for (const direction of ['undo', 'redo']) {
@@ -271,10 +318,33 @@ export async function checkInkEdits() {
         ink.serialize();
         await completion;
         await ink.saveNow();
-        assertSaved(direction, direction === 'undo' ? 0 : size);
+        assertSaved(writes.at(-1), direction, size, direction === 'undo' ? 0 : size);
       }
     }
     await ink.destroy();
+  }
+
+  for (const persistent of [false, true]) {
+    const attempts = [];
+    const ink = mount((_key, record) => {
+      attempts.push(record);
+      if (attempts.length === 2) throw new Error('offline');
+      if (persistent && attempts.length > 2) throw new Error('still offline');
+    });
+    await ink.ready;
+    await ink.writeAiPaths('selection', Array(101).fill(path));
+    ink.selectAll();
+    send('pointerdown', 170);
+    send('pointermove', 270);
+    send('pointerup', 270);
+    check(ink.pendingEdits.size > 0, 'move is still settling at teardown');
+    const saving = ink.saveNow().catch((error) => error.message);
+    const closed = ink.destroy().then(() => 'saved', (error) => error.message);
+    check(await saving === 'offline', 'deferred writer sees the first failure');
+    check(await closed === (persistent ? 'still offline' : 'saved'), 'teardown retries the deferred save');
+    check(attempts.length === 3 && attempts[1].svg === attempts[2].svg
+      && attempts[1].document_version === 2 && attempts[2].document_version === 2, 'one retry of the moved revision');
+    assertSaved(attempts[2], 'teardown retry', 101, 101);
   }
 
   for (const persistent of [false, true]) {

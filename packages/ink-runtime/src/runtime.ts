@@ -262,6 +262,7 @@ export class InkRuntime {
   private vectorRevision = -1;
   private readonly contentGeometryCache = new InkContentGeometryCache();
   private saveTimer?: ReturnType<typeof setTimeout>;
+  private readonly deferredSaves = new Set<Promise<InkDocumentRecord | null>>();
   private saveQueue: Promise<InkDocumentRecord | null> = Promise.resolve(null);
   private destroyPromise?: Promise<void>;
   private restoreFailure?: unknown;
@@ -701,12 +702,14 @@ export class InkRuntime {
     return (this.options.viewport.ownerDocument.defaultView ?? globalThis).performance.now();
   }
 
-  /** The page heard of a touch: strokes of the APK that wait for it are decided, and those decided without it checked. */
-  private settleNativeInkPresses(): void {
+  /** Whether a waiting or already drawn native stroke claimed this DOM press. */
+  private settleNativeInkPresses(current: NativePress): boolean {
+    let claimed = false;
     const now = this.pageTime();
     this.nativeInkUnheard = this.nativeInkUnheard.filter(({ first, at, drawn }) => {
       if (now - at > NATIVE_INK_UNHEARD_MS) return false;
       const press = this.nativeInkPresses.take(first, at);
+      if (press === current && drawn) claimed = true;
       if (press && !press.ink && drawn) {
         // It never was the learner's, so there is nothing to undo either.
         drawn.command.revoke();
@@ -715,7 +718,11 @@ export class InkRuntime {
       }
       return !press;
     });
-    for (const [id, pointer] of [...this.nativeInkPointers]) this.settleNativeInk(id, pointer);
+    for (const [id, pointer] of [...this.nativeInkPointers]) {
+      this.settleNativeInk(id, pointer);
+      if (pointer.press === current) claimed = true;
+    }
+    return claimed;
   }
 
   /** Strokes that came before the page's event of their touch: decided once it is here, or `overdue`. */
@@ -993,17 +1000,21 @@ export class InkRuntime {
       const panOverride = this.options.board.isPanOverrideActive();
       let nativePress = apkPress && !panOverride;
       /** Holds a stroke the APK draws from this touch to the decision made here. `silent`: it is known to draw none. */
-      const decide = (ink: boolean, silent = false): void => {
+      const decide = (ink: boolean, silent = false): NativePress | undefined => {
         if (!apkPress || !(ink || panOverride || this.options.inkZones)) return;
-        this.nativeInkPresses.add({ pointerId: event.pointerId, x: event.clientX, y: event.clientY, at: event.timeStamp, ink, silent });
-        this.settleNativeInkPresses();
+        const press = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, at: event.timeStamp, ink, silent };
+        this.nativeInkPresses.add(press);
+        if (!this.settleNativeInkPresses(press)) return press;
       };
       if (interactive) {
         decide(false, typeof this.nativeInkBridge?.setExclusionRects === "function");
         return;
       }
       const snapshot = this.options.board.getCameraSnapshot();
-      if (apkPress && this.nativeBoundsChanged(snapshot.viewport)) this.syncNativeInkCapture(snapshot);
+      const relocated = apkPress && this.nativeBoundsChanged(snapshot.viewport);
+      const oldBounds = this.nativeConfiguration;
+      const oldZones = this.nativeInkZones?.zones ?? null;
+      if (relocated) this.syncNativeInkCapture(snapshot);
       if (panOverride) {
         // Outside the zones nothing is drawn that would ever claim this press.
         decide(false, this.nativeInkZones !== undefined && !insideInkZones(this.inkZones(true), event.clientX, event.clientY));
@@ -1044,9 +1055,19 @@ export class InkRuntime {
         this.holdBoardForInk(snapshot);
         // First, for its stroke may be complete already, and the board would be let go.
         this.nativeDomPointers.set(event.pointerId, event.pointerType);
-        decide(true);
+        const unmatched = decide(true);
         event.preventDefault();
         event.stopPropagation();
+        if (relocated && unmatched) {
+          // Android hit-tested the old layout before pointerdown. Draw here
+          // and decline any late batch if the two capture areas overlapped.
+          unmatched.ink = false;
+          unmatched.silent = !oldBounds || unmatched.x < oldBounds[1] || unmatched.y < oldBounds[2]
+            || unmatched.x >= oldBounds[3] || unmatched.y >= oldBounds[4]
+            || !insideInkZones(oldZones, unmatched.x, unmatched.y);
+          this.nativeDomPointers.delete(event.pointerId);
+          dispatchDown(event, snapshot);
+        }
         return;
       }
       // Pan-override protocol (capture here, bubble at the board): right and
@@ -1577,7 +1598,9 @@ export class InkRuntime {
     if (expected) {
       const expectedIds = expected.source.component_ids ?? [];
       const selectedIds = this.componentIds(replacing);
-      if (this.options.documentId !== expected.source.document_id
+      // Revisions still describe the old selection until a chunked move finishes.
+      if (this.selectionDrag || this.pendingEdits.size
+        || this.options.documentId !== expected.source.document_id
         || this.changeRevision !== expected.contentRevision
         || this.selectionRevision !== expected.selectionRevision
         || !expectedIds.length || expectedIds.length !== selectedIds.length
@@ -1624,8 +1647,12 @@ export class InkRuntime {
     this.saveTimer = undefined;
     // Pointer-up can start a chunked transform. Recheck both barriers before
     // taking the immutable snapshot, even for autosave and teardown.
-    if (this.selectionDrag) return this.selectionDrag.done.then(() => this.saveNow());
-    if (this.pendingEdits.size) return Promise.all(this.pendingEdits).then(() => this.saveNow());
+    if (this.selectionDrag || this.pendingEdits.size) {
+      const ready = this.selectionDrag?.done ?? Promise.all(this.pendingEdits);
+      const deferred = ready.then(() => this.saveNow()).finally(() => this.deferredSaves.delete(deferred));
+      this.deferredSaves.add(deferred);
+      return deferred;
+    }
     const snapshot = this.currentExport();
     if (this.saving === snapshot) return this.saveQueue;
     this.saving = snapshot;
@@ -1803,8 +1830,9 @@ export class InkRuntime {
       catch { /* Keep a failed restore read-only; never replace the saved source. */ }
       try {
         if (!this.restoreFailure) {
-          // Drain the queue first. A failed write must not count as the
-          // final attempt, even when it was saving this exact revision.
+          // Requests waiting on edits have not entered saveQueue yet. Let
+          // their callers see any failure before the final ordered attempt.
+          await Promise.allSettled(this.deferredSaves);
           await this.saveQueue.catch(() => null);
           await this.saveNow();
         }
