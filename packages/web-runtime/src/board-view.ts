@@ -455,10 +455,10 @@ function resetRenderedMathFit(parent: HTMLElement): void {
 function renderedMathIntrinsicWidth(parent: HTMLElement): number | undefined {
   const render = parent.querySelector<HTMLElement>(".math-render");
   if (!render || render.classList.contains("math-plain-text")) return undefined;
-  resetRenderedMathFit(parent);
   const formulas = [...render.querySelectorAll<HTMLElement>(".katex")];
-  const viewportScale = parent.offsetWidth > 0
-    ? parent.getBoundingClientRect().width / parent.offsetWidth
+  const width = parent.offsetWidth;
+  const viewportScale = width > 0
+    ? parent.getBoundingClientRect().width / width
     : 1;
   if (!Number.isFinite(viewportScale) || viewportScale <= 0) return undefined;
   // A display-mode .katex is a block and stretches to the current card width.
@@ -494,20 +494,18 @@ function renderedMathCardWidth(parent: HTMLElement): number | undefined {
   return mathCardWidth(intrinsicWidth, horizontalInsets);
 }
 
-function fitRenderedMath(parent: HTMLElement): void {
+interface MathFit { display: HTMLElement; formula: HTMLElement; scale: number }
+
+function measureMathFit(parent: HTMLElement, fits: MathFit[]): void {
   const render = parent.querySelector<HTMLElement>(".math-render");
   if (!render || render.classList.contains("math-fragments") || render.classList.contains("math-plain-text")) return;
-  resetRenderedMathFit(parent);
   const displays = render.querySelectorAll<HTMLElement>(".katex-display");
   for (const display of displays) {
     const formula = display.querySelector<HTMLElement>(".katex");
     const container = display.closest<HTMLElement>(".math-line") ?? render;
     if (!formula) continue;
     const scale = fitMathScale(formula.scrollWidth, container.clientWidth);
-    if (scale >= 1) continue;
-    display.classList.add("math-fitted");
-    formula.style.transform = `scale(${scale})`;
-    formula.style.transformOrigin = "left center";
+    if (scale < 1) fits.push({ display, formula, scale });
   }
 }
 
@@ -2756,14 +2754,15 @@ export class InfiniteBoardView {
     // Try the current widths first; only reflow if semantic or measured sizes
     // changed. Avoid alternating intrinsic/final-width DOM measurements on
     // every slider frame, which also forced layout for unrelated math cards.
+    const fit = board ? { cardFitWidth: this.cardFitWidth(), cardFitHeight: this.cardFitHeight() } : {};
     const semanticSizes = board ? JSON.stringify(Object.values(board.nodes).map(node =>
-      [node.id, node.kind, measureSemanticNode(node, { cardFitWidth: this.cardFitWidth(), cardFitHeight: this.cardFitHeight() })])) : undefined;
+      [node.id, node.kind, measureSemanticNode(node, fit)])) : undefined;
     if (!teachingCameraChanged && board && this.board?.board_id === board.board_id
       && this.layout && this.layoutMeasuredSizes && semanticSizes === this.layoutSemanticSizes) {
-      const candidate = computeBoardLayout(board, this.layoutMeasuredSizes, { regions: this.regionLayouts, cardFitWidth: this.cardFitWidth(), cardFitHeight: this.cardFitHeight() });
+      const candidate = computeBoardLayout(board, this.layoutMeasuredSizes, { regions: this.regionLayouts, ...fit });
       if (JSON.stringify(candidate) === JSON.stringify(this.layout)) {
         const priorSizes = new Map([...this.nodeMeasurements].map(([id, measurement]) => [id, measurement.size]));
-        const sizes = this.syncNodes(board, this.layout, operation?.action, true);
+        const sizes = this.syncNodes(board, this.layout, fit.cardFitWidth, operation?.action, true);
         const unchanged = Object.keys(sizes).length === priorSizes.size && Object.entries(sizes).every(([id, size]) => {
           const prior = priorSizes.get(id);
           return prior && Math.abs(prior.width - size.width) < .5 && Math.abs(prior.height - size.height) < .5;
@@ -2804,13 +2803,13 @@ export class InfiniteBoardView {
     this.pointer.hidden = true;
     this.layoutRevisionCounter += 1;
     if (!board) { this.clearBoard(); return; }
-    const layoutOptions = { regions: this.regionLayouts, equalsX: this.equalsX, cardFitWidth: this.cardFitWidth(), cardFitHeight: this.cardFitHeight() };
+    const layoutOptions = { regions: this.regionLayouts, equalsX: this.equalsX, ...fit };
     const provisionalLayout = computeBoardLayout(board, {}, layoutOptions);
     // Non-math cards report the width they were rendered at, which in a
     // teaching row may already be stretched to their column. Their layout
     // input width is their natural width instead.
     const intrinsicSizes = Object.fromEntries(Object.entries(
-      this.syncNodes(board, provisionalLayout, operation?.action),
+      this.syncNodes(board, provisionalLayout, fit.cardFitWidth, operation?.action),
     ).map(([id, size]) => {
       const node = board.nodes[id];
       return [id, node && node.kind !== "math"
@@ -2829,7 +2828,7 @@ export class InfiniteBoardView {
       const changedWidth = Object.entries(measuredAt).some(([id, width]) =>
         Math.abs(width - (layout.nodes[id]?.width ?? width)) >= .5);
       if (!changedWidth) break;
-      const remeasured = this.syncNodes(board, layout, operation?.action, true);
+      const remeasured = this.syncNodes(board, layout, fit.cardFitWidth, operation?.action, true);
       measuredAt = Object.fromEntries(Object.entries(remeasured).map(([id, size]) => [id, size.width]));
       measuredNodeSizes = Object.fromEntries(Object.entries(remeasured).map(([id, size]) => [id, {
         width: intrinsicSizes[id]?.width ?? size.width,
@@ -3090,8 +3089,7 @@ export class InfiniteBoardView {
   }
 
   /** A chart's rows at this screen's width; a change redraws it. */
-  private placeValueBands(content: unknown): number[][] {
-    const fitWidth = this.cardFitWidth();
+  private placeValueBands(content: unknown, fitWidth: number | undefined): number[][] {
     return planPlaceValueChart(content, fitWidth === undefined ? {} : { fitWidth }).bands;
   }
 
@@ -3803,7 +3801,7 @@ export class InfiniteBoardView {
   resize(): void {
     // A screen turned or resized may change a place-value chart's rows (decision 0025): draw the board again.
     if (this.board && this.layout && Object.values(this.board.nodes).some((node) => node.kind === "place_value_chart"
-      && JSON.stringify(this.placeValueBands(node.content)) !== JSON.stringify(this.renderedPlaceValueBands.get(node.id)))) {
+      && JSON.stringify(this.placeValueBands(node.content, this.cardFitWidth())) !== JSON.stringify(this.renderedPlaceValueBands.get(node.id)))) {
       this.render(this.renderedSemanticBoard, this.renderedOperation);
     }
     if (!this.layout || !this.board) return;
@@ -4076,7 +4074,10 @@ export class InfiniteBoardView {
     this.lastFramedScene = undefined;
   }
 
-  private syncNodes(board: SemanticBoardState, layout: BoardLayout, action?: CanonicalAction, constrainWidth = false): MeasuredNodeSizes {
+  private syncNodes(
+    board: SemanticBoardState, layout: BoardLayout, fitWidth: number | undefined,
+    action?: CanonicalAction, constrainWidth = false,
+  ): MeasuredNodeSizes {
     const activeCreateId = action?.op === "board.create" ? action.node?.id : undefined;
     // Writing revised to show more of its strokes draws just the new ones.
     const activeReviseId = action?.op === "board.revise" ? action.target?.node_id : undefined;
@@ -4085,6 +4086,10 @@ export class InfiniteBoardView {
       ([alias, variable]) => [alias, variable.value],
     ));
     const measured: MeasuredNodeSizes = {};
+    const dirty: Array<{
+      id: string; element: HTMLElement; key: string; math: boolean; annotation: boolean;
+      provisional: Rect; fixedVisualSize: boolean; mathWidth?: number;
+    }> = [];
     for (const [id, element] of this.nodeElements) {
       if (board.nodes[id]) continue;
       disposePlotExplorer(element);
@@ -4129,7 +4134,7 @@ export class InfiniteBoardView {
         + (kind === "plot" ? plotVariableSignature(node, variableValues) + JSON.stringify(plotAnimation ?? null) : "")
         + (kind === "scene3d" ? scene3dVariableSignature(node, variableValues) : "")
         + (kind === "base_ten_trade" ? JSON.stringify([this.cardTapHandler?.live(node.id) ?? false, this.cardNotices.get(node.id) ?? ""]) : "")
-        + (kind === "place_value_chart" ? JSON.stringify([this.cardTapHandler?.live(node.id) ?? false, this.cardNotices.get(node.id) ?? "", this.placeValueBands(node.content)]) : "")
+        + (kind === "place_value_chart" ? JSON.stringify([this.cardTapHandler?.live(node.id) ?? false, this.cardNotices.get(node.id) ?? "", this.placeValueBands(node.content, fitWidth)]) : "")
         + (kind === "place_value_trade" ? JSON.stringify([this.cardTapHandler?.live(node.id) ?? false, this.cardNotices.get(node.id) ?? "", this.cardRefusals.get(node.id) ?? null]) : "")
         + (kind === "make_ten" ? JSON.stringify([this.cardTapHandler?.live(node.id) ?? false, this.cardNotices.get(node.id) ?? "", this.cardRefusals.get(node.id) ?? null]) : "")
         + (kind === "place_value_times_ten" ? JSON.stringify([this.cardTapHandler?.live(node.id) ?? false, this.cardNotices.get(node.id) ?? "", this.cardRefusals.get(node.id) ?? null]) : "")
@@ -4187,12 +4192,12 @@ export class InfiniteBoardView {
           applyEmphasis: (target: Element, id: string) => applyEmphasisClass(target, latestEmphasis(node, id)),
           live: this.cardTapHandler?.live(node.id) ?? false,
           notice: this.cardNotices.get(node.id) ?? "",
-          ...(this.cardFitWidth() !== undefined ? { fitWidth: this.cardFitWidth()! } : {}),
+          ...(fitWidth !== undefined ? { fitWidth } : {}),
           // The lesson's own tap on the chart (a take-out) is a demonstration step.
           ...(action?.op === "card.tap" && action.target?.node_id === node.id ? { demonstrationMs: demonstrationStepMs(this.playbackSpeed) } : {}),
         } : undefined;
         if (chartContext) {
-          this.renderedPlaceValueBands.set(node.id, this.placeValueBands(node.content));
+          this.renderedPlaceValueBands.set(node.id, this.placeValueBands(node.content, fitWidth));
           try { updated = updatePlaceValueChart(element, node.content ?? {}, chartContext); } catch { updated = false; }
         }
         // The trade card updates in place too, so the rules' actions (a tap, the demonstration's next columns) animate.
@@ -4290,24 +4295,44 @@ export class InfiniteBoardView {
         measured[node.id] = { ...cachedMeasurement.size };
         continue;
       }
-      const intrinsicMathWidth = kind === "math" ? renderedMathCardWidth(element) : undefined;
-      const measuredMathWidth = intrinsicMathWidth === undefined ? undefined
-        : constrainWidth ? Math.min(intrinsicMathWidth, layout.nodes[node.id]!.width) : intrinsicMathWidth;
-      if (measuredMathWidth) element.style.width = `${measuredMathWidth}px`;
-      if (kind === "math") this.measureEquals(element, node.id);
-      if (!fixedVisualSize) element.style.height = "auto";
-      if (kind === "math") fitRenderedMath(element);
       const provisional = layout.nodes[node.id]!;
-      measured[node.id] = {
-        width: measuredMathWidth ?? provisional.width,
-        height: fixedVisualSize
-          ? provisional.height
-          : kind === "math"
-            // Math over a card (neat writing) is as tall as itself, not a flow card's minimum.
-            ? Math.max(node.placement?.relation === "annotates" ? 0 : 72, element.offsetHeight)
+      if (kind === "math") resetRenderedMathFit(element);
+      else if (!fixedVisualSize) element.style.height = "auto";
+      dirty.push({ id: node.id, element, key: measureKey, provisional, fixedVisualSize, math: kind === "math",
+        annotation: node.placement?.relation === "annotates" });
+    }
+
+    // Each pass has a constant number of layout barriers, independent of card count.
+    // Read intrinsic formula widths with all previous fitting transforms removed.
+    const math = dirty.filter((card) => card.math);
+    for (const card of math) {
+      const width = renderedMathCardWidth(card.element);
+      if (width !== undefined) card.mathWidth = constrainWidth ? Math.min(width, card.provisional.width) : width;
+    }
+    for (const { element, mathWidth } of math) {
+      if (mathWidth) element.style.width = `${mathWidth}px`;
+    }
+    // Align continuations at the unscaled relation, at the chosen card width.
+    for (const { element, id } of math) this.measureEquals(element, id);
+    for (const { element, fixedVisualSize } of math) {
+      if (!fixedVisualSize) element.style.height = "auto";
+    }
+    const fits: MathFit[] = [];
+    for (const { element } of math) measureMathFit(element, fits);
+    for (const { display, formula, scale } of fits) {
+      display.classList.add("math-fitted");
+      formula.style.transform = `scale(${scale})`;
+      formula.style.transformOrigin = "left center";
+    }
+    for (const { id, element, key, provisional, fixedVisualSize, mathWidth, math, annotation } of dirty) {
+      const size = {
+        width: mathWidth ?? provisional.width,
+        height: fixedVisualSize ? provisional.height
+          : math ? Math.max(annotation ? 0 : 72, element.offsetHeight)
             : Math.max(72, Math.ceil(element.scrollHeight + 8)),
       };
-      this.nodeMeasurements.set(node.id, { key: measureKey, size: { ...measured[node.id]! } });
+      measured[id] = size;
+      this.nodeMeasurements.set(id, { key, size: { ...size } });
     }
     this.scheduleRemeasureOfRedrawnPlots();
     return measured;
@@ -4355,7 +4380,8 @@ export class InfiniteBoardView {
   private measureEquals(element: HTMLElement, id: string): void {
     const relation = [...element.querySelectorAll<HTMLElement>(".katex-html .mrel")].find((candidate) => candidate.textContent?.trim() === "=");
     const card = element.getBoundingClientRect();
-    const scale = element.offsetWidth > 0 ? card.width / element.offsetWidth : 0;
+    const width = element.offsetWidth;
+    const scale = width > 0 ? card.width / width : 0;
     if (!relation || !(scale > 0)) { delete this.equalsX[id]; return; }
     const sign = relation.getBoundingClientRect();
     this.equalsX[id] = (sign.left + sign.width / 2 - card.left) / scale;

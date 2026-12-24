@@ -86,6 +86,36 @@ try {
     await new Promise((done) => setTimeout(done, 2500));
     const settled = getComputedStyle(strokes[2]).strokeDashoffset;
     check(settled === '0px' || settled === '0', `strokes end fully drawn (${settled})`);
+    // Uncached text cards must all be ready before the first height read.
+    // A second render at the same widths can then reuse the measured sizes.
+    const notes = { ...board, board_id: 'notes', nodes: {} };
+    for (let i = 0; i < 12; i++) {
+      const id = 'note-' + i;
+      notes.nodes[id] = { id, kind: 'note', role: 'support', content: { text: id },
+        placement: i ? { relation: 'below', anchor: 'note-' + (i - 1) } : { relation: 'new_region' } };
+    }
+    const height = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollHeight');
+    let reads = 0;
+    Object.defineProperty(Element.prototype, 'scrollHeight', {
+      ...height,
+      get() {
+        if (this.matches('.board-node.kind-note') && reads++ === 0) {
+          const cards = [...viewport.querySelectorAll('.board-node.kind-note')];
+          check(cards.length === 12 && cards.every((card) => card.style.height === 'auto'), 'batched card writes');
+        }
+        return height.get.call(this);
+      },
+    });
+    try {
+      mounted.view.render(notes);
+      check(reads >= 12, 'measured uncached cards');
+      mounted.view.render(notes);
+      const before = reads, revision = mounted.view.layoutRevision;
+      mounted.view.render(notes);
+      check(reads === before && mounted.view.layoutRevision === revision, 'no remeasurement for unchanged cards');
+    } finally {
+      Object.defineProperty(Element.prototype, 'scrollHeight', height);
+    }
     return 'ok';
   });
   if (errors.length) throw new Error(`Browser errors: ${errors.join('; ')}`);
