@@ -39,6 +39,7 @@ import {
   type InkDocumentRecord,
   type InkDocumentStore,
 } from "./persistence.js";
+import { ProvisionalStrokes, type ProvisionalCommand } from "./provisional-stroke.js";
 import { inkInputTargetsInteractiveUi } from "./input-routing.js";
 import { coalescedPointerSamples } from "./pointer-samples.js";
 import { applyInkKeyboardPolicy } from "./keyboard-policy.js";
@@ -245,7 +246,8 @@ export class InkRuntime {
   private readonly boardContacts = new Map<number, BoardContact & { type: string }>();
   private readonly nativeInkPresses = new NativeInkPresses();
   /** Strokes of the APK that were drawn or taken back before the page heard of their touch. */
-  private nativeInkUnheard: Array<{ first: NativeInkSample; at: number; stroke?: AbstractComponent }> = [];
+  private nativeInkUnheard: Array<{ first: NativeInkSample; at: number; drawn?: { stroke: Stroke; command: ProvisionalCommand } }> = [];
+  private readonly provisionalStrokes = new ProvisionalStrokes();
   private nativeInkZones?: NativeInkZones;
   private nativeInkExclusionTimer?: ReturnType<typeof setTimeout>;
   private nativeInkExclusionObserver?: MutationObserver;
@@ -376,18 +378,19 @@ export class InkRuntime {
         this.editor.image.getAllComponents().filter((component) => !this.loadedComponents.has(component)),
         Date.now(),
       );
-      this.changeRevision += 1;
-      this.scheduleSave();
-      this.scheduleGeometryNotification();
-      this.emit();
+      this.documentChanged();
     });
     this.editor.notifier.on(EditorEventType.CommandUndone, (event) => {
       if (event.kind !== EditorEventType.CommandUndone || this.suppressSave) return;
-      this.changeRevision += 1;
-      this.scheduleSave();
-      this.scheduleGeometryNotification();
-      this.emit();
+      this.documentChanged();
     });
+  }
+
+  private documentChanged(): void {
+    this.changeRevision += 1;
+    this.scheduleSave();
+    this.scheduleGeometryNotification();
+    this.emit();
   }
 
   private resetEditorViewport(): void {
@@ -558,7 +561,7 @@ export class InkRuntime {
       const at = this.pageTime();
       // With zones the page has decided already whose this touch is, or is about to. That holds, wherever the zones
       // are by the time the APK's message arrives.
-      const press = first && this.nativeInkPresses.take(first.x, first.y, first.time);
+      const press = first && this.nativeInkPresses.take(first, at);
       const zones = this.inkZones(true);
       // An APK without `setInkZones` draws anywhere: outside the zones its line is taken back.
       if (!first || (press ? !press.ink : this.options.board.isPanOverrideActive()
@@ -620,10 +623,15 @@ export class InkRuntime {
   /** The page heard of a touch: strokes of the APK that wait for it are decided, and those decided without it checked. */
   private settleNativeInkPresses(): void {
     const now = this.pageTime();
-    this.nativeInkUnheard = this.nativeInkUnheard.filter(({ first, at, stroke }) => {
+    this.nativeInkUnheard = this.nativeInkUnheard.filter(({ first, at, drawn }) => {
       if (now - at > NATIVE_INK_UNHEARD_MS) return false;
-      const press = this.nativeInkPresses.take(first.x, first.y, first.time);
-      if (press && !press.ink && stroke) this.editor.dispatch(new Erase([stroke]));
+      const press = this.nativeInkPresses.take(first, at);
+      if (press && !press.ink && drawn) {
+        // It never was the learner's, so there is nothing to undo either.
+        drawn.command.revoke();
+        void this.editor.dispatchNoAnnounce(new Erase([drawn.stroke]), false);
+        this.documentChanged();
+      }
       return !press;
     });
     for (const [id, pointer] of [...this.nativeInkPointers]) this.settleNativeInk(id, pointer);
@@ -634,10 +642,10 @@ export class InkRuntime {
     const { waiting, first } = pointer;
     if (this.nativeInkPointers.get(pointerId) !== pointer) return;
     if (pointer.press) return;
-    const press = this.nativeInkPresses.take(first.x, first.y, first.time, overdue ? this.pageTime() : undefined);
+    const press = this.nativeInkPresses.take(first, pointer.at, overdue);
     if (!press && !overdue) return;
     const ink = press ? press.ink
-      : this.routePress(this.inkZones(true), first.x, first.y, pointer.pointerType, pointer.at) === "write";
+      : this.routePress(this.inkZones(true), first.x, first.y, pointer.pointerType, pointer.at, pointer) === "write";
     if (!ink) {
       if (!press) this.nativeInkUnheard.push({ first, at: pointer.at });
       this.cancelNativeInk(pointerId);
@@ -656,18 +664,22 @@ export class InkRuntime {
     if (waiting.ended) this.commitNativeInk(pointerId, pointer);
   }
 
-  private writingNow(): "none" | "pen" | "other" {
-    const strokes = [...this.nativeDomPointers.values(), ...[...this.activePointers.values()]
+  /** What was being written when `press` landed. `self`: the stroke of the APK that is being decided, if any. */
+  private writingNow(press: { x: number; y: number; at: number }, self?: NativeInkPointer): "none" | "pen" | "other" {
+    // The others of the APK's have their press among `nativeDomPointers`.
+    const unheard = [...this.nativeInkPointers.values()].filter((pointer) => pointer !== self && !pointer.press
+      && !pointer.waiting?.ended && this.nativeInkPresses.underWay(pointer.first, pointer.at, press));
+    const strokes = [...this.nativeDomPointers.values(), ...unheard.map((pointer) => pointer.pointerType), ...[...this.activePointers.values()]
       .map((pointer) => pointer.device === PointerDevice.Pen || pointer.device === PointerDevice.Eraser ? "pen" : "touch")];
     return strokes.length === 0 ? "none" : strokes.includes("pen") ? "pen" : "other";
   }
 
   /** Whose a press at this moment is, on a board with writing zones. */
-  private routePress(zones: readonly InkZone[] | null, x: number, y: number, pointerType: string, at: number): InkPressRoute {
+  private routePress(zones: readonly InkZone[] | null, x: number, y: number, pointerType: string, at: number, self?: NativeInkPointer): InkPressRoute {
     return routeInkPress({
       inZone: insideInkZones(zones, x, y),
       pointerType,
-      writing: this.writingNow(),
+      writing: this.writingNow({ x, y, at }, self),
       boardGesture: this.options.board.isGestureActive(),
       boardResting: boardContactsRest(this.boardContacts.values(), at),
       palm: pointerType === "touch" && shouldIgnoreTouchForPalmRejection(at, this.lastPenActiveAt),
@@ -696,7 +708,7 @@ export class InkRuntime {
     const bridge = this.nativeInkBridge;
     this.nativeInkPointers.delete(pointerId);
     const points = pointer.points;
-    let stroke: Stroke | undefined;
+    let drawn: { stroke: Stroke; command: ProvisionalCommand } | undefined;
     if (points.length > 0) {
       const pathPoints = points.length === 1
         ? [points[0]!, { x: points[0]!.x + .01, y: points[0]!.y }]
@@ -708,13 +720,18 @@ export class InkRuntime {
       const pressure = .5;
       const width = this.getTool(PenTool).getThickness() * pressure
         / Math.max(.01, (pointer.press?.view?.camera ?? this.renderedCamera).scale);
-      stroke = Stroke.fromStroked(path, {
+      const stroke = Stroke.fromStroked(path, {
         color: Color4.fromHex(this.penColor),
         width,
       });
-      this.editor.dispatch(this.editor.image.addComponent(stroke));
+      if (pointer.press) {
+        this.editor.dispatch(this.editor.image.addComponent(stroke));
+      } else {
+        drawn = { stroke, command: this.provisionalStrokes.command(this.editor.image.addComponent(stroke)) };
+        this.editor.dispatch(drawn.command);
+      }
     }
-    if (!pointer.press) this.nativeInkUnheard.push({ first: pointer.first, at: pointer.at, ...(stroke ? { stroke } : {}) });
+    if (!pointer.press) this.nativeInkUnheard.push({ first: pointer.first, at: pointer.at, ...(drawn ? { drawn } : {}) });
     this.releaseBoardAfterInk();
     const acknowledge = () => {
       try { bridge?.acknowledge(pointerId); } catch { /* Activity may be closing. */ }
@@ -905,7 +922,8 @@ export class InkRuntime {
         return;
       }
       if (panOverride) {
-        decide(false);
+        // Outside the zones nothing is drawn that would ever claim this press.
+        decide(false, this.nativeInkZones !== undefined && !insideInkZones(this.inkZones(true), event.clientX, event.clientY));
         return;
       }
       // With writing zones every press belongs to one side from the start: ink inside a box, the board outside.
@@ -1328,8 +1346,8 @@ export class InkRuntime {
     this.emit();
   }
 
-  undo(): void | Promise<void> { return this.editor.history.undo(); }
-  redo(): void | Promise<void> { return this.editor.history.redo(); }
+  undo(): void | Promise<void> { return this.provisionalStrokes.step(this.editor.history, "undo"); }
+  redo(): void | Promise<void> { return this.provisionalStrokes.step(this.editor.history, "redo"); }
 
   selectAll(): void {
     if (this.modeValue !== "select") this.setMode("select");

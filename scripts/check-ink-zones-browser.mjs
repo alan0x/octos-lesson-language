@@ -44,7 +44,11 @@ async function open(bridge) {
       window.OctosNativeInk = { configure() {}, cancel: log('cancel'), acknowledge: log('acknowledge'), setExclusionRects: log('exclude') };
       if (bridge === 'current') window.OctosNativeInk.setInkZones = log('zones');
     }
-    window.addEventListener('pointerdown', (event) => { window.lastPress = event.timeStamp; }, true);
+    // `window.landed`: when touches the page hears of late were made, one for each.
+    window.addEventListener('pointerdown', (event) => {
+      if (window.landed?.length) Object.defineProperty(event, 'timeStamp', { value: window.landed.shift() });
+      window.lastPress = event.timeStamp;
+    }, true);
     const viewport = document.querySelector('#board');
     const { view } = window.mountInfiniteBoard(viewport, () => undefined);
     view.setLearnerHold(true);
@@ -70,6 +74,8 @@ async function open(bridge) {
     reset: async () => { await page.evaluate(() => window.view.showWorldRect({ x: 0, y: 0, width: 960, height: 540 })); await page.waitForTimeout(950); },
     /** A message of the stand-in for the app. `time`: when the touch was, by the app's own clock. */
     batch: (action, x, y, id = 7, time) => page.evaluate(([action, x, y, id, time]) => window.__octosNativeInkBatch({ pointerId: id, action, pointerType: 'touch', points: [{ x, y, ...(time ? { time } : {}) }] }), [action, x, y, id, time]),
+    now: () => page.evaluate(() => performance.now()),
+    heardLate: (...times) => page.evaluate((times) => { window.landed = times; }, times),
     lastPress: () => page.evaluate(() => 5_000_000 + window.lastPress),
     cancelled: (id) => page.evaluate((id) => window.native.some(([name, stroke]) => name === 'cancel' && stroke === id), id),
     close: () => context.close(),
@@ -308,6 +314,7 @@ async function withNativeInk(kind) {
   check((await h.state()).strokes === strokes + 1 && late && Math.abs(late.x - 160) < 8 && Math.abs(late.y - 290) < 8, `a late stroke lies where it was drawn (${say(late)})`);
   // The message first, then the page's event; and one whose event never comes.
   strokes = await home();
+  await h.heardLate(await h.now());
   await batch('down', 150, 230, 26);
   await batch('up', 200, 230, 26);
   check((await h.state()).strokes === strokes, 'a stroke waits for the page to decide');
@@ -368,13 +375,21 @@ async function nativeOutOfStep(kind) {
   check(now.strokes === strokes + 2 && !await cancelled(5) && await cancelled(3) === (kind === 'older'), `a drag does not take the place of the stroke after it (${say(now)})`);
 
   // Two fingers, one in the box, whose own events come only after the app's stroke was taken for writing.
+  const saved = () => h.page.evaluate(() => Object.values(localStorage).join('').split('<path').length);
+  let savedWithIt = 0;
   for (const complete of [false, true]) {
     const id = complete ? 11 : 10;
     strokes = await home();
+    const landed = await h.now();
+    await h.heardLate(landed - 20, landed);
     await batch('down', 300, 250, id);
     if (complete) await batch('up', 290, 245, id);
     await wait(220);
-    if (complete) check((await h.state()).strokes === strokes + 1, 'judged by the box as long as nothing else is known');
+    if (complete) {
+      check((await h.state()).strokes === strokes + 1, 'judged by the box as long as nothing else is known');
+      await wait(450);
+      savedWithIt = await saved();
+    }
     await h.touch('touchStart', [1, 600, 400]);
     await h.touch('touchStart', [1, 600, 400], [2, 300, 250]);
     await h.touch('touchMove', [1, 630, 415], [2, 270, 235]);
@@ -382,7 +397,37 @@ async function nativeOutOfStep(kind) {
     await h.touch('touchEnd');
     now = await h.state();
     check(Math.abs(now.camera.scale - 1.2) < .01 && now.strokes === strokes && (complete || await cancelled(id)), `a pinch heard of late only zooms (${say(now)})`);
+    // As if it had never been drawn: it leaves what is saved, and undo and redo go to the stroke before it.
+    if (complete) {
+      await wait(600);
+      check(await saved() === savedWithIt - 1, 'nor is it kept in what is saved');
+    }
+    const count = async (step) => { await h.page.evaluate((step) => window.ink[step]?.(), step); return (await h.state()).strokes; };
+    check(say([await count('undo'), await count('redo'), await count('redo')]) === say([strokes - 1, strokes, strokes]), 'nor does undo bring it back');
   }
+
+  // Written while the page hears nothing of the finger, with a palm landing beside it.
+  strokes = await home();
+  await batch('down', 150, 230, 12);
+  await wait(220);
+  await h.touch('touchStart', [1, 600, 400]);
+  await h.touch('touchMove', [1, 660, 430]);
+  await batch('move', 200, 230, 12);
+  await h.touch('touchMove', [1, 700, 450]);
+  now = await h.state();
+  await batch('up', 250, 230, 12);
+  await h.touch('touchEnd');
+  const straight = await boundsAt(200, 230);
+  check(at(now.camera, 0, 0) && (await h.state()).strokes === strokes + 1 && straight?.height < 8, `a palm that lands beside such a stroke moves nothing (${say([now, straight])})`);
+  // A pinch from the place where it began, soon after: another touch altogether.
+  await h.touch('touchStart', [1, 600, 400]);
+  await h.touch('touchStart', [1, 600, 400], [2, 150, 230]);
+  await h.touch('touchMove', [1, 645, 417], [2, 105, 213]);
+  await h.touch('touchEnd');
+  now = await h.state();
+  check(Math.abs(now.camera.scale - 1.2) < .01 && now.strokes === strokes + 1, `a later pinch leaves the finished stroke alone (${say(now)})`);
+  await batch('down', 150, 230, 13);
+  check(await cancelled(13), 'and its own message is held to what the page decided');
 
   // A resting palm, and a stroke whose own event does not come in time; a palm that shifted and rests again.
   strokes = await home();
@@ -421,6 +466,7 @@ async function nativeOutOfStep(kind) {
       await pause(70);
       tell('down', 500);
       const { panY } = window.view.getCameraState();
+      if (heard) window.landed = [performance.now()];
       await pause(60);
       if (heard) touch('pointerdown', 500);
       for (let x = 520; x <= 700; x += 20) { await pause(16); tell('move', x); }
@@ -444,6 +490,20 @@ async function nativeOutOfStep(kind) {
   const lying = await boundsAt(180, 290);
   await h.page.evaluate(() => Object.assign(document.querySelector('#board').style, { left: '', top: '' }));
   check(lying && Math.abs(lying.x - 150) < 8 && Math.abs(lying.y - 290) < 8, `a late stroke lies where it was drawn, wherever the board is in the window (${say(lying)})`);
+
+  // Dragged with the space bar from outside the box, which then lies under that place. The newer app tells nothing of it.
+  strokes = await home();
+  await h.page.keyboard.down('Space');
+  await h.touch('touchStart', [1, 450, 250]);
+  await h.touch('touchMove', [1, 550, 250]);
+  await h.touch('touchEnd');
+  await h.page.keyboard.up('Space');
+  if (kind === 'older') { await batch('down', 450, 250, 41); check(await cancelled(41), 'an older app draws there in vain'); }
+  await wait(250);
+  await line(450, 250);
+  await told(42, 450, 250);
+  now = await h.state();
+  check(at(now.camera, 100, 0) && now.strokes === strokes + 1 && !await cancelled(42), `a drag with the space bar costs the stroke after it nothing (${say(now)})`);
 
   // The space bar pans, in the box and outside, whichever message comes first.
   for (const [x, first] of [[600, true], [180, true], [180, false]]) {
