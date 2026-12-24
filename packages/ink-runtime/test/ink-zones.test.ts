@@ -81,12 +81,12 @@ test("the APK hears 'nowhere' as soon as the boxes move and the new ones once th
   zones.update([{ ...box, left: 120 }]);
   zones.update([{ ...box, left: 120.2 }]);
   t.mock.timers.tick(100);
-  assert.deepEqual(sent, ["[]", "[]"]);
+  assert.deepEqual(sent, ["[]"], "moving boxes restart the timer without resending the block");
   t.mock.timers.tick(20);
   assert.deepEqual(sent.at(-1), "[120,50,200,90]");
   assert.deepEqual(zones.zones, [{ ...box, left: 120 }]);
   zones.update([{ ...box, left: 119.8 }]);
-  assert.equal(sent.length, 3, "less than a pixel is not a move");
+  assert.equal(sent.length, 2, "less than a pixel is not a move");
 });
 
 test("no zones and no boxes on screen are told at once, and leaving gives the APK the whole board back", (t) => {
@@ -99,5 +99,54 @@ test("no zones and no boxes on screen are told at once, and leaving gives the AP
   zones.update([box]);
   zones.dispose();
   t.mock.timers.tick(500);
-  assert.equal(sent.at(-1), "null", "a list still waiting is not sent after the end");
+  assert.deepEqual(sent, ["null", "[]", "null"], "a list still waiting is not sent after the end");
+});
+
+test("forty projections block capture once and settle 120 ms after the last change", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const sent: string[] = [];
+  const zones = new NativeInkZones((message) => sent.push(message), 120);
+  zones.update(null);
+  for (let i = 1; i <= 40; i++) {
+    t.mock.timers.tick(16);
+    zones.update([{ ...box, left: box.left + i }]);
+  }
+  t.mock.timers.tick(119);
+  assert.deepEqual(sent, ["null", "[]"]);
+  assert.deepEqual(zones.zones, []);
+  t.mock.timers.tick(1);
+  zones.update([]);
+  zones.update(null);
+  assert.deepEqual(sent, ["null", "[]", "[140,50,200,90]", "[]", "null"]);
+  assert.equal(zones.zones, null);
+});
+
+test("failed bridge messages retry on the next identical projection, including after debounce", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const sent: string[] = [];
+  let fail = false;
+  const zones = new NativeInkZones((message) => {
+    if (fail) {
+      fail = false;
+      throw new Error("bridge unavailable");
+    }
+    sent.push(message);
+  }, 120);
+  zones.update(null);
+  fail = true;
+  zones.update([box]);
+  assert.equal(zones.zones, null);
+  zones.update([box]);
+  assert.deepEqual(zones.zones, []);
+  fail = true;
+  t.mock.timers.tick(120);
+  assert.deepEqual(zones.zones, []);
+  zones.update([box]);
+  zones.update([box]);
+  assert.deepEqual(zones.zones, [box]);
+  fail = true;
+  zones.update(null);
+  assert.deepEqual(zones.zones, [box]);
+  zones.update(null);
+  assert.deepEqual(sent, ["null", "[]", "[100,50,200,90]", "null"]);
 });

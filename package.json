@@ -109,6 +109,10 @@
       "types": "./dist/packages/ink-runtime/src/index.d.ts",
       "default": "./dist/packages/ink-runtime/src/index.js"
     },
+    "./ink-runtime/selection-record": {
+      "types": "./dist/packages/ink-runtime/src/selection-record.d.ts",
+      "default": "./dist/packages/ink-runtime/src/selection-record.js"
+    },
     "./ink-runtime/styles.css": "./packages/ink-runtime/styles.css",
     "./plugin-chemistry": {
       "types": "./dist/packages/plugin-chemistry/src/index.d.ts",

@@ -20,7 +20,11 @@ await ink.ready;
 
 默认工具是 `navigate`。宿主工具栏调用 `setMode("draw")`、`setMode("erase")`、`setMode("select")` 或 `setMode("navigate")`，这只是切换白板当前工具，不会挂载、隐藏或销毁笔迹。只有整个白板卸载时才调用 `destroy()`。
 
-Ink Runtime 和课程节点是同一个 `world` 的子元素，因此只经过一次共同的平移和缩放。它不创建独立的全屏输入层：白板视口收到的指针事件会根据当前工具交给白板导航或 Ink Runtime。`js-draw` 内部视口固定不动，浏览、缩放或教学镜头移动全部由 OLL 白板控制。
+笔迹层覆盖白板视口，跟随白板当前可见的镜头。宿主已有原生笔迹预览和已提交笔迹的 SVG 显示层时，可在挂载时传入 `deferHiddenEditorRender: () => true`。只在外部显示层生效时返回 `true`。移动期间直接订阅白板的实时镜头，无需宿主延迟转发。编辑器在镜头停稳时同步；框选、擦除和非原生书写会立即同步。默认保持实时渲染。
+
+`inkZones({ camera, viewport })` 可直接用这一帧的镜头和视口边界投影书写区域。原有无参数回调仍可使用。镜头移动时无需再单独订阅并调用 `refreshInkZones()`。
+
+只需校验选区记录时，可从 `octos-lesson-language/ink-runtime/selection-record` 导入 `assertInkSelectionIntegrity`、`validateInkSelectionSnapshot` 和选区类型，不会加载编辑器或样式。
 
 平移画布在任何工具下都可用：空格+左键拖、右键拖、中键拖始终是平移，松开后回到原工具。右键和中键不再是书写输入，画布区域的浏览器右键菜单也被抑制。Ink Runtime 在 capture 相监听视口事件，遇到这些平移覆盖输入时不拦截、不交给 `js-draw`，让它们冒泡给白板处理。
 
