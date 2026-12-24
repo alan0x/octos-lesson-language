@@ -27,6 +27,14 @@ function persistentInkComponentId(
 export function ensurePersistentInkComponentIds(
   components: AbstractComponent[],
 ): string[] {
+  return assignPersistentInkComponentIds(components);
+}
+
+/** Report newly attached or repaired IDs to the owning document. */
+export function assignPersistentInkComponentIds(
+  components: AbstractComponent[],
+  onAssigned?: () => void,
+): string[] {
   const seen = new Set<string>();
   return components.map((component) => {
     preserveInkDescendantOrigins(component);
@@ -42,6 +50,7 @@ export function ensurePersistentInkComponentIds(
       PERSISTENT_COMPONENT_ID_ATTRIBUTE,
       id,
     ]);
+    onAssigned?.();
     seen.add(id);
     return id;
   });

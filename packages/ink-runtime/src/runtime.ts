@@ -52,6 +52,7 @@ import {
 } from "./touch-marquee.js";
 import { createInkSelectionSnapshot } from "./selection.js";
 import {
+  assignPersistentInkComponentIds,
   ensurePersistentInkComponentIds,
   hasPersistentInkComponentId,
   markAiInkComponent,
@@ -208,6 +209,14 @@ function boardPointUnder(point: { x: number; y: number }, camera: InkCamera): { 
   return { x: (point.x - camera.panX) / camera.scale, y: (point.y - camera.panY) / camera.scale };
 }
 
+interface InkExport {
+  readonly documentId: string;
+  readonly revision: number;
+  readonly metadataRevision: number;
+  readonly svg: string;
+  readonly containsAiWriting: boolean;
+}
+
 export class InkRuntime {
   readonly ready: Promise<void>;
   private editor: Editor;
@@ -224,6 +233,10 @@ export class InkRuntime {
   private aiWritingRecords: AiWritingRecord[] = [];
   private changeRevision = 0;
   private savedChangeRevision = 0;
+  private metadataRevision = 0;
+  private savedMetadataRevision = 0;
+  private exported?: InkExport;
+  private saving?: InkExport;
   private vectorComponentRefs: Map<string, AbstractComponent> | null = null;
   private vectorRevision = -1;
   private readonly contentGeometryCache = new InkContentGeometryCache();
@@ -1176,7 +1189,7 @@ export class InkRuntime {
   private async restoreSavedDocument(): Promise<void> {
     const record = await this.store.load(this.options.storageKey);
     if (!record) {
-      this.savedSvg = this.exportSvg().outerHTML;
+      if (this.changeRevision === 0) this.rememberSaved(this.currentExport());
       this.emit();
       return;
     }
@@ -1196,7 +1209,7 @@ export class InkRuntime {
     }
     finally { this.suppressSave = false; }
     this.documentVersion = record.document_version;
-    this.savedSvg = this.exportSvg().outerHTML;
+    this.metadataRevision += 1;
     // The editor starts empty, so subscribers can populate the geometry cache
     // for revision 0 before the asynchronous SVG restore finishes. Loading the
     // saved document is a real in-memory content change even though it must not
@@ -1204,7 +1217,7 @@ export class InkRuntime {
     // so geometry/vector readers see the restored components while the runtime
     // still reports the document as saved.
     this.changeRevision += 1;
-    this.savedChangeRevision = this.changeRevision;
+    this.rememberSaved(this.currentExport());
     this.resetEditorViewport();
     // Loading an SVG updates js-draw's document model, but some Android
     // WebViews do not paint the restored display until the next editor
@@ -1233,7 +1246,7 @@ export class InkRuntime {
       selection_mode: this.selectionMode,
       selection_transform_enabled: this.selectionTransformEnabled,
       document_version: this.documentVersion,
-      saved: this.changeRevision === this.savedChangeRevision,
+      saved: this.changeRevision === this.savedChangeRevision && this.metadataRevision === this.savedMetadataRevision,
     };
   }
 
@@ -1277,7 +1290,7 @@ export class InkRuntime {
     const components = this.editor.image.getAllComponents()
       .filter((component) => component.isSelectable())
       .sort((left, right) => left.getZIndex() - right.getZIndex());
-    const ids = ensurePersistentInkComponentIds(components);
+    const ids = this.componentIds(components);
     const identities = components.map((component, index) => ({
       id: ids[index]!,
       reference: component,
@@ -1415,8 +1428,32 @@ export class InkRuntime {
     return this.editor.dispatch(uniteCommands(commands));
   }
 
+  private componentIds(components: AbstractComponent[]): string[] {
+    return assignPersistentInkComponentIds(components, () => { this.metadataRevision += 1; });
+  }
+
+  private currentExport(): InkExport {
+    const { documentId } = this.options;
+    const cached = this.exported;
+    if (cached && cached.documentId === documentId && cached.revision === this.changeRevision
+      && cached.metadataRevision === this.metadataRevision) return cached;
+    // Export can itself assign durable component IDs. Key the immutable string
+    // by the resulting metadata revision, and never retain a mutable SVG tree.
+    const svg = this.exportSvg().outerHTML;
+    return this.exported = {
+      documentId, svg, revision: this.changeRevision, metadataRevision: this.metadataRevision,
+      containsAiWriting: this.aiWritingRecords.length > 0,
+    };
+  }
+
+  private rememberSaved(snapshot: InkExport): void {
+    this.savedSvg = snapshot.svg;
+    this.savedChangeRevision = snapshot.revision;
+    this.savedMetadataRevision = snapshot.metadataRevision;
+  }
+
   private exportSvg(): SVGElement {
-    ensurePersistentInkComponentIds(this.editor.image.getAllComponents().filter((component) => component.isSelectable()));
+    this.componentIds(this.editor.image.getAllComponents().filter((component) => component.isSelectable()));
     const svg = this.editor.toSVG();
     writeAiWritingRecords(svg, this.aiWritingRecords);
     return svg;
@@ -1466,7 +1503,7 @@ export class InkRuntime {
     const replacing = expected ? [...this.selectedComponents] : [];
     if (expected) {
       const expectedIds = expected.source.component_ids ?? [];
-      const selectedIds = ensurePersistentInkComponentIds(replacing);
+      const selectedIds = this.componentIds(replacing);
       if (this.options.documentId !== expected.source.document_id
         || this.changeRevision !== expected.contentRevision
         || this.selectionRevision !== expected.selectionRevision
@@ -1493,6 +1530,7 @@ export class InkRuntime {
       // the same JS turn so neither autosave nor another writer can observe half.
       this.editor.dispatch(command);
       this.aiWritingRecords.push({ artifact_id: artifactId, component_ids: componentIds });
+      this.metadataRevision += 1;
       this.changeRevision += 1;
     } catch (cause) {
       command.unapply(this.editor);
@@ -1511,28 +1549,30 @@ export class InkRuntime {
     if (this.restoreFailure) return Promise.reject(this.restoreFailure);
     if (this.saveTimer) clearTimeout(this.saveTimer);
     this.saveTimer = undefined;
-    const svg = this.exportSvg().outerHTML;
-    const revision = this.changeRevision;
-    const containsAiWriting = this.aiWritingRecords.length > 0;
+    const snapshot = this.currentExport();
+    if (this.saving === snapshot) return this.saveQueue;
+    this.saving = snapshot;
+    const { svg, documentId, containsAiWriting } = snapshot;
+    // Compare only at the head of the queue. An older pending write can
+    // change the stored SVG even when this edit restored the previous one.
     this.saveQueue = this.saveQueue.catch(() => null).then(async () => {
-      if (svg === this.savedSvg) {
-        if (this.changeRevision === revision) this.savedChangeRevision = revision;
-        this.emit();
-        return null;
+      let record: InkDocumentRecord | null = null;
+      if (svg !== this.savedSvg) {
+        record = await createInkDocumentRecord({
+          documentId,
+          documentVersion: this.documentVersion + 1,
+          editorVersion: __js_draw__version.number,
+          svg,
+          containsAiWriting,
+        });
+        await this.store.save(this.options.storageKey, record);
+        this.documentVersion = record.document_version;
       }
-      const record = await createInkDocumentRecord({
-        documentId: this.options.documentId,
-        documentVersion: this.documentVersion + 1,
-        editorVersion: __js_draw__version.number,
-        svg,
-        containsAiWriting,
-      });
-      await this.store.save(this.options.storageKey, record);
-      this.documentVersion = record.document_version;
-      this.savedSvg = svg;
-      if (this.changeRevision === revision) this.savedChangeRevision = revision;
+      this.rememberSaved(snapshot);
       this.emit();
       return record;
+    }).finally(() => {
+      if (this.saving === snapshot) this.saving = undefined;
     });
     return this.saveQueue;
   }
@@ -1563,7 +1603,9 @@ export class InkRuntime {
       await this.editor.loadFromSVG(source.svg, true);
       this.rememberLoadedComponents();
       const existing = new Set(this.aiWritingRecords.map((record) => record.artifact_id));
-      this.aiWritingRecords.push(...sourceRecords.filter((record) => !existing.has(record.artifact_id)));
+      const added = sourceRecords.filter((record) => !existing.has(record.artifact_id));
+      this.aiWritingRecords.push(...added);
+      if (added.length) this.metadataRevision += 1;
       this.enableInfiniteCanvas();
       this.resetEditorViewport();
     } finally {
@@ -1577,7 +1619,7 @@ export class InkRuntime {
   async captureSelectionSnapshot(onCaptured?: (selection: { bounds: InkSelectionBounds; region?: InkSelectionRegion }) => void): Promise<InkSelectionSnapshot> {
     // Attach stable IDs before saving. js-draw recreates its private component
     // IDs when loading SVG, but preserves these data-* attributes.
-    ensurePersistentInkComponentIds(this.selectedComponents);
+    this.componentIds(this.selectedComponents);
     const region: InkSelectionRegion | undefined = this.selectionRegionValid && this.selectionMode === "rectangle"
       ? inkSelectionRectangleRegion(this.selectionGesture)
       : this.selectionRegionValid
@@ -1664,7 +1706,7 @@ export class InkRuntime {
     return null;
   }
 
-  serialize(): string { return this.exportSvg().outerHTML; }
+  serialize(): string { return this.currentExport().svg; }
 
   destroy(): Promise<void> {
     if (this.destroyPromise) return this.destroyPromise;
@@ -1698,7 +1740,9 @@ export class InkRuntime {
 
   private scheduleSave(): void {
     if (this.saveTimer) clearTimeout(this.saveTimer);
-    this.saveTimer = setTimeout(() => { void this.saveNow(); }, this.autosaveDelay);
+    // Keep a failed autosave dirty for a later edit or explicit save. Callers
+    // joining the same write still receive the original rejection.
+    this.saveTimer = setTimeout(() => { void this.saveNow().catch(() => undefined); }, this.autosaveDelay);
   }
 
   private emit(): void {
