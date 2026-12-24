@@ -17,6 +17,8 @@ export class TeachingCameraAuthority {
   private boardId?: string;
   private operationId?: string;
   private exclusiveHost = false;
+  /** The host shows an exact part of the board (`showWorldRect`), and the learner has not moved it since. */
+  private exactHost = false;
 
   observeRender(boardId: string | undefined, operationId: string | undefined): boolean {
     const changed = boardId !== this.boardId || operationId !== this.operationId;
@@ -44,6 +46,7 @@ export class TeachingCameraAuthority {
   /** The learner actually moved the board. Returns whether a learner hold began. */
   beginLearnerNavigation(): boolean {
     this.manual = true;
+    this.exactHost = false;
     if (!this.learnerHoldEnabled || this.learnerHold) return false;
     this.learnerHold = true;
     return true;
@@ -62,6 +65,7 @@ export class TeachingCameraAuthority {
     this.learnerHold = false;
     this.manual = false;
     this.exclusiveHost = false;
+    this.exactHost = false;
     return held;
   }
 
@@ -69,20 +73,34 @@ export class TeachingCameraAuthority {
    * Keep a host-requested camera position stable across ordinary layout and
    * viewport-inset refreshes. A genuinely new teaching operation may still
    * call resumeTeachingCamera before applying its own focus request.
+   * With `exact` the host shows a place on the board, not cards: cards that
+   * move in a new layout do not take the camera with them.
    */
-  holdHostCamera(exclusive = false): void {
+  holdHostCamera(exclusive = false, exact = false): void {
     this.manual = true;
     this.exclusiveHost = exclusive;
+    this.exactHost = exact;
   }
 
   resumeTeachingCamera(): boolean {
     if (this.exclusiveHost || this.learnerHold) return false;
     this.manual = false;
+    this.exactHost = false;
     return true;
+  }
+
+  /** The learner moved the board, whether or not that holds the camera (`setLearnerHold`): the exact view is over. */
+  leaveExactView(): void {
+    this.exactHost = false;
+  }
+
+  get followsCards(): boolean {
+    return !this.exactHost;
   }
 
   releaseHostCamera(): void {
     this.exclusiveHost = false;
+    this.exactHost = false;
     this.manual = false;
   }
 
@@ -94,6 +112,7 @@ export class TeachingCameraAuthority {
     this.manual = false;
     this.learnerHold = false;
     this.exclusiveHost = false;
+    this.exactHost = false;
     this.boardId = undefined;
     this.operationId = undefined;
   }

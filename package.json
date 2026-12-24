@@ -14,6 +14,7 @@
     "test:web-runtime": "npm run build && node --test dist/packages/web-runtime/test/*.test.js",
     "prepare": "npm run build",
     "check:examples": "npm run build && node dist/packages/core/src/check-examples.js",
+    "check:ink-zones-browser": "npm run build && node scripts/check-ink-zones-browser.mjs",
     "check:learner-ink-browser": "npm run build && node scripts/check-learner-ink-browser.mjs",
     "generate:goldens": "npm run build && node dist/packages/core/src/generate-goldens.js",
     "eval": "npm run build && node dist/packages/eval-runner/src/cli.js",
