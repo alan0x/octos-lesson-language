@@ -54,8 +54,10 @@ The host owns the page, lesson acquisition, learner/session identity, errors, TT
 
 The board exposes the integration boundary used by optional input layers:
 
-- `getCameraState()` reads the camera actually visible during a transition;
-- `subscribeCamera()` reports target and intermediate camera frames;
+- `getCameraState()` reads the camera actually visible during a transition.
+- `getCameraSnapshot()` combines that camera with window-relative viewport bounds in CSS pixels and a `settled` flag.
+- `subscribeCamera((camera, snapshot) => …)` replays the current view and shares one immutable snapshot across listeners for each frame. One-argument callbacks still receive the camera.
+- `subscribeCameraSettled(snapshot => …)` reports completion once per move, including immediate moves. Subscribe before requesting a move. For an already mounted view, check `getCameraSnapshot().settled` as well. A paused glide waits for release. If a new move supersedes the old one, only the latest destination settles. Check the final position against the intended target before starting dependent work.
 - `boardToViewport()` / `viewportToBoard()` convert stable board coordinates;
 - `setInputOwner()` explicitly hands pointer/wheel input to the Runtime, ink, or a future course-object interaction;
 - `isPanOverrideActive()` lets capture-phase input layers honor the space-pan override, and `abortActiveGesture()` stops an in-flight pan/pinch without changing ownership;

@@ -6,24 +6,37 @@ import type { CameraState } from "../src/camera.js";
 function createTransitionHarness(manualNavigation = false) {
   let visible: CameraState = { panX: 0, panY: 0, scale: 1 };
   let now = 0;
+  const reads = { camera: 0, viewport: 0 };
+  const animations: { transitionProperty: string; playState: string }[] = [];
   const frames: FrameRequestCallback[] = [];
   const view = Object.assign(Object.create(InfiniteBoardView.prototype), {
-    world: { style: { transform: "" } },
-    viewport: { classList: { contains: () => manualNavigation } },
+    world: { style: { transform: "" }, getAnimations: () => animations },
+    viewport: {
+      classList: { contains: () => manualNavigation },
+      ownerDocument: { timeline: { get currentTime() { return now; } } },
+      getBoundingClientRect() {
+        reads.viewport++;
+        return { left: 0, top: 0, right: 960, bottom: 540, width: 960, height: 540 };
+      },
+    },
+    gesture: { isActive: () => false }, settledListeners: new Set(),
     panX: 80, panY: 60, scale: .78,
     cameraListeners: new Set<(camera: CameraState) => void>(),
-    cameraNotifyUntil: 0, cameraFrame: undefined,
+    cameraFrame: undefined,
     hostWindow: {
-      performance: { now: () => now },
+      getComputedStyle() {
+        reads.camera++;
+        const { scale, panX, panY } = visible;
+        return { transform: "matrix(" + [scale, 0, 0, scale, panX, panY].join(",") + ")" };
+      },
       requestAnimationFrame(callback: FrameRequestCallback) {
         frames.push(callback);
         return frames.length;
       },
     },
-    getCameraState: () => ({ ...visible }),
   }) as InfiniteBoardView;
   return {
-    view, frames,
+    view, frames, reads, animations,
     startInitialTransition() {
       (view as unknown as { transform(): void }).transform();
     },
@@ -136,4 +149,60 @@ test("large whiteboard translations stop notifying at CSS matrix precision", () 
   harness.view.subscribeCamera(() => {});
   harness.frameAt(800, { panX: -20000, panY: 35000.1, scale: .78 });
   assert.equal(harness.frames.length, 0);
+});
+
+test("four camera consumers share one immutable transform and viewport read per frame", () => {
+  const h = createTransitionHarness();
+  let calls = 0;
+  for (let i = 0; i < 4; i++) {
+    h.view.subscribeCamera((camera, snapshot) => {
+      calls++;
+      assert.equal(h.view.getCameraSnapshot(), snapshot);
+      assert.equal(h.view.getCameraState(), camera);
+      assert.ok(Object.isFrozen(snapshot) && Object.isFrozen(snapshot.viewport) && Object.isFrozen(camera));
+      assert.deepEqual(h.view.viewportToBoard({ x: camera.panX, y: camera.panY }), { x: 0, y: 0 });
+    });
+  }
+  calls = h.reads.viewport = h.reads.camera = 0;
+  for (let i = 1; i <= 40; i++) h.frameAt(16 * i, { panX: 2 * i, panY: 1.5 * i, scale: 1 });
+  assert.equal(calls, 160);
+  assert.deepEqual(h.reads, { camera: 40, viewport: 40 });
+});
+
+test("settlement waits for CSS even at matrix precision, then fires once for the latest target", () => {
+  const h = createTransitionHarness();
+  const arrivals: number[] = [];
+  const stop = h.view.subscribeCameraSettled(({ camera, settled }) => {
+    assert.equal(settled, true);
+    arrivals.push(camera.panX);
+  });
+  h.animations.push({ transitionProperty: "transform", playState: "running" });
+  h.frameAt(650, { panX: 79.999, panY: 60, scale: .78 });
+  assert.equal(h.frames.length, 1);
+  Object.assign(h.view, { panX: 160 });
+  h.startInitialTransition();
+  h.frameAt(680, { panX: 80, panY: 60, scale: .78 });
+  assert.deepEqual(arrivals, []);
+  h.animations.pop();
+  h.frameAt(1000, { panX: 160, panY: 60, scale: .78 });
+  assert.deepEqual(arrivals, [160]);
+  assert.equal(h.frames.length, 0);
+  stop();
+  h.startInitialTransition();
+  assert.equal(h.frames.length, 0);
+});
+
+test("a paused glide is not an arrival and an immediate move settles on its first frame", () => {
+  const h = createTransitionHarness(true);
+  const arrivals: number[] = [];
+  h.view.subscribeCameraSettled(({ camera }) => arrivals.push(camera.panX));
+  Object.assign(h.view, { interruptedGlide: { panX: 160, panY: 90, scale: 1 } });
+  h.finishTransition();
+  assert.deepEqual(arrivals, []);
+  assert.equal(h.frames.length, 0, "a held camera needs no polling");
+  Object.assign(h.view, { interruptedGlide: undefined, panX: 160 });
+  h.startInitialTransition();
+  h.frameAt(816, { panX: 160, panY: 60, scale: .78 });
+  assert.deepEqual(arrivals, [160]);
+  assert.equal(h.frames.length, 0);
 });

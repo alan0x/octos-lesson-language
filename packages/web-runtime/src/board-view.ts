@@ -2079,6 +2079,15 @@ export interface MountedInfiniteBoard {
 
 export type BoardInputOwner = "runtime" | "ink" | "course-object";
 export type CameraListener = (camera: CameraState) => void;
+
+export interface CameraSnapshot {
+  readonly camera: Readonly<CameraState>;
+  /** Window-relative CSS pixels, shared by projection and pointer routing. */
+  readonly viewport: Readonly<Pick<DOMRect, "left" | "top" | "right" | "bottom" | "width" | "height">>;
+  readonly settled: boolean;
+}
+
+type CameraFrameListener = (camera: CameraState, snapshot: CameraSnapshot) => void;
 export type VariableInputHandler = StudentVariableInputHandler;
 /**
  * Taps on a card the learner works on (decision 0023). `live` says whether the open task lets the learner
@@ -2621,7 +2630,14 @@ export class InfiniteBoardView {
   private regionLayouts: Record<string, RegionLayoutConstraint> = {};
   private readonly cameraAuthority = new TeachingCameraAuthority();
   private cameraFrame?: number;
-  private cameraNotifyUntil = 0;
+  private cameraPending = false;
+  private publishing?: CameraSnapshot;
+  private viewportBounds?: CameraSnapshot["viewport"];
+  private viewportTime?: CSSNumberish | null;
+  private visibleCamera?: { time: CSSNumberish; camera: CameraState };
+  private lastFrame?: CameraSnapshot;
+  private lastPixelRatio?: number;
+  private readonly stopViewportTracking: () => void;
   private inputOwner: BoardInputOwner = "runtime";
   private viewportInsets: ViewportInsets = {};
   private automaticCameraMinimumScale = .18;
@@ -2630,7 +2646,8 @@ export class InfiniteBoardView {
   private lastFramedScene?: Rect;
   /** Beat whose request last composed or confirmed `lastFramedScene`. */
   private lastFramedBeat?: string;
-  private readonly cameraListeners = new Set<CameraListener>();
+  private readonly cameraListeners = new Set<CameraFrameListener>();
+  private readonly settledListeners = new Set<(snapshot: CameraSnapshot) => void>();
   private readonly learnerHoldListeners = new Set<(held: boolean) => void>();
   /**
    * The latest framing a learner hold kept from the camera (M1b): the focus teaching asked for (an operation's, a
@@ -2679,11 +2696,11 @@ export class InfiniteBoardView {
 
   private onCameraTransitionEnd(event: TransitionEvent): void {
     if (event.target !== this.world || event.propertyName !== "transform") return;
-    // The convergence tolerance may be reached just before CSS finishes.
-    // Deliver the exact final transform once, without another repaint loop.
-    const camera = this.getCameraState();
-    for (const listener of this.cameraListeners) listener(camera);
+    this.visibleCamera = undefined;
+    // An already queued animation frame will pick up the final transform.
+    if (this.cameraFrame === undefined) this.publishCamera();
   }
+
   private readonly handleWheel = (event: WheelEvent): void => this.onWheel(event);
   private readonly handlePointerDown = (event: PointerEvent): void => this.onPointerDown(event);
   private readonly handlePointerMove = (event: PointerEvent): void => this.onPointerMove(event);
@@ -2708,6 +2725,7 @@ export class InfiniteBoardView {
     if (!hostWindow) throw new Error("InfiniteBoardView requires a viewport attached to a browser document");
     this.hostWindow = hostWindow;
     setBoardUiLocale(viewport, "zh-CN");
+    this.stopViewportTracking = this.trackViewport();
     world.addEventListener("transitionend", this.handleCameraTransitionEnd);
     // Font metrics may settle after the last playback operation. Coalesce font
     // events, and never let a disposed board schedule another render.
@@ -2725,7 +2743,7 @@ export class InfiniteBoardView {
     hostWindow.addEventListener("keydown", this.handleKeyDown);
     hostWindow.addEventListener("keyup", this.handleKeyUp);
     hostWindow.addEventListener("blur", this.handleWindowBlur);
-    this.transform();
+    this.applyTransform();
   }
 
   /**
@@ -3093,8 +3111,68 @@ export class InfiniteBoardView {
     return planPlaceValueChart(content, fitWidth === undefined ? {} : { fitWidth }).bands;
   }
 
+  private trackViewport(): () => void {
+    const win = this.hostWindow;
+    const invalidate = () => {
+      this.viewportBounds = undefined;
+      this.visibleCamera = undefined;
+      this.scheduleCameraNotifications();
+    };
+    // Origin can change without a resize (scroll, reflow, or a translated
+    // ancestor). Never carry a rectangle across frames, even during a glide.
+    const resize = typeof ResizeObserver === "function" ? new ResizeObserver(invalidate) : undefined;
+    const movement = new MutationObserver(invalidate);
+    const containers: HTMLElement[] = [];
+    for (let node: HTMLElement | null = this.viewport; node; node = node.parentElement) {
+      containers.push(node);
+      resize?.observe(node);
+      movement.observe(node, { attributes: true, attributeFilter: ["style", "class", "hidden"], childList: true });
+    }
+    const moved = (event: Event) => {
+      if (containers.includes(event.target as HTMLElement)) invalidate();
+    };
+    const press = () => {
+      this.viewportBounds = undefined;
+      this.visibleCamera = undefined;
+    };
+    this.viewport.addEventListener("pointerdown", press, true);
+    win.addEventListener("resize", invalidate);
+    win.addEventListener("scroll", invalidate, true);
+    win.visualViewport?.addEventListener("resize", invalidate);
+    win.visualViewport?.addEventListener("scroll", invalidate);
+    win.addEventListener("transitionend", moved, true);
+    win.addEventListener("animationend", moved, true);
+    return () => {
+      resize?.disconnect();
+      movement.disconnect();
+      this.viewport.removeEventListener("pointerdown", press, true);
+      win.removeEventListener("resize", invalidate);
+      win.removeEventListener("scroll", invalidate, true);
+      win.visualViewport?.removeEventListener("resize", invalidate);
+      win.visualViewport?.removeEventListener("scroll", invalidate);
+      win.removeEventListener("transitionend", moved, true);
+      win.removeEventListener("animationend", moved, true);
+    };
+  }
+
+  private readViewport(): CameraSnapshot["viewport"] {
+    const time = this.viewport.ownerDocument?.timeline?.currentTime;
+    if (time != null && this.viewportTime === time && this.viewportBounds) return this.viewportBounds;
+    const { left, top, right, bottom, width, height } = this.viewport.getBoundingClientRect();
+    this.viewportTime = time;
+    return this.viewportBounds = Object.freeze({ left, top, right, bottom, width, height });
+  }
+
   /** Returns the camera currently visible on screen, including CSS-transition frames. */
   getCameraState(): CameraState {
+    if (this.publishing) return this.publishing.camera;
+    const time = this.viewport.ownerDocument?.timeline?.currentTime;
+    if (time == null) return this.readCamera();
+    if (this.visibleCamera?.time !== time) this.visibleCamera = { time, camera: this.readCamera() };
+    return { ...this.visibleCamera.camera };
+  }
+
+  private readCamera(): CameraState {
     const transform = this.hostWindow.getComputedStyle(this.world).transform;
     if (transform && transform !== "none") {
       const match2d = /^matrix\(([^)]+)\)$/.exec(transform);
@@ -3115,19 +3193,50 @@ export class InfiniteBoardView {
     return { panX: this.panX, panY: this.panY, scale: this.scale };
   }
 
-  subscribeCamera(listener: CameraListener): () => void {
+  private reachedTarget(camera: CameraState): boolean {
+    // Older WebViews serialize large matrix translations with limited precision.
+    return Math.abs(camera.panX - this.panX) < Math.max(.01, Math.abs(this.panX) * .000005)
+      && Math.abs(camera.panY - this.panY) < Math.max(.01, Math.abs(this.panY) * .000005)
+      && Math.abs(camera.scale - this.scale) < .0001;
+  }
+
+  /** A single immutable view for projection, hit testing and ink capture. */
+  getCameraSnapshot(): CameraSnapshot {
+    if (this.publishing) return this.publishing;
+    const camera = Object.freeze(this.getCameraState());
+    const viewport = this.readViewport();
+    // A rounded matrix can match slightly before the real transition ends.
+    // Immediate moves and reduced motion have no running transform to wait for.
+    const settled = !this.gesture.isActive() && !this.interruptedGlide && this.reachedTarget(camera)
+      && !this.transformRunning();
+    return Object.freeze({ camera, viewport, settled });
+  }
+
+  private transformRunning(): boolean {
+    return this.world.getAnimations?.().some((animation) => "transitionProperty" in animation
+      && animation.transitionProperty === "transform" && animation.playState === "running") ?? false;
+  }
+
+  /** Replays the visible frame immediately. The first argument remains the camera state. */
+  subscribeCamera(listener: CameraFrameListener): () => void {
     this.cameraListeners.add(listener);
-    const camera = this.getCameraState();
-    listener(camera);
-    // The initial transform can start before the first listener exists. Its
-    // replay may still be an early CSS-transition frame, so follow the camera
-    // until it settles instead of leaving ink at that subscribe-time snapshot.
-    if (Math.abs(camera.panX - this.panX) >= .01
-        || Math.abs(camera.panY - this.panY) >= .01
-        || Math.abs(camera.scale - this.scale) >= .0001) {
-      this.scheduleCameraNotifications();
-    }
+    const snapshot = this.getCameraSnapshot();
+    this.withSnapshot(snapshot, () => listener(snapshot.camera, snapshot));
+    if (!snapshot.settled) this.followCamera();
     return () => this.cameraListeners.delete(listener);
+  }
+
+  /** Once per completed movement, including immediate moves. No initial replay. */
+  subscribeCameraSettled(listener: (snapshot: CameraSnapshot) => void): () => void {
+    this.settledListeners.add(listener);
+    if (this.cameraPending || !this.getCameraSnapshot().settled) this.followCamera();
+    return () => this.settledListeners.delete(listener);
+  }
+
+  private withSnapshot(snapshot: CameraSnapshot, notify: () => void): void {
+    const previous = this.publishing;
+    this.publishing = snapshot;
+    try { notify(); } finally { this.publishing = previous; }
   }
 
   boardToViewport(point: BoardPoint): BoardPoint {
@@ -3277,9 +3386,9 @@ export class InfiniteBoardView {
    * The ink layer took a press that draws or erases: a camera move running now stops where it is seen, so that the
    * stroke lies where it was drawn. Returns whether one was running. It goes on after `releaseCameraAfterInk`.
    */
-  holdCameraForInk(): boolean {
+  holdCameraForInk(visible?: CameraSnapshot): boolean {
     this.inkHoldsCamera = true;
-    return this.interruptGlide();
+    return this.interruptGlide(visible?.camera);
   }
 
   releaseCameraAfterInk(): void {
@@ -3332,6 +3441,7 @@ export class InfiniteBoardView {
     this.spacePanPointerId = undefined;
     if (!this.gesture.isActive()) {
       this.viewport.classList.remove("dragging");
+      this.resumeInterruptedGlide();
       this.replayPendingCameraFocus();
     }
   }
@@ -3748,16 +3858,12 @@ export class InfiniteBoardView {
    * Stops a running camera move where it is seen. The camera's own numbers are already the end of the move, so
    * whatever starts from them (a drag, the next move) would first jump there. Returns where it was going.
    */
-  private freezeAtVisibleCamera(): CameraState | undefined {
+  private freezeAtVisibleCamera(visible?: CameraState): CameraState | undefined {
     // Under manual navigation the camera has no transition: what is seen is where it is.
     if (this.viewport.classList.contains("manual-navigation")) return undefined;
-    const seen = this.getCameraState();
+    const seen = visible ?? this.getCameraState();
     const target = { panX: this.panX, panY: this.panY, scale: this.scale };
-    // The same tolerance as the camera notifications: old WebViews round a settled transform.
-    const settled = Math.abs(seen.panX - target.panX) < Math.max(.01, Math.abs(target.panX) * .000005)
-      && Math.abs(seen.panY - target.panY) < Math.max(.01, Math.abs(target.panY) * .000005)
-      && Math.abs(seen.scale - target.scale) < .0001;
-    if (settled) return undefined;
+    if (this.reachedTarget(seen) && !this.transformRunning()) return undefined;
     this.panX = seen.panX;
     this.panY = seen.panY;
     this.scale = seen.scale;
@@ -3767,8 +3873,8 @@ export class InfiniteBoardView {
   }
 
   /** Stops a running camera move for a press, to go on after it unless a newer request took the camera. */
-  private interruptGlide(): boolean {
-    const target = this.freezeAtVisibleCamera();
+  private interruptGlide(visible?: CameraState): boolean {
+    const target = this.freezeAtVisibleCamera(visible);
     if (target) this.interruptedGlide = target;
     return target !== undefined;
   }
@@ -3790,6 +3896,7 @@ export class InfiniteBoardView {
     const target = this.interruptedGlide;
     this.interruptedGlide = undefined;
     if (target) this.glideTo(target);
+    else if (this.cameraPending) this.scheduleCameraNotifications();
   }
 
   releaseHostCamera(): void {
@@ -4059,6 +4166,8 @@ export class InfiniteBoardView {
     this.scene3dInputHandler = undefined;
     this.regionLayouts = {};
     this.activeRegionId = undefined;
+    this.stopViewportTracking();
+    this.settledListeners.clear();
     this.world.removeEventListener("transitionend", this.handleCameraTransitionEnd);
     this.cameraListeners.clear();
     this.learnerHoldListeners.clear();
@@ -4566,33 +4675,57 @@ export class InfiniteBoardView {
     return { x: left + (box.left - drawn.left) * sx, y: top + (box.top - drawn.top) * sy, width: box.width * sx, height: box.height * sy };
   }
 
-  private transform(): void {
+  private applyTransform(): void {
+    this.visibleCamera = undefined;
     this.world.style.transform = `translate(${this.panX}px, ${this.panY}px) scale(${this.scale})`;
+  }
+
+  private transform(): void {
+    this.applyTransform();
+    this.followCamera();
+  }
+
+  private followCamera(): void {
+    this.cameraPending = true;
     this.scheduleCameraNotifications();
   }
+
   private scheduleCameraNotifications(): void {
-    if (this.cameraListeners.size === 0) return;
-    const transitionDuration = this.viewport.classList.contains("manual-navigation") ? 0 : 760;
-    this.cameraNotifyUntil = Math.max(this.cameraNotifyUntil, this.hostWindow.performance.now() + transitionDuration);
-    if (this.cameraFrame !== undefined) return;
-    const notify = (timestamp: number): void => {
-      const camera = this.getCameraState();
-      for (const listener of this.cameraListeners) listener(camera);
-      // Slow WebViews can deliver the final scheduled frame before the CSS
-      // transition has visibly settled. Keep the ink camera in step until the
-      // visible transform reaches its target, not only for a fixed interval.
-      // Older WebViews serialize large matrix translations with limited
-      // significant digits. Allow that rounding without polling forever.
-      const cameraUnsettled = Math.abs(camera.panX - this.panX) >= Math.max(.01, Math.abs(this.panX) * .000005)
-        || Math.abs(camera.panY - this.panY) >= Math.max(.01, Math.abs(this.panY) * .000005)
-        || Math.abs(camera.scale - this.scale) >= .0001;
-      if (timestamp < this.cameraNotifyUntil || cameraUnsettled) {
-        this.cameraFrame = this.hostWindow.requestAnimationFrame(notify);
-      }
-      else this.cameraFrame = undefined;
-    };
-    this.cameraFrame = this.hostWindow.requestAnimationFrame(notify);
+    if (this.disposed || this.cameraFrame !== undefined || (!this.cameraListeners.size && !this.settledListeners.size)) return;
+    this.cameraFrame = this.hostWindow.requestAnimationFrame(() => {
+      this.cameraFrame = undefined;
+      this.publishCamera(true);
+    });
   }
+
+  private publishCamera(skipUnchanged = false): void {
+    if (this.disposed || (!this.cameraListeners.size && !this.settledListeners.size)) return;
+    const snapshot = this.getCameraSnapshot();
+    // Container observers can also see unrelated UI updates by subscribers.
+    // Do not start a feedback loop when the effective geometry stayed put.
+    const previous = this.lastFrame;
+    if (skipUnchanged && !this.cameraPending && previous && snapshot.settled && previous.settled
+      && this.lastPixelRatio === this.hostWindow.devicePixelRatio
+      && previous.camera.panX === snapshot.camera.panX && previous.camera.panY === snapshot.camera.panY
+      && previous.camera.scale === snapshot.camera.scale
+      && previous.viewport.left === snapshot.viewport.left && previous.viewport.top === snapshot.viewport.top
+      && previous.viewport.width === snapshot.viewport.width && previous.viewport.height === snapshot.viewport.height) return;
+    this.lastFrame = snapshot;
+    this.lastPixelRatio = this.hostWindow.devicePixelRatio;
+    this.withSnapshot(snapshot, () => {
+      for (const listener of this.cameraListeners) listener(snapshot.camera, snapshot);
+      // A listener may have started a different move. A press that paused
+      // the glide or an active drag schedules its own next frame on release.
+      if (this.cameraFrame !== undefined || this.gesture.isActive() || this.interruptedGlide) return;
+      if (!snapshot.settled || !this.reachedTarget(snapshot.camera)) {
+        this.followCamera();
+      } else if (this.cameraPending) {
+        this.cameraPending = false;
+        for (const listener of this.settledListeners) listener(snapshot);
+      }
+    });
+  }
+
   private resolveFocusRects(targetIds: string[], board: SemanticBoardState, layout: BoardLayout): Rect[] {
     const own = this.collectFocusRects(targetIds, board, layout);
     const supporting = supportingVisualFocusTargets(targetIds, board, layout)
@@ -4946,7 +5079,7 @@ export class InfiniteBoardView {
     event.preventDefault();
     this.beginManualNavigation();
     this.markLearnerMove();
-    const rect = this.viewport.getBoundingClientRect();
+    const rect = this.readViewport();
     const x = event.clientX - rect.left;
     const y = event.clientY - rect.top;
     if (event.ctrlKey) {
@@ -5131,7 +5264,7 @@ export class InfiniteBoardView {
     }
   }
   private feedGesture(event: PointerEvent, type: GesturePointerEventType): void {
-    const rect = this.viewport.getBoundingClientRect();
+    const rect = this.readViewport();
     const actions = this.gesture.handlePointer({
       pointerId: event.pointerId,
       x: event.clientX - rect.left,
@@ -5163,7 +5296,7 @@ export class InfiniteBoardView {
     for (const action of actions) {
       if (line) {
         if (action.type === "panBy") line.panBy(action.dx);
-        else if (action.type === "zoomAt") line.zoomAt(action.factor, action.x + this.viewport.getBoundingClientRect().left);
+        else if (action.type === "zoomAt") line.zoomAt(action.factor, action.x + this.readViewport().left);
         continue;
       }
       if ((action.type === "panBy" && (action.dx !== 0 || action.dy !== 0)) || (action.type === "zoomAt" && action.factor !== 1)) this.markLearnerMove();

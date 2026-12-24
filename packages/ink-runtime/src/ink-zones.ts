@@ -80,6 +80,7 @@ export function routeInkPress(press: {
  * have stood still for `settleMs`.
  */
 export class NativeInkZones {
+  private sent?: string;
   private latest: string | undefined;
   private current: InkZone[] | null = null;
   private timer?: ReturnType<typeof setTimeout>;
@@ -111,6 +112,7 @@ export class NativeInkZones {
     this.stopTimer();
     if (this.latest !== undefined) this.tell(null);
     this.latest = undefined;
+    this.sent = undefined;
   }
 
   private stopTimer(): void {
@@ -120,6 +122,9 @@ export class NativeInkZones {
 
   private tell(zones: InkZone[] | null): void {
     this.current = zones;
-    this.send(inkZonesMessage(zones));
+    const message = inkZonesMessage(zones);
+    if (message === this.sent) return;
+    this.send(message);
+    this.sent = message;
   }
 }

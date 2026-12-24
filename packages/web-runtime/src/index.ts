@@ -28,6 +28,7 @@ export {
   type BoardInputOwner,
   type BoardPresentation,
   type CameraListener,
+  type CameraSnapshot,
   type CardTapHandler,
   type DiagramLayout,
   type DiagramPointLayout,

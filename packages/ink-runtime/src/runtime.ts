@@ -27,6 +27,7 @@ import {
   type AbstractComponent,
 } from "js-draw";
 import type {
+  CameraSnapshot,
   InfiniteBoardView,
   StudentInputMethod,
 } from "../../web-runtime/src/index.js";
@@ -145,7 +146,13 @@ export interface MountInkRuntimeOptions {
    * While the answer is `null` input is routed as if the option were left out.
    * It is asked at every press and camera frame; call `refreshInkZones()` when the zones change for another reason.
    */
-  inkZones?: () => readonly InkZone[] | null;
+  inkZones?: (snapshot: CameraSnapshot) => readonly InkZone[] | null;
+  /**
+   * Opt in while an external surface shows active and committed ink. Camera
+   * projection and native capture stay live. The editor catches up on arrival
+   * or synchronously before any interaction that needs its canvas.
+   */
+  deferHiddenEditorRender?: () => boolean;
 }
 
 interface NativeInkSample {
@@ -246,7 +253,9 @@ export class InkRuntime {
   private restoreFailure?: unknown;
   private suppressSave = false;
   private appliedPixelRatio?: number;
-  private renderedCamera: { panX: number; panY: number; scale: number };
+  private camera: InkCamera;
+  private editorCamera?: InkCamera;
+  private nativeConfiguration?: Parameters<NativeInkBridge["configure"]>;
   private expectedViewportTransform = Mat33.identity;
   private readonly activePointers = new Map<number, Pointer>();
   private nativeInkBridge: NativeInkBridge | null = null;
@@ -262,6 +271,7 @@ export class InkRuntime {
   private nativeInkUnheard: Array<{ first: NativeInkSample; at: number; drawn?: { stroke: Stroke; command: ProvisionalCommand } }> = [];
   private readonly provisionalStrokes = new ProvisionalStrokes();
   private nativeInkZones?: NativeInkZones;
+  private projectedFrame?: CameraSnapshot;
   private nativeInkExclusionTimer?: ReturnType<typeof setTimeout>;
   private nativeInkExclusionObserver?: MutationObserver;
   private nativeInkExclusionKey = "";
@@ -278,16 +288,17 @@ export class InkRuntime {
   private constructor(
     private readonly options: MountInkRuntimeOptions,
     private readonly host: HTMLElement,
-    renderedCamera: { panX: number; panY: number; scale: number },
+    camera: InkCamera,
     unmountWorldLayer: () => void,
   ) {
-    this.renderedCamera = renderedCamera;
+    this.camera = camera;
     this.editor = this.createEditor();
     this.prepareEditor();
     this.unmountWorldLayer = unmountWorldLayer;
     this.removeInputListeners = this.prepareBoardInput();
-    this.unsubscribeCamera = options.board.subscribeCamera((camera) => {
-      this.updateWorldLayer(camera);
+    this.unsubscribeCamera = options.board.subscribeCamera((_camera, snapshot) => {
+      // A host proxy may still forward only the original camera argument.
+      this.updateWorldLayer(snapshot ?? options.board.getCameraSnapshot());
     });
     this.setMode("navigate");
     this.ready = this.restoreSavedDocument().catch((cause) => {
@@ -407,63 +418,86 @@ export class InkRuntime {
   }
 
   private resetEditorViewport(): void {
+    this.editorCamera = this.camera;
     this.expectedViewportTransform = Mat33.translation(
-      Vec2.of(this.renderedCamera.panX, this.renderedCamera.panY),
-    ).rightMul(Mat33.scaling2D(this.renderedCamera.scale));
+      Vec2.of(this.camera.panX, this.camera.panY),
+    ).rightMul(Mat33.scaling2D(this.camera.scale));
     this.editor.viewport.resetTransform(this.expectedViewportTransform);
   }
 
-  private updateWorldLayer(camera: { panX: number; panY: number; scale: number }): void {
-    // Keep the drawing surface viewport-sized. js-draw owns the ink camera,
-    // while Octos remains the single source of truth for board pan and zoom.
-    this.renderedCamera = { ...camera };
-    this.resetEditorViewport();
+  private updateWorldLayer(snapshot: CameraSnapshot): void {
+    this.camera = snapshot.camera;
+    this.syncNativeInkCapture(snapshot);
+    if (!snapshot.settled && this.activePointers.size === 0
+      && (this.modeValue === "navigate" || (this.modeValue === "draw" && this.nativeInkBridge))
+      && this.options.deferHiddenEditorRender?.()) return;
+    this.syncEditorCamera(snapshot.camera);
+  }
+
+  private syncEditorCamera(camera: InkCamera): void {
+    this.camera = camera;
+    const previous = this.editorCamera;
+    const moved = !previous || previous.panX !== camera.panX || previous.panY !== camera.panY || previous.scale !== camera.scale;
+    if (moved) this.resetEditorViewport();
+    let resized = false;
     const hostWindow = this.options.viewport.ownerDocument.defaultView;
     if (hostWindow) {
       const ratio = Math.max(.1, Math.min(4, hostWindow.devicePixelRatio));
       if (this.appliedPixelRatio === undefined || Math.abs(ratio - this.appliedPixelRatio) >= .02) {
+        resized = true;
         this.appliedPixelRatio = ratio;
         void this.editor.display.setDevicePixelRatio(ratio);
       }
     }
-    void this.editor.queueRerender();
-    this.syncNativeInkCapture();
+    if (moved || resized) void this.editor.queueRerender();
   }
 
-  private syncNativeInkCapture(): void {
+  private syncNativeInkCapture(frame?: CameraSnapshot): void {
     const bridge = this.nativeInkBridge;
     const hostWindow = this.options.viewport.ownerDocument.defaultView;
     if (!bridge || !hostWindow) return;
-    // Before `configure` turns drawing on: the APK must not draw a moment without the zones.
-    this.refreshInkZones();
-    const rect = this.options.viewport.getBoundingClientRect();
-    const pen = this.getTool(PenTool);
-    try {
-      bridge.configure(
-        this.modeValue === "draw",
-        rect.left,
-        rect.top,
-        rect.right,
-        rect.bottom,
-        hostWindow.devicePixelRatio || 1,
-        this.penColor,
-        Math.max(.5, pen.getThickness() * .5),
-      );
-    } catch {
-      /* The Android bridge may disappear while the Activity closes. */
-    }
+    const snapshot = frame ?? this.options.board.getCameraSnapshot();
+    // The APK must have the zones before capture is enabled, even when
+    // moving the board leaves every argument to configure unchanged.
+    this.projectInkZones(snapshot);
+    const rect = snapshot.viewport;
+    this.configureNativeInk(bridge, [
+      this.modeValue === "draw", rect.left, rect.top, rect.right, rect.bottom,
+      hostWindow.devicePixelRatio || 1, this.penColor, Math.max(.5, this.getTool(PenTool).getThickness() * .5),
+    ]);
     this.syncNativeInkExclusions();
   }
 
-  /** Asks the host for its writing zones again: the boxes on screen changed without the camera moving. */
+  private configureNativeInk(bridge: NativeInkBridge, args: Parameters<NativeInkBridge["configure"]>): void {
+    if (this.nativeConfiguration?.every((value, index) => value === args[index])) return;
+    try {
+      bridge.configure(...args);
+      this.nativeConfiguration = args;
+    } catch {
+      // Retry even an identical configuration if the bridge comes back.
+      this.nativeConfiguration = undefined;
+    }
+  }
+
+  /** Reproject when the host changes the writing boxes independently of the camera. */
   refreshInkZones(): void {
-    if (this.options.inkZones) this.nativeInkZones?.update(this.options.inkZones());
+    if (this.nativeInkZones) this.projectInkZones(this.options.board.getCameraSnapshot());
+  }
+
+  private projectInkZones(snapshot: CameraSnapshot): void {
+    // A host can also call refreshInkZones from its live camera listener.
+    // Only deduplicate within that dispatch. Independent refreshes must work
+    // even if the camera and viewport haven't moved.
+    if (!this.nativeInkZones || !this.options.inkZones || snapshot === this.projectedFrame) return;
+    this.nativeInkZones.update(this.options.inkZones(snapshot));
+    this.projectedFrame = snapshot;
   }
 
   /** Where a stroke may start now. The APK's own list where it draws, so that both always agree. */
-  private inkZones(native: boolean): readonly InkZone[] | null {
+  private inkZones(native: boolean, snapshot?: CameraSnapshot): readonly InkZone[] | null {
     if (!this.options.inkZones) return null;
-    return native && this.nativeInkZones ? this.nativeInkZones.zones : this.options.inkZones();
+    if (native && this.nativeInkZones) return this.nativeInkZones.zones;
+    return this.options.inkZones(snapshot ?? this.options.board.getCameraSnapshot());
   }
 
   /**
@@ -535,15 +569,16 @@ export class InkRuntime {
     pointer: NativeInkPointer,
     samples: readonly NativeInkSample[],
   ): void {
-    const camera = pointer.press?.view?.camera;
-    const viewportRect = pointer.press?.view ?? this.options.viewport.getBoundingClientRect();
-    const minimumBoardDistance = .2 / Math.max(.01, (camera ?? this.renderedCamera).scale);
+    const frame = pointer.press?.view ?? this.options.board.getCameraSnapshot();
+    const camera = frame.camera;
+    const viewportRect = "viewport" in frame ? frame.viewport : frame;
+    const minimumBoardDistance = .2 / Math.max(.01, camera.scale);
     for (const sample of samples) {
       if (!sample || !Number.isFinite(sample.x) || !Number.isFinite(sample.y)) {
         continue;
       }
       const point = { x: sample.x - viewportRect.left, y: sample.y - viewportRect.top };
-      const boardPoint = camera ? boardPointUnder(point, camera) : this.options.board.viewportToBoard(point);
+      const boardPoint = boardPointUnder(point, camera);
       const previous = pointer.points.at(-1);
       if (
         previous
@@ -706,8 +741,9 @@ export class InkRuntime {
   }
 
   /** A press drawing or erasing: the board stands still under it, where it is seen, also in the middle of a move. */
-  private holdBoardForInk(): void {
-    if (this.options.board.holdCameraForInk()) this.updateWorldLayer(this.options.board.getCameraState());
+  private holdBoardForInk(snapshot = this.options.board.getCameraSnapshot()): void {
+    this.camera = snapshot.camera;
+    if (this.options.board.holdCameraForInk(snapshot)) this.updateWorldLayer(snapshot);
   }
 
   /** Once nothing writes any more the board goes on to where it was going. */
@@ -732,7 +768,7 @@ export class InkRuntime {
       // at the same stable thickness.
       const pressure = .5;
       const width = this.getTool(PenTool).getThickness() * pressure
-        / Math.max(.01, (pointer.press?.view?.camera ?? this.renderedCamera).scale);
+        / Math.max(.01, (pointer.press?.view?.camera ?? this.camera).scale);
       const stroke = Stroke.fromStroked(path, {
         color: Color4.fromHex(this.penColor),
         width,
@@ -773,9 +809,6 @@ export class InkRuntime {
       }
       hostWindow.__octosNativeInkBatch = (batch) =>
         this.handleNativeInkBatch(batch);
-      const resize: EventListener = () => this.syncNativeInkCapture();
-      hostWindow.addEventListener("resize", resize);
-      listeners.push(["__native_resize__", resize]);
     }
     const add = (name: string, listener: EventListener) => {
       // js-draw's materialized selection overlay can stop pointer events
@@ -796,13 +829,9 @@ export class InkRuntime {
       if (event.pointerType === "mouse") return PointerDevice.PrimaryButtonMouse;
       return PointerDevice.Other;
     };
-    const pointerBoardPoint = (event: PointerEvent): InkSelectionPoint => {
-      const viewportRect = this.options.viewport.getBoundingClientRect();
-      const point = { x: event.clientX - viewportRect.left, y: event.clientY - viewportRect.top };
-      return this.options.board.viewportToBoard(point);
-    };
-    const mappedPointer = (event: PointerEvent, down: boolean): Pointer => {
-      const boardPoint = pointerBoardPoint(event);
+    const pointerBoardPoint = (event: PointerEvent, { camera, viewport }: CameraSnapshot): InkSelectionPoint =>
+      boardPointUnder({ x: event.clientX - viewport.left, y: event.clientY - viewport.top }, camera);
+    const mappedPointer = (event: PointerEvent, down: boolean, boardPoint: InkSelectionPoint): Pointer => {
       return Pointer.ofCanvasPoint(
         Vec2.of(boardPoint.x, boardPoint.y),
         down,
@@ -815,9 +844,10 @@ export class InkRuntime {
       );
     };
     const allPointers = (): Pointer[] => [...this.activePointers.values()];
-    const dispatchDown = (event: PointerEvent): void => {
+    const dispatchDown = (event: PointerEvent, snapshot: CameraSnapshot): void => {
+      this.syncEditorCamera(snapshot.camera);
+      const point = pointerBoardPoint(event, snapshot);
       if (this.modeValue === "select") {
-        const point = pointerBoardPoint(event);
         if (this.selectedComponents.length > 0) this.selectionRegionValid = false;
         this.selectionInput = event.pointerType === "touch"
           ? "touch"
@@ -828,14 +858,7 @@ export class InkRuntime {
               : "unknown";
         this.selectionGesture = [point];
       }
-      const pointer = mappedPointer(event, true);
-      if (this.modeValue === "select") {
-        const next = pointerBoardPoint(event);
-        const previousPoint = this.selectionGesture.at(-1);
-        if (!previousPoint || Math.hypot(next.x - previousPoint.x, next.y - previousPoint.y) >= 2) {
-          this.selectionGesture.push(next);
-        }
-      }
+      const pointer = mappedPointer(event, true, point);
       this.activePointers.set(pointer.id, pointer);
       try { inputTarget.setPointerCapture(event.pointerId); } catch { /* Synthetic tests may not support capture. */ }
       this.editor.display.onPointerEvent(event);
@@ -845,10 +868,10 @@ export class InkRuntime {
         allPointers: allPointers(),
       });
     };
-    const dispatchMove = (event: PointerEvent): void => {
-      const pointer = mappedPointer(event, true);
+    const dispatchMove = (event: PointerEvent, snapshot: CameraSnapshot): void => {
+      const next = pointerBoardPoint(event, snapshot);
+      const pointer = mappedPointer(event, true, next);
       if (this.modeValue === "select") {
-        const next = pointerBoardPoint(event);
         const previousPoint = this.selectionGesture.at(-1);
         if (!previousPoint || Math.hypot(next.x - previousPoint.x, next.y - previousPoint.y) >= 2) {
           this.selectionGesture.push(next);
@@ -863,9 +886,11 @@ export class InkRuntime {
       });
       if (this.modeValue === "select" && this.selectedComponents.length > 0) this.scheduleGeometryNotification();
     };
-    const dispatchUp = (event: PointerEvent): void => {
-      const pointer = mappedPointer(event, false);
-      if (this.modeValue === "select") this.selectionGesture.push(pointerBoardPoint(event));
+    const dispatchUp = (event: PointerEvent, snapshot: CameraSnapshot): void => {
+      this.syncEditorCamera(snapshot.camera);
+      const point = pointerBoardPoint(event, snapshot);
+      const pointer = mappedPointer(event, false, point);
+      if (this.modeValue === "select") this.selectionGesture.push(point);
       this.activePointers.set(pointer.id, pointer);
       this.editor.display.onPointerEvent(event);
       this.editor.toolController.dispatchInputEvent({
@@ -908,8 +933,9 @@ export class InkRuntime {
       // The same finger may have been panning the board until now; that pan
       // must stop before js-draw takes the pointer.
       this.options.board.abortActiveGesture();
-      dispatchDown(pending.events[0]!);
-      for (const event of pending.events.slice(1)) dispatchMove(event);
+      const snapshot = this.options.board.getCameraSnapshot();
+      dispatchDown(pending.events[0]!, snapshot);
+      for (const event of pending.events.slice(1)) dispatchMove(event, snapshot);
     };
     const onPointerDown = (rawEvent: Event) => {
       const event = rawEvent as PointerEvent;
@@ -941,8 +967,9 @@ export class InkRuntime {
       }
       // With writing zones every press belongs to one side from the start: ink inside a box, the board outside.
       // Without any (`null`) everything below decides, as on a board that never had them.
+      const snapshot = this.options.board.getCameraSnapshot();
       const zones = (this.modeValue === "draw" || this.modeValue === "erase")
-        && (event.button === 0 || eraserTip) ? this.inkZones(nativePress) : null;
+        && (event.button === 0 || eraserTip) ? this.inkZones(nativePress, snapshot) : null;
       if (zones) {
         // The first contact of its kind: any other still listed lifted where this layer could not see it.
         if (event.isPrimary) {
@@ -971,7 +998,7 @@ export class InkRuntime {
         this.takeBoardFromPalm();
       }
       if (nativePress) {
-        this.holdBoardForInk();
+        this.holdBoardForInk(snapshot);
         // First, for its stroke may be complete already, and the board would be let go.
         this.nativeDomPointers.set(event.pointerId, event.pointerType);
         decide(true);
@@ -1029,8 +1056,8 @@ export class InkRuntime {
       event.preventDefault();
       event.stopPropagation();
       if (zones && eraserTip) decide(false);
-      if (this.modeValue !== "select") this.holdBoardForInk();
-      dispatchDown(event);
+      if (this.modeValue !== "select") this.holdBoardForInk(snapshot);
+      dispatchDown(event, snapshot);
     };
     const onPointerMove = (rawEvent: Event) => {
       const event = rawEvent as PointerEvent;
@@ -1057,16 +1084,19 @@ export class InkRuntime {
       if (!previous) return;
       event.preventDefault();
       event.stopPropagation();
+      const snapshot = this.options.board.getCameraSnapshot();
+      this.syncEditorCamera(snapshot.camera);
       for (const sample of coalescedPointerSamples(event)) {
-        dispatchMove(sample);
+        dispatchMove(sample, snapshot);
       }
     };
     const onPointerUp = (rawEvent: Event) => {
       const event = rawEvent as PointerEvent;
       this.boardContacts.delete(event.pointerId);
-      if (this.nativeInkBridge) {
-        const { left, top } = this.options.viewport.getBoundingClientRect();
-        this.nativeInkPresses.lift(event.pointerId, { camera: this.options.board.getCameraState(), left, top });
+      const frame = this.nativeInkBridge ? this.options.board.getCameraSnapshot() : undefined;
+      if (frame) {
+        const { left, top } = frame.viewport;
+        this.nativeInkPresses.lift(event.pointerId, { camera: frame.camera, left, top });
       }
       const native = this.nativeDomPointers.delete(event.pointerId);
       if (native || this.ignoredPointers.delete(event.pointerId)) {
@@ -1084,15 +1114,16 @@ export class InkRuntime {
           // Quick tap: replay down+up so js-draw click-selects (or clears the
           // selection on empty space), matching mouse behavior. This live up
           // is NOT stopped, so the board cleanly ends any pan it started.
-          dispatchDown(pendingEvents[0]!);
-          dispatchUp(event);
+          const snapshot = frame ?? this.options.board.getCameraSnapshot();
+          dispatchDown(pendingEvents[0]!, snapshot);
+          dispatchUp(event, snapshot);
         }
         return;
       }
       if (!this.activePointers.has(event.pointerId)) return;
       event.preventDefault();
       event.stopPropagation();
-      dispatchUp(event);
+      dispatchUp(event, frame ?? this.options.board.getCameraSnapshot());
       this.releaseBoardAfterInk();
     };
     add("pointerdown", onPointerDown);
@@ -1104,28 +1135,10 @@ export class InkRuntime {
     });
     return () => {
       for (const [name, listener] of listeners) {
-        if (name === "__native_resize__") {
-          inputTarget.ownerDocument.defaultView?.removeEventListener(
-            "resize",
-            listener,
-          );
-        } else {
-          inputTarget.removeEventListener(name, listener, { capture: true });
-        }
+        inputTarget.removeEventListener(name, listener, { capture: true });
       }
       if (this.nativeInkBridge) {
-        try {
-          this.nativeInkBridge.configure(
-            false,
-            0,
-            0,
-            0,
-            0,
-            1,
-            this.penColor,
-            1,
-          );
-        } catch { /* Activity may be closing. */ }
+        this.configureNativeInk(this.nativeInkBridge, [false, 0, 0, 0, 0, 1, this.penColor, 1]);
         const nativeWindow = inputTarget.ownerDocument
           .defaultView as NativeInkWindow | null;
         if (nativeWindow) delete nativeWindow.__octosNativeInkBatch;
@@ -1333,6 +1346,9 @@ export class InkRuntime {
     this.selectionTransformEnabled = false;
     this.selectionRegionValid = false;
     this.options.board.setInputOwner(mode === "navigate" ? "runtime" : "ink");
+    if (mode === "select" || mode === "erase" || (mode === "draw" && !this.nativeInkBridge)) {
+      this.syncEditorCamera(this.options.board.getCameraState());
+    }
     for (const pen of this.editor.toolController.getMatchingTools(PenTool)) pen.setEnabled(false);
     for (const eraser of this.editor.toolController.getMatchingTools(EraserTool)) eraser.setEnabled(false);
     for (const selection of this.editor.toolController.getMatchingTools(SelectionTool)) selection.setEnabled(false);

@@ -1,5 +1,6 @@
 // Browser checks for writing zones and exact camera moves: a press in a box writes and one outside it moves the board,
 // with a mouse, a pen and fingers, in the page and with a stand-in for the Android app's native ink.
+import { checkInkPipeline } from './ink-pipeline-checks.mjs';
 import { chromium } from 'playwright-core';
 import { build } from 'esbuild';
 import { existsSync } from 'node:fs';
@@ -53,12 +54,15 @@ async function open(bridge) {
     const { view } = window.mountInfiniteBoard(viewport, () => undefined);
     view.setLearnerHold(true);
     const box = { x: 100, y: 200, width: 300, height: 100 };
-    const ink = window.mountInkRuntime({ board: view, viewport, storageKey: 'k', documentId: 'd', locale: 'en', inkZones: () => {
-      if (window.anywhere) return null;
-      const { panX, panY, scale } = view.getCameraState();
-      const left = panX + box.x * scale, top = panY + box.y * scale;
-      return [{ left, top, right: left + box.width * scale, bottom: top + box.height * scale }];
-    } });
+    const ink = window.mountInkRuntime({ board: view, viewport, storageKey: 'k', documentId: 'd', locale: 'en',
+      deferHiddenEditorRender: () => window.deferEditor === true,
+      inkZones: ({ camera }) => {
+        if (window.anywhere) return null;
+        const { panX, panY, scale } = camera;
+        const left = panX + box.x * scale, top = panY + box.y * scale;
+        return [{ left, top, right: left + box.width * scale, bottom: top + box.height * scale }];
+      },
+    });
     await ink.ready;
     view.showWorldRect({ x: 0, y: 0, width: 960, height: 540 });
     ink.setMode('draw');
@@ -584,6 +588,10 @@ async function besideMovingCards() {
 }
 
 try {
+  const pipeline = await open('current');
+  await pipeline.page.evaluate(() => { window.deferEditor = true; });
+  await pipeline.page.evaluate(checkInkPipeline);
+  await pipeline.close();
   await Promise.all([besideMovingCards(), inThePage(), withNativeInk('current'), withNativeInk('older'), nativeOutOfStep('current'), nativeOutOfStep('older'), onANumberLine()]);
   check(!errors.length, `Browser errors: ${errors.join('; ')}`);
   console.log('ink zones browser checks: ok');
