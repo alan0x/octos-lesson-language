@@ -30,6 +30,8 @@ export const OLL_NODE_KINDS = [
   "ink",
   // A component call (decision 0032): the card is drawn by the named first-party component.
   "component",
+  // A small page in a sandboxed frame, for looking and trying (decision 0048). Never practised or graded.
+  "sandbox_widget",
 ] as const;
 
 /**

@@ -539,7 +539,7 @@ export class InkRuntime {
    * DOM changes and camera moves both reach here; measuring is throttled
    * because camera transitions call syncNativeInkCapture every frame.
    */
-  private syncNativeInkExclusions(): void {
+  private syncNativeInkExclusions(immediate = false): void {
     const bridge = this.nativeInkBridge;
     const document = this.options.viewport.ownerDocument;
     const hostWindow = document.defaultView;
@@ -562,16 +562,28 @@ export class InkRuntime {
         attributeFilter: ["class", "hidden", "disabled", "contenteditable", "data-oll-ink-input"],
       });
     }
-    if (this.nativeInkExclusionTimer !== undefined) return;
-    this.nativeInkExclusionTimer = setTimeout(() => {
+    if (this.nativeInkExclusionTimer !== undefined) {
+      if (!immediate) return;
+      clearTimeout(this.nativeInkExclusionTimer);
+    }
+    const refresh = () => {
       this.nativeInkExclusionTimer = undefined;
       if (this.modeValue !== "draw" || this.nativeInkBridge !== bridge) return;
       const rect = this.options.viewport.getBoundingClientRect();
       const key = JSON.stringify(collectNativeInkExclusionRects(document, rect));
-      if (key === this.nativeInkExclusionKey) return;
+      this.sendNativeInkExclusions(key);
+    };
+    if (immediate) refresh();
+    else this.nativeInkExclusionTimer = setTimeout(refresh, NATIVE_INK_EXCLUSION_REFRESH_MS);
+  }
+
+  private sendNativeInkExclusions(key: string): void {
+    const bridge = this.nativeInkBridge;
+    if (!bridge?.setExclusionRects || key === this.nativeInkExclusionKey) return;
+    try {
+      bridge.setExclusionRects(key);
       this.nativeInkExclusionKey = key;
-      try { bridge.setExclusionRects?.(key); } catch { /* Activity may be closing. */ }
-    }, NATIVE_INK_EXCLUSION_REFRESH_MS);
+    } catch { /* Leave the last successful key so the next refresh retries. */ }
   }
 
   private stopNativeInkExclusions(): void {
@@ -582,8 +594,7 @@ export class InkRuntime {
     if (this.nativeInkExclusionKey === "" || this.nativeInkExclusionKey === "[]") return;
     // Outside draw mode the APK does not capture; clear so a stale list never
     // outlives the controls it described.
-    this.nativeInkExclusionKey = "[]";
-    try { this.nativeInkBridge?.setExclusionRects?.("[]"); } catch { /* Activity may be closing. */ }
+    this.sendNativeInkExclusions("[]");
   }
 
   private nativeInputPathAt(x: number, y: number): EventTarget[] {
@@ -1190,6 +1201,8 @@ export class InkRuntime {
       dispatchUp(event, frame ?? this.options.board.getCameraSnapshot());
       this.releaseBoardAfterInk();
     };
+    // Change hit regions for future presses only. An active stroke keeps its original owner.
+    add("oll-ink-exclusions-changed", () => this.syncNativeInkExclusions(true));
     add("pointerdown", onPointerDown);
     add("pointermove", onPointerMove);
     add("pointerup", onPointerUp);

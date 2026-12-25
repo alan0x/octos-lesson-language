@@ -548,6 +548,469 @@ function toBeforeSetNarration(session: BrowserLessonSession): string {
   }
 }
 
+type PhaseCheckpoint = PlaybackCheckpoint & {
+  stage: { speech_phase: {
+    inputs?: { components: Record<string, Pick<ComponentCardState, "component" | "args" | "moved">>; variables: Record<string, number> };
+    projection?: PlaybackCheckpoint["projection"];
+    first_override_sequence?: number;
+    overrides: unknown[];
+  } };
+};
+
+function componentStart({ component, args, moved }: ComponentCardState) {
+  return { component, args, moved };
+}
+
+test("a component change before speech survives a later set and a reload with no cached projection", () => {
+  const store = new MemoryStore();
+  const session = new BrowserLessonSession(setEvents(), store, "earlier", external);
+  const beat = toBeforeSetNarration(session);
+  session.changeStudentParameter(card(session).id, "rows.r1.value", 2, "touch");
+  toBeforeSet(session);
+  session.seekStage(beat, "during_speech", 5_000);
+  assert.equal(apples(session), 10);
+  const saved = store.load("earlier")! as PhaseCheckpoint;
+  for (const source of ["phase inputs", "legacy projection", "log without overrides"]) {
+    const copy = structuredClone(saved);
+    const phase = copy.stage.speech_phase;
+    assert.equal(phase.overrides.length, 0);
+    if (source !== "phase inputs") {
+      delete phase.inputs;
+      delete phase.first_override_sequence;
+    }
+    if (source !== "legacy projection") delete phase.projection;
+    store.save("earlier", copy);
+    const restored = new BrowserLessonSession(setEvents(), store, "earlier", external);
+    restored.seekStage(beat, "during_speech", 0);
+    assert.equal(restored.failure, undefined);
+    assert.equal(apples(restored), 2);
+    assert.deepEqual(restored.studentOperations, session.studentOperations);
+  }
+});
+
+test("phase inputs keep a drag in progress after an earlier commit on the same control", () => {
+  const store = new MemoryStore();
+  const start = () => new BrowserLessonSession(setEvents(), store, "drag", external);
+  const session = start();
+  const beat = toBeforeSetNarration(session);
+  const { id } = card(session);
+  assert.ok(session.changeStudentParameter(id, "rows.r1.value", 5));
+  session.handleStudentParameterInput(id, "rows.r1.value", 5, { phase: "start", input: "touch" });
+  session.handleStudentParameterInput(id, "rows.r1.value", 2, { phase: "update", input: "touch" });
+  toBeforeSet(session);
+  assert.equal(apples(session), 2);
+  const restored = start();
+  restored.seekStage(beat, "during_speech", 0);
+  assert.equal(restored.failure, undefined);
+  assert.equal(apples(restored), 2);
+  assert.equal(restored.studentOperations.length, 1);
+});
+
+test("phase inputs exclude edits before a full seek and later speech edits of the same control", () => {
+  const store = new MemoryStore();
+  const start = () => new BrowserLessonSession(setEvents(), store, "bounds", external);
+  const earlier = start();
+  const beat = toBeforeSetNarration(earlier);
+  const { id } = card(earlier);
+  assert.ok(earlier.changeStudentParameter(id, "rows.r1.value", 5));
+  earlier.seek(earlier.cursor);
+  const session = start();
+  assert.equal(apples(session), 6);
+  assert.ok(session.changeStudentParameter(id, "rows.r1.value", 2));
+  const expected = componentStart(card(session).content);
+  toBeforeSet(session);
+  session.seekStage(beat, "during_speech", 100);
+  assert.ok(session.changeStudentParameter(id, "rows.r1.value", 3));
+  const saved = store.load("bounds") as PhaseCheckpoint;
+  assert.deepEqual(saved.stage.speech_phase.inputs?.components[id], expected);
+  assert.equal(saved.stage.speech_phase.first_override_sequence, 3);
+  delete saved.stage.speech_phase.inputs;
+  delete saved.stage.speech_phase.projection;
+  store.save("bounds", saved);
+  const restored = start();
+  restored.seekStage(beat, "during_speech", 0);
+  assert.equal(apples(restored), 2);
+  assert.deepEqual((store.load("bounds") as PhaseCheckpoint).stage.speech_phase.inputs?.components[id], expected);
+  restored.seekStage(beat, "during_speech", 100);
+  assert.equal(apples(restored), 3);
+  assert.deepEqual(restored.studentOperations, session.studentOperations);
+});
+
+const dependentControls = [
+  {
+    content: { component: "math/fraction_parts@1", args: { numerator: 7, denominator: 8 } },
+    edits: [["denominator", 9], ["numerator", 1], ["denominator", 4]],
+    during: ["split", 4],
+    read: ({ numerator, denominator, split }: ComponentCardState["derived"]) => [numerator, denominator, split],
+    initial: [7, 8, 1], beforeSpeech: [1, 4, 1], duringSpeech: [1, 4, 4],
+  },
+  {
+    content: { component: "math/ten_frame@1", args: { first: 7 } },
+    // Lowering first clamps crossed twice, first to 2 and finally from 6 to 4.
+    edits: [["crossed", 4], ["first", 2], ["first", 7], ["crossed", 6], ["first", 4]],
+    during: ["show_count", true],
+    read: ({ counts, show_count }: ComponentCardState["derived"]) => {
+      const { first, crossed, left } = counts as Record<string, number>;
+      return [first, crossed, left, show_count];
+    },
+    initial: [7, 0, 7, false], beforeSpeech: [4, 4, 0, false], duringSpeech: [4, 4, 0, true],
+  },
+] as const;
+
+for (const example of dependentControls) {
+  for (const source of ["phase inputs", "legacy checkpoint", "bounded student log", "legacy projection only", "legacy edit list only"]) {
+    test(`${example.content.component} replays dependent controls in order after reload from ${source}`, () => {
+      const lesson = setLesson();
+      lesson.steps[0]!.beats = [
+        { key: "show", say: "Here it is.", actions: [{ do: "write", as: "card", kind: "component", role: "main_visual", content: example.content, place }] },
+        { key: "look", say: "Look again.", actions: [{ do: "emphasize", target: "card", emphasis: "focus" }] },
+      ] as AuthoringLesson["steps"][number]["beats"];
+      const events = normalizeAuthoringLesson(lesson, { lessonId: "controls", boardId: "b", baseRevision: 0, regionIntent: "new_topic" });
+      const store = new MemoryStore();
+      const start = () => new BrowserLessonSession(events, store, "controls", external);
+      const read = (session: BrowserLessonSession) => example.read(card(session).content.derived);
+      const session = start();
+      const beat = session.outline[0]!.beats[1]!.id;
+      session.seek(session.operations.findIndex(op => op.beat_id === beat && op.type === "phase.begin" && op.phase === "during_speech"));
+      const { id } = card(session);
+      assert.deepEqual(read(session), example.initial);
+      for (const [path, value] of example.edits) assert.ok(session.changeStudentParameter(id, path, value));
+      assert.deepEqual(read(session), example.beforeSpeech);
+      const expected = componentStart(card(session).content);
+      const edits = session.studentOperations.flatMap(op => op.kind === "parameter_change"
+        ? [{ kind: "parameter", nodeId: op.target.node_id, path: op.target.path, value: op.after.value }] : []);
+      assert.deepEqual(edits.map(({ path, value }) => [path, value]), example.edits);
+      session.advance();
+      session.seekStage(beat, "during_speech", 900);
+      assert.ok(session.changeStudentParameter(id, example.during[0], example.during[1]));
+      assert.deepEqual(read(session), example.duringSpeech);
+      const saved = store.load("controls") as PhaseCheckpoint;
+      const phase = saved.stage.speech_phase;
+      assert.deepEqual(phase.inputs?.components[id], expected);
+      if (source !== "phase inputs") delete phase.inputs;
+      if (source !== "phase inputs" && source !== "bounded student log") delete phase.first_override_sequence;
+      if (source === "phase inputs" || source === "bounded student log" || source === "legacy edit list only") delete phase.projection;
+      if (source === "legacy edit list only") Object.assign(phase, { inputs: edits });
+      const noLog = source === "legacy projection only" || source === "legacy edit list only";
+      if (noLog) store.removeStudentOperations("controls");
+      store.save("controls", saved);
+      const restored = start();
+      assert.deepEqual(read(restored), example.duringSpeech);
+      restored.seekStage(beat, "during_speech", 0);
+      assert.equal(restored.failure, undefined);
+      assert.deepEqual(read(restored), example.beforeSpeech);
+      assert.deepEqual((store.load("controls") as PhaseCheckpoint).stage.speech_phase.inputs?.components[id], expected);
+      restored.seekStage(beat, "during_speech", 900);
+      assert.equal(restored.failure, undefined);
+      assert.deepEqual(read(restored), example.duringSpeech);
+      assert.deepEqual(restored.studentOperations, noLog ? [] : session.studentOperations);
+    });
+  }
+}
+
+function tenFrameStart(lessonSet?: "before" | "during") {
+  const lesson = setLesson();
+  lesson.steps[0]!.beats = [
+    { key: "show", say: "Here it is.", actions: [
+      { do: "write", as: "card", kind: "component", role: "main_visual", content: dependentControls[1].content, place },
+      ...(lessonSet === "before" ? [{ do: "set", target: "card.first", value: 2 }] : []),
+    ] },
+    { key: "look", say: "Look again.", actions: [
+      { do: "emphasize", target: "card", emphasis: "focus" },
+      ...(lessonSet === "during" ? [{ do: "set", target: "card.first", value: 9 }] : []),
+    ] },
+  ] as AuthoringLesson["steps"][number]["beats"];
+  const events = normalizeAuthoringLesson(lesson, { lessonId: "frame", boardId: "b", baseRevision: 0, regionIntent: "new_topic" });
+  const store = new MemoryStore();
+  const reload = () => new BrowserLessonSession(events, store, "frame", external);
+  const session = reload();
+  const beat = session.outline[0]!.beats[1]!.id;
+  const begin = session.operations.findIndex(op => op.beat_id === beat && op.type === "phase.begin" && op.phase === "during_speech");
+  session.seek(lessonSet === "before" ? session.operations.findIndex(op => op.action?.op === "lesson.parameter.set") : begin);
+  const { id } = card(session);
+  const read = (player: BrowserLessonSession) => dependentControls[1].read(card(player).content.derived);
+  assert.deepEqual(read(session), [7, 0, 7, false]);
+  const enterSpeech = () => {
+    while (session.cursor <= begin) assert.ok(session.advance());
+    session.seekStage(beat, "during_speech", 900);
+  };
+  return { session, beat, id, enterSpeech, read, store, reload };
+}
+
+function tenFrameSpeech(lessonSet = false) {
+  const frame = tenFrameStart(lessonSet ? "before" : undefined);
+  assert.ok(frame.session.changeStudentParameter(frame.id, "crossed", 4));
+  return frame;
+}
+
+for (const source of ["stripped checkpoint", "bounded log with an uncommitted drag"]) {
+  test(`ten frame drops crossed=9 when a ${source} loses first=10 before speech`, () => {
+    const { session, beat, id, enterSpeech, read, store, reload } = tenFrameStart();
+    const committed = source === "stripped checkpoint";
+    if (committed) {
+      assert.ok(session.changeStudentParameter(id, "first", 10));
+    } else {
+      session.handleStudentParameterInput(id, "first", 7, { phase: "start", input: "touch" });
+      session.handleStudentParameterInput(id, "first", 10, { phase: "update", input: "touch" });
+      assert.equal(session.studentOperations.length, 0);
+    }
+    enterSpeech();
+    assert.deepEqual(read(session), [10, 0, 10, false]);
+    assert.ok(session.changeStudentParameter(id, "crossed", 9));
+    const saved = store.load("frame") as PhaseCheckpoint;
+    const phase = saved.stage.speech_phase;
+    assert.equal(phase.first_override_sequence, committed ? 2 : 1);
+    assert.equal(phase.overrides.length, 1);
+    delete phase.inputs;
+    delete phase.projection;
+    if (committed) delete phase.first_override_sequence;
+    store.save("frame", saved);
+
+    const restored = reload();
+    assert.equal(restored.failure, undefined);
+    assert.deepEqual(read(restored), [10, 9, 1, false]);
+    restored.seekStage(beat, "during_speech", 0);
+    assert.equal(restored.failure, undefined);
+    assert.deepEqual(read(restored), [7, 0, 7, false]);
+    assert.deepEqual((store.load("frame") as PhaseCheckpoint).stage.speech_phase.overrides, []);
+    restored.seekStage(beat, "during_speech", 900);
+    assert.equal(restored.failure, undefined);
+    assert.deepEqual(read(restored), [7, 0, 7, false]);
+    const again = reload();
+    assert.equal(again.failure, undefined);
+    assert.equal(again.stagePosition.speechOffsetMs, 900);
+    assert.deepEqual(read(again), [7, 0, 7, false]);
+    assert.deepEqual(again.studentOperations, session.studentOperations);
+  });
+}
+
+test("ten frame validates future overrides against the lesson set and earlier learner edits", () => {
+  const { session, beat, id, enterSpeech, read, reload } = tenFrameStart("during");
+  enterSpeech();
+  session.seekStage(beat, "during_speech", 5_000);
+  assert.ok(session.changeStudentParameter(id, "crossed", 9));
+  session.seekStage(beat, "during_speech", 5_500);
+  assert.ok(session.changeStudentParameter(id, "first", 10));
+  assert.ok(session.changeStudentParameter(id, "crossed", 10));
+  session.seekStage(beat, "during_speech", 0);
+  const restored = reload();
+  assert.deepEqual(read(restored), [7, 0, 7, false]);
+  restored.seekStage(beat, "during_speech", 5_000);
+  assert.equal(restored.failure, undefined);
+  assert.deepEqual(read(restored), [9, 9, 0, false]);
+  restored.seekStage(beat, "during_speech", 5_500);
+  assert.equal(restored.failure, undefined);
+  assert.deepEqual(read(restored), [10, 10, 0, false]);
+});
+
+test("a new edit after rewind can invalidate a restored override without blocking later edits", () => {
+  const { session, beat, id, enterSpeech, read, store, reload } = tenFrameStart();
+  assert.ok(session.changeStudentParameter(id, "first", 10));
+  enterSpeech();
+  assert.ok(session.changeStudentParameter(id, "crossed", 9));
+  assert.ok(session.changeStudentParameter(id, "show_count", true));
+  const restored = reload();
+  restored.seekStage(beat, "during_speech", 0);
+  assert.ok(restored.changeStudentParameter(id, "first", 7));
+  restored.seekStage(beat, "during_speech", 900);
+  assert.equal(restored.failure, undefined);
+  assert.deepEqual(read(restored), [7, 0, 7, true]);
+  assert.equal((store.load("frame") as PhaseCheckpoint).stage.speech_phase.overrides.length, 2);
+  const again = reload();
+  assert.equal(again.failure, undefined);
+  assert.deepEqual(read(again), [7, 0, 7, true]);
+});
+
+function checkClampedRewind(frame: ReturnType<typeof tenFrameSpeech>, counts: number[]) {
+  const { session, beat, id, enterSpeech, read, store, reload } = frame;
+  enterSpeech();
+  assert.deepEqual(read(session), [...counts, false]);
+  // Without speech edits the current card still contains clamps missing from the log.
+  const untouched = store.load("frame") as PhaseCheckpoint;
+  delete untouched.stage.speech_phase.inputs;
+  delete untouched.stage.speech_phase.projection;
+  delete untouched.stage.speech_phase.first_override_sequence;
+  store.save("frame", untouched);
+  const fromLog = reload();
+  fromLog.seekStage(beat, "during_speech", 0);
+  assert.equal(fromLog.failure, undefined);
+  assert.deepEqual(read(fromLog), [...counts, false]);
+
+  assert.ok(session.changeStudentParameter(id, "show_count", true));
+  const original = store.load("frame") as PhaseCheckpoint;
+  for (const source of ["complete", "snapshot only", "legacy projection"]) {
+    const saved = structuredClone(original);
+    const phase = saved.stage.speech_phase;
+    if (source === "snapshot only") delete phase.projection;
+    if (source === "legacy projection") {
+      delete phase.inputs;
+      delete phase.first_override_sequence;
+    }
+    store.save("frame", saved);
+    const restored = reload();
+    assert.deepEqual(read(restored), [...counts, true], source);
+    restored.seekStage(beat, "during_speech", 0);
+    assert.equal(restored.failure, undefined);
+    assert.deepEqual(read(restored), [...counts, false], source);
+    restored.seekStage(beat, "during_speech", 900);
+    assert.equal(restored.failure, undefined);
+    assert.deepEqual(read(restored), [...counts, true], source);
+    assert.deepEqual(restored.studentOperations, session.studentOperations);
+  }
+}
+
+test("ten frame rewind keeps crossed clamped by a lesson set after the learner edit", () => {
+  checkClampedRewind(tenFrameSpeech(true), [2, 2, 0]);
+});
+
+test("ten frame rewind keeps crossed clamped by an unlogged intermediate drag value", () => {
+  const frame = tenFrameSpeech();
+  const { session, id } = frame;
+  session.handleStudentParameterInput(id, "first", 7, { phase: "start", input: "touch" });
+  session.handleStudentParameterInput(id, "first", 2, { phase: "update", input: "touch" });
+  session.handleStudentParameterInput(id, "first", 5, { phase: "update", input: "touch" });
+  assert.ok(session.handleStudentParameterInput(id, "first", 5, { phase: "commit", input: "touch" }));
+  assert.equal(session.studentOperations.length, 2);
+  checkClampedRewind(frame, [5, 2, 3]);
+});
+
+test("ten frame rewind excludes a clamp caused by a speech edit to another control", () => {
+  const { session, beat, id, enterSpeech, read, store, reload } = tenFrameSpeech();
+  enterSpeech();
+  assert.ok(session.changeStudentParameter(id, "first", 2));
+  assert.deepEqual(read(session), [2, 2, 0, false]);
+  const saved = store.load("frame") as PhaseCheckpoint;
+  const phase = saved.stage.speech_phase;
+  assert.equal(phase.first_override_sequence, 2);
+  delete phase.inputs;
+  delete phase.projection;
+  store.save("frame", saved);
+  const restored = reload();
+  restored.seekStage(beat, "during_speech", 0);
+  assert.equal(restored.failure, undefined);
+  assert.deepEqual(read(restored), [7, 4, 3, false]);
+  restored.seekStage(beat, "during_speech", 900);
+  assert.equal(restored.failure, undefined);
+  assert.deepEqual(read(restored), [2, 2, 0, false]);
+});
+
+test("ten frame rewind never treats a coalesced speech edit as a pre-speech value", (context) => {
+  context.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
+  const { session, beat, id, enterSpeech, read, store, reload } = tenFrameSpeech();
+  enterSpeech();
+  assert.ok(session.changeStudentParameter(id, "crossed", 1));
+  assert.ok(session.changeStudentParameter(id, "crossed", 3));
+  const saved = store.load("frame") as PhaseCheckpoint;
+  assert.equal(session.studentOperations.length, 3);
+  assert.equal(saved.stage.speech_phase.overrides.length, 1);
+  assert.ok(saved.stage.speech_phase.projection?.board!.nodes[id]);
+  for (const source of ["complete", "legacy projection", "stripped"]) {
+    const copy = structuredClone(saved);
+    const phase = copy.stage.speech_phase;
+    if (source !== "complete") {
+      delete phase.first_override_sequence;
+      delete phase.inputs;
+    }
+    if (source === "stripped") delete phase.projection;
+    store.save("frame", copy);
+    const restored = reload();
+    const cursor = restored.cursor;
+    restored.play();
+    tickElapsed(context, 500);
+    assert.equal(restored.cursor, cursor, source);
+    assert.equal(restored.stagePosition.speechOffsetMs, 900, source);
+    assert.deepEqual(read(restored), [7, 3, 4, false], source);
+    restored.startNarration(beat, restored.playbackEpoch, { generation: restored.stagePosition.seekGeneration, offsetMs: 0 });
+    assert.equal(restored.failure, undefined);
+    assert.equal(restored.stagePosition.speechOffsetMs, 0, source);
+    assert.deepEqual(read(restored), source === "stripped" ? [7, 0, 7, false] : [7, 4, 3, false], source);
+    restored.seekStage(beat, "during_speech", 900);
+    assert.equal(restored.failure, undefined);
+    assert.deepEqual(read(restored), [7, 3, 4, false], source);
+    assert.deepEqual(restored.studentOperations, session.studentOperations);
+  }
+});
+
+test("invalid phase components fall back to the other saved start, then the bounded log", () => {
+  const { session, beat, id, enterSpeech, store, reload } = tenFrameSpeech();
+  const expected = card(session).content;
+  enterSpeech();
+  session.changeStudentParameter(id, "crossed", 1);
+  session.changeStudentParameter(id, "crossed", 3);
+  const saved = store.load("frame") as PhaseCheckpoint;
+  const phase = saved.stage.speech_phase;
+  phase.inputs!.components[id]!.args = { first: -1, crossed: 1 };
+  const board = phase.projection!.board!;
+  const prior = board.nodes[id]!;
+  const actions = board.applied_actions;
+  board.applied_actions = saved.projection.board!.applied_actions;
+  assert.ok(board.applied_actions.length > actions.length);
+  Object.assign(prior.content, { lesson_args: {}, frame: {}, derived: {} });
+  prior.hidden = true;
+  const log = store.loadStudentOperations("frame") as StudentOperationLog;
+  store.removeStudentOperations("frame");
+  for (const invalidProjection of [false, true]) {
+    if (invalidProjection) {
+      prior.content.args = { first: 7, crossed: 8 };
+      store.saveStudentOperations("frame", log);
+    }
+    store.save("frame", saved);
+    const restored = reload();
+    restored.seekStage(beat, "during_speech", 0);
+    assert.equal(restored.failure, undefined);
+    assert.deepEqual(card(restored).content, expected);
+    assert.deepEqual(restored.projection.board!.applied_actions, actions);
+    assert.ok(!restored.projection.board!.nodes[id]!.hidden);
+  }
+});
+
+test("a missing phase snapshot and projection use the log boundary before coalesced variable edits", () => {
+  const program = animateEvents(), store = new MemoryStore();
+  const reload = () => new BrowserLessonSession(program, store, "animate", external);
+  const session = reload();
+  const beat = session.outline[0]!.beats[1]!.id;
+  session.seek(session.operations.findIndex(op => op.beat_id === beat && op.type === "phase.begin" && op.phase === "during_speech"));
+  const change = (value: number) => session.changeStudentVariable("h", value, { control: "slider", input: "mouse" });
+  assert.ok(change(4));
+  session.advance();
+  session.seekStage(beat, "during_speech", 100);
+  assert.ok(change(2));
+  assert.ok(change(3));
+  const saved = store.load("animate") as PhaseCheckpoint;
+  delete saved.stage.speech_phase.inputs;
+  delete saved.stage.speech_phase.projection;
+  store.save("animate", saved);
+  const restored = reload();
+  restored.seekStage(beat, "during_speech", 0);
+  assert.equal(h(restored), 4);
+  restored.seekStage(beat, "during_speech", 100);
+  assert.equal(h(restored), 3);
+  assert.equal(restored.failure, undefined);
+});
+
+test("phase variable values use canonical bounds and cannot supply a newly delivered variable", () => {
+  const program = animateEvents(), store = new MemoryStore();
+  const options = { ...external, incremental: true };
+  const session = new BrowserLessonSession(structuredClone(program), store, "animate", options);
+  const beat = session.outline[0]!.beats[1]!.id;
+  session.seek(session.operations.findIndex(op => op.beat_id === beat && op.type === "phase.begin" && op.phase === "during_speech"));
+  session.setVariable("h", 4);
+  session.advance();
+  session.seekStage(beat, "during_speech", 900);
+  const saved = store.load("animate") as PhaseCheckpoint;
+  const phase = saved.stage.speech_phase;
+  assert.deepEqual(phase.inputs!.variables, { h: 4 });
+  phase.inputs!.variables = { h: 99, later: 7 };
+  phase.projection!.board!.variables!.later = { initial: 7, min: 0, max: 10, value: 7 };
+  store.save("animate", saved);
+  program[0]!.lesson!.variables!.push({ as: "later", initial: 2, min: 0, max: 10 });
+  const restored = new BrowserLessonSession(program.slice(0, 1), store, "animate", { ...options, deliveredProgram: program });
+  restored.seekStage(beat, "during_speech", 0);
+  assert.equal(restored.failure, undefined);
+  assert.equal(h(restored), 8);
+  assert.equal(restored.projection.board!.variables!.later!.value, 2);
+});
+
 test("review P1: a seek past the phase's last set or animate, into phase.end, shows it done (it showed its start)", () => {
   for (const at of [4_000, 4_080, 5_000, 60_000]) {
     const session = new BrowserLessonSession(setEvents(), new MemoryStore(), `past-${at}`, external);

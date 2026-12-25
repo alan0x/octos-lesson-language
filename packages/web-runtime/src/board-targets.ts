@@ -93,6 +93,11 @@ export function describeBoardTarget(
   const content = node.content && typeof node.content === "object"
     ? node.content as Record<string, unknown>
     : {};
+  if (!elementId && nodeKind === "sandbox_widget" && Array.isArray(content.states)) {
+    // What its picture shows now, in the lesson's words; never its page.
+    const shown = content.states.find((state) => state?.name === content.state)?.shows;
+    return { kind: "node", label: text(content.title) ?? nodeKind, value: { state: content.state, shows: shown } };
+  }
   if (!elementId) {
     return {
       kind: "node",

@@ -37,6 +37,8 @@ const EN: Readonly<Record<string, string>> = {
   "这段手写暂时无法显示：{description}": "This handwriting can't be shown right now: {description}",
   "请结合旁白理解空间关系。": "Use the narration to understand the spatial relationships.",
   "三维场景暂时无法交互。静态说明：{description}": "The 3D scene is temporarily unavailable for interaction. Static description: {description}",
+  // A sandbox widget's button (decision 0048).
+  "试一试": "Try it", "完成": "Done",
   // The number line's own zoom (decision 0024).
   "数轴缩放": "Number line zoom", "整条": "Whole line", "缩小数轴": "Zoom out", "放大数轴": "Zoom in", "显示整条数轴": "Show the whole line",
   // The data chart's own words (decision 0031): the mean and the median it computes, and a picture graph's key.

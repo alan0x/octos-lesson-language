@@ -23,6 +23,8 @@ import { PLACE_VALUE_TIMES_TEN_KIND, validatePlaceValueTimesTenContent } from ".
 import { PLACE_VALUE_COMPARE_KIND, validatePlaceValueCompareContent } from "../../plugin-math/src/place-value-compare.js";
 import { DATA_CHART_KIND, validateDataChartContent } from "../../plugin-shared/src/data-chart.js";
 import { COMPONENT_KIND, SET_ACTION_OP, applyLearnerSet, callComponent, checkComponentArgs, checkComponentTarget, componentAnswerStart, componentDefinition, componentHoldSwitches, componentPracticeStart, componentTaskStart, parameterAddress, planLessonSet, revealComponentAnswer, withPracticeOpening, type ComponentCardState, type PracticeStep } from "./components.js";
+import { assertNoWidgetPractice } from "./execution-requirements.js";
+import { SANDBOX_WIDGET_KIND, normalizeSandboxWidgetContent, setSandboxWidgetState, validateSandboxWidgetContent } from "./sandbox-widget.js";
 import { BASE_TEN_TRADE_CARD, TAP_CARD_KIND_NAMES, TAP_CARD_KINDS, lessonTapCardKindList, tapCardKind, tapCardKindList, type TapCardKind } from "./cards.js";
 import {
   bindingCapabilitiesForNodeKind,
@@ -72,6 +74,7 @@ export * from "./execution-requirements.js";
 export * from "./opening.js";
 export * from "./geometry-constructions.js";
 export * from "./components.js";
+export * from "./sandbox-widget.js";
 
 type UnknownRecord = Record<string, unknown>;
 type Registry = Map<string, RegistryEntry>;
@@ -721,6 +724,19 @@ function validateReflections(document: AuthoringLesson, registry: Registry): voi
       fail("OLL_INVALID_REFLECTION", `${path}/availability/kind`, `Unsupported reflection availability '${String(reflection.availability.kind)}'`);
     }
     resolveLocal(registry, reflection.anchor, `${path}/anchor`, ["node"]);
+  });
+}
+
+/**
+ * A sandbox widget is for looking and trying, never for practice (decision 0048): the program cannot tell what its page
+ * shows, so no task asks about it, sits by it or is finished on it. A thinking question, never graded, may sit by it.
+ */
+function validateNoWidgetPractice(document: AuthoringLesson, widgets: ReadonlyMap<string, JsonObject>): void {
+  (Array.isArray(document.lesson.tasks) ? document.lesson.tasks : []).forEach((task, index) => {
+    const read = task as unknown as { anchor?: unknown; completion?: { node?: unknown }; allowed_operations?: { node?: unknown }[] };
+    const names = [read?.anchor, read?.completion?.node, ...(Array.isArray(read?.allowed_operations) ? read.allowed_operations.map((operation) => operation?.node) : [])];
+    const widget = names.find((name) => typeof name === "string" && widgets.has(name));
+    if (widget !== undefined) fail("OLL_INVALID_STUDENT_TASK", `/lesson/tasks/${index}`, `'${String(widget)}' is a sandbox widget: it is not practised or graded`);
   });
 }
 
@@ -2603,6 +2619,10 @@ export function validateAuthoringLesson(document: AuthoringLesson, resourceConte
   /** Component cards (decision 0032) as the lesson's own calls and sets leave them, in playback order. */
   const componentCalls = new Map<string, JsonObject>();
   const componentCards = new Map<string, ComponentCardState>();
+  /** Sandbox widgets (decision 0048) as written. */
+  const sandboxWidgets = new Map<string, JsonObject>();
+  /** Those written so far, in playback order. */
+  const playedWidgets = new Set<string>();
   // Geometry cards as written, so a revision is checked as the card it replaces (decision 0030 amendment 1).
   const geometryWrites = new Map<string, WriteAction>();
   /** A geometry point the learner turns by drag makes its variable's "geometry_point" control available. */
@@ -2759,6 +2779,10 @@ export function validateAuthoringLesson(document: AuthoringLesson, resourceConte
             callComponent(action.content, `${actionPath}/content`, (failPath, message) => fail("OLL_INVALID_OPERATION_PAYLOAD", failPath, message));
             componentCalls.set(action.as, action.content);
           }
+          if (action.kind === SANDBOX_WIDGET_KIND) {
+            validateSandboxWidgetContent(action.content, `${actionPath}/content`, (failPath, message) => fail("OLL_INVALID_OPERATION_PAYLOAD", failPath, message));
+            sandboxWidgets.set(action.as, action.content);
+          }
           const fragments = collectAddressableContent(action.content, `${actionPath}/content`, action.kind);
           const uniqueFragments = new Set<string>();
           for (const fragment of fragments) {
@@ -2879,8 +2903,13 @@ export function validateAuthoringLesson(document: AuthoringLesson, resourceConte
           const { alias, path: parameter } = splitParameterTarget(action.target, `${actionPath}/target`);
           resolveLocal(registry, alias, `${actionPath}/target`, ["node"]);
           requireVisible(alias, `${actionPath}/target`);
+          const widget = sandboxWidgets.get(alias);
+          if (widget) {
+            setSandboxWidgetState(widget, parameter, action.value, (field, message) => fail(field === "path" ? "OLL_INVALID_REFERENCE" : "OLL_INVALID_OPERATION_PAYLOAD", `${actionPath}/${field === "path" ? "target" : field}`, message));
+            return;
+          }
           const call = componentCalls.get(alias);
-          if (!call) fail("OLL_INVALID_REFERENCE", `${actionPath}/target`, `'${alias}' is not a component card of this lesson: only a component's parameters are set`);
+          if (!call) fail("OLL_INVALID_REFERENCE", `${actionPath}/target`, `'${alias}' is not a component card of this lesson: only a component's parameters and a sandbox widget's state are set`);
           const definition = componentDefinition(call.component);
           const args = checkComponentArgs(definition, call.args, `${actionPath}/target`);
           parameterAddress(definition.signature, args, parameter, `${actionPath}/target`, (failPath, message) => fail("OLL_INVALID_REFERENCE", failPath, message));
@@ -2937,6 +2966,9 @@ export function validateAuthoringLesson(document: AuthoringLesson, resourceConte
           requireVisible(action.target, `${actionPath}/target`);
           if (componentCalls.has(resolved.alias)) {
             fail("OLL_INVALID_OPERATION", `${actionPath}/do`, "A component card is not revised: set its parameters");
+          }
+          if (sandboxWidgets.has(resolved.alias)) {
+            fail("OLL_INVALID_OPERATION", `${actionPath}/do`, "A sandbox widget is not revised: set its state");
           }
           const geometryWrite = geometryWrites.get(resolved.alias);
           if (geometryWrite) {
@@ -3033,11 +3065,16 @@ export function validateAuthoringLesson(document: AuthoringLesson, resourceConte
           // before it, no earlier phase of its own beat, no replay and no earlier card on the same variables may
           // have moved its demonstration field (review of #122).
           if (action.do === "write") checkOpensFresh(action, playedValues, `${beatPath}/actions/${actionIndex}`);
+          if (action.do === "write" && action.kind === SANDBOX_WIDGET_KIND) playedWidgets.add(action.as);
           if (action.do === "write" && action.kind === COMPONENT_KIND) componentCards.set(action.as, callComponent(action.content));
           if (action.do === "set") {
             // The lesson's own sets, in playback order, each to a valid combination (spec D2): P7 resets to these.
             const setPath = `${beatPath}/actions/${actionIndex}`;
             const { alias, path: parameter } = splitParameterTarget(action.target, `${setPath}/target`);
+            if (sandboxWidgets.has(alias)) {
+              if (!playedWidgets.has(alias)) fail("OLL_INVALID_OPERATION", setPath, `'${alias}' is set before it is written`);
+              return;
+            }
             const card = componentCards.get(alias);
             if (!card) fail("OLL_INVALID_OPERATION", setPath, `'${alias}' is set before it is written`);
             const definition = componentDefinition(card.component);
@@ -3096,6 +3133,7 @@ export function validateAuthoringLesson(document: AuthoringLesson, resourceConte
       }
     }
   }
+  validateNoWidgetPractice(document, sandboxWidgets);
   const componentAnswers = validateStudentTasks(document, lessonVariables, availableStudentControls, scene3dCameras, registry, numberLineGrids, tapCards, cardSliders, componentCards, hidden);
   validateReflections(document, registry);
 
@@ -3283,7 +3321,9 @@ function normalizeAction(
     // A component call carries its arguments with every row named (decision 0032 §3); the player derives the rest.
     const content = action.kind === COMPONENT_KIND
       ? { component: action.content.component, args: checkComponentArgs(componentDefinition(action.content.component), action.content.args, "content/args") }
-      : normalizeAddressableContent(host, nodeId, action.content, action.kind);
+      : action.kind === SANDBOX_WIDGET_KIND
+        ? normalizeSandboxWidgetContent(action.content)
+        : normalizeAddressableContent(host, nodeId, action.content, action.kind);
     return {
       action_id: actionId,
       op: "board.create",
@@ -3705,10 +3745,12 @@ export function applyCanonicalAction(state: SemanticBoardState, action: Canonica
     const anchor = action.node.placement?.anchor;
     if (anchor && !state.nodes[anchor] && !state.groups[anchor]) fail("OLL_REFERENCE_NOT_FOUND", "action.node.placement.anchor", `Anchor '${anchor}' not found`);
     const node = structuredClone(action.node);
+    if (node.kind === SANDBOX_WIDGET_KIND) validateSandboxWidgetContent(node.content, "action.node.content", (path, message) => fail("OLL_INVALID_EVENT", path, message));
     // A component card (decision 0032): its frame and picture come from the call; lesson numbers do not reach it.
     node.content = node.kind === COMPONENT_KIND
       // A recorded call (decision 0043 §20): one written before a parameter was required is read as it was drawn.
       ? callComponent(node.content, "action.node.content", (path, message) => fail("OLL_INVALID_EVENT", path, message), undefined, { recorded: true }) as unknown as JsonObject
+      : node.kind === SANDBOX_WIDGET_KIND ? normalizeSandboxWidgetContent(node.content)
       : evaluateContentBindings(node.content, bindingValues(state));
     state.nodes[action.node.id] = node;
     if (action.node.placement?.relation === "replaces") {
@@ -3756,6 +3798,7 @@ export function applyCanonicalAction(state: SemanticBoardState, action: Canonica
     const node = state.nodes[action.target.node_id];
     if (!node) fail("OLL_REFERENCE_NOT_FOUND", "action.target", `Node '${action.target.node_id}' not found`);
     if (node.kind === COMPONENT_KIND) fail("OLL_INVALID_EVENT", "action.target", "A component card is not revised: set its parameters");
+    if (node.kind === SANDBOX_WIDGET_KIND) fail("OLL_INVALID_EVENT", "action.target", "A sandbox widget is not revised: set its state");
     node.content = evaluateContentBindings(action.revision.content, bindingValues(state));
   } else if (action.op === "board.emphasize") {
     if (!action.target || !action.emphasis) fail("OLL_INVALID_EVENT", "action.target", "board.emphasize requires target and emphasis");
@@ -3802,8 +3845,10 @@ export function applyCanonicalAction(state: SemanticBoardState, action: Canonica
     Object.assign(state, setLessonVariables(state, values));
   } else if (action.op === SET_ACTION_OP) {
     const node = action.target?.node_id ? state.nodes[action.target.node_id] : undefined;
-    if (!node || node.kind !== COMPONENT_KIND || !action.parameter) fail("OLL_REFERENCE_NOT_FOUND", "action.target", "A set acts on a component card");
-    node.content = setComponentCard(node.content as unknown as ComponentCardState, action.parameter.path, action.parameter.value) as unknown as JsonObject;
+    if (!node || (node.kind !== COMPONENT_KIND && node.kind !== SANDBOX_WIDGET_KIND) || !action.parameter) fail("OLL_REFERENCE_NOT_FOUND", "action.target", "A set acts on a component card or a sandbox widget");
+    node.content = node.kind === SANDBOX_WIDGET_KIND
+      ? setSandboxWidgetState(node.content, action.parameter.path, action.parameter.value, (path, message) => fail("OLL_INVALID_EVENT", `action.parameter.${path}`, message))
+      : setComponentCard(node.content as unknown as ComponentCardState, action.parameter.path, action.parameter.value) as unknown as JsonObject;
   } else if (action.op === "lesson.variable.animate") {
     if (!action.animation) fail("OLL_INVALID_EVENT", "action.animation", "lesson.variable.animate requires animation");
     const updated = setLessonVariable(state, action.animation.variable, action.animation.to);
@@ -3913,6 +3958,7 @@ export function applyLessonClose(state: SemanticBoardState, event: CanonicalEven
 
 export function reduceCanonicalEvents(events: CanonicalEvent[]): SemanticBoardState {
   requireArray(events, "events");
+  assertNoWidgetPractice(events);
   const open = events[0]!;
   const state = createSemanticBoardState(open);
 

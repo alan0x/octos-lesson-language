@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Sandbox widgets for interactive demonstrations** (decision 0048, draft, player 0.33.0). Hosts opt in with `view.setSandboxWidgetsEnabled(true)`. The default is text.
+  - A `sandbox_widget` node carries a title, up to 32,768 UTF-8 bytes of HTML and two to five named states with descriptions. The lesson sets `<alias>.state`. Canonical playback rejects practice references and allows ungraded reflections. The capability is `node:sandbox_widget`.
+  - The lazy checker uses parse5 and acorn, bounds analysis and estimates work across loops, callbacks and listeners. The frame uses an opaque origin and a CSP with two script hashes. Hosts need Web Crypto, a compatible parent policy including `frame-src 'none'`, and no privileged native bridge accessible to frames. The package now requires Node 20.19 or later for `entities`.
+  - Each board reserves three live slots. Each page is limited to 512 elements, 32 listener registrations and 2,097,152 canvas pixels. Checks and readiness each have a 1.5-second deadline. A refusal, error or timeout leaves the same-sized card with its state descriptions. Estimates and deadlines cannot interrupt a running script.
+  - Progress follows playback, seeking and reload, including reduced motion. Progress updates reuse the frame and measurements. Try it and Done immediately refresh native ink exclusions for new presses.
+
 - **Exact camera moves and writing zones, for host content laid out in screens of its own** (web and ink runtimes; no schema, lesson, Canonical or checkpoint change; hosts that use neither keep their behaviour, except for a press during a camera move, below).
   - **`view.showWorldRect(rect, { scale?, exclusive? })`** shows exactly that rectangle, centred. Nothing is planned: insets, automatic scale limits and floating UI do not change where it lands, so the same request ends at the same camera from any start. It ends a gesture on the board and glides from what is on screen, also after manual navigation (which switched the transition off, so the board snapped).
   - **A press during a camera move** takes the board where it is seen. It used to jump to the end of the move first. A press that moves nothing lets the move finish.

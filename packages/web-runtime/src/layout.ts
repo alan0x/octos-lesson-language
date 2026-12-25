@@ -118,7 +118,7 @@ const MAX_READING_COLUMN_ITEMS = 4;
 const MAX_AUTHORED_COLUMN_HEIGHT = 1_150;
 // Plugin visuals (the number line) take the visual lane like a plot; as text, a number line was
 // stacked into the reading column with the cards that explain it.
-const VISUAL_LANE_KINDS = new Set<string>(["geometry", "scene3d", "plot", "image", "ink", "diagram", ...PLUGIN_PICTURE_KINDS]);
+const VISUAL_LANE_KINDS = new Set<string>(["geometry", "scene3d", "plot", "image", "ink", "diagram", "sandbox_widget", ...PLUGIN_PICTURE_KINDS]);
 
 interface RegionCursor {
   x: number;
@@ -291,6 +291,8 @@ function measureNodeAlone(node: Record<string, any>, options: MeasureOptions): P
     return { width: Math.ceil(plan.width) + 2 * CARD_FRAME.x, height: Math.ceil(plan.height) + 2 * CARD_FRAME.y + (content.label ? 32 : 0) };
   }
   if (kind === "plot") return { width: 440, height: 390 };
+  // One size for every widget, its page or its words alike (decision 0048).
+  if (kind === "sandbox_widget") return { width: 520, height: 430 };
   if (kind === "image") return { width: 340, height: 230 };
   if (kind === "ink") return inkDrawnSize(content) ?? { width: 340, height: 230 };
   if (kind === "table") {

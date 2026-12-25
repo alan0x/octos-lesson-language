@@ -1,6 +1,8 @@
 import { bindUi, ui, setBoardUiLocale, disposeBoardUiLocale } from "./ui-localization.js";
 import { COMPONENT_PLOT_WORDS, presentComponentCards } from "./component-cards.js";
 import { COMPONENT_KIND } from "../../core/src/components.js";
+import { SANDBOX_WIDGET_KIND, SANDBOX_WIDGET_LIMITS, type SandboxWidgetContent } from "../../core/src/sandbox-widget.js";
+import { disposeSandboxWidget, syncSandboxWidget } from "./sandbox-widget-view.js";
 import { regularPolygonGeometry } from "../../core/src/regular-polygon.js";
 import { disposePlotExplorer, renderPlotExplorer, updatePlotExplorer } from "./plot-explorer.js";
 import { disposeGeometryExplorer, renderGeometryExplorer } from "./geometry-explorer.js";
@@ -326,6 +328,7 @@ const PRIMARY_TEACHING_VISUAL_KINDS = new Set<string>([
   "image",
   "ink",
   "table",
+  SANDBOX_WIDGET_KIND,
   ...PLUGIN_PICTURE_KINDS,
 ]);
 
@@ -2528,6 +2531,13 @@ interface LearnerFollow {
 const BOARD_SCALE_MIN = .15;
 const BOARD_SCALE_MAX = 2.2;
 
+function disposeNodeView(element: HTMLElement): void {
+  disposePlotExplorer(element);
+  disposeGeometryExplorer(element);
+  disposeScene3d(element);
+  disposeSandboxWidget(element);
+}
+
 export class InfiniteBoardView {
   private panX = 80;
   private panY = 60;
@@ -2640,6 +2650,7 @@ export class InfiniteBoardView {
   private lastPixelRatio?: number;
   private readonly stopViewportTracking: () => void;
   private inputOwner: BoardInputOwner = "runtime";
+  private sandboxWidgetsEnabled = false;
   private viewportInsets: ViewportInsets = {};
   private automaticCameraMinimumScale = .18;
   private automaticCameraMaximumScale = 1.3;
@@ -2773,6 +2784,17 @@ export class InfiniteBoardView {
   }
 
   /**
+   * Runs the pages of sandbox widgets (decision 0048). Off until the host says so: then a widget's card is its title and
+   * what each state shows. A host turns it on only where a page in a frame cannot reach anything of the host's: its
+   * own page has `frame-src 'none'`, and no native bridge is given to frames.
+   */
+  setSandboxWidgetsEnabled(enabled: boolean): void {
+    if (this.disposed || enabled === this.sandboxWidgetsEnabled) return;
+    this.sandboxWidgetsEnabled = enabled;
+    if (this.renderedSemanticBoard) this.render(this.renderedSemanticBoard, this.renderedOperation);
+  }
+
+  /**
    * Changes whenever card positions or sizes may have changed. A render that
    * reused the previous layout (typically a slider frame) leaves it unchanged,
    * so hosts can skip re-measuring card bounds.
@@ -2799,17 +2821,21 @@ export class InfiniteBoardView {
     // changed. Avoid alternating intrinsic/final-width DOM measurements on
     // every slider frame, which also forced layout for unrelated math cards.
     const fit = board ? { cardFitWidth: this.cardFitWidth(), cardFitHeight: this.cardFitHeight() } : {};
+    const layoutOptions = { regions: this.regionLayouts, equalsX: this.equalsX, ...fit };
     const semanticSizes = board ? JSON.stringify(Object.values(board.nodes).map(node =>
       [node.id, node.kind, measureSemanticNode(node, fit)])) : undefined;
     if (!teachingCameraChanged && board && this.board?.board_id === board.board_id
       && this.layout && this.layoutMeasuredSizes && semanticSizes === this.layoutSemanticSizes) {
-      const candidate = computeBoardLayout(board, this.layoutMeasuredSizes, { regions: this.regionLayouts, ...fit });
+      const candidate = computeBoardLayout(board, this.layoutMeasuredSizes, layoutOptions);
       if (JSON.stringify(candidate) === JSON.stringify(this.layout)) {
+        // An edit can move the equals sign inside a card without resizing it.
+        const priorEqualsX = { ...this.equalsX };
         const priorSizes = new Map([...this.nodeMeasurements].map(([id, measurement]) => [id, measurement.size]));
         const sizes = this.syncNodes(board, this.layout, fit.cardFitWidth, operation?.action, true);
         const unchanged = Object.keys(sizes).length === priorSizes.size && Object.entries(sizes).every(([id, size]) => {
           const prior = priorSizes.get(id);
-          return prior && Math.abs(prior.width - size.width) < .5 && Math.abs(prior.height - size.height) < .5;
+          return prior && priorEqualsX[id] === this.equalsX[id]
+            && Math.abs(prior.width - size.width) < .5 && Math.abs(prior.height - size.height) < .5;
         });
         if (unchanged) {
           this.board = board;
@@ -2847,7 +2873,6 @@ export class InfiniteBoardView {
     this.pointer.hidden = true;
     this.layoutRevisionCounter += 1;
     if (!board) { this.clearBoard(); return; }
-    const layoutOptions = { regions: this.regionLayouts, equalsX: this.equalsX, ...fit };
     const provisionalLayout = computeBoardLayout(board, {}, layoutOptions);
     // Non-math cards report the width they were rendered at, which in a
     // teaching row may already be stretched to their column. Their layout
@@ -4185,7 +4210,7 @@ export class InfiniteBoardView {
     this.viewport.ownerDocument.fonts?.removeEventListener("loadingdone", this.handleFontsLoaded);
     if (this.fontReflowFrame !== undefined) this.hostWindow.cancelAnimationFrame(this.fontReflowFrame);
     if (this.plotRemeasureTimer !== undefined) this.hostWindow.clearTimeout(this.plotRemeasureTimer);
-    for (const element of this.nodeElements.values()) { disposePlotExplorer(element); disposeGeometryExplorer(element); disposeScene3d(element); }
+    for (const element of this.nodeElements.values()) disposeNodeView(element);
     this.viewport.removeEventListener("wheel", this.handleWheel);
     this.viewport.removeEventListener("pointerdown", this.handlePointerDown);
     this.viewport.removeEventListener("contextmenu", this.handleContextMenu);
@@ -4219,7 +4244,7 @@ export class InfiniteBoardView {
   }
 
   private clearBoard(): void {
-    for (const element of this.nodeElements.values()) { disposePlotExplorer(element); disposeGeometryExplorer(element); disposeScene3d(element); }
+    for (const element of this.nodeElements.values()) disposeNodeView(element);
     this.nodes.replaceChildren(); this.groups.replaceChildren(); this.connections.replaceChildren(); this.connectionLabels.replaceChildren();
     this.world.querySelector(":scope > svg.math-annotation-layer")?.remove();
     this.nodeElements.clear(); this.nodeContentSignatures.clear(); this.numberLineWindows.clear(); this.inkShownStrokes.clear(); this.plotsAwaitingRemeasure.clear(); this.nodeMeasurements.clear(); this.groupElements.clear(); this.blockElements.clear(); for (const id of Object.keys(this.equalsX)) delete this.equalsX[id]; this.layout = undefined; this.layoutMeasuredSizes = undefined; this.layoutSemanticSizes = undefined;
@@ -4245,14 +4270,13 @@ export class InfiniteBoardView {
     }> = [];
     for (const [id, element] of this.nodeElements) {
       if (board.nodes[id]) continue;
-      disposePlotExplorer(element);
-      disposeGeometryExplorer(element);
-      disposeScene3d(element);
+      disposeNodeView(element);
       element.remove(); this.nodeElements.delete(id); this.nodeContentSignatures.delete(id); this.plotsAwaitingRemeasure.delete(id); this.nodeMeasurements.delete(id);
     }
+    let widgetCount = 0;
     for (const node of Object.values(board.nodes)) {
       const kind = String(node.kind ?? "text");
-      const fixedVisualSize = kind === "geometry" || kind === "scene3d"
+      const fixedVisualSize = kind === "geometry" || kind === "scene3d" || kind === SANDBOX_WIDGET_KIND
         || (kind === "diagram" && Array.isArray(node.content?.elements))
         || (node.placement?.relation === "annotates" && node.content?.annotation !== undefined)
         // Ink kept at the size it was drawn is exactly that size.
@@ -4266,14 +4290,16 @@ export class InfiniteBoardView {
         this.nodeElements.set(node.id, element);
         this.nodes.append(element);
       }
-      element.className = `board-node kind-${kind}${node.placement?.relation === "annotates" ? " annotation" : ""}`;
+      if (!created && element.dataset.kind !== kind) disposeNodeView(element);
+      const trying = kind === SANDBOX_WIDGET_KIND && element.classList.contains("trying");
+      element.className = `board-node kind-${kind}${trying ? " trying" : ""}${node.placement?.relation === "annotates" ? " annotation" : ""}`;
       // Ink kept at its drawn size shows at exactly that size.
       if (kind === "ink" && inkDrawnSize(node.content)) element.classList.add("drawn");
       // A card that grows (or grows another) is framed with its block, not on its own.
       if (layout.blocks?.[node.id] || (node.placement?.relation === "continues" && layout.blocks && !layout.blocks[node.id])) element.classList.add("continued");
       element.dataset.kind = kind;
       // The corner tag names a tape picture drawn on a counters card by what it is (decision 0036), not "counters".
-      const tag = kind === "counters" ? tapeCardTag(node.content) : kind === "number_line" ? numberLineCardTag(node.number_line_view) : undefined;
+      const tag = kind === "counters" ? tapeCardTag(node.content) : kind === "number_line" ? numberLineCardTag(node.number_line_view) : kind === SANDBOX_WIDGET_KIND ? "demo" : undefined;
       if (tag) element.dataset.tag = tag;
       else delete element.dataset.tag;
       element.dataset.plotViewScope = board.board_id;
@@ -4282,7 +4308,13 @@ export class InfiniteBoardView {
       if (arrivingFocus?.has(node.id)) element.classList.add("focus-arrive");
       applyEmphasisClass(element, latestEmphasis(node));
       const plotAnimation = kind === "plot" ? plotSampleAnimation(node.content ?? {}, action?.animation) : undefined;
-      const signature = nodeContentSignature(node)
+      // Fixed geometry is independent of the immutable page and the current clock sample.
+      // The view compares those separately without serializing the HTML on each tick.
+      if (kind === SANDBOX_WIDGET_KIND) {
+        const atCapacity = this.sandboxWidgetsEnabled && ++widgetCount > SANDBOX_WIDGET_LIMITS.liveFrames;
+        syncSandboxWidget(element, node.content as unknown as SandboxWidgetContent, { enabled: this.sandboxWidgetsEnabled && !atCapacity, atCapacity });
+      }
+      const signature = kind === SANDBOX_WIDGET_KIND ? SANDBOX_WIDGET_KIND : nodeContentSignature(node)
         + JSON.stringify(kind === "scene3d" ? this.scene3dViews[node.id] ?? null : null)
         + (kind === "plot" ? plotVariableSignature(node, variableValues) + JSON.stringify(plotAnimation ?? null) : "")
         + (kind === "scene3d" ? scene3dVariableSignature(node, variableValues) : "")
@@ -4294,7 +4326,7 @@ export class InfiniteBoardView {
         + (kind === "place_value_compare" ? JSON.stringify([this.cardTapHandler?.live(node.id) ?? false, this.cardNotices.get(node.id) ?? "", this.cardRefusals.get(node.id) ?? null]) : "")
         + (kind === "counters" ? JSON.stringify([this.cardTapHandler?.live(node.id) ?? false]) : "");
       if (this.nodeContentSignatures.get(node.id) !== signature) {
-        let updated = false;
+        let updated = kind === SANDBOX_WIDGET_KIND;
         if (kind === "plot") {
           try { updated = updatePlotExplorer(element, node, variableValues, plotAnimation); }
           catch { /* Recreate the plot if an incremental update cannot render. */ }
@@ -4442,7 +4474,9 @@ export class InfiniteBoardView {
       }
       this.syncNodeFragmentEmphasis(element, node);
       setRect(element, layout.nodes[node.id]!);
-      const measureKey = `${this.plotsAwaitingRemeasure.has(node.id) ? "live-plot" : signature}\u0000${layout.nodes[node.id]!.width}\u0000${constrainWidth}`;
+      const measureKey = kind === SANDBOX_WIDGET_KIND
+        ? `widget:${layout.nodes[node.id]!.width}x${layout.nodes[node.id]!.height}`
+        : `${this.plotsAwaitingRemeasure.has(node.id) ? "live-plot" : signature}\u0000${layout.nodes[node.id]!.width}\u0000${constrainWidth}`;
       const cachedMeasurement = this.nodeMeasurements.get(node.id);
       if (!created && cachedMeasurement?.key === measureKey) {
         measured[node.id] = { ...cachedMeasurement.size };
@@ -4537,7 +4571,11 @@ export class InfiniteBoardView {
     const scale = width > 0 ? card.width / width : 0;
     if (!relation || !(scale > 0)) { delete this.equalsX[id]; return; }
     const sign = relation.getBoundingClientRect();
-    this.equalsX[id] = (sign.left + sign.width / 2 - card.left) / scale;
+    // Undoing the camera transform can introduce tiny rounding differences. Keep the
+    // layout input stable when the same relation is measured again at another zoom.
+    const x = (sign.left + sign.width / 2 - card.left) / scale;
+    const previous = this.equalsX[id];
+    if (previous === undefined || Math.abs(x - previous) >= .01) this.equalsX[id] = x;
   }
 
   /** The frame of each card that others continue, around the whole block. */

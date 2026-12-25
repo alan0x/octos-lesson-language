@@ -4,15 +4,16 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=20"
+    "node": ">=20.19.0"
   },
   "scripts": {
     "build": "node scripts/prepare-dist.mjs && tsc -p tsconfig.json && npm run build:harness",
-    "build:harness": "esbuild apps/playback-harness/src/app.ts apps/playback-harness/src/ink-entry.ts --bundle --splitting --format=esm --platform=browser --target=es2022 --sourcemap --loader:.svg=text --loader:.woff2=file --loader:.woff=file --loader:.ttf=file --asset-names=assets/[name]-[hash] --entry-names=[name] --chunk-names=chunks/[name]-[hash] --outdir=dist/apps/playback-harness/browser",
+    "build:harness": "esbuild apps/playback-harness/src/app.ts apps/playback-harness/src/ink-entry.ts --bundle --splitting --format=esm --platform=browser --target=es2022 --sourcemap --loader:.svg=text --loader:.woff2=file --loader:.woff=file --loader:.ttf=file --asset-names=assets/[name]-[hash] --entry-names=[name] --chunk-names=chunks/[name]-[hash] --outdir=dist/apps/playback-harness/browser --metafile=dist/apps/playback-harness/build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "npm run build && node scripts/check-package-contents.mjs && node --test dist/packages/core/test/*.test.js dist/packages/eval-runner/test/*.test.js dist/packages/ink-runtime/test/*.test.js dist/packages/player-core/test/*.test.js dist/packages/plugin-math/test/*.test.js dist/packages/plugin-physics/test/*.test.js dist/packages/plugin-shared/test/*.test.js dist/packages/plugin-chemistry/test/*.test.js dist/packages/plugin-biology/test/*.test.js dist/packages/plugin-earth-space/test/*.test.js dist/packages/plugin-subjects/test/*.test.js dist/packages/quality-runner/test/*.test.js dist/packages/web-runtime/test/*.test.js dist/apps/playback-harness/test/assets.test.js",
     "test:web-runtime": "npm run build && node --test dist/packages/web-runtime/test/*.test.js",
     "prepare": "npm run build",
+    "check:package-contents": "node scripts/check-package-contents.mjs",
     "check:examples": "npm run build && node dist/packages/core/src/check-examples.js",
     "check:ink-zones-browser": "npm run build && node scripts/check-ink-zones-browser.mjs",
     "check:learner-ink-browser": "npm run build && node scripts/check-learner-ink-browser.mjs",
@@ -44,6 +45,7 @@
     "check:fraction-model-browser": "npm run build && node scripts/check-fraction-model-browser.mjs",
     "data-chart:test-page": "npm run build && node scripts/data-chart-test-page.mjs",
     "check:data-chart-browser": "npm run build && node scripts/check-data-chart-browser.mjs",
+    "check:sandbox-widget-browser": "npm run build && node scripts/check-sandbox-widget-browser.mjs",
     "check:component-browser": "npm run build && node scripts/check-component-browser.mjs",
     "check:component-plot-browser": "npm run build && node scripts/check-component-plot-browser.mjs",
     "check:data-chart-components-browser": "npm run build && node scripts/check-data-chart-components-browser.mjs",
@@ -100,6 +102,10 @@
       "types": "./dist/packages/core/src/latex-chunks.d.ts",
       "default": "./dist/packages/core/src/latex-chunks.js"
     },
+    "./core/sandbox-widget-check": {
+      "types": "./dist/packages/core/src/sandbox-widget-check.d.ts",
+      "default": "./dist/packages/core/src/sandbox-widget-check.js"
+    },
   "./web-runtime/testing": {
       "types": "./dist/packages/web-runtime/src/testing.d.ts",
       "default": "./dist/packages/web-runtime/src/testing.js"
@@ -154,8 +160,10 @@
     "PLAYBACK.md"
   ],
   "dependencies": {
+    "acorn": "8.19.2",
     "ajv": "^8.20.0",
     "js-draw": "1.33.0",
-    "katex": "^0.18.1"
+    "katex": "^0.18.1",
+    "parse5": "8.1.1"
   }
 }
