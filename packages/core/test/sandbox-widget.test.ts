@@ -353,3 +353,33 @@ test("canonical widgets normalize omitted progress and allow ungraded reflection
     assert.throws(() => reduceCanonicalEvents(program), /not practised or graded/u);
   }
 });
+
+test("chained iteration charges setup once and callback work per item", () => {
+  const list = "Array.from({length:500}, (_, i) => i)";
+  accepts(`${list}.map(x => x + 1);`);
+  accepts(`const xs = ${list}; xs.map(x => x + 1);`);
+  accepts(`${list}.reduce((a, x) => a + x, Array.from({length:500}).length);`);
+  finds("work", `${list}.map(x => { for (let i = 0; i < 500; i++) Math.sin(x); });`);
+});
+
+test("an analysis limit can fill the last diagnostic slot without throwing", () => {
+  const markup = Array.from({ length: 31 }, (_, i) => `<div bad${i}></div>`).join("");
+  const problems = check(page("!".repeat(90) + "1;", markup));
+  assert.equal(problems.length, 32);
+  assert.equal(problems.at(-1)?.rule, "work");
+  assert.match(problems.at(-1)!.message, /checker limits/u);
+});
+
+test("SVG dimensions accept percentages while canvas dimensions remain bounded", () => {
+  accepts('const rect = document.createElementNS("http://www.w3.org/2000/svg", "rect"); rect.setAttribute("width", "50%");');
+  accepts('const rect = document.getElementById("r"); rect.setAttributeNS(null, "height", "25%");', '<svg><rect id="r"/></svg>');
+  accepts('document.querySelector("rect").setAttribute("width", "50%");', "<svg><rect/></svg>");
+  finds("work", 'const c = document.createElement("canvas"); c.setAttribute("width", "50%");');
+  finds("work", 'document.getElementById("c").setAttribute("height","2049");', '<canvas id="c"></canvas>');
+});
+
+test("CSS dimensions exclude hash colors and digits in identifiers", () => {
+  accepts("", '<style>.axis99999px, .tone-50000em {color:#64748b; background:#12345a; border:1px solid #99999f80}</style>');
+  accepts("", '<div style="color:#64748b"></div>');
+  for (const size of ["4097px", "201%", "4.2e3px", "-5000px"]) finds("style", "", `<style>p{margin:${size}}</style>`);
+});

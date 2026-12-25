@@ -2531,6 +2531,13 @@ interface LearnerFollow {
 const BOARD_SCALE_MIN = .15;
 const BOARD_SCALE_MAX = 2.2;
 
+function disposeNodeView(element: HTMLElement): void {
+  disposePlotExplorer(element);
+  disposeGeometryExplorer(element);
+  disposeScene3d(element);
+  disposeSandboxWidget(element);
+}
+
 export class InfiniteBoardView {
   private panX = 80;
   private panY = 60;
@@ -2814,11 +2821,12 @@ export class InfiniteBoardView {
     // changed. Avoid alternating intrinsic/final-width DOM measurements on
     // every slider frame, which also forced layout for unrelated math cards.
     const fit = board ? { cardFitWidth: this.cardFitWidth(), cardFitHeight: this.cardFitHeight() } : {};
+    const layoutOptions = { regions: this.regionLayouts, equalsX: this.equalsX, ...fit };
     const semanticSizes = board ? JSON.stringify(Object.values(board.nodes).map(node =>
       [node.id, node.kind, measureSemanticNode(node, fit)])) : undefined;
     if (!teachingCameraChanged && board && this.board?.board_id === board.board_id
       && this.layout && this.layoutMeasuredSizes && semanticSizes === this.layoutSemanticSizes) {
-      const candidate = computeBoardLayout(board, this.layoutMeasuredSizes, { regions: this.regionLayouts, ...fit });
+      const candidate = computeBoardLayout(board, this.layoutMeasuredSizes, layoutOptions);
       if (JSON.stringify(candidate) === JSON.stringify(this.layout)) {
         const priorSizes = new Map([...this.nodeMeasurements].map(([id, measurement]) => [id, measurement.size]));
         const sizes = this.syncNodes(board, this.layout, fit.cardFitWidth, operation?.action, true);
@@ -2862,7 +2870,6 @@ export class InfiniteBoardView {
     this.pointer.hidden = true;
     this.layoutRevisionCounter += 1;
     if (!board) { this.clearBoard(); return; }
-    const layoutOptions = { regions: this.regionLayouts, equalsX: this.equalsX, ...fit };
     const provisionalLayout = computeBoardLayout(board, {}, layoutOptions);
     // Non-math cards report the width they were rendered at, which in a
     // teaching row may already be stretched to their column. Their layout
@@ -4200,7 +4207,7 @@ export class InfiniteBoardView {
     this.viewport.ownerDocument.fonts?.removeEventListener("loadingdone", this.handleFontsLoaded);
     if (this.fontReflowFrame !== undefined) this.hostWindow.cancelAnimationFrame(this.fontReflowFrame);
     if (this.plotRemeasureTimer !== undefined) this.hostWindow.clearTimeout(this.plotRemeasureTimer);
-    for (const element of this.nodeElements.values()) { disposePlotExplorer(element); disposeGeometryExplorer(element); disposeScene3d(element); disposeSandboxWidget(element); }
+    for (const element of this.nodeElements.values()) disposeNodeView(element);
     this.viewport.removeEventListener("wheel", this.handleWheel);
     this.viewport.removeEventListener("pointerdown", this.handlePointerDown);
     this.viewport.removeEventListener("contextmenu", this.handleContextMenu);
@@ -4234,7 +4241,7 @@ export class InfiniteBoardView {
   }
 
   private clearBoard(): void {
-    for (const element of this.nodeElements.values()) { disposePlotExplorer(element); disposeGeometryExplorer(element); disposeScene3d(element); disposeSandboxWidget(element); }
+    for (const element of this.nodeElements.values()) disposeNodeView(element);
     this.nodes.replaceChildren(); this.groups.replaceChildren(); this.connections.replaceChildren(); this.connectionLabels.replaceChildren();
     this.world.querySelector(":scope > svg.math-annotation-layer")?.remove();
     this.nodeElements.clear(); this.nodeContentSignatures.clear(); this.numberLineWindows.clear(); this.inkShownStrokes.clear(); this.plotsAwaitingRemeasure.clear(); this.nodeMeasurements.clear(); this.groupElements.clear(); this.blockElements.clear(); for (const id of Object.keys(this.equalsX)) delete this.equalsX[id]; this.layout = undefined; this.layoutMeasuredSizes = undefined; this.layoutSemanticSizes = undefined;
@@ -4260,10 +4267,7 @@ export class InfiniteBoardView {
     }> = [];
     for (const [id, element] of this.nodeElements) {
       if (board.nodes[id]) continue;
-      disposePlotExplorer(element);
-      disposeGeometryExplorer(element);
-      disposeScene3d(element);
-      disposeSandboxWidget(element);
+      disposeNodeView(element);
       element.remove(); this.nodeElements.delete(id); this.nodeContentSignatures.delete(id); this.plotsAwaitingRemeasure.delete(id); this.nodeMeasurements.delete(id);
     }
     let widgetCount = 0;
@@ -4283,7 +4287,7 @@ export class InfiniteBoardView {
         this.nodeElements.set(node.id, element);
         this.nodes.append(element);
       }
-      if (element.dataset.kind === SANDBOX_WIDGET_KIND && kind !== SANDBOX_WIDGET_KIND) disposeSandboxWidget(element);
+      if (!created && element.dataset.kind !== kind) disposeNodeView(element);
       const trying = kind === SANDBOX_WIDGET_KIND && element.classList.contains("trying");
       element.className = `board-node kind-${kind}${trying ? " trying" : ""}${node.placement?.relation === "annotates" ? " annotation" : ""}`;
       // Ink kept at its drawn size shows at exactly that size.
@@ -4564,7 +4568,11 @@ export class InfiniteBoardView {
     const scale = width > 0 ? card.width / width : 0;
     if (!relation || !(scale > 0)) { delete this.equalsX[id]; return; }
     const sign = relation.getBoundingClientRect();
-    this.equalsX[id] = (sign.left + sign.width / 2 - card.left) / scale;
+    // Undoing the camera transform can introduce tiny rounding differences. Keep the
+    // layout input stable when the same relation is measured again at another zoom.
+    const x = (sign.left + sign.width / 2 - card.left) / scale;
+    const previous = this.equalsX[id];
+    if (previous === undefined || Math.abs(x - previous) >= .01) this.equalsX[id] = x;
   }
 
   /** The frame of each card that others continue, around the whole block. */

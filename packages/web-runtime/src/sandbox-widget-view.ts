@@ -52,6 +52,11 @@ function prepare(content: SandboxWidgetContent, host: Window): Preparation {
   return result;
 }
 
+// A host may reuse and mutate the same object between renders. Copy metadata once per page.
+function snapshotContent(content: SandboxWidgetContent): SandboxWidgetContent {
+  return { ...content, states: content.states.map(({ name, shows }) => ({ name, shows })) };
+}
+
 function samePage(a: SandboxWidgetContent, b: SandboxWidgetContent): boolean {
   return a.html === b.html && a.title === b.title && a.states.length === b.states.length &&
     a.states.every((state, i) => state.name === b.states[i]?.name && state.shows === b.states[i]?.shows);
@@ -87,7 +92,7 @@ class SandboxWidgetView {
   private sent?: string;
   private disposed = false;
 
-  constructor(private readonly card: HTMLElement, private content: SandboxWidgetContent) {
+  constructor(private readonly card: HTMLElement, private readonly content: SandboxWidgetContent) {
     const document = card.ownerDocument;
     this.host = document.defaultView!;
     const title = document.createElement("div");
@@ -131,7 +136,8 @@ class SandboxWidgetView {
   update(content: SandboxWidgetContent): void {
     const stateChanged = content.state !== this.content.state;
     const changed = stateChanged || content.progress !== this.content.progress;
-    this.content = content;
+    this.content.state = content.state;
+    this.content.progress = content.progress;
     if (this.status === "text") { if (stateChanged) this.markCurrent(); return; }
     if (!changed) return;
     if (stateChanged) this.describe();
@@ -307,11 +313,12 @@ export function syncSandboxWidget(card: HTMLElement, content: SandboxWidgetConte
     if (cached && samePage(content, cached)) {
       if (cached.state !== content.state) markCurrentState(card, content.state);
       if (card.dataset.widgetReason !== reason) card.dataset.widgetReason = reason;
-      words.set(card, content);
+      cached.state = content.state;
+      cached.progress = content.progress;
       return;
     }
     disposeSandboxWidget(card);
-    words.set(card, content);
+    words.set(card, snapshotContent(content));
     const title = card.ownerDocument.createElement("div");
     title.className = "node-title";
     title.textContent = content.title;
@@ -324,7 +331,7 @@ export function syncSandboxWidget(card: HTMLElement, content: SandboxWidgetConte
   const view = views.get(card);
   if (view?.shows(content)) { view.update(content); return; }
   disposeSandboxWidget(card);
-  views.set(card, new SandboxWidgetView(card, content));
+  views.set(card, new SandboxWidgetView(card, snapshotContent(content)));
 }
 
 export function disposeSandboxWidget(card: HTMLElement): void {

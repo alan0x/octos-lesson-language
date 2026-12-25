@@ -142,3 +142,80 @@ test("canonical practice references fail on compilation, append and checkpoint r
     assert.throws(() => new BrowserLessonSession(program.slice(0, 1), store, "widget", { incremental: true, deliveredProgram: program }), refused, field);
   }
 });
+
+test("an incremental restore cannot grade a numeric task retained from a different opening", () => {
+  const deliveredProgram = events(), store = new MemoryStore();
+  const prior = new BrowserLessonSession(structuredClone(deliveredProgram), store, "widget", { incremental: true });
+  prior.seek(prior.operations.length);
+  const prefix = structuredClone(deliveredProgram.slice(0, 1));
+  const anchor = deliveredProgram[1]!.step!.beats[0]!.stage.during_speech[0]!.node!.id;
+  prefix[0]!.lesson!.tasks = [{
+    as: "answer", anchor, prompt: "How many lamps?", hints: [], availability: { kind: "after_lesson" },
+    allowed_operations: [{ kind: "answer_entry" }], completion: { kind: "numeric_answer", answer: "2" },
+  }];
+  const restored = new BrowserLessonSession(prefix, store, "widget", { incremental: true, deliveredProgram });
+  assert.throws(() => restored.submitStudentAnswer("answer", "2"), /not available/u);
+  assert.equal(restored.cursor, 0);
+  assert.equal(store.load("widget"), undefined);
+  assert.throws(() => restored.appendEvents(deliveredProgram.slice(1)), /not practised or graded/u);
+});
+
+type SpeechCheckpoint = PlaybackCheckpoint & {
+  stage: { speech_phase: Pick<PlaybackCheckpoint, "cursor" | "projection"> };
+};
+
+for (const fault of ["missing widget", "wrong phase cursor", "changed widget content"]) {
+  test(`speech snapshot with ${fault} preserves the main checkpoint and subsequent seeks`, () => {
+    const store = new MemoryStore(), session = start(store);
+    const beat = beats(session)[1]!;
+    session.seekStage(beat, "during_speech", 900);
+    const saved = store.load("widget") as SpeechCheckpoint;
+    const phase = saved.stage.speech_phase;
+    const nodes = phase.projection.board!.nodes;
+    const widget = Object.values(nodes).find((node) => node.kind === "sandbox_widget")!;
+    if (fault === "missing widget") delete nodes[widget.id];
+    if (fault === "wrong phase cursor") phase.projection.cursor = ++phase.cursor;
+    if (fault === "changed widget content") Object.assign(widget.content, { html: "changed", states: null });
+    store.save("widget", saved);
+    const restored = start(store);
+    assert.equal(restored.cursor, session.cursor);
+    assert.equal(restored.stagePosition.speechOffsetMs, 900);
+    assert.deepEqual(shown(restored), shown(session));
+    restored.pause();
+    const retained = (store.load("widget") as SpeechCheckpoint).stage.speech_phase;
+    if (fault === "changed widget content") {
+      assert.deepEqual(retained.projection.board!.nodes[widget.id]!.content, sandboxWidgetSamples.circuit);
+    } else assert.equal(retained, undefined);
+    restored.seekStage(beat, "during_speech", 900);
+    assert.equal(restored.failure, undefined);
+    assert.deepEqual(shown(restored), shown(session));
+  });
+}
+
+test("skipped widget animation leaves the narration time for the preceding emphasis", (context) => {
+  clock(context);
+  const lesson = sandboxWidgetLesson(sandboxWidgetSamples.circuit, "normal") as unknown as AuthoringLesson;
+  lesson.steps[0]!.beats[1]!.actions.unshift({ do: "emphasize", target: "note", emphasis: "focus" });
+  const program = normalizeAuthoringLesson(lesson, { lessonId: "widget", boardId: "b", baseRevision: 0, regionIntent: "new_topic" });
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "matchMedia");
+  Object.defineProperty(globalThis, "matchMedia", { configurable: true, value: () => ({ matches: true }) });
+  context.after(() => {
+    if (previous) Object.defineProperty(globalThis, "matchMedia", previous);
+    else Reflect.deleteProperty(globalThis, "matchMedia");
+  });
+  for (const reducedMotion of [true, undefined, false]) {
+    const session = new BrowserLessonSession(program, new MemoryStore(), "widget", { narrationTiming: "external", reducedMotion });
+    const beat = beats(session)[1]!;
+    session.seekStage(beat, "during_speech", 0);
+    session.attachMediaClock(beat, session.stagePosition.seekGeneration, { read: () => ({ positionMs: 0, durationMs: 8000 }) });
+    session.seekStage(beat, "during_speech", 6000);
+    assert.equal(session.failure, undefined);
+    if (reducedMotion === false) {
+      assert.ok(shown(session).progress > 0 && shown(session).progress < 1);
+    } else {
+      assert.equal(session.currentOperation?.action?.op, "board.emphasize");
+      session.seekStage(beat, "during_speech", 7500);
+      assert.deepEqual(shown(session), { state: "closed", progress: 1 });
+    }
+  }
+});

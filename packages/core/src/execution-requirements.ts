@@ -23,7 +23,7 @@ import {
   NUMBER_LINE_SOLUTION_COMPONENT_FEATURE, NUMBER_LINE_SOLUTION_COMPONENT_ID, NUMBER_LINE_SOLUTION_COMPONENT_PLUGIN_VERSION,
 } from "../../plugin-math/src/number-line-solution-component.js";
 import { SANDBOX_WIDGET_KIND, validateSandboxWidgetContent } from "./sandbox-widget.js";
-import type { CanonicalEvent } from "./types.js";
+import type { AuthoringStudentTask, CanonicalEvent } from "./types.js";
 import type { ComponentDefinition } from "./component-types.js";
 import { FIRST_PARTY_COMPONENTS, SET_ACTION_OP, componentFeatures, componentParameterUses } from "./components.js";
 
@@ -349,8 +349,9 @@ export function compareExecutionVersions(left: string, right: string): number {
 }
 
 /** Task definitions precede creates. Recheck the whole candidate whenever an incremental prefix grows. */
-export function assertNoWidgetPractice(events: readonly CanonicalEvent[]): void {
-  if (!events.some((event) => event.lesson?.tasks?.length)) return;
+export function assertNoWidgetPractice(events: readonly CanonicalEvent[], retained: readonly AuthoringStudentTask[] = []): void {
+  const tasks = [...retained, ...events.flatMap((event) => event.lesson?.tasks ?? [])];
+  if (!tasks.length) return;
   const widgets = new Set<string>();
   for (const event of events) for (const beat of event.step?.beats ?? []) {
     for (const actions of Object.values(beat.stage)) for (const action of actions ?? []) {
@@ -358,7 +359,7 @@ export function assertNoWidgetPractice(events: readonly CanonicalEvent[]): void 
     }
   }
   if (!widgets.size) return;
-  for (const event of events) for (const task of event.lesson?.tasks ?? []) {
+  for (const task of tasks) {
     const ids = ["anchor" in task && task.anchor, "node" in task.completion && task.completion.node,
       ...task.allowed_operations.map((op) => "node" in op && op.node)];
     if (ids.some((id) => typeof id === "string" && widgets.has(id))) {

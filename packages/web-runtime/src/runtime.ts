@@ -637,10 +637,9 @@ export class BrowserLessonSession {
     // this.events with the checkpoint's Canonical events.
     assertNoWidgetPractice(this.events);
     if (options.deliveredProgram) assertNoWidgetPractice(options.deliveredProgram);
-    const deliveredStudentTasks = structuredClone(this.events[0]?.lesson?.tasks ?? []);
+    this.studentTaskDefinitions = structuredClone(this.events[0]?.lesson?.tasks ?? []);
     this.player = this.restorePlayer();
     this.studentOperationLog = this.restoreStudentOperations();
-    this.studentTaskDefinitions = deliveredStudentTasks;
     this.studentTaskProgressLog = this.restoreStudentTaskProgress();
     this.nextStudentOperationSequence =
       (this.studentOperationLog.operations.at(-1)?.sequence ?? 0) + 1;
@@ -1412,7 +1411,7 @@ export class BrowserLessonSession {
     if (this.failureState) throw new Error(this.failureState.message);
     try {
       if (this.studentTaskDefinitions.length) {
-        assertNoWidgetPractice([{ ...this.events[0]!, lesson: { ...this.events[0]!.lesson!, tasks: this.studentTaskDefinitions } }, ...events]);
+        assertNoWidgetPractice(events, this.studentTaskDefinitions);
       }
       const result = this.player.appendEvents(events);
       if (result.accepted > 0) {
@@ -1636,7 +1635,7 @@ export class BrowserLessonSession {
 
   /** The spread of the current Beat's speech phase over a clip of this length (1 when nothing would be stretched). */
   private speechSpreadFor(clipMs: number): number {
-    const beatId = this.player.snapshot.current_beat_id;
+    const { current_beat_id: beatId, board } = this.player.snapshot;
     if (!beatId || !Number.isFinite(clipMs) || clipMs <= 0) return 1;
     const operations = this.player.operations;
     const begin = operations.findIndex((operation) => operation.beat_id === beatId && operation.type === "phase.begin" && operation.phase === "during_speech");
@@ -1644,15 +1643,18 @@ export class BrowserLessonSession {
     let ordinary = 0;
     const plain = (operation: PlaybackOperation) => Math.max(18, operationBaseDelay(operation) / this.speed);
     let fixed = plain(operations[begin]!);
+    // A widget may be created and then set within this same phase.
+    const widgets = new Set<string>();
     // The variables as the phase's animations leave them, for the next animation's start.
     const moved: Record<string, number> = {};
     for (let index = begin + 1; index < operations.length; index += 1) {
       const operation = operations[index]!;
       if (operation.type === "phase.end" || operation.beat_id !== beatId) break;
       const action = operation.action;
+      if (action?.node?.kind === SANDBOX_WIDGET_KIND) widgets.add(action.node.id);
       if (action?.animation) {
         const declaration = action.animation;
-        const from = moved[declaration.variable] ?? this.player.snapshot.board?.variables?.[declaration.variable]?.value;
+        const from = moved[declaration.variable] ?? board?.variables?.[declaration.variable]?.value;
         moved[declaration.variable] = declaration.to;
         if (typeof from !== "number" || from === declaration.to || this.options.reducedMotion) { fixed += plain(operation); continue; }
         // A card's demonstration takes a step's slot for each of its steps (or none with reduced motion).
@@ -1661,7 +1663,10 @@ export class BrowserLessonSession {
         if (steps && this.demonstrationsAtOnce()) fixed += plain(operation);
         else fixed += (steps ? Math.max(32, steps.length * DEMONSTRATION_SLOT_MS / this.speed) : variableAnimationDuration(declaration.duration_intent, this.speed)) + 180 / this.speed;
       } else if (action?.op === SET_ACTION_OP) {
-        fixed += variableAnimationDuration(action.parameter?.duration_intent ?? "normal", this.speed) + 180 / this.speed;
+        const id = action.target!.node_id!;
+        const widget = board?.nodes[id]?.kind === SANDBOX_WIDGET_KIND || widgets.has(id);
+        fixed += this.setAtOnce(widget) ? plain(operation)
+          : variableAnimationDuration(action.parameter?.duration_intent ?? "normal", this.speed) + 180 / this.speed;
       } else if (action?.transition) fixed += variableAnimationDuration("brief", this.speed);
       else if (action?.op === "card.tap" && !this.demonstrationsAtOnce()) fixed += DEMONSTRATION_SLOT_MS / this.speed;
       else if (operation.type === "action.apply") ordinary += Math.max(18, operationBaseDelay(operation) / this.speed);
@@ -1671,16 +1676,19 @@ export class BrowserLessonSession {
     return Math.max(1, (clipMs - fixed) / ordinary);
   }
 
+  private playerAtSpeechStart(player: HeadlessLessonPlayer, events: CanonicalEvent[], phase: NonNullable<StageCheckpoint["speech_phase"]>): HeadlessLessonPlayer {
+    // Appends may have increased the operation count since this phase began.
+    const projection = { ...phase.projection, total_operations: player.operations.length };
+    return HeadlessLessonPlayer.fromCheckpoint(events, { ...player.checkpoint(), cursor: phase.cursor, projection },
+      { allowIncomplete: this.options.incremental });
+  }
+
   /** The board and session as the current speech phase began, with the learner's changes made at its start. */
   private restoreSpeechPhase(): void {
     const saved = this.speechPhase!;
-    const projection = structuredClone(saved.projection);
-    projection.total_operations = this.player.operations.length;
-    const checkpoint: PlaybackCheckpoint = { ...this.player.checkpoint(), cursor: saved.cursor, projection };
-    delete checkpoint.variable_animation;
     // A transition on its way finishes as if it ran its course (its key ready), before the board goes back.
     if (this.phaseState.transition) this.completePhaseTransition();
-    this.player = HeadlessLessonPlayer.fromCheckpoint(this.events, checkpoint, { allowIncomplete: this.options.incremental });
+    this.player = this.playerAtSpeechStart(this.player, this.events, saved);
     this.discardScheduledDelay();
     this.discardVariableAnimation();
     this.discardParameterAnimation();
@@ -3205,6 +3213,10 @@ export class BrowserLessonSession {
     return structuredClone(operation);
   }
 
+  private setAtOnce(widget: boolean): boolean {
+    return widget ? this.demonstrationsAtOnce() : Boolean(this.options.reducedMotion);
+  }
+
   /**
    * The lesson's set has been applied (the board holds where it ends). A number is shown moving there, an integer
    * step by step; a switch or a choice changes at once. A learner's gesture on that card ends first, as it stood.
@@ -3213,10 +3225,9 @@ export class BrowserLessonSession {
   private beginParameterAnimation(action: NonNullable<PlaybackOperation["action"]>, before: ComponentCardState): void {
     const nodeId = action.target!.node_id!;
     for (const key of [...this.pendingParameterOperations.keys()]) if (key.startsWith(`${nodeId}|`)) this.logParameterOperation(key);
-    if (this.options.reducedMotion || !action.parameter) return;
-    if (this.player.snapshot.board?.nodes?.[nodeId]?.kind === SANDBOX_WIDGET_KIND) {
-      // Its page never moves by itself, so a page that asks for less motion is answered here.
-      if (this.demonstrationsAtOnce()) return;
+    const widget = this.player.snapshot.board?.nodes?.[nodeId]?.kind === SANDBOX_WIDGET_KIND;
+    if (!action.parameter || this.setAtOnce(widget)) return;
+    if (widget) {
       this.parameterAnimation = {
         action_id: action.action_id, nodeId, path: action.parameter.path, start: {}, from: 0, to: 1, integer: false, progress: 0,
         easing: action.parameter.easing, duration_intent: action.parameter.duration_intent, widget: true,
@@ -3432,13 +3443,15 @@ export class BrowserLessonSession {
           options,
         ).program_fingerprint;
       }
+      // The retained tasks can come from a different opening than either reconciled stream.
+      assertNoWidgetPractice(events, this.studentTaskDefinitions);
       const player = HeadlessLessonPlayer.fromCheckpoint(
         events,
         restoredCheckpoint,
         options,
       );
       this.variableAnimation = checkpoint.variable_animation ? structuredClone(checkpoint.variable_animation) : undefined;
-      this.restoreStage(player, (checkpoint as BrowserCheckpoint).stage);
+      this.restoreStage(player, (checkpoint as BrowserCheckpoint).stage, events);
       const savedPhases = (checkpoint as BrowserCheckpoint).phase_state;
       if (savedPhases) {
         if (!Number.isSafeInteger(savedPhases.epoch) || !Array.isArray(savedPhases.ready)
@@ -3610,7 +3623,7 @@ export class BrowserLessonSession {
    * just applied, on a card the board has; a speech phase's start must be in the current Beat. What does not fit is
    * left out (the set is shown done, as a checkpoint without it has it).
    */
-  private restoreStage(player: HeadlessLessonPlayer, saved: StageCheckpoint | undefined): void {
+  private restoreStage(player: HeadlessLessonPlayer, saved: StageCheckpoint | undefined, events: CanonicalEvent[]): void {
     if (!saved || typeof saved !== "object") return;
     const snapshot = player.snapshot;
     if (Number.isSafeInteger(saved.seek_generation) && saved.seek_generation >= 0) this.seekGenerationValue = saved.seek_generation;
@@ -3643,18 +3656,28 @@ export class BrowserLessonSession {
       }
     }
     const phase = saved.speech_phase;
-    if (phase && phase.beat_id === snapshot.current_beat_id && Number.isSafeInteger(phase.cursor)
-      && phase.cursor >= 1 && phase.cursor <= player.cursor && phase.projection?.cursor === phase.cursor
-      && Array.isArray(phase.overrides)) {
-      const speech = Number.isFinite(saved.speech_ms) && saved.speech_ms! >= 0 ? saved.speech_ms! : this.phaseElapsedMs;
-      // An entry that is not a learner's change is left out; the others are kept.
-      const overrides = phase.overrides.filter((override) => validOverride(override, phase.cursor, player.operations.length));
-      this.speechPhase = { ...structuredClone(phase), overrides: structuredClone(overrides) };
-      // The changes before this point are on the saved board already; the others are still ahead.
-      this.laidOverrides = new Set(this.speechPhase.overrides.filter((override) => override.cursor < player.cursor
-        || (override.cursor === player.cursor && (override.phase_ms ?? 0) <= speech + 0.5)));
+    const speech = Number.isFinite(saved.speech_ms) && saved.speech_ms! >= 0 ? saved.speech_ms! : this.phaseElapsedMs;
+    if (phase && phase.beat_id === snapshot.current_beat_id) {
       this.speechElapsedMs = speech;
       if (snapshot.current_narration) this.speechOffsetMs = speech;
+    }
+    const begin = phase && Number.isSafeInteger(phase.cursor) ? player.operations[phase.cursor - 1] : undefined;
+    if (phase && begin?.type === "phase.begin" && begin.phase === "during_speech" && begin.beat_id === phase.beat_id
+      && phase.beat_id === snapshot.current_beat_id && phase.cursor <= player.cursor && phase.projection?.cursor === phase.cursor
+      && phase.projection.current_phase === begin.phase && phase.projection.current_beat_id === begin.beat_id
+      && phase.projection.lesson_id === snapshot.lesson_id && phase.projection.board && Array.isArray(phase.overrides)) {
+      // An entry that is not a learner's change is left out; the others are kept.
+      const overrides = phase.overrides.filter((override) => validOverride(override, phase.cursor, player.operations.length));
+      try {
+        const projection = this.playerAtSpeechStart(player, events, phase).snapshot;
+        this.speechPhase = { beat_id: phase.beat_id, cursor: phase.cursor, projection, overrides: structuredClone(overrides) };
+        // The changes before this point are on the saved board already; the others are still ahead.
+        this.laidOverrides = new Set(this.speechPhase.overrides.filter((override) => override.cursor < player.cursor
+          || (override.cursor === player.cursor && (override.phase_ms ?? 0) <= speech + 0.5)));
+      } catch {
+        // Keep the main checkpoint. A seek can replay the ordinary stream without this optional snapshot.
+        this.speechPhase = undefined;
+      }
     }
     if (samePlace && !this.variableAnimation && !this.parameterAnimation && typeof saved.delay_ms === "number"
       && Number.isFinite(saved.delay_ms) && saved.delay_ms > 0) this.scheduledBaseDelay = Math.min(saved.delay_ms, 600_000);

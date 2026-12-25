@@ -571,12 +571,19 @@ export class InkRuntime {
       if (this.modeValue !== "draw" || this.nativeInkBridge !== bridge) return;
       const rect = this.options.viewport.getBoundingClientRect();
       const key = JSON.stringify(collectNativeInkExclusionRects(document, rect));
-      if (key === this.nativeInkExclusionKey) return;
-      this.nativeInkExclusionKey = key;
-      try { bridge.setExclusionRects?.(key); } catch { /* Activity may be closing. */ }
+      this.sendNativeInkExclusions(key);
     };
     if (immediate) refresh();
     else this.nativeInkExclusionTimer = setTimeout(refresh, NATIVE_INK_EXCLUSION_REFRESH_MS);
+  }
+
+  private sendNativeInkExclusions(key: string): void {
+    const bridge = this.nativeInkBridge;
+    if (!bridge?.setExclusionRects || key === this.nativeInkExclusionKey) return;
+    try {
+      bridge.setExclusionRects(key);
+      this.nativeInkExclusionKey = key;
+    } catch { /* Leave the last successful key so the next refresh retries. */ }
   }
 
   private stopNativeInkExclusions(): void {
@@ -587,8 +594,7 @@ export class InkRuntime {
     if (this.nativeInkExclusionKey === "" || this.nativeInkExclusionKey === "[]") return;
     // Outside draw mode the APK does not capture; clear so a stale list never
     // outlives the controls it described.
-    this.nativeInkExclusionKey = "[]";
-    try { this.nativeInkBridge?.setExclusionRects?.("[]"); } catch { /* Activity may be closing. */ }
+    this.sendNativeInkExclusions("[]");
   }
 
   private nativeInputPathAt(x: number, y: number): EventTarget[] {

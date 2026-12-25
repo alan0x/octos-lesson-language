@@ -78,7 +78,9 @@ const saved = [];
 const context = await browser.newContext({ viewport: null });
 const outside = [];
 await context.route((url) => url.hostname !== "127.0.0.1", (route) => { outside.push(route.request().url()); return route.abort(); });
-const errors = [];
+const errors = [], cspMessages = [];
+const isCspDiagnostic = (message) => ["warning", "error"].includes(message.type())
+  && /content[ -]security[ -]policy|\bcsp\b|\bdirective\b/i.test(message.text());
 context.on("page", (page) => page.on("console", (message) => {
   if (/ignored.*directive|directive.*ignored|unsupported directive|unrecognized.*directive/i.test(message.text())) errors.push(message.text());
 }));
@@ -87,6 +89,11 @@ context.on("page", (page) => page.on("console", (message) => {
 async function open(name, { widgets = true, store = `${name}:${Math.random()}`, page } = {}) {
   const target = page ?? await context.newPage();
   // Two of the failing pages throw in their own frame, as they are meant to.
+  // Listen before navigation, including messages from the sandboxed children. The deliberate
+  // policy violations in the two isolated probes below are outside these lesson pages.
+  if (!page) target.on("console", (message) => {
+    if (isCspDiagnostic(message)) cspMessages.push(`${name} ${message.type()}: ${message.text()}`);
+  });
   if (!page) target.on("pageerror", (error) => { if (!(["broken", "breaks"].includes(name) && /null/u.test(error.message))) errors.push(`${name}: ${error.message}`); });
   await target.goto(`${origin}/`);
   await target.waitForFunction(() => window.BrowserLessonSession);
@@ -173,6 +180,8 @@ location.href = "${origin}/leak?self";
 
   // Content outside the two script hashes cannot execute, even when present in the initial markup.
   const probe = await context.newPage();
+  let observedViolation = false;
+  probe.on("console", (message) => { if (isCspDiagnostic(message)) observedViolation = true; });
   await probe.goto(origin);
   await probe.waitForFunction(() => window.sandboxWidgetFrame);
   await probe.evaluate(async () => {
@@ -209,6 +218,7 @@ location.href = "${origin}/leak?self";
   });
   check(limits.every(Boolean), "prelude enforces canvas, element, attribute and listener limits " + JSON.stringify(limits));
   await probe.close();
+  check(observedViolation, "the console monitor detects the deliberate script policy violation");
 
   /* 2. Off until the host turns it on. */
   const off = await open("circuit", { widgets: false });
@@ -258,6 +268,80 @@ location.href = "${origin}/leak?self";
   check(await off.evaluate(() => document.querySelectorAll("iframe").length === 3 &&
     document.querySelectorAll('[data-widget-reason="live widget limit"]').length === 2), "capacity: excess pages fall back to words");
   await off.close();
+
+  // A host may keep the same board and edit its content in place, including on a mixed math board.
+  const mixed = await open("circuit", { widgets: false });
+  await mixed.evaluate(() => {
+    window.seek(0, 60000);
+    const board = window.session.projection.board;
+    window.renderBoard = () => window.mounted.view.render(board, window.session.currentOperation);
+    window.widget = board.nodes[window.card().dataset.id];
+    const math = (id, latex, placement) => ({ id, kind: "math", role: "derivation", placement,
+      content: { fragments: [{ id: id + "-formula", latex }] } });
+    board.nodes.problem = math("problem", "3x+5=20", { relation: "new_region" });
+    board.nodes.answer = math("answer", "x=5", { relation: "continues", anchor: "problem", offset: { x: 0, y: 90 }, align: "equals" });
+    window.renderBoard();
+  });
+  check(await mixed.evaluate(() => {
+    const card = window.card(), content = window.widget.content;
+    content.state = "closed";
+    window.renderBoard();
+    if (card.querySelector("[aria-current]")?.dataset.state !== "closed") return false;
+    content.states[1].shows = "The switch is closed.";
+    window.renderBoard();
+    return card.querySelector("[aria-current]")?.textContent === content.states[1].shows;
+  }), "in-place changes update the current state and its words");
+  await mixed.evaluate(() => window.mounted.view.setSandboxWidgetsEnabled(true));
+  await settled(mixed, "ready");
+  await drawn(mixed);
+  const aligned = await mixed.evaluate(() => {
+    const { view } = window.mounted;
+    const signs = [...document.querySelectorAll(".kind-math .katex-html .mrel")].filter((el) => el.textContent.trim() === "=");
+    const x = signs.map((el) => el.getBoundingClientRect().left);
+    const before = view.layoutRevision;
+    for (let i = 0; i < 8; i++) {
+      window.widget.content.progress = i / 8;
+      window.renderBoard();
+    }
+    return { x, before, after: view.layoutRevision };
+  });
+  check(aligned.x.length === 2 && Math.abs(aligned.x[0] - aligned.x[1]) < 1, "equations aligned at equals " + JSON.stringify(aligned));
+  check(aligned.before === aligned.after, "progress alone preserves mixed-board layout revision " + JSON.stringify(aligned));
+  await inner(mixed).evaluate(() => { window.last = null; addEventListener("message", (e) => { window.last = e.data; }); });
+  await mixed.evaluate(() => { window.widget.content.progress = .375; window.renderBoard(); });
+  await drawn(mixed);
+  check(await inner(mixed).evaluate(() => window.last?.progress === .375), "in-place progress reaches the live frame");
+  check(await mixed.evaluate(() => {
+    const frame = window.card().querySelector("iframe");
+    window.widget.content.state = "open";
+    window.renderBoard();
+    return frame.isConnected && frame.title.includes(window.widget.content.states[0].shows);
+  }), "in-place state changes update the same frame's description");
+  for (const field of ["title", "states", "html"]) {
+    check(await mixed.evaluate((field) => {
+      const frame = window.card().querySelector("iframe"), content = window.widget.content;
+      if (field === "title") content.title = "Series circuit";
+      if (field === "states") content.states[0].shows = "Open circuit.";
+      if (field === "html") content.html = content.html.replace("Battery", "Voltage");
+      window.renderBoard();
+      return !frame.isConnected;
+    }, field), "in-place " + field + " replaces the previous page");
+    await settled(mixed, "ready");
+  }
+  check(await inner(mixed).evaluate(() => document.querySelector("label").textContent === "Voltage"), "the updated HTML was loaded");
+  check(await mixed.evaluate(() => {
+    const card = window.card(), widget = window.widget;
+    const { kind, content } = widget;
+    Object.assign(widget, { kind: "plot", content: { curves: [{ id: "line", expression: "x" }] } });
+    window.renderBoard();
+    card.querySelector('[data-action="expand"]').click();
+    const dialog = document.querySelector(".oll-plot-dialog[open]");
+    Object.assign(widget, { kind, content });
+    window.renderBoard();
+    return card === window.card() && dialog && !dialog.isConnected;
+  }), "same-ID replacement closes and removes the outgoing plot dialog");
+  await settled(mixed, "ready");
+  await mixed.close();
 
   for (const fault of ["srcdoc", "prepend", "digest"]) {
     const failed = await open("circuit");
@@ -480,6 +564,26 @@ location.href = "${origin}/leak?self";
   await batch("up", 465);
   await inkPage.waitForTimeout(100);
   check(same(await inkState(), [panned[0], 3]), "Try it preserves the active native stroke");
+  const retries = await inkPage.evaluate(() => {
+    const attempts = [];
+    window.OctosNativeInk.setExclusionRects = (key) => {
+      attempts.push(key);
+      if (attempts.length === 1) throw new Error("bridge temporarily unavailable");
+    };
+    const button = document.querySelector(".sandbox-widget-try");
+    const refresh = () => button.dispatchEvent(new Event("oll-ink-exclusions-changed", { bubbles: true }));
+    button.click();
+    refresh();
+    refresh();
+    const update = attempts.splice(0);
+    window.ink.setMode("navigate");
+    refresh();
+    refresh();
+    return { update, clear: attempts };
+  });
+  check(retries.update.length === 2 && retries.update[0] !== "[]" && retries.update[0] === retries.update[1],
+    "retry identical native exclusions after failure, cache after success " + JSON.stringify(retries.update));
+  check(same(retries.clear, ["[]", "[]"]), "retry failed native exclusion clearing " + JSON.stringify(retries.clear));
   await inkPage.close();
 
   /* 5. Failure leaves the words. */
@@ -514,6 +618,7 @@ location.href = "${origin}/leak?self";
   check(await inner(asks).evaluate(() => document.getElementById("p").textContent) === "told 1", "a page that asks again is not answered again");
   await asks.close();
 
+  check(cspMessages.length === 0, `lesson CSP warnings or errors: ${cspMessages.join("; ")}`);
   check(errors.length === 0, `page errors: ${errors.join("; ")}`);
   check(outside.length === 0, `asked outside: ${outside.join(", ")}`);
 } catch (error) {
@@ -529,4 +634,4 @@ if (failures.length) {
   console.error(`${failures.length} of ${checks} checks failed (${version})`);
   process.exit(1);
 }
-console.log(`sandbox widget browser checks passed: ${checks} checks on Chromium ${version}; ${saved.length} screenshots in ${shots}`);
+console.log(`sandbox widget browser checks passed: ${checks} checks on Chromium ${version}; ${cspMessages.length} lesson CSP warnings or errors; ${saved.length} screenshots in ${shots}`);

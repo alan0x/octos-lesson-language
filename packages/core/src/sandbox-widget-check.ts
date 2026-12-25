@@ -144,9 +144,10 @@ function checkStyle(source: string, report: Report, line?: number): void {
   if (/\b(?:filter|box-shadow|text-shadow|will-change|perspective|zoom|mask|clip-path)\s*:|\b(?:blur|drop-shadow|calc|var|matrix3?d?|scale[xyz3d]*|repeat)\s*\(/iu.test(css)) {
     report("style", "No filters, shadows or expensive surfaces", line);
   }
-  for (const token of css.matchAll(/(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?(?:[a-z]+|%)?/giu)) {
-    const value = Number.parseFloat(token[0]);
-    if ((/[a-z%]$/iu.test(token[0]) && value > 4096) ||
+  // A dimension starts at a token boundary, never partway through a hash color or identifier.
+  for (const token of css.matchAll(/(?<![#\w.\u0080-\u{10ffff}-])[+-]?(?:\d*\.\d+|\d+)(?:e[+-]?\d+)?(?:[a-z]+|%)/giu)) {
+    const value = Math.abs(Number.parseFloat(token[0]));
+    if (value > 4096 ||
         (/(?:v[hw]|vmin|vmax|%|em|rem|ex|ch|cm|in|mm|pc|pt)$/iu.test(token[0]) && value > 200)) {
       report("style", "Oversized CSS dimension", line);
     }
@@ -205,6 +206,7 @@ class ScriptCheck {
   private readonly listeners = new Map<Ast, { event: string; functions: Ast[] }>();
   private readonly dataKeys = new Set<string>();
   private readonly repetitions = new Map<Ast, number>();
+  private readonly callbackRuns = new Map<Ast, number>();
 
   private charge(count = 1): void {
     this.steps += count;
@@ -219,7 +221,12 @@ class ScriptCheck {
   private listens = false;
   private ready = false;
 
-  constructor(private readonly program: Ast, private readonly parsedElements: number, private readonly report: (rule: SandboxWidgetRule, message: string, node?: Ast) => void) {}
+  constructor(
+    private readonly program: Ast,
+    private readonly parsedElements: number,
+    private readonly tagsById: ReadonlyMap<string, string>,
+    private readonly report: (rule: SandboxWidgetRule, message: string, node?: Ast) => void,
+  ) {}
 
   run(): void {
     this.declare(this.program, undefined, { names: new Map(), functionScope: true });
@@ -614,13 +621,14 @@ class ScriptCheck {
           out.set(listener.event, sat((out.get(listener.event) ?? 0) + (body.get("work") ?? 0)));
         }
       }
-      for (const fn of this.reaches(node)) add(out, cost(fn));
+      // Only the callback runs per item. Its receiver and the other arguments are evaluated once.
+      for (const fn of this.reaches(node)) add(out, cost(fn), this.callbackRuns.get(node) ?? 1);
       if (isFunction(node)) return out;
       const repeat = this.repetitions.get(node) ?? 1;
       if (node.type === "CallExpression" && ["createElement", "createElementNS"].includes(this.calledName(node) ?? "")) out.set("elements", 1);
       if (node.type === "CallExpression" || node.type === "NewExpression") out.set("work", sat(1 + repeat));
       else if (node.type === "AssignmentExpression" || node.type === "UpdateExpression" || node.type === "BinaryExpression") out.set("work", 1);
-      for (const child of children(node)) add(out, weigh(child), Math.max(1, repeat));
+      for (const child of children(node)) add(out, weigh(child));
       return out;
     };
     const amounts = cost(this.program);
@@ -826,7 +834,10 @@ class ScriptCheck {
         if (count === undefined || count > SANDBOX_WIDGET_WORK.turns || name === "flatMap" || name === "sort") {
           this.report("loop", "Iteration needs a stable, bounded collection", node);
           this.report("work", "Cannot bound " + name, node);
-        } else this.repetitions.set(node, count);
+        } else {
+          this.repetitions.set(node, count);
+          if (callback) this.callbackRuns.set(callback, count);
+        }
         if ((!from || callback) && (!functions || functions.some((fn) => fn.params.length > (name.startsWith("reduce") ? 3 : 2)))) {
           this.report("script", "Give iteration a known callback without access to its collection", node);
         }
@@ -850,11 +861,41 @@ class ScriptCheck {
       const [key, value] = name === "setAttribute" ? [text, second] : [literalText(second), node.arguments[2] as Ast | undefined];
       if (!key || (name === "setAttributeNS" && !(first?.value === null || (text === XLINK_NS && key === "xlink:href")))) {
         this.report("markup", "Write out an allowed attribute and namespace", node);
-      } else checkAttribute(key, this.constantString(value), (rule, message) => this.report(rule, message, node));
+      } else {
+        const attribute = this.constantString(value);
+        const report: Report = (rule, message) => this.report(rule, message, node);
+        checkAttribute(key, attribute, report);
+        if (key === "width" || key === "height") checkCanvasDimension(this.elementTag(callee.object), attribute, report);
+      }
     }
     if (name === "setProperty" && text !== undefined && /^(?:-webkit-)?(?:animation|transition)/u.test(text)) this.report("clock", "No CSS animation or transition: draw from progress", node);
     if (name === "getContext" && text !== "2d") this.report("script", "A canvas is drawn with getContext(\"2d\")", node);
     if (name === "postMessage") this.checkPosted(first, node);
+  }
+
+  /** Resolve simple element references. Unknown receivers retain the conservative canvas bound. */
+  private elementTag(node: Ast): string | undefined {
+    for (let depth = 0; depth < SANDBOX_WIDGET_WORK.depth; depth++) {
+      this.charge();
+      if (node.type === "Identifier") {
+        const binding = this.resolve(node);
+        if (!binding?.init || binding.assigned.length) return undefined;
+        node = binding.init;
+        continue;
+      }
+      if (node.type !== "CallExpression") return undefined;
+      const first = this.constantString(node.arguments[0]);
+      switch (this.calledName(node)) {
+        case "createElement": return first;
+        case "createElementNS": return this.constantString(node.arguments[1]);
+        case "getElementById": return first && this.tagsById.get(first);
+        case "querySelector":
+          if (first?.startsWith("#")) return this.tagsById.get(first.slice(1));
+          return first && /^[a-z]+$/iu.test(first) ? first.toLowerCase() : undefined;
+        default: return undefined;
+      }
+    }
+    return undefined;
   }
 
   private constantString(value?: Ast): string | undefined {
@@ -911,7 +952,11 @@ function checkAttribute(name: string, value: string | undefined, report: Report,
     else checkStyle(value, report);
   } else if (value && !paint.test(value) && (addressIn(value) || /\\|\/\*|(?:url|image-set)\s*\(/iu.test(value))) report("url", "Unsupported attribute value");
   if (el?.tagName === "input" && name === "type" && !policy.inputTypes.includes(value ?? "")) report("markup", "Unsupported input type");
-  if ((!el || el.tagName === "canvas") && (name === "width" || name === "height") && (!value || !/^\d{1,4}$/u.test(value) || Number(value) > limits.canvasSide)) {
+  if (el && (name === "width" || name === "height")) checkCanvasDimension(el.tagName, value, report);
+}
+
+function checkCanvasDimension(tag: string | undefined, value: string | undefined, report: Report): void {
+  if ((!tag || tag === "canvas") && (!value || !/^\d{1,4}$/u.test(value) || Number(value) > limits.canvasSide)) {
     report("work", "Canvas dimension exceeds " + limits.canvasSide);
   }
 }
@@ -990,6 +1035,7 @@ function inspect(content: Page): Result {
       body.sourceCodeLocation?.endTag?.startOffset !== written + html.length + 1) report("markup", "Changed player document boundaries");
     if (!element(body, "body")) return { problems, code, usage };
     const words = new Set<string>();
+    const tagsById = new Map<string, string>();
     const remember = (word: string): void => { for (const part of word.split(/[^a-z0-9_]+/u)) words.add(part); };
     let nodes = 0, scripts = 0, line = 1;
     const walk = (node: DefaultTreeAdapterTypes.ChildNode, depth: number): void => {
@@ -1004,6 +1050,7 @@ function inspect(content: Page): Result {
         checkElement(node.tagName, node.namespaceURI, at);
       }
       for (const attr of node.attrs) {
+        if (attr.name === "id" && !tagsById.has(attr.value)) tagsById.set(attr.value, node.tagName);
         remember(attr.value);
         checkAttribute(attr.prefix ? attr.prefix + ":" + attr.name : attr.name, attr.value, at, node);
       }
@@ -1035,14 +1082,16 @@ function inspect(content: Page): Result {
         report("script", "Expected a bounded ECMAScript 2022 script", line + (at ?? 1) - 1);
       }
       if (program) {
-        const check = new ScriptCheck(program, usage.elements, (rule, message, node) => report(rule, message, node?.loc ? line + node.loc.start.line - 1 : undefined));
+        const check = new ScriptCheck(program, usage.elements, tagsById, (rule, message, node) => report(rule, message, node?.loc ? line + node.loc.start.line - 1 : undefined));
         check.run();
         for (const word of check.words) remember(word);
         if ((content.states ?? []).filter((state) => !words.has(state.name)).length > 1) report("state", "The page leaves more than one state unnamed");
       }
     }
   } catch {
-    if (problems.length < SANDBOX_WIDGET_WORK.problems) report("work", "The page could not be verified within the checker limits");
+    if (problems.length < SANDBOX_WIDGET_WORK.problems) {
+      problems.push({ rule: "work", message: "The page could not be verified within the checker limits" });
+    }
   }
   problems.sort((a, b) => (a.line ?? Infinity) - (b.line ?? Infinity));
   return { problems, code, usage };
