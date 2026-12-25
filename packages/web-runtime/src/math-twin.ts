@@ -212,6 +212,7 @@ function prepareTwin({ host, source, displayMode, probe }: MathLineRequest, clea
   const twinFormula = twin.querySelector<HTMLElement>(".katex");
   const twinRoot = twin.querySelector(".katex .katex-html");
   if (!twinFormula || !twinRoot) return undefined;
+  twinFormula.style.fontSize = getComputedStyle(visibleFormula).fontSize;
   twinFormula.style.transform = visibleFormula.style.transform;
   twinFormula.style.transformOrigin = visibleFormula.style.transformOrigin;
   const visibleDisplay = visibleFormula.parentElement?.classList.contains("katex-display") ? visibleFormula.parentElement : undefined;

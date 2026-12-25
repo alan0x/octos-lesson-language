@@ -104,7 +104,7 @@ for (const throwing of [false, true]) {
     });
     if (throwing) assert.throws(outer, /outer/);
     else outer().dispose();
-    assert.deepEqual(Object.getOwnPropertyDescriptors(window), original);
+    assert.equal(Object.hasOwn(window, "addEventListener"), false);
     assert.equal(Object.hasOwn(document, "addEventListener"), false);
     assert.equal(disconnected(), 1);
     assert.deepEqual(send(), ["copy", "paste", "resize"]);
@@ -113,6 +113,7 @@ for (const throwing of [false, true]) {
     inner.dispose();
     inner.dispose();
     assert.equal(disconnected(), 2);
+    assert.deepEqual(Object.getOwnPropertyDescriptors(window), original);
     assert.deepEqual(send(), []);
   });
 }
@@ -154,3 +155,40 @@ test("a duplicate registration after returning from a nested mount stays with it
   document.dispatchEvent(new Event("paste"));
   assert.equal(calls, 1);
 });
+
+test("disposing a duplicate clipboard registration preserves the host listener", t => {
+  const { host } = environment(t);
+  let calls = 0;
+  const listener = () => { calls++; };
+  document.addEventListener("paste", listener);
+  const mounted = mountEditor(host, () => {
+    document.addEventListener("paste", listener);
+    return { remove() {} };
+  });
+  mounted.dispose();
+  document.dispatchEvent(new Event("paste"));
+  assert.equal(calls, 1);
+});
+
+for (const end of ["once", "remove", "abort"]) {
+  test(`a listener registered again by the host survives editor ${end}`, t => {
+    const { host } = environment(t);
+    const controller = new AbortController();
+    let calls = 0;
+    const listener = { handleEvent() { calls++; } };
+    const mounted = mountEditor(host, () => {
+      document.addEventListener("copy", listener, { capture: true, once: end === "once", signal: controller.signal });
+      return { remove() {} };
+    });
+    if (end === "once") document.dispatchEvent(new Event("copy"));
+    else if (end === "remove") document.removeEventListener("copy", listener, { capture: true });
+    else controller.abort();
+    assert.equal(Object.hasOwn(document, "removeEventListener"), false);
+    document.dispatchEvent(new Event("copy"));
+    assert.equal(calls, end === "once" ? 1 : 0);
+    document.addEventListener("copy", listener, true);
+    mounted.dispose();
+    document.dispatchEvent(new Event("copy"));
+    assert.equal(calls, end === "once" ? 2 : 1);
+  });
+}

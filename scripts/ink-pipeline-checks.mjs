@@ -80,6 +80,21 @@ export async function checkInkPipeline() {
   await frame();
   check(board.style.cursor !== 'grabbing' && resets() === pan[0] + 1, 'pan settles and cursor clears at release');
 
+  const seen = [];
+  const stopWatching = view.subscribeCamera((_camera, snapshot) => seen.push(snapshot.settled));
+  for (const end of ['pointerup', 'pointercancel', 'abort']) {
+    send('pointerdown', 21, 600, 400, 'touch');
+    // A container invalidation can publish a stationary gesture with no move pending.
+    view.scheduleCameraNotifications();
+    await frame();
+    check(!view.cameraPending && seen.at(-1) === false, 'stationary touch published an unsettled frame');
+    if (end === 'abort') view.abortActiveGesture();
+    else send(end, 21, 600, 400, 'touch');
+    await frame();
+    check(seen.at(-1) === true, end + ' publishes the final settled camera');
+  }
+  stopWatching();
+
   // Move the container and glide from the manual camera. Write in the very
   // first settled frame, with no quiet-period polling or extra animation frame.
   board.style.transform = 'translate(13px, 17px)';
@@ -352,6 +367,32 @@ export async function checkInkEdits() {
     await ink.destroy();
   }
 
+  // Hold the source import open until the selection tool dispatches a
+  // chunked move. The import finishes before the next transform chunk.
+  {
+    const writes = [];
+    const ink = mount((_key, record) => writes.push(record));
+    await ink.ready;
+    await ink.writeAiPaths('selection', Array(101).fill(path));
+    ink.selectAll();
+    const source = await window.createInkDocumentRecord({
+      documentId: 'source', documentVersion: 1, editorVersion: '1',
+      svg: '<svg xmlns="http://www.w3.org/2000/svg"><path d="M 5 5 L 10 5 L 10 10 Z"/></svg>',
+    });
+    ink.options.store.load = () => source;
+    const load = ink.editor.loadFromSVG.bind(ink.editor);
+    ink.editor.loadFromSVG = async (...args) => {
+      await load(...args);
+      send('pointerdown', 170);
+      send('pointermove', 270);
+      send('pointerup', 270);
+    };
+    const merged = await ink.mergeSavedDocument('source', 'source');
+    assertSaved(merged, 'selection move during merge', 102, 101);
+    check(ink.state.saved, 'merged transform is durable');
+    await ink.destroy();
+  }
+
   for (const persistent of [false, true]) {
     const attempts = [];
     const ink = mount((_key, record) => {
@@ -536,6 +577,37 @@ export async function checkClosing() {
   check(accepted.length === 1 && accepted[0].svg.includes('<path'), 'teardown drains edits waiting for restore');
 
   const source = writes[0];
+  const nativeStroke = (pointerId, action) => window.__octosNativeInkBatch({
+    action, pointerId, pointerType: 'pen', points: [{ x: action === 'down' ? 100 : 130, y: 120 }],
+  });
+  for (const explicit of [false, true]) {
+    const read = gate(), saves = [];
+    const ink = mount({ load: () => read.promise, save: (_key, record) => saves.push(record) });
+    ink.setMode('draw');
+    nativeStroke(8, 'down');
+    nativeStroke(8, 'up');
+    check(ink.state.component_count === 1, 'stroke completed while storage was pending');
+    read.resolve(source);
+    await timeout(ink.ready);
+    check(!ink.state.saved && ink.state.component_count === 2, 'restore preserves dirty handwriting');
+    if (explicit) await ink.saveNow();
+    await timeout(ink.destroy());
+    check(saves.length === 1 && saves[0].document_version === source.document_version + 1
+      && saves[0].svg.match(/<path/g)?.length === 2, 'stored and newly written strokes persisted together');
+  }
+
+  const buffered = [];
+  const zoned = mount({ load: () => null, save: (_key, record) => buffered.push(record) },
+    { inkZones: () => [{ left: 0, top: 0, right: 300, bottom: 300 }] });
+  await zoned.ready;
+  zoned.setMode('draw');
+  await new Promise(resolve => setTimeout(resolve, 160));
+  nativeStroke(9, 'down');
+  nativeStroke(9, 'up');
+  check(zoned.nativeInkPointers.get(9)?.waiting?.ended, 'completed stroke awaits DOM press');
+  await timeout(zoned.destroy());
+  check(buffered.length === 1 && buffered[0].svg.includes('<path'), 'close commits completed native stroke');
+
   for (const failed of [false, true]) {
     const read = gate();
     const saves = [];
@@ -608,6 +680,31 @@ export async function checkClosing() {
   await timeout(closePaste);
   check(pasted.length === 1 && pasted[0].svg.includes('<path'), 'accepted paste persisted');
 
+  const menuWrites = [], readingClipboard = gate(), clipboardItems = gate(), decoding = gate(), decoded = gate();
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+    read() { readingClipboard.resolve(); return clipboardItems.promise; },
+  } });
+  try {
+    const menu = mount({ load: () => null, save: (_key, record) => menuWrites.push(record) });
+    await menu.ready;
+    menu.setMode('select');
+    const selection = menu.editor.toolController.getMatchingTools(window.SelectionTool)[0];
+    const shown = selection.showContextMenu(window.Vec2.of(100, 100), false);
+    menu.host.querySelector('.editor-popup-menu [role="menuitem"]').click();
+    await timeout(readingClipboard.promise);
+    const closing = menu.destroy();
+    await frame();
+    check(menu.mounted, 'selection-menu clipboard read retains editor');
+    clipboardItems.resolve([{ types: ['image/svg+xml'], getType() { decoding.resolve(); return decoded.promise; } }]);
+    await timeout(decoding.promise);
+    await frame();
+    check(menu.mounted, 'clipboard decoding retains editor');
+    decoded.resolve(new Blob([source.svg], { type: 'image/svg+xml' }));
+    await timeout(Promise.all([shown, closing]));
+    check(menuWrites.length === 1 && menuWrites[0].svg.includes('<path') && !menu.mounted,
+      'selection-menu paste imported and saved before release');
+  } finally { delete navigator.clipboard; }
+
   const empty = { load: () => null, save() {} };
   const listeners = view.cameraListeners.size;
   let failed = false;
@@ -618,21 +715,48 @@ export async function checkClosing() {
 
   const calls = [];
   bridge.configure = enabled => calls.push(enabled);
-  bridge.setInkZones = () => calls.push('zones');
-  bridge.setExclusionRects = () => calls.push('exclude');
-  const older = mount(empty, { inkZones: () => [] });
+  bridge.setInkZones = zones => calls.push(zones);
+  bridge.setExclusionRects = rects => calls.push('exclude:' + rects);
+  bridge.cancel = id => calls.push('cancel:' + id);
+  const restricted = mount(empty, { inkZones: () => [] });
+  await restricted.ready;
+  restricted.setMode('draw');
+  check(calls.includes('[]'), 'previous editor forbids writing');
+  calls.length = 0;
+  const older = mount(empty);
   await older.ready;
+  const control = document.createElement('button');
+  control.style.cssText = 'position:absolute;left:10px;top:20px;width:60px;height:40px;z-index:5';
+  viewport.append(control);
   older.setMode('draw');
+  control.remove();
+  const enabled = calls.indexOf(true);
+  check(enabled >= 0 && calls.slice(0, enabled).includes('null')
+    && calls.slice(0, enabled).includes('exclude:[10,20,70,60]'),
+    'unrestricted replacement publishes zones and controls before enabling capture');
+  await restricted.destroy();
+
+  const original = window.__octosNativeInkBatch;
+  calls.length = 0;
+  failed = false;
+  try { mount(empty, { inkZones() { throw new Error('replacement'); } }); }
+  catch (error) { failed = error.message === 'replacement'; }
+  check(failed && original === window.__octosNativeInkBatch && !calls.length && view.getInputOwner() === 'ink',
+    'failed replacement leaves live bridge untouched');
+  nativeStroke(31, 'down');
+  check(older.nativeInkPointers.has(31), 'previous owner still receives ink');
   const newer = mount(empty);
   await newer.ready;
   newer.setMode('draw');
   const owner = window.__octosNativeInkBatch;
+  nativeStroke(31, 'down');
+  check(newer.nativeInkPointers.has(31) && !older.nativeInkPointers.size, 'pointer id reused by new owner');
   calls.length = 0;
+  older.setMode('navigate');
+  original({ action: 'cancel', pointerId: 31 });
   await older.destroy();
-  check(owner === window.__octosNativeInkBatch && !calls.length && view.getInputOwner() === 'ink',
-    'older runtime cannot reset new capture');
-  owner({ action: 'down', pointerId: 31, points: [{ x: 100, y: 120 }] });
-  check(newer.nativeInkPointers.has(31), 'new bridge still receives ink');
+  check(owner === window.__octosNativeInkBatch && !calls.length && view.getInputOwner() === 'ink'
+    && newer.nativeInkPointers.has(31), 'retired owner cannot cancel or reset new capture');
   await newer.destroy();
   check(!window.__octosNativeInkBatch && calls.includes(false), 'current owner disables bridge');
 
@@ -663,4 +787,18 @@ export async function checkClosing() {
     delete viewport.releasePointerCapture;
     window.OctosNativeInk = bridge;
   }
+
+  const large = await window.createInkDocumentRecord({
+    documentId: 'current', documentVersion: 1, editorVersion: '1',
+    svg: '<svg xmlns="http://www.w3.org/2000/svg">' + ('<path d="' + path + '"/>').repeat(520) + '</svg>',
+  });
+  const request = window.requestAnimationFrame;
+  window.requestAnimationFrame = () => 1;
+  try {
+    const ink = mount({ load: () => large, save: () => { throw new Error('unexpected rewrite'); } });
+    await timeout(ink.ready);
+    check(ink.state.component_count === 520, 'large restore completes without a display frame');
+    await timeout(ink.destroy());
+    check(!ink.mounted, 'large hidden editor released');
+  } finally { window.requestAnimationFrame = request; }
 }

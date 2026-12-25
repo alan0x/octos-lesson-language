@@ -230,7 +230,24 @@ interface InkExport {
 // js-draw pushes history (and emits CommandDone) before async apply finishes.
 // Observe the actual result, including commands dispatched by the selection tool.
 class InkEditor extends Editor {
-  onEdit?: (result: void | Promise<void>) => void | Promise<void>;
+  readonly loadedComponents = new WeakSet<AbstractComponent>();
+
+  // Keep js-draw's import, background and viewport handling, but supply a
+  // progress callback that can yield even when no display frames are produced.
+  override loadFrom(loader: Parameters<Editor["loadFrom"]>[0]): Promise<void> {
+    return super.loadFrom({
+      start: (add, _progress, bounds) => loader.start(component => {
+        this.loadedComponents.add(component);
+        return add(component);
+      }, (count, total) => {
+        if (count % 500 !== 0) return;
+        this.showLoadingWarning(count / total);
+        return new Promise<void>(resolve => setTimeout(resolve, 0));
+      }, bounds),
+    });
+  }
+
+  onEdit?: (command: Command, result: void | Promise<void>) => void | Promise<void>;
 
   // ClipboardHandler finishes reading before PasteHandler finishes importing.
   // Track both lifetimes, including imports that dispatch after closing starts.
@@ -245,6 +262,35 @@ class InkEditor extends Editor {
 
   protected override handlePaste(event: DragEvent | ClipboardEvent): Promise<boolean | undefined> {
     return this.acceptingPaste ? this.trackPaste(super.handlePaste(event)) : Promise.resolve(false);
+  }
+
+  // The selection menu creates its own ClipboardHandler. Its clipboardApi
+  // hook runs before the first await, independently of focus and handlePaste.
+  // Dispatch here so decoding stays inside the tracked read. Return no data
+  // for the handler to decode a second time after the operation completes.
+  readClipboard(): Promise<Map<string, Blob | string>> {
+    if (!this.acceptingPaste) return Promise.resolve(new Map());
+    return this.trackPaste(this.pasteClipboardItems()).then(() => new Map());
+  }
+
+  private async pasteClipboardItems(): Promise<void> {
+    const items = await navigator.clipboard.read();
+    for (const mime of ["image/svg+xml", "text/html", "image/png", "image/jpeg", "text/plain"]) {
+      for (const item of items) {
+        if (!item.types.includes(mime)) continue;
+        const blob = await item.getType(mime);
+        const data = mime === "image/png" || mime === "image/jpeg"
+          ? await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result));
+            reader.onerror = () => reject(reader.error);
+            reader.onabort = () => reject(new Error("Clipboard read aborted"));
+            reader.readAsDataURL(blob);
+          })
+          : await blob.text();
+        if (data && this.toolController.dispatchInputEvent({ kind: InputEvtType.PasteEvent, mime, data })) return;
+      }
+    }
   }
 
   trackPasteImports(): void {
@@ -274,11 +320,12 @@ class InkEditor extends Editor {
 
   override dispatchNoAnnounce(command: Command, addToHistory = false): void | Promise<void> {
     const result = super.dispatchNoAnnounce(command, addToHistory);
-    return addToHistory && this.onEdit ? this.onEdit(result) : result;
+    return addToHistory && this.onEdit ? this.onEdit(command, result) : result;
   }
 }
 
 // Mounts can briefly overlap during a host handoff.
+const nativeOwners = new WeakMap<Window, InkRuntime>();
 const inputOwners = new WeakMap<InfiniteBoardView, InkRuntime>();
 
 export class InkRuntime {
@@ -325,7 +372,7 @@ export class InkRuntime {
   // These operations can themselves save. Waiting for them inside enqueueSave
   // would deadlock. Only teardown waits for the whole operation.
   private readonly operations = new Set<Promise<unknown>>();
-  private suppressSave = false;
+  private ledgerCommand?: Command;
   private appliedPixelRatio?: number;
   private camera: InkCamera;
   private editorCamera?: InkCamera;
@@ -365,12 +412,17 @@ export class InkRuntime {
     try {
       this.prepareEditor();
       this.removeInputListeners = this.prepareBoardInput();
+      let initialFrame: CameraSnapshot | undefined;
+      let mounting = true;
       this.unsubscribeCamera = options.board.subscribeCamera((_camera, snapshot) => {
         // A host proxy may still forward only the original camera argument.
-        this.updateWorldLayer(snapshot ?? options.board.getCameraSnapshot());
+        const frame = snapshot ?? options.board.getCameraSnapshot();
+        if (mounting) initialFrame = frame;
+        this.updateWorldLayer(frame);
       });
       this.setMode("navigate");
-      inputOwners.set(options.board, this);
+      mounting = false;
+      this.acquireInput(initialFrame ?? options.board.getCameraSnapshot(true));
     } catch (error) {
       try { this.disconnectInput(); } finally { this.releaseEditor(); }
       throw error;
@@ -402,14 +454,28 @@ export class InkRuntime {
       : documentLocale
         ? [documentLocale]
         : host.ownerDocument.defaultView?.navigator.languages;
-    return new InkEditor(host, {
+    const editor: InkEditor = new InkEditor(host, {
       wheelEventsEnabled: false,
       // The host board owns zoom, including small whole-course overviews.
       // Clamping its transform here makes ViewportChanged fight the board
       // camera recursively and aborts subsequent camera notifications.
       localization: getLocalizationTable(userLocales),
       appInfo: { name: "Octos student ink" },
+      clipboardApi: {
+        read: () => editor.readClipboard(),
+        write(data) {
+          // Preserve js-draw's SVG-as-HTML fallback on browsers without SVG clipboard support.
+          const formats: Record<string, Blob | Promise<Blob>> = {};
+          for (const [type, value] of data) {
+            const blob = typeof value === "string" ? new Blob([value], { type }) : value;
+            if (type === "image/svg+xml") formats["text/html"] ??= blob;
+            if (!ClipboardItem.supports || ClipboardItem.supports(type)) formats[type] = blob;
+          }
+          return navigator.clipboard.write([new ClipboardItem(formats)]);
+        },
+      },
     });
+    return editor;
   }
 
   private get store(): InkDocumentStore { return this.options.store ?? new LocalInkDocumentStore(); }
@@ -465,7 +531,9 @@ export class InkRuntime {
         this.editor.viewport.resetTransform(this.expectedViewportTransform);
       }
     }));
-    this.editor.onEdit = (result) => this.suppressSave ? result : this.finishEdit(result);
+    // Imports use non-history commands. Only the exact ledger command
+    // below publishes its revision separately from the history callback.
+    this.editor.onEdit = (command, result) => command === this.ledgerCommand ? result : this.finishEdit(result);
   }
 
   private finishEdit(result: void | Promise<void>, undo = false): void | Promise<void> {
@@ -473,7 +541,7 @@ export class InkRuntime {
       if (!undo) {
         // Strokes loaded from a saved document keep their original time.
         stampInkComponentsDrawnAt(
-          this.editor.image.getAllComponents().filter((component) => !this.loadedComponents.has(component)),
+          this.editor.image.getAllComponents().filter((component) => !this.editor.loadedComponents.has(component)),
           Date.now(),
         );
       }
@@ -542,9 +610,34 @@ export class InkRuntime {
     return !config || config[1] !== left || config[2] !== top || config[3] !== right || config[4] !== bottom;
   }
 
+  private acquireInput(snapshot: CameraSnapshot): void {
+    const { board, viewport, inkZones } = this.options;
+    const win = viewport.ownerDocument.defaultView as NativeInkWindow | null;
+    // Finish the host's fallible initial projection before changing any live
+    // callback, capture setting or board owner.
+    const zones = this.nativeInkZones ? inkZones?.(snapshot) ?? null : null;
+    if (win && this.nativeBatch) {
+      nativeOwners.get(win)?.retireInput();
+      nativeOwners.set(win, this);
+      win.__octosNativeInkBatch = this.nativeBatch;
+    }
+    inputOwners.set(board, this);
+    if (this.ownsInput()) board.setInputOwner("runtime");
+    if (this.nativeInkZones) {
+      this.nativeInkZones.update(zones);
+      this.projectedFrame = snapshot;
+    }
+    this.syncNativeInkCapture(snapshot);
+  }
+
+  private ownsInput(): boolean {
+    return inputOwners.get(this.options.board) === this && (!this.nativeInkBridge || this.ownsNativeBridge());
+  }
+
   private ownsNativeBridge(): boolean {
+    if (!this.nativeBatch) return false;
     const win = this.options.viewport.ownerDocument.defaultView as NativeInkWindow | null;
-    return !!this.nativeBatch && win?.__octosNativeInkBatch === this.nativeBatch;
+    return !!win && nativeOwners.get(win) === this && win.__octosNativeInkBatch === this.nativeBatch;
   }
 
   private syncNativeInkCapture(frame?: CameraSnapshot): void {
@@ -559,15 +652,16 @@ export class InkRuntime {
     // new boxes together with the bounds, without a camera debounce.
     const relocated = snapshot.settled && !!this.nativeConfiguration && this.nativeBoundsChanged(rect);
     if (relocated || snapshot !== this.projectedFrame) this.projectInkZones(snapshot, relocated);
+    // A new owner cannot reuse controls or restrictions from its predecessor.
+    this.syncNativeInkExclusions(this.modeValue === "draw" && !this.nativeConfiguration?.[0]);
     this.configureNativeInk(bridge, [
       this.modeValue === "draw", rect.left, rect.top, rect.right, rect.bottom,
       hostWindow.devicePixelRatio || 1, this.penColor, Math.max(.5, this.getTool(PenTool).getThickness() * .5),
     ]);
-    this.syncNativeInkExclusions();
   }
 
   private configureNativeInk(bridge: NativeInkBridge, args: Parameters<NativeInkBridge["configure"]>): void {
-    if (this.nativeConfiguration?.every((value, index) => value === args[index])) return;
+    if (!this.ownsNativeBridge() || this.nativeConfiguration?.every((value, index) => value === args[index])) return;
     try {
       bridge.configure(...args);
       this.nativeConfiguration = args;
@@ -584,8 +678,8 @@ export class InkRuntime {
   }
 
   private projectInkZones(snapshot: CameraSnapshot, immediate = false): void {
-    if (!this.nativeInkZones || !this.options.inkZones) return;
-    this.nativeInkZones.update(this.options.inkZones(snapshot), immediate);
+    if (!this.nativeInkZones || !this.ownsNativeBridge()) return;
+    this.nativeInkZones.update(this.options.inkZones?.(snapshot) ?? null, immediate);
     this.projectedFrame = snapshot;
   }
 
@@ -607,6 +701,7 @@ export class InkRuntime {
     const hostWindow = document.defaultView;
     if (
       !bridge
+      || !this.ownsNativeBridge()
       || typeof bridge.setExclusionRects !== "function"
       || !hostWindow
       || this.modeValue !== "draw"
@@ -654,7 +749,7 @@ export class InkRuntime {
     this.nativeInkExclusionObserver = undefined;
     if (this.nativeInkExclusionTimer !== undefined) clearTimeout(this.nativeInkExclusionTimer);
     this.nativeInkExclusionTimer = undefined;
-    if (this.nativeInkExclusionKey === "" || this.nativeInkExclusionKey === "[]") return;
+    if (this.nativeInkExclusionKey === "[]") return;
     // Outside draw mode the APK does not capture; clear so a stale list never
     // outlives the controls it described.
     this.sendNativeInkExclusions("[]");
@@ -769,7 +864,7 @@ export class InkRuntime {
   private cancelNativeInk(pointerId: number): void {
     clearTimeout(this.nativeInkPointers.get(pointerId)?.waiting?.timer);
     this.nativeInkPointers.delete(pointerId);
-    try { this.nativeInkBridge?.cancel(pointerId); } catch { /* Activity may be closing. */ }
+    try { if (this.ownsNativeBridge()) this.nativeInkBridge?.cancel(pointerId); } catch { /* Activity may be closing. */ }
     this.releaseBoardAfterInk();
   }
 
@@ -865,7 +960,7 @@ export class InkRuntime {
   /** Once nothing writes any more the board goes on to where it was going. */
   private releaseBoardAfterInk(): void {
     // A stroke of the APK whose touch the page has not heard of holds the board by itself.
-    if (this.nativeDomPointers.size === 0 && this.activePointers.size === 0
+    if (this.ownsInput() && this.nativeDomPointers.size === 0 && this.activePointers.size === 0
       && ![...this.nativeInkPointers.values()].some((pointer) => !pointer.press)) this.options.board.releaseCameraAfterInk();
   }
 
@@ -901,7 +996,7 @@ export class InkRuntime {
     const batch = this.nativeBatch;
     const hostWindow = this.options.viewport.ownerDocument.defaultView as NativeInkWindow | null;
     const acknowledge = () => {
-      if (hostWindow?.__octosNativeInkBatch !== batch) return;
+      if (!batch || hostWindow?.__octosNativeInkBatch !== batch || nativeOwners.get(hostWindow) !== this) return;
       try { bridge?.acknowledge(pointerId); } catch { /* Activity may be closing. */ }
     };
     // Wait until the committed SVG has reached a browser paint before removing
@@ -920,7 +1015,7 @@ export class InkRuntime {
     const candidateBridge = hostWindow?.OctosNativeInk;
     if (candidateBridge && typeof candidateBridge.configure === "function") {
       this.nativeInkBridge = candidateBridge;
-      if (this.options.inkZones && typeof candidateBridge.setInkZones === "function") {
+      if (typeof candidateBridge.setInkZones === "function") {
         this.nativeInkZones = new NativeInkZones(
           (message) => {
             if (this.ownsNativeBridge()) candidateBridge.setInkZones!(message);
@@ -930,7 +1025,6 @@ export class InkRuntime {
       this.nativeBatch = (batch) => {
         if (!this.destroyPromise && this.ownsNativeBridge()) this.handleNativeInkBatch(batch);
       };
-      hostWindow.__octosNativeInkBatch = this.nativeBatch;
     }
     const add = (name: string, listener: EventListener) => {
       // js-draw's materialized selection overlay can stop pointer events
@@ -1290,8 +1384,6 @@ export class InkRuntime {
       }
       this.stopNativeInkExclusions();
       this.nativeInkZones?.dispose();
-      if (hostWindow && this.ownsNativeBridge()) delete hostWindow.__octosNativeInkBatch;
-      this.nativeBatch = undefined;
       for (const pointer of this.nativeInkPointers.values()) clearTimeout(pointer.waiting?.timer);
       this.nativeInkPointers.clear();
       this.nativeInkPresses.clear();
@@ -1351,17 +1443,10 @@ export class InkRuntime {
     return colors.length > 0 ? Color4.average(colors).toHexString().slice(0, 7) : null;
   }
 
-  /** Strokes that came from a saved document, not drawn in this session: they are never timed now. */
-  private readonly loadedComponents = new WeakSet<object>();
-
-  private rememberLoadedComponents(): void {
-    for (const component of this.editor.image.getAllComponents()) this.loadedComponents.add(component);
-  }
-
   private async restoreSavedDocument(): Promise<void> {
     const record = await this.store.load(this.options.storageKey);
     if (!record) {
-      if (this.changeRevision === 0) this.rememberSaved(this.currentExport());
+      if (!this.changeRevision && !this.pendingEdits.size && !this.selectionDrag) this.rememberSaved(this.currentExport());
       this.emit();
       return;
     }
@@ -1369,27 +1454,18 @@ export class InkRuntime {
     if (record.document_id !== this.options.documentId) {
       throw new InkRuntimeError("INK_INVALID_RECORD", "Saved ink document belongs to a different session");
     }
-    this.suppressSave = true;
-    try {
-      const sourceSvg = new DOMParser().parseFromString(record.svg, "image/svg+xml").documentElement as unknown as SVGElement;
-      this.aiWritingRecords = readAiWritingRecords(sourceSvg);
-      await this.editor.loadFromSVG(record.svg);
-      this.rememberLoadedComponents();
-      // Documents saved before infinite-canvas mode may restore js-draw's fixed
-      // export rectangle. Normalize them without adding an undoable user action.
-      this.enableInfiniteCanvas();
-    }
-    finally { this.suppressSave = false; }
+    const sourceSvg = new DOMParser().parseFromString(record.svg, "image/svg+xml").documentElement as unknown as SVGElement;
+    this.aiWritingRecords = readAiWritingRecords(sourceSvg);
+    await this.editor.loadFromSVG(record.svg);
+    this.enableInfiniteCanvas();
     this.documentVersion = record.document_version;
     this.metadataRevision += 1;
-    // The editor starts empty, so subscribers can populate the geometry cache
-    // for revision 0 before the asynchronous SVG restore finishes. Loading the
-    // saved document is a real in-memory content change even though it must not
-    // create a new persisted document version. Advance both revisions together
-    // so geometry/vector readers see the restored components while the runtime
-    // still reports the document as saved.
+    // Loading invalidates revision-zero geometry. Only a pristine editor
+    // represents the stored baseline: input was live throughout the read.
+    const edited = this.changeRevision !== 0 || this.pendingEdits.size > 0 || !!this.selectionDrag;
     this.changeRevision += 1;
-    this.rememberSaved(this.currentExport());
+    if (edited) this.scheduleSave();
+    else this.rememberSaved(this.currentExport());
     this.resetEditorViewport();
     // Request the initial Android paint independently of persistence.
     // js-draw never resolves a rerender on a zero-size display.
@@ -1504,7 +1580,7 @@ export class InkRuntime {
     this.modeValue = mode;
     this.selectionTransformEnabled = false;
     this.selectionRegionValid = false;
-    this.options.board.setInputOwner(mode === "navigate" ? "runtime" : "ink");
+    if (this.ownsInput()) this.options.board.setInputOwner(mode === "navigate" ? "runtime" : "ink");
     if (mode === "select" || mode === "erase" || (mode === "draw" && !this.nativeInkBridge)) {
       this.syncEditorCamera(this.options.board.getCameraState());
     }
@@ -1638,7 +1714,7 @@ export class InkRuntime {
       documentId, svg, revision: this.changeRevision, metadataRevision: this.metadataRevision,
       containsAiWriting: this.aiWritingRecords.length > 0,
     };
-    if (!this.selectionDrag && !this.pendingEdits.size && !this.suppressSave) this.exported = snapshot;
+    if (!this.selectionDrag && !this.pendingEdits.size && !this.ledgerCommand) this.exported = snapshot;
     return snapshot;
   }
 
@@ -1726,8 +1802,7 @@ export class InkRuntime {
     ],
       { description: /^zh(?:-|$)/i.test(this.options.locale ?? this.host.ownerDocument.documentElement.lang)
         ? "小章鱼板书" : "Octos board writing" });
-    const wasSuppressed = this.suppressSave;
-    this.suppressSave = true;
+    this.ledgerCommand = command;
     try {
       if (expected) this.clearSelection();
       // Filled-stroke additions are synchronous. Keep dispatch and the ledger in
@@ -1740,7 +1815,7 @@ export class InkRuntime {
       command.unapply(this.editor);
       throw cause;
     } finally {
-      this.suppressSave = wasSuppressed;
+      this.ledgerCommand = undefined;
     }
     // Geometry and consumption metadata share one checksummed storage record.
     // On storage failure keep the visible transaction available for save retry.
@@ -1816,24 +1891,26 @@ export class InkRuntime {
     );
     if (!source) return null;
     if (source.document_id === this.options.documentId) return null;
-    this.suppressSave = true;
-    try {
-      const sourceSvg = new DOMParser().parseFromString(source.svg, "image/svg+xml").documentElement as unknown as SVGElement;
-      const sourceRecords = readAiWritingRecords(sourceSvg);
-      await this.editor.loadFromSVG(source.svg, true);
-      this.rememberLoadedComponents();
-      const existing = new Set(this.aiWritingRecords.map((record) => record.artifact_id));
-      const added = sourceRecords.filter((record) => !existing.has(record.artifact_id));
-      this.aiWritingRecords.push(...added);
-      if (added.length) this.metadataRevision += 1;
-      this.enableInfiniteCanvas();
-      this.resetEditorViewport();
-    } finally {
-      this.suppressSave = false;
-    }
-    this.changeRevision += 1;
+    // A save must wait for the entire import as well as any independent
+    // history commands that started while the loader was yielding.
+    const importing = this.importDocument(source).finally(() => this.pendingEdits.delete(importing));
+    this.pendingEdits.add(importing);
+    await importing;
     this.emit();
     return this.enqueueSave();
+  }
+
+  private async importDocument(source: InkDocumentRecord): Promise<void> {
+    const sourceSvg = new DOMParser().parseFromString(source.svg, "image/svg+xml").documentElement as unknown as SVGElement;
+    const sourceRecords = readAiWritingRecords(sourceSvg);
+    await this.editor.loadFromSVG(source.svg, true);
+    const existing = new Set(this.aiWritingRecords.map((record) => record.artifact_id));
+    const added = sourceRecords.filter((record) => !existing.has(record.artifact_id));
+    this.aiWritingRecords.push(...added);
+    if (added.length) this.metadataRevision += 1;
+    this.enableInfiniteCanvas();
+    this.resetEditorViewport();
+    this.changeRevision += 1;
   }
 
   async captureSelectionSnapshot(onCaptured?: (selection: { bounds: InkSelectionBounds; region?: InkSelectionRegion }) => void): Promise<InkSelectionSnapshot> {
@@ -1929,19 +2006,34 @@ export class InkRuntime {
 
   serialize(): string { return this.currentExport().svg; }
 
+  private retireInput(): void {
+    this.editor.acceptingPaste = false;
+    this.mounted!.disconnectClipboard();
+    this.host.inert = true;
+    // A completed native stroke may still be waiting for its matching DOM
+    // press. Resolve it with the normal timeout policy while we own the board.
+    for (const [id, pointer] of this.nativeInkPointers) {
+      if (pointer.waiting?.ended) this.settleNativeInk(id, pointer, true);
+    }
+    this.finishSelectionDrag(true);
+    this.disconnectInput();
+  }
+
   private disconnectInput(): void {
     this.unsubscribeCamera?.();
     this.unsubscribeCamera = undefined;
     this.removeInputListeners?.();
     this.removeInputListeners = undefined;
+    const { board, viewport } = this.options;
+    if (this.ownsInput()) board.setInputOwner("runtime");
+    if (inputOwners.get(board) === this) inputOwners.delete(board);
+    const win = viewport.ownerDocument.defaultView as NativeInkWindow | null;
+    if (win && this.ownsNativeBridge()) delete win.__octosNativeInkBatch;
+    if (win && nativeOwners.get(win) === this) nativeOwners.delete(win);
+    this.nativeBatch = undefined;
     this.nativeInkBridge = null;
     this.nativeInkZones = undefined;
     this.geometryListeners.clear();
-    const board = this.options.board;
-    if (inputOwners.get(board) === this) {
-      inputOwners.delete(board);
-      board.setInputOwner("runtime");
-    }
   }
 
   private releaseEditor(): void {
@@ -1984,12 +2076,8 @@ export class InkRuntime {
       () => this.flushChanges(),
       () => this.releaseEditor(),
     );
-    this.editor.acceptingPaste = false;
-    this.mounted!.disconnectClipboard();
-    this.host.inert = true;
     if (this.saveTimer) clearTimeout(this.saveTimer);
-    this.finishSelectionDrag(true);
-    this.disconnectInput();
+    this.retireInput();
     return this.destroyPromise;
   }
 

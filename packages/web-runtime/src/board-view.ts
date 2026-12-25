@@ -464,10 +464,15 @@ export function mathCardWidth(
 function resetRenderedMathFit(parent: HTMLElement): void {
   for (const display of parent.querySelectorAll<HTMLElement>(".katex-display")) {
     const formula = display.querySelector<HTMLElement>(".katex");
-    if (display.classList.contains("math-fitted")) display.classList.remove("math-fitted");
+    if (!display.classList.contains("math-fitted")) continue;
+    display.classList.remove("math-fitted");
     formula?.style.removeProperty("transform");
     formula?.style.removeProperty("transform-origin");
   }
+}
+
+function horizontalPadding(style: CSSStyleDeclaration): number {
+  return (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
 }
 
 function renderedMathIntrinsicWidth(parent: HTMLElement): number | undefined {
@@ -485,21 +490,30 @@ function renderedMathIntrinsicWidth(parent: HTMLElement): number | undefined {
   // Cancel the board camera transform without rounding each fragment to pixels.
   const widths = formulas.map((formula) => {
     const bases = formula.querySelectorAll<HTMLElement>(KATEX_BASES);
+    const line = formula.closest(".math-line, .math-fragment");
     return [...bases].reduce(
       (width, base) => width + base.getBoundingClientRect().width / viewportScale,
-      0,
+      line ? horizontalPadding(getComputedStyle(line)) : 0,
     );
   }).filter((width) => width > 0);
   if (!widths.length) return undefined;
-  if (!render.classList.contains("math-fragments")) return Math.max(...widths);
-  const gap = Number.parseFloat(getComputedStyle(render).columnGap);
-  return widths.reduce((total, width) => total + width, 0)
+  const style = getComputedStyle(render);
+  const padding = horizontalPadding(style);
+  if (!render.classList.contains("math-fragments")) return padding + Math.max(...widths);
+  const gap = Number.parseFloat(style.columnGap);
+  return widths.reduce((total, width) => total + width, padding)
     + Math.max(0, widths.length - 1) * (Number.isFinite(gap) ? gap : 0);
 }
 
-function mathMetrics(style: CSSStyleDeclaration): string {
-  return [style.padding, style.borderWidth, style.fontFamily, style.fontSize, style.fontWeight,
-    style.fontStyle, style.lineHeight, style.letterSpacing, style.minHeight].join("|");
+function mathMetrics(element: HTMLElement, style: CSSStyleDeclaration): string {
+  const metrics = [style.padding, style.borderWidth, style.fontFamily, style.fontSize, style.fontWeight,
+    style.fontStyle, style.lineHeight, style.letterSpacing, style.minHeight];
+  for (const part of element.querySelectorAll(".math-render, .math-line, .math-fragment, .katex")) {
+    const child = getComputedStyle(part);
+    metrics.push(child.fontSize, child.lineHeight, child.padding, child.letterSpacing);
+    if (part.classList.contains("math-render")) metrics.push(child.columnGap, child.rowGap);
+  }
+  return metrics.join("|");
 }
 
 function renderedMathCardWidth(intrinsicWidth: number, style: CSSStyleDeclaration): number | undefined {
@@ -522,7 +536,7 @@ function measureMathFit(parent: HTMLElement, fits: MathFit[]): void {
     const formula = display.querySelector<HTMLElement>(".katex");
     const container = display.closest<HTMLElement>(".math-line") ?? render;
     if (!formula) continue;
-    const scale = fitMathScale(formula.scrollWidth, container.clientWidth);
+    const scale = fitMathScale(formula.scrollWidth, container.clientWidth - horizontalPadding(getComputedStyle(container)));
     if (scale < 1) fits.push({ display, formula, scale });
   }
 }
@@ -2566,6 +2580,10 @@ export class InfiniteBoardView {
   private staticProjectionKey?: string;
   private readonly mathStyles = new WeakMap<HTMLElement, string>();
   private measurable = true;
+  private readonly hiddenAnnotationTargets = new Set<Element>();
+  private annotationObserver?: MutationObserver;
+  private annotationFrame?: number;
+
   private readonly intrinsicMathWidths = new WeakMap<HTMLElement, number>();
   private mouseDrag?: { pointerId: number; cursor: string };
   private gestureTransition?: string;
@@ -2716,6 +2734,34 @@ export class InfiniteBoardView {
   private readonly plotsAwaitingRemeasure = new Set<string>();
   private layoutRevisionCounter = 0;
   private plotRemeasureTimer?: ReturnType<Window["setTimeout"]>;
+
+  // A CSS transform can hide a formula without producing a resize. Retry on
+  // reveal, without polling a hidden board or repeatedly rebuilding its twins.
+  private readonly retryAnnotations = (): void => {
+    if (this.disposed || !this.hiddenAnnotationTargets.size || this.annotationFrame !== undefined) return;
+    this.annotationFrame = this.hostWindow.requestAnimationFrame(() => {
+      this.annotationFrame = undefined;
+      for (const target of this.hiddenAnnotationTargets) {
+        const bounds = target.getBoundingClientRect();
+        if (bounds.width && bounds.height) {
+          this.render(this.renderedSemanticBoard, this.renderedOperation);
+          break;
+        }
+      }
+    });
+  };
+
+  private drawAnnotations(board: SemanticBoardState, layout: BoardLayout): boolean {
+    const complete = renderMathAnnotations(board, this.nodeElements, layout.nodes, this.world, this.hiddenAnnotationTargets);
+    if (this.hiddenAnnotationTargets.size) {
+      this.annotationObserver ??= new MutationObserver(this.retryAnnotations);
+      this.annotationObserver.observe(this.world, {
+        attributes: true, subtree: true, attributeFilter: ["style", "class", "hidden"],
+      });
+    }
+    return complete;
+  }
+
   private invalidateMath(element: HTMLElement): void {
     this.mathStyles.delete(element);
     this.intrinsicMathWidths.delete(element);
@@ -2834,6 +2880,8 @@ export class InfiniteBoardView {
   get layoutRevision(): number { return this.layoutRevisionCounter; }
 
   render(semanticBoard: SemanticBoardState | null, operation?: PlaybackOperation): void {
+    this.annotationObserver?.disconnect();
+    this.hiddenAnnotationTargets.clear();
     this.renderedSemanticBoard = semanticBoard;
     this.renderedOperation = operation;
     // Hidden and replaced cards leave the board the learner sees; a component card is drawn as its picture's kind
@@ -2869,7 +2917,7 @@ export class InfiniteBoardView {
         this.measurable = bounds.width > 0 && bounds.height > 0;
       }
       const previous = this.mathStyles.get(element);
-      if (previous && previous !== mathMetrics(getComputedStyle(element))) {
+      if (previous && previous !== mathMetrics(element, getComputedStyle(element))) {
         this.invalidateMath(element);
         this.nodeMeasurements.delete(id);
         this.staticProjectionKey = undefined;
@@ -2910,7 +2958,7 @@ export class InfiniteBoardView {
           this.positionNodes(this.layout);
           this.syncGroups(board, this.layout, operation?.action);
           this.renderConnections(board, this.layout);
-          const annotated = renderMathAnnotations(board, this.nodeElements, this.layout.nodes, this.world);
+          const annotated = this.drawAnnotations(board, this.layout);
           this.applySpotlight();
           this.renderPointer(board, this.layout, operation);
           if (this.measurable && annotated) this.staticProjectionKey = staticKey;
@@ -2980,7 +3028,7 @@ export class InfiniteBoardView {
     this.positionNodes(layout);
     this.syncGroups(board, layout, operation?.action);
     this.renderConnections(board, layout);
-    const annotated = renderMathAnnotations(board, this.nodeElements, layout.nodes, this.world);
+    const annotated = this.drawAnnotations(board, layout);
     this.applySpotlight();
     this.renderPointer(board, layout, operation);
     if (this.measurable && annotated) this.staticProjectionKey = staticKey;
@@ -3233,6 +3281,7 @@ export class InfiniteBoardView {
   private trackViewport(): () => void {
     const win = this.hostWindow;
     const invalidate = () => {
+      this.retryAnnotations();
       this.viewportBounds = undefined;
       this.visibleCamera = undefined;
       this.scheduleCameraNotifications();
@@ -4052,7 +4101,7 @@ export class InfiniteBoardView {
     const target = this.interruptedGlide;
     this.interruptedGlide = undefined;
     if (target) this.glideTo(target);
-    else if (this.cameraPending) this.scheduleCameraNotifications();
+    else if (this.cameraPending || this.lastFrame?.settled === false) this.scheduleCameraNotifications();
   }
 
   releaseHostCamera(): void {
@@ -4062,6 +4111,7 @@ export class InfiniteBoardView {
   }
 
   resize(): void {
+    if (this.annotationObserver) this.retryAnnotations();
     this.viewportBounds = undefined;
     // A screen turned or resized may change a place-value chart's rows (decision 0025): draw the board again.
     if (this.board && this.layout && Object.values(this.board.nodes).some((node) => node.kind === "place_value_chart"
@@ -4324,6 +4374,9 @@ export class InfiniteBoardView {
     this.regionLayouts = {};
     this.activeRegionId = undefined;
     this.stopViewportTracking();
+    this.annotationObserver?.disconnect();
+    this.hiddenAnnotationTargets.clear();
+    if (this.annotationFrame !== undefined) this.hostWindow.cancelAnimationFrame(this.annotationFrame);
     this.settledListeners.clear();
     clearTimeout(this.transitionTimeout);
     this.world.removeEventListener("transitionstart", this.handleCameraTransitionStart);
@@ -4591,7 +4644,7 @@ export class InfiniteBoardView {
     const math = dirty.filter((card) => card.math);
     for (const card of math) {
       const style = getComputedStyle(card.element);
-      this.mathStyles.set(card.element, mathMetrics(style));
+      this.mathStyles.set(card.element, mathMetrics(card.element, style));
       const intrinsic = this.intrinsicMathWidths.get(card.element) ?? renderedMathIntrinsicWidth(card.element);
       if (intrinsic === undefined) continue;
       this.intrinsicMathWidths.set(card.element, intrinsic);

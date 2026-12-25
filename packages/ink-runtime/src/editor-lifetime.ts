@@ -3,18 +3,63 @@ interface Registration {
   type: string;
   listener: EventListenerOrEventListenerObject;
   capture: boolean;
-  signal?: AbortSignal;
+  wrapper: EventListener;
+  retire(): void;
 }
 
 interface Owner {
-  registrations: Registration[];
+  registrations: Set<Registration>;
   observers: ResizeObserver[];
 }
 
 const constructing: Owner[] = [];
-// A duplicate registered by an outer constructor after an inner one returns
-// still belongs to the first registrant.
-const owned = new WeakMap<EventListenerOrEventListenerObject, Set<Registration>>();
+
+// EventTarget cannot enumerate pre-existing listeners. Register a private
+// callback so teardown never removes a host's copy of the same listener.
+// Translate explicit removal by original identity until the last wrapper leaves.
+interface Registry {
+  entries: Set<Registration>;
+  restore(): void;
+}
+
+const registrations = new WeakMap<EventTarget, Registry>();
+
+function captureOf(options?: boolean | EventListenerOptions): boolean {
+  return typeof options === "boolean" ? options : !!options?.capture;
+}
+
+function interceptRemovals(target: EventTarget): Registry {
+  const existing = registrations.get(target);
+  if (existing) return existing;
+  const entries = new Set<Registration>();
+  const previous = Object.getOwnPropertyDescriptor(target, "removeEventListener");
+  const remove = target.removeEventListener;
+  function removeListener(this: EventTarget | undefined, type: string,
+    listener: EventListenerOrEventListenerObject | null, options?: boolean | EventListenerOptions): void {
+    const receiver = this ?? target;
+    if (receiver === target && listener) {
+      for (const entry of entries) {
+        if (entry.listener === listener && entry.type === type && entry.capture === captureOf(options)) {
+          entry.retire();
+          return remove.call(target, type, entry.wrapper, { capture: entry.capture });
+        }
+      }
+    }
+    remove.call(receiver, type, listener, options);
+  }
+  Object.defineProperty(target, "removeEventListener", { configurable: true, writable: true, value: removeListener });
+  const registry = {
+    entries,
+    restore() {
+      registrations.delete(target);
+      if (target.removeEventListener !== removeListener) return;
+      if (previous) Object.defineProperty(target, "removeEventListener", previous);
+      else Reflect.deleteProperty(target, "removeEventListener");
+    },
+  };
+  registrations.set(target, registry);
+  return registry;
+}
 
 // js-draw 1.33 installs anonymous clipboard and resize handlers during
 // construction. Patch the module globals once, even on synchronous re-entry.
@@ -33,19 +78,36 @@ function intercept(restore: Array<() => void>): void {
       listener: EventListenerOrEventListenerObject | null, options?: boolean | AddEventListenerOptions) {
       const receiver = this ?? target;
       const owner = constructing.at(-1);
-      add.call(receiver, type, listener, options);
-      if (!owner || !listener || receiver !== target) return;
-      if (target === document ? type !== "copy" && type !== "paste" : type !== "resize") return;
-      const capture = typeof options === "boolean" ? options : !!options?.capture;
-      const signal = typeof options === "object" ? options?.signal : undefined;
-      if (signal?.aborted) return;
-      const entries = owned.get(listener) ?? new Set<Registration>();
-      for (const entry of entries) {
-        if (!entry.signal?.aborted && entry.target === target && entry.type === type && entry.capture === capture) return;
+      if (!owner || !listener || receiver !== target
+        || (target === document ? type !== "copy" && type !== "paste" : type !== "resize")) {
+        return add.call(receiver, type, listener, options);
       }
-      const entry = { target, type, listener, capture, signal };
-      owned.set(listener, entries.add(entry));
-      owner.registrations.push(entry);
+      const capture = captureOf(options);
+      const signal = typeof options === "object" ? options?.signal : undefined;
+      const once = typeof options === "object" && options?.once;
+      if (signal?.aborted) return;
+      const registry = interceptRemovals(target);
+      for (const entry of registry.entries) {
+        if (entry.listener === listener && entry.type === type && entry.capture === capture) return;
+      }
+      const entry: Registration = {
+        target, type, listener, capture,
+        wrapper(event) {
+          if (once) entry.retire();
+          if (typeof listener === "function") listener.call(target, event);
+          else listener.handleEvent(event);
+        },
+        retire() {
+          if (!registry.entries.delete(entry)) return;
+          owner.registrations.delete(entry);
+          signal?.removeEventListener("abort", entry.retire);
+          if (!registry.entries.size) registry.restore();
+        },
+      };
+      registry.entries.add(entry);
+      owner.registrations.add(entry);
+      signal?.addEventListener("abort", entry.retire, { once: true });
+      add.call(target, type, entry.wrapper, options);
     });
   }
   if (typeof window.ResizeObserver === "function") {
@@ -62,18 +124,16 @@ export function mountEditor<T extends { remove(): void }>(
   host: HTMLElement, create: () => T,
 ): { editor: T; disconnectClipboard: () => void; dispose: () => void } {
   const restore: Array<() => void> = [];
-  const owner: Owner = { registrations: [], observers: [] };
+  const owner: Owner = { registrations: new Set(), observers: [] };
   let editor: T | undefined;
   let disposed = false;
 
   function disconnect(clipboardOnly: boolean): void {
-    owner.registrations = owner.registrations.filter(entry => {
-      const { target, type, listener, capture, signal } = entry;
-      if (clipboardOnly && type === "resize") return true;
-      owned.get(listener)?.delete(entry);
-      if (!signal?.aborted) target.removeEventListener(type, listener, { capture });
-      return false;
-    });
+    for (const entry of owner.registrations) {
+      if (clipboardOnly && entry.type === "resize") continue;
+      entry.retire();
+      entry.target.removeEventListener(entry.type, entry.wrapper, { capture: entry.capture });
+    }
   }
 
   function dispose(): void {

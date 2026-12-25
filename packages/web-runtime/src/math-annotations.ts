@@ -55,7 +55,7 @@ export function invalidateMathAnnotations(element: HTMLElement): void {
  */
 function prepareNode(
   element: HTMLElement, node: Record<string, any>, worldRect: DOMRect, scale: number,
-  pending: PendingLine[],
+  pending: PendingLine[], hidden: Set<Element>,
 ): (() => MeasuredLine[] | undefined) | undefined {
   const sources = displayLineSources(node);
   const hosts = sources ? displayLineHosts(element, sources.length) : undefined;
@@ -67,10 +67,13 @@ function prepareNode(
       [part.clientWidth, part.clientHeight].join("x")).join(",");
     const style = getComputedStyle(host);
     const key = [sources[index], host.clientWidth, host.clientHeight, style.padding, style.lineHeight,
-      style.fontSize, formula?.style.transform, parts].join("|");
+      style.fontSize, formula && getComputedStyle(formula).fontSize, formula?.style.transform, parts].join("|");
     const rect = host.getBoundingClientRect();
-    if (!rect.width || !rect.height) measurements.delete(host);
-    if (measurements.get(host)?.key !== key) pending.push({ host, source: sources[index]!, displayMode: true, key });
+    const bounds = formula?.getBoundingClientRect();
+    if (!rect.width || !rect.height || !bounds?.width || !bounds.height) {
+      hidden.add(formula ?? host);
+      measurements.delete(host);
+    } else if (measurements.get(host)?.key !== key) pending.push({ host, source: sources[index]!, displayMode: true, key });
     return { x: (rect.left - worldRect.left) * scale, y: (rect.top - worldRect.top) * scale };
   });
   return () => {
@@ -423,6 +426,7 @@ export function renderMathAnnotations(
   elements: ReadonlyMap<string, HTMLElement>,
   rects: Readonly<Record<string, Rect>>,
   world: HTMLElement,
+  hidden: Set<Element>,
 ): boolean {
   const targets = new Set<string>();
   let hasLinks = false, needsInk = false;
@@ -446,7 +450,11 @@ export function renderMathAnnotations(
   // parts (KaTeX's .base boxes) or the whole card; and every label placed so far.
   const worldRect = world.getBoundingClientRect();
   const scale = worldRect.width ? world.offsetWidth / worldRect.width : 0;
-  if (!scale || !worldRect.height) return false;
+  if (!scale || !worldRect.height) {
+    world.querySelector(":scope > svg.math-annotation-layer")?.remove();
+    hidden.add(world);
+    return false;
+  }
   const toWorld = (rect: DOMRect): Rect => ({ x: (rect.left - worldRect.left) * scale, y: (rect.top - worldRect.top) * scale, width: rect.width * scale, height: rect.height * scale });
   // Labels are placed last, clear of the ink, every mark and every link: [text, where it may sit, its group, progress, id].
   const pendingLabels: Array<[string, Point[], SVGGElement, number, string]> = [];
@@ -460,7 +468,7 @@ export function renderMathAnnotations(
     const element = elements.get(node.id);
     if (!element || !rects[node.id] || node.hidden) continue;
     if (targets.has(node.id) && node.kind === "math") {
-      const read = prepareNode(element, node, worldRect, scale, pending);
+      const read = prepareNode(element, node, worldRect, scale, pending, hidden);
       if (read) prepared.set(node.id, read);
     }
     if (hasLinks) cardRects.set(node.id, toWorld(element.getBoundingClientRect()));
@@ -544,5 +552,5 @@ export function renderMathAnnotations(
     group.append(label(text, center.x, center.y, progress, "math-annotation-label", id));
   }
   annotationLayer(world).replaceChildren(layer);
-  return complete;
+  return complete && !hidden.size;
 }

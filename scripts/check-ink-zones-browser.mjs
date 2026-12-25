@@ -14,8 +14,9 @@ await build({ stdin: { contents: `
 import './packages/web-runtime/styles.css';
 import './packages/ink-runtime/styles.css';
 import { mountInfiniteBoard } from './packages/web-runtime/src/board-view.ts';
-import { mountInkRuntime } from './packages/ink-runtime/src/index.ts';
-Object.assign(window, { mountInfiniteBoard, mountInkRuntime });
+import { SelectionTool, Vec2 } from "js-draw";
+import { mountInkRuntime, createInkDocumentRecord } from './packages/ink-runtime/src/index.ts';
+Object.assign(window, { mountInfiniteBoard, mountInkRuntime, createInkDocumentRecord, SelectionTool, Vec2 });
 `, resolveDir: process.cwd(), loader: 'ts' }, bundle: true, format: 'esm', platform: 'browser', outfile: join(temp, 'probe.js'),
 loader: { '.woff2': 'empty', '.woff': 'empty', '.ttf': 'empty', '.svg': 'text' } });
 const [bundle, styles] = await Promise.all(['probe.js', 'probe.css'].map((name) => readFile(join(temp, name))));
