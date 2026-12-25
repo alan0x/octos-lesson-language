@@ -111,8 +111,12 @@ export async function assertInkDocumentIntegrity(record: InkDocumentRecord): Pro
   }
 }
 
+const localBackends = new WeakMap<InkDocumentStore, Storage>();
+
 export class LocalInkDocumentStore implements InkDocumentStore {
-  constructor(private readonly storage: Storage = localStorage) {}
+  constructor(private readonly storage: Storage = localStorage) {
+    localBackends.set(this, storage);
+  }
 
   load(key: string): InkDocumentRecord | null {
     const source = this.storage.getItem(key);
@@ -128,4 +132,30 @@ export class LocalInkDocumentStore implements InkDocumentStore {
   }
 
   remove(key: string): void { this.storage.removeItem(key); }
+}
+
+interface InkWriter {
+  destroy(): Promise<void>;
+}
+
+const writers = new WeakMap<InkDocumentStore | Storage, Map<string, InkWriter>>();
+
+export function claimInkWriter(store: InkDocumentStore, key: string, writer: InkWriter) {
+  // Separate local adapters can wrap the same storage area.
+  const backend = localBackends.get(store) ?? store;
+  let owners = writers.get(backend);
+  if (!owners) {
+    owners = new Map();
+    writers.set(backend, owners);
+  }
+  const previous = owners.get(key);
+  // Keep the previous writer registered if destroy throws synchronously.
+  const pending = previous?.destroy().catch(() => undefined);
+  owners.set(key, writer);
+  return {
+    pending,
+    release() {
+      if (owners.get(key) === writer) owners.delete(key);
+    },
+  };
 }

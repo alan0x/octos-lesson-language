@@ -299,6 +299,19 @@ try {
       const wrapperOf = (selector) => document.querySelector(`svg.math-annotation-layer ${selector}`)?.closest("[data-nodes]");
       const read = (selector) => { const wrapper = wrapperOf(selector); return wrapper ? { classes: wrapper.getAttribute("class") ?? "", opacity: Number(getComputedStyle(wrapper).opacity) } : null; };
       const result = { loopOnB: read("path.math-mark-loop"), boxOnC: read("path.math-mark-box"), link: read("path.math-link") };
+      const writes = new MutationObserver(() => {});
+      writes.observe(document.querySelector("#board"), { subtree: true, attributes: true, childList: true });
+      mounted.view.setPresentation("stage");
+      mounted.view.setSpotlight([id("c")]);
+      mounted.view.render(structuredClone(board));
+      result.repeatedWrites = writes.takeRecords().length;
+      // A progress tick redraws marks but leaves unchanged stage classes intact.
+      const tick = structuredClone(board);
+      tick.nodes[id("b")].marks[0].progress = .5;
+      mounted.view.render(tick);
+      result.cardClassWrites = writes.takeRecords().filter(change =>
+        change.attributeName === "class" && change.target.matches(".board-node")).length;
+      writes.disconnect();
       mounted.view.setPresentation("board");
       mounted.view.setSpotlight([]);
       // The first card hidden: the link from it is not drawn (and nothing fails).
@@ -311,10 +324,129 @@ try {
       return result;
     }, { events: events.algebra });
     report.push(`stage at ${viewport.width}: ${JSON.stringify(stage)}`);
+    check(stage.repeatedWrites === 0 && stage.cardClassWrites === 0, `unchanged projection and stage classes stay intact: ${JSON.stringify(stage)}`);
     check(stage.loopOnB && /spot-(dimmed|receded)/.test(stage.loopOnB.classes) && stage.loopOnB.opacity < 1, `a mark on a dimmed card is dimmed: ${JSON.stringify(stage.loopOnB)}`);
     check(stage.boxOnC && !/spot-(dimmed|receded)/.test(stage.boxOnC.classes) && stage.boxOnC.opacity === 1, `a mark on the lit card stays lit: ${JSON.stringify(stage.boxOnC)}`);
     check(stage.link && /spot-(dimmed|receded)/.test(stage.link.classes), `a link between two dimmed cards is dimmed: ${JSON.stringify(stage.link)}`);
     check(stage.linksWithHidden === 0 && stage.marksWithHidden === 3, `a link from a hidden card is not drawn; marks on shown cards are: ${stage.linksWithHidden} links, ${stage.marksWithHidden} marks`);
+
+    const projectionMs = await page.evaluate(async ({ events }) => {
+      const check = (ok, message) => { if (!ok) throw new Error(message); };
+      const viewport = document.querySelector("#board");
+      window.__mounted.view.setPresentation("stage");
+      window.__mounted.destroy();
+      const { view, elements, destroy } = window.mountInfiniteBoard(viewport);
+      view.setPresentation("card");
+      check(!viewport.classList.contains("presentation-stage"), "stage class survives remount");
+      const session = new window.BrowserLessonSession(events, new window.LocalPlaybackStore(), "metrics", { reducedMotion: true });
+      while (session.projection.status !== "completed" && !session.failureState) session.advance();
+      const board = session.projection.board;
+      const [first, second] = Object.values(board.nodes);
+      const created = { type: "action.apply", operation_id: "create", action: { op: "board.create", node: first } };
+      const single = { ...board, nodes: { [first.id]: { ...first, kind: "text", content: { text: "One" } } }, focus: [] };
+      view.render(single, created);
+      const card = elements.nodes.querySelector(".board-node");
+      check(card.classList.contains("active"), "newly created card is active");
+      view.showPointerAt({ x: 70, y: 80 });
+      view.render(single, created);
+      check(elements.pointer.hidden && !card.classList.contains("active"), "repeat clears transient pointer and creation");
+
+      viewport.style.transform = "scale(0)";
+      view.render({ ...single, focus: [first.id] }, created);
+      check(!view.staticProjectionKey, "zero-scale layout cannot commit even when all sizes are cached");
+      view.render(board);
+      check(!view.staticProjectionKey, "zero-scale layout must be retried");
+      viewport.style.transform = "";
+      view.render(board);
+      check(elements.world.querySelectorAll("path.math-mark").length === 3, "visible retry draws all marks");
+      const math = view.nodeElements.get(second.id);
+      const width = () => view.layoutMeasuredSizes[second.id].width;
+      const original = width();
+      const marks = () => elements.world.querySelectorAll("path.math-mark");
+      const frame = () => new Promise(requestAnimationFrame);
+      const changed = structuredClone(board);
+      changed.nodes[second.id].marks[0].progress = .25;
+      viewport.style.transform = "scale(0)";
+      view.render(changed);
+      check(marks().length === 0 && !view.staticProjectionKey, "obsolete annotations cleared while unmeasurable");
+      viewport.style.transform = "";
+      await frame();
+      await frame();
+      check(marks().length === 3 && Number(marks()[0].getAttribute("stroke-dashoffset")) === .75,
+        "reveal retries the latest annotation progress without another render");
+      const formula = math.querySelector(".katex");
+      const line = math.querySelector(".math-render");
+      view.render(board);
+      check(view.staticProjectionKey && marks().length === 3, "visible projection cached");
+      line.style.transform = "scale(0)";
+      view.render(board);
+      check(marks().length === 1, "only marks on measurable targets remain");
+      line.style.transform = "";
+      await frame();
+      await frame();
+      check(marks().length === 3, "individual formula reveal restores its marks");
+
+      const oldMark = marks()[0].getBBox();
+      const bases = formula.querySelectorAll(".katex-html > .base, .katex-html > .katex-base");
+      for (const base of bases) base.style.fontSize = "150%";
+      view.render(board);
+      check(width() > original + 30 && marks()[0].getBBox().width > oldMark.width + 5,
+        "base font changes invalidate both widths and annotation twins");
+      for (const base of bases) base.style.fontSize = "";
+      view.render(board);
+      formula.style.fontSize = "150%";
+      view.render(board);
+      check(width() > original + 30 && marks()[0].getBBox().width > oldMark.width + 5,
+        "a descendant font change resizes both formula and marks");
+      formula.style.fontSize = "";
+      view.render(board);
+      line.style.paddingLeft = "24px";
+      view.render(board);
+      check(Math.abs(width() - original - 24) <= 1, "line padding changes intrinsic width");
+      line.style.paddingLeft = "";
+      math.style.paddingLeft = "38px";
+      view.render(board);
+      check(Math.abs(width() - original - 20) <= 1, "new padding is included without changing formula content");
+      math.style.paddingLeft = "";
+      const note = structuredClone(board);
+      delete note.nodes[second.id].continues;
+      note.nodes[second.id].placement = { relation: "annotates", anchor: first.id,
+        annotation: { x: 0, y: 0, width: .5, height: .5 } };
+      view.render(note);
+      check(Math.abs(original - width() - 26) <= 1, "annotation uses its own padding and border");
+      const height = view.layoutMeasuredSizes[second.id].height;
+      math.style.paddingTop = "42px";
+      view.render(note);
+      check(view.layoutMeasuredSizes[second.id].height >= height + 39, "vertical metrics invalidate layout");
+      const fragments = structuredClone(board);
+      fragments.nodes[second.id].content = { fragments: [{ id: "one", latex: "a+b+c" }, { id: "two", latex: "x+y+z" }] };
+      view.render(fragments);
+      const row = math.querySelector(".math-fragments");
+      const beforeGap = width();
+      row.style.columnGap = (parseFloat(getComputedStyle(row).columnGap) + 30) + "px";
+      view.render(fragments);
+      check(Math.abs(width() - beforeGap - 30) <= 1, "fragment spacing invalidates intrinsic width");
+      const many = { ...single, nodes: Object.fromEntries(Array.from({ length: 96 }, (_, i) => {
+        const id = "formula-" + i;
+        return [id, { ...first, id, content: { latex: "x+" + i }, links: [], marks: [] }];
+      })) };
+      view.render(many);
+      check(elements.nodes.querySelectorAll(".board-node").length === 96, "all benchmark cards rendered");
+      const writes = new MutationObserver(() => {});
+      writes.observe(elements.nodes, { subtree: true, attributes: true, childList: true });
+      const samples = [];
+      for (let i = 0; i < 31; i++) {
+        const projection = structuredClone(many);
+        const start = performance.now();
+        view.render(projection);
+        samples.push(performance.now() - start);
+      }
+      check(writes.takeRecords().length === 0, "96-card projection reuses every card");
+      writes.disconnect();
+      destroy();
+      return samples.sort((a, b) => a - b)[15];
+    }, { events: events.algebra });
+    report.push("96-card projection median " + projectionMs.toFixed(2) + " ms");
 
     // The stage clock: the first mark of the algebra lesson, paused part way, then sought into, then reduced motion.
     // Played into the algebra lesson's first mark and paused half way (a shot), sought within the phase to where it

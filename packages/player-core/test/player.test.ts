@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { sandboxWidgetLesson, sandboxWidgetSamples } from "../../web-runtime/test/sandbox-widget-samples.js";
 import { resolve } from "node:path";
 import {
   applyCanonicalAction,
@@ -17,6 +18,7 @@ import {
 } from "../../core/src/index.js";
 import {
   HeadlessLessonPlayer,
+  projectLessonEvents,
   PlaybackError,
   buildPlaybackOutline,
   compilePlaybackOperations,
@@ -549,4 +551,110 @@ test("a beat title never cuts through a formula, and a '.' inside one does not e
   assert.equal(titleFor("一".repeat(60)), `${"一".repeat(41)}…`);
   // A price is text, so its "." can end the sentence as before.
   assert.equal(titleFor("It costs $5. Then more."), "It costs $5.");
+});
+
+function growingLesson(count: number): CanonicalEvent[] {
+  const lesson = {
+    dsl: "octos.lesson", version: "0.1", profile: "authoring",
+    lesson: { mode: "explain", language: "en-US", title: "Series", goals: ["Compare terms"] },
+    steps: Array.from({ length: count }, (_, index) => ({
+      key: `s${index}`, purpose: "Add a term", beats: [{
+        key: `b${index}`, say: "Compare the terms.", actions: [
+          { do: "write", as: `term${index}`, kind: "math", role: "derivation", content: { latex: `x=${index}` },
+            place: index ? { relation: "below", anchor: `term${index - 1}` } : { relation: "new_region", region_role: "work" } },
+          { do: "mark", target: { node: `term${index}`, text: "x" }, style: "loop", when: "after_speech" },
+        ],
+      }],
+    })),
+    close: { summary: "Done.", focus: ["term0"] },
+  };
+  return normalizeAuthoringLesson(lesson as AuthoringLesson, quadratic.entry);
+}
+
+test("frame-free projection matches playback across appends, reset, annotations and widget states", () => {
+  const widget = normalizeAuthoringLesson(sandboxWidgetLesson(sandboxWidgetSamples.circuit) as unknown as AuthoringLesson, quadratic.entry);
+  const annotated = growingLesson(3);
+  const first = compilePlaybackOperations(annotated).find(op => op.action?.node)?.action?.node!;
+  annotated[3]!.step!.beats[0]!.stage.after_speech.push({
+    op: "board.hide", action_id: "hide", target: { node_id: first.id },
+  });
+  for (const events of [...lessons.map(lesson => lesson.events), widget, annotated]) {
+    const full = new HeadlessLessonPlayer(events);
+    const frames = full.playAll();
+    const expected = frames.at(-1)!.projection;
+    assert.deepEqual(projectLessonEvents(events), expected.board);
+    const player = new HeadlessLessonPlayer(events.slice(0, 1), { allowIncomplete: true });
+    for (const event of events.slice(1)) {
+      const prefix = player.projectRemaining();
+      assert.deepEqual(prefix, frames[player.cursor - 1]!.projection.board);
+      prefix.focus.push("external");
+      player.appendEvents([event]);
+    }
+    assert.deepEqual(player.projectRemaining(), expected.board);
+    assert.deepEqual(player.snapshot, expected);
+    assert.deepEqual(player.trace, []);
+    player.seek(0);
+    const initial = player.advance()!;
+    const restored = HeadlessLessonPlayer.fromCheckpoint(events, player.checkpoint());
+    assert.deepEqual(restored.projectRemaining(), expected.board);
+    assert.deepEqual(player.projectRemaining(), expected.board);
+    assert.deepEqual(player.trace, [initial]);
+  }
+});
+
+test("a failed projection rolls back the entire batch", () => {
+  const player = new HeadlessLessonPlayer(growingLesson(3));
+  player.advance();
+  const before = player.snapshot;
+  const last = player.operations.filter(op => op.action?.mark).at(-1)!;
+  last.action!.mark!.target.node_id = "missing";
+  assert.throws(() => player.projectRemaining(), /not found/);
+  assert.deepEqual(player.snapshot, before);
+  assert.equal(player.trace.length, 1);
+});
+
+test("growing boards clone a bounded number of projections independent of operation count", (t) => {
+  const events = growingLesson(96);
+  const clone = structuredClone;
+  const copies = t.mock.method(globalThis, "structuredClone", clone);
+  const player = new HeadlessLessonPlayer(events);
+  const result = player.projectRemaining();
+  assert.equal(Object.keys(result.nodes).length, 96);
+  assert.ok(player.operations.length > 300);
+  const snapshots = copies.mock.calls.filter(({ arguments: [value] }) =>
+    value && typeof value === "object" && ("cursor" in value || "nodes" in value));
+  assert.ok(snapshots.length <= 2, `copied the growing state ${snapshots.length} times`);
+  assert.deepEqual(player.trace, []);
+});
+
+test("quadratic final state owns its nodes and emphasis targets across seeks", () => {
+  const player = new HeadlessLessonPlayer(quadratic.events);
+  const fingerprint = player.program_fingerprint;
+  player.projectRemaining();
+  const expected = player.finalState();
+  const node = Object.values(player.finalState().nodes).find(node => node.emphasis?.length)!;
+  node.emphasis![0]!.target.node_id = "missing";
+  node.content.changed = true;
+  assert.equal(player.program_fingerprint, fingerprint);
+  assert.deepEqual(player.finalState(), expected);
+  player.seek(player.operations.length);
+  assert.deepEqual(player.finalState(), expected);
+});
+
+test("appended events and retained operation payloads cannot change the canonical program", () => {
+  const events = structuredClone(quadratic.events);
+  const player = new HeadlessLessonPlayer(events.slice(0, 1), { allowIncomplete: true });
+  player.appendEvents(events.slice(1, -1));
+  const retained = player.operations.find(op => op.action?.node)!.action!.node!;
+  const narration = player.operations.find(op => op.narration)!.narration!;
+  events[1]!.step!.beats[0]!.narration!.text = "changed";
+  const original = events.flatMap(event => event.step?.beats ?? [])
+    .flatMap(beat => Object.values(beat.stage).flat()).find(action => action.node)!;
+  original.node!.content.changed = true;
+  retained.content.changed = true;
+  player.appendEvents(events.slice(-1));
+  retained.id = "missing";
+  narration.text = "changed again";
+  assert.deepEqual(player.canonicalEvents, quadratic.events);
+  assert.deepEqual(player.projectRemaining(), new HeadlessLessonPlayer(quadratic.events).projectRemaining());
 });

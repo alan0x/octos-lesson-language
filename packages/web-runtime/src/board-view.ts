@@ -74,7 +74,8 @@ import katex from "katex";
 import { KATEX_OPTIONS, mathDisplayLines, mathSource } from "./math-text.js";
 // Formula text and the parse check, shared with Coach without the board (decision 0045 §1).
 export { mathDisplayLines, mathRenders, mathSource } from "./math-text.js";
-import { renderMathAnnotations } from "./math-annotations.js";
+import { KATEX_BASES } from "./math-twin.js";
+import { invalidateMathAnnotations, renderMathAnnotations } from "./math-annotations.js";
 import type { ImageAssetResolver } from "./assets.js";
 import {
   describeBoardTarget,
@@ -390,14 +391,28 @@ export function supportingVisualFocusTargets(
   return [...result];
 }
 
+function toggleClass(element: Element, name: string, enabled: boolean): void {
+  if (element.classList.contains(name) !== enabled) element.classList.toggle(name, enabled);
+}
+
+// Keep independent stage and widget classes in place through layout passes.
+function syncCardClasses(element: HTMLElement, desired: string[]): void {
+  for (const name of ["spot-lit", "spot-dimmed", "spot-receded", "takeaway"]) {
+    if (element.classList.contains(name)) desired.push(name);
+  }
+  if (element.classList.length !== desired.length || desired.some(name => !element.classList.contains(name))) {
+    element.className = desired.join(" ");
+  }
+}
+
 function applyEmphasisClass(element: Element, emphasis: string | undefined): void {
   const className = emphasisClassName(emphasis);
   if (className) element.classList.add(className);
 }
 
 function syncEmphasisClass(element: Element, emphasis: string | undefined): void {
-  element.classList.remove(...EMPHASIS_CLASSES);
-  applyEmphasisClass(element, emphasis);
+  const desired = emphasisClassName(emphasis);
+  for (const name of EMPHASIS_CLASSES) toggleClass(element, name, name === desired);
 }
 
 function nodeContentSignature(node: Record<string, any>): string {
@@ -449,10 +464,15 @@ export function mathCardWidth(
 function resetRenderedMathFit(parent: HTMLElement): void {
   for (const display of parent.querySelectorAll<HTMLElement>(".katex-display")) {
     const formula = display.querySelector<HTMLElement>(".katex");
+    if (!display.classList.contains("math-fitted")) continue;
     display.classList.remove("math-fitted");
     formula?.style.removeProperty("transform");
     formula?.style.removeProperty("transform-origin");
   }
+}
+
+function horizontalPadding(style: CSSStyleDeclaration): number {
+  return (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
 }
 
 function renderedMathIntrinsicWidth(parent: HTMLElement): number | undefined {
@@ -466,28 +486,40 @@ function renderedMathIntrinsicWidth(parent: HTMLElement): number | undefined {
   if (!Number.isFinite(viewportScale) || viewportScale <= 0) return undefined;
   // A display-mode .katex is a block and stretches to the current card width.
   // Its scrollWidth therefore measures the provisional card, not the formula.
-  // KaTeX's direct .base children of .katex-html are intrinsic-width inline
-  // blocks (KaTeX names them "base"; an earlier ".katex-base" never matched, so
-  // every math card kept its estimated width and long formulas wrapped).
+  // KaTeX uses either .base or .katex-base for the intrinsic inline blocks.
   // Cancel the board camera transform without rounding each fragment to pixels.
   const widths = formulas.map((formula) => {
-    const bases = formula.querySelectorAll<HTMLElement>(".katex-html > .base");
+    const bases = formula.querySelectorAll<HTMLElement>(KATEX_BASES);
+    const line = formula.closest(".math-line, .math-fragment");
     return [...bases].reduce(
       (width, base) => width + base.getBoundingClientRect().width / viewportScale,
-      0,
+      line ? horizontalPadding(getComputedStyle(line)) : 0,
     );
   }).filter((width) => width > 0);
   if (!widths.length) return undefined;
-  if (!render.classList.contains("math-fragments")) return Math.max(...widths);
-  const gap = Number.parseFloat(getComputedStyle(render).columnGap);
-  return widths.reduce((total, width) => total + width, 0)
+  const style = getComputedStyle(render);
+  const padding = horizontalPadding(style);
+  if (!render.classList.contains("math-fragments")) return padding + Math.max(...widths);
+  const gap = Number.parseFloat(style.columnGap);
+  return widths.reduce((total, width) => total + width, padding)
     + Math.max(0, widths.length - 1) * (Number.isFinite(gap) ? gap : 0);
 }
 
-function renderedMathCardWidth(parent: HTMLElement): number | undefined {
-  const intrinsicWidth = renderedMathIntrinsicWidth(parent);
-  if (!intrinsicWidth) return undefined;
-  const style = getComputedStyle(parent);
+function mathMetrics(element: HTMLElement, style: CSSStyleDeclaration): string {
+  const metrics = [style.padding, style.borderWidth, style.fontFamily, style.fontSize, style.fontWeight,
+    style.fontStyle, style.lineHeight, style.letterSpacing, style.minHeight];
+  for (const part of element.querySelectorAll(".math-render, .math-line, .math-fragment, .katex")) {
+    const child = getComputedStyle(part);
+    metrics.push(child.fontSize, child.lineHeight, child.padding, child.letterSpacing);
+    if (part.classList.contains("math-render")) metrics.push(child.columnGap, child.rowGap);
+  }
+  for (const base of element.querySelectorAll<HTMLElement>(KATEX_BASES)) {
+    metrics.push(getComputedStyle(base).fontSize, String(base.offsetWidth), String(base.offsetHeight));
+  }
+  return metrics.join("|");
+}
+
+function renderedMathCardWidth(intrinsicWidth: number, style: CSSStyleDeclaration): number | undefined {
   const horizontalInsets = [
     style.paddingLeft,
     style.paddingRight,
@@ -507,7 +539,7 @@ function measureMathFit(parent: HTMLElement, fits: MathFit[]): void {
     const formula = display.querySelector<HTMLElement>(".katex");
     const container = display.closest<HTMLElement>(".math-line") ?? render;
     if (!formula) continue;
-    const scale = fitMathScale(formula.scrollWidth, container.clientWidth);
+    const scale = fitMathScale(formula.scrollWidth, container.clientWidth - horizontalPadding(getComputedStyle(container)));
     if (scale < 1) fits.push({ display, formula, scale });
   }
 }
@@ -2548,6 +2580,17 @@ export class InfiniteBoardView {
   private readonly equalsX: Record<string, number> = {};
   private readonly blockElements = new Map<string, HTMLElement>();
   private layoutSemanticSizes?: string;
+  private staticProjectionKey?: string;
+  private readonly mathStyles = new WeakMap<HTMLElement, string>();
+  private measurable = true;
+  private readonly annotationTargets = new Set<Element>();
+  private readonly hiddenAnnotationTargets = new Set<Element>();
+  private annotationObserver?: MutationObserver;
+  private annotationFrame?: number;
+
+  private readonly intrinsicMathWidths = new WeakMap<HTMLElement, number>();
+  private mouseDrag?: { pointerId: number; cursor: string };
+  private gestureTransition?: string;
   private board?: SemanticBoardState;
   private operation?: PlaybackOperation;
   private lastAttentionTargets: string[] = [];
@@ -2695,11 +2738,57 @@ export class InfiniteBoardView {
   private readonly plotsAwaitingRemeasure = new Set<string>();
   private layoutRevisionCounter = 0;
   private plotRemeasureTimer?: ReturnType<Window["setTimeout"]>;
+
+  // A CSS transform can hide a formula without producing a resize. Retry on
+  // reveal, without polling a hidden board or repeatedly rebuilding its twins.
+  private annotationsVisible(): boolean {
+    for (const target of this.annotationTargets) {
+      const bounds = target.getBoundingClientRect();
+      if (!bounds.width || !bounds.height) return false;
+    }
+    return true;
+  }
+
+  private readonly retryAnnotations = (): void => {
+    if (this.disposed || !this.hiddenAnnotationTargets.size || this.annotationFrame !== undefined) return;
+    this.annotationFrame = this.hostWindow.requestAnimationFrame(() => {
+      this.annotationFrame = undefined;
+      for (const target of this.hiddenAnnotationTargets) {
+        const bounds = target.getBoundingClientRect();
+        if (bounds.width && bounds.height) {
+          this.render(this.renderedSemanticBoard, this.renderedOperation);
+          break;
+        }
+      }
+    });
+  };
+
+  private drawAnnotations(board: SemanticBoardState, layout: BoardLayout): boolean {
+    this.annotationTargets.clear();
+    const complete = renderMathAnnotations(board, this.nodeElements, layout.nodes, this.world,
+      this.hiddenAnnotationTargets, this.annotationTargets);
+    if (this.hiddenAnnotationTargets.size) {
+      this.annotationObserver ??= new MutationObserver(this.retryAnnotations);
+      this.annotationObserver.observe(this.world, {
+        attributes: true, subtree: true, attributeFilter: ["style", "class", "hidden"],
+      });
+    }
+    return complete;
+  }
+
+  private invalidateMath(element: HTMLElement): void {
+    this.mathStyles.delete(element);
+    this.intrinsicMathWidths.delete(element);
+    invalidateMathAnnotations(element);
+  }
+
   private readonly handleFontsLoaded = (): void => {
     if (this.disposed || this.fontReflowFrame !== undefined) return;
     this.fontReflowFrame = this.hostWindow.requestAnimationFrame(() => {
       this.fontReflowFrame = undefined;
       this.nodeMeasurements.clear();
+      this.staticProjectionKey = undefined;
+      for (const element of this.nodeElements.values()) this.invalidateMath(element);
       if (!this.disposed && this.board) this.render(this.board, this.operation);
     });
   };
@@ -2743,7 +2832,10 @@ export class InfiniteBoardView {
   private readonly handlePointerCancel = (event: PointerEvent): void => this.onPointerEnd(event, "cancel");
   private readonly handleKeyDown = (event: KeyboardEvent): void => this.onKeyDown(event);
   private readonly handleKeyUp = (event: KeyboardEvent): void => this.onKeyUp(event);
-  private readonly handleWindowBlur = (): void => this.releaseSpacePan();
+  private readonly handleWindowBlur = (): void => {
+    this.releaseSpacePan();
+    if (this.gesture.isActive()) this.abortActiveGesture();
+  };
   private readonly handleContextMenu = (event: Event): void => event.preventDefault();
 
   constructor(
@@ -2802,6 +2894,8 @@ export class InfiniteBoardView {
   get layoutRevision(): number { return this.layoutRevisionCounter; }
 
   render(semanticBoard: SemanticBoardState | null, operation?: PlaybackOperation): void {
+    this.annotationObserver?.disconnect();
+    this.hiddenAnnotationTargets.clear();
     this.renderedSemanticBoard = semanticBoard;
     this.renderedOperation = operation;
     // Hidden and replaced cards leave the board the learner sees; a component card is drawn as its picture's kind
@@ -2821,6 +2915,41 @@ export class InfiniteBoardView {
     // changed. Avoid alternating intrinsic/final-width DOM measurements on
     // every slider frame, which also forced layout for unrelated math cards.
     const fit = board ? { cardFitWidth: this.cardFitWidth(), cardFitHeight: this.cardFitHeight() } : {};
+    // Text and formula cards depend only on the projection and layout inputs.
+    // Interactive cards also depend on live host state (including widget permissions).
+    const staticKey = board && Object.values(board.nodes).every(node =>
+      node.kind === "math" || node.kind === "text" || node.kind === "note")
+      ? JSON.stringify([board, operation, fit, this.regionLayouts, this.activeRegionId]) : undefined;
+    // Batch style reads before any card writes. A host stylesheet can change
+    // padding or line metrics independently of the semantic board.
+    this.measurable = true;
+    for (const [id, element] of this.nodeElements) {
+      // A new projection may reuse every stored size (for example, only
+      // focus changed). Do not commit it while those cards have no boxes.
+      if (this.measurable && staticKey && staticKey !== this.staticProjectionKey && this.nodeMeasurements.has(id)) {
+        const bounds = element.getBoundingClientRect();
+        this.measurable = bounds.width > 0 && bounds.height > 0;
+      }
+      const previous = this.mathStyles.get(element);
+      if (previous && previous !== mathMetrics(element, getComputedStyle(element))) {
+        this.invalidateMath(element);
+        this.nodeMeasurements.delete(id);
+        this.staticProjectionKey = undefined;
+      }
+    }
+    if (!teachingCameraChanged && board && staticKey && staticKey === this.staticProjectionKey && this.layout
+      && this.annotationsVisible()) {
+      this.board = board;
+      this.operation = operation;
+      if (operation?.action?.op === "board.create" && operation.action.node) {
+        const created = this.nodeElements.get(operation.action.node.id);
+        if (created) toggleClass(created, "active", false);
+      }
+      if (!this.pointer.hidden) this.pointer.hidden = true;
+      this.renderPointer(board, this.layout, operation);
+      return;
+    }
+    this.staticProjectionKey = undefined;
     const layoutOptions = { regions: this.regionLayouts, equalsX: this.equalsX, ...fit };
     const semanticSizes = board ? JSON.stringify(Object.values(board.nodes).map(node =>
       [node.id, node.kind, measureSemanticNode(node, fit)])) : undefined;
@@ -2844,9 +2973,10 @@ export class InfiniteBoardView {
           this.positionNodes(this.layout);
           this.syncGroups(board, this.layout, operation?.action);
           this.renderConnections(board, this.layout);
-          renderMathAnnotations(board, this.nodeElements, this.layout.nodes, this.world);
+          const annotated = this.drawAnnotations(board, this.layout);
           this.applySpotlight();
           this.renderPointer(board, this.layout, operation);
+          if (this.measurable && annotated) this.staticProjectionKey = staticKey;
           return;
         }
       }
@@ -2913,9 +3043,10 @@ export class InfiniteBoardView {
     this.positionNodes(layout);
     this.syncGroups(board, layout, operation?.action);
     this.renderConnections(board, layout);
-    renderMathAnnotations(board, this.nodeElements, layout.nodes, this.world);
+    const annotated = this.drawAnnotations(board, layout);
     this.applySpotlight();
     this.renderPointer(board, layout, operation);
+    if (this.measurable && annotated) this.staticProjectionKey = staticKey;
     if (heldBaseAnchor && this.heldBaseCamera) {
       const current = layout.nodes[heldBaseAnchor.id];
       if (current) {
@@ -2963,7 +3094,7 @@ export class InfiniteBoardView {
    */
   private revealGrownCards(rects: Rect[]): void {
     if (!rects.length || this.gesture.phase !== "idle") return;
-    const viewport = this.viewport.getBoundingClientRect();
+    const viewport = this.readViewport();
     if (!(viewport.width > 0) || !(viewport.height > 0)) return;
     const current = this.getCameraState();
     if (shownWholeInFrame(rects, current, viewport, this.viewportInsets)) return;
@@ -3035,7 +3166,7 @@ export class InfiniteBoardView {
     if (plays && animationTargets.length && outside.length) {
       const shared = animationTargets.filter((id) => beatTargets.includes(id));
       const animationOwn = shared.length ? shared : animationTargets;
-      const viewport = this.viewport.getBoundingClientRect();
+      const viewport = this.readViewport();
       const rectsOf = (ids: string[]) => this.resolveFocusRects(focusTargetsInRegion(board, ids, this.activeRegionId), board, layout);
       const alone = this.planTeachingFrame(animationTargets, rectsOf(animationTargets), board, animationOwn).camera;
       const cutBy = (camera: CameraState) => animationTargets.some((id) => {
@@ -3165,26 +3296,40 @@ export class InfiniteBoardView {
   private trackViewport(): () => void {
     const win = this.hostWindow;
     const invalidate = () => {
+      this.retryAnnotations();
       this.viewportBounds = undefined;
       this.visibleCamera = undefined;
       this.scheduleCameraNotifications();
     };
     // Origin can change without a resize (scroll, reflow, or a translated
-    // ancestor). Never carry a rectangle across frames, even during a glide.
+    // ancestor). Keep frame sampling during motion and refresh on every press.
     const resize = typeof ResizeObserver === "function" ? new ResizeObserver(invalidate) : undefined;
     // A sibling can move the viewport without resizing any ancestor.
     const shifts = typeof PerformanceObserver === "function" && PerformanceObserver.supportedEntryTypes?.includes("layout-shift")
       ? new PerformanceObserver(invalidate) : undefined;
     shifts?.observe({ type: "layout-shift" });
-    const movement = new MutationObserver(invalidate);
     const containers: HTMLElement[] = [];
-    for (let node: HTMLElement | null = this.viewport; node; node = node.parentElement) {
-      containers.push(node);
-      resize?.observe(node);
-      movement.observe(node, { attributes: true, attributeFilter: ["style", "class", "hidden"], childList: true });
-    }
+    const observePath = () => {
+      movement.disconnect();
+      resize?.disconnect();
+      containers.length = 0;
+      for (let node: HTMLElement | null = this.viewport; node; node = node.parentElement) {
+        containers.push(node);
+        resize?.observe(node);
+        movement.observe(node, { attributes: true, attributeFilter: ["style", "class", "hidden"], childList: true });
+      }
+      // A later insertion need not touch any of the old ancestors.
+      if (!this.viewport.isConnected) movement.observe(this.viewport.ownerDocument, { childList: true, subtree: true });
+    };
+    const movement = new MutationObserver(() => {
+      if (containers.some((node, index) => node.parentElement !== (containers[index + 1] ?? null))) observePath();
+      invalidate();
+    });
+    observePath();
+    const motionEvents = ["transitionrun", "transitionend", "transitioncancel", "animationstart", "animationend", "animationcancel"];
     const moved = (event: Event) => {
-      if (containers.includes(event.target as HTMLElement)) invalidate();
+      if (!containers.includes(event.target as HTMLElement)) return;
+      invalidate();
     };
     const press = () => {
       this.viewportBounds = undefined;
@@ -3195,8 +3340,7 @@ export class InfiniteBoardView {
     win.addEventListener("scroll", invalidate, true);
     win.visualViewport?.addEventListener("resize", invalidate);
     win.visualViewport?.addEventListener("scroll", invalidate);
-    win.addEventListener("transitionend", moved, true);
-    win.addEventListener("animationend", moved, true);
+    for (const type of motionEvents) win.addEventListener(type, moved, true);
     return () => {
       resize?.disconnect();
       movement.disconnect();
@@ -3206,14 +3350,13 @@ export class InfiniteBoardView {
       win.removeEventListener("scroll", invalidate, true);
       win.visualViewport?.removeEventListener("resize", invalidate);
       win.visualViewport?.removeEventListener("scroll", invalidate);
-      win.removeEventListener("transitionend", moved, true);
-      win.removeEventListener("animationend", moved, true);
+      for (const type of motionEvents) win.removeEventListener(type, moved, true);
     };
   }
 
-  private readViewport(): CameraSnapshot["viewport"] {
+  private readViewport(reuseFrame = false): CameraSnapshot["viewport"] {
     const time = this.viewport.ownerDocument?.timeline?.currentTime;
-    if (time != null && this.viewportTime === time && this.viewportBounds) return this.viewportBounds;
+    if (reuseFrame && this.viewportBounds && time != null && this.viewportTime === time) return this.viewportBounds;
     const { left, top, right, bottom, width, height } = this.viewport.getBoundingClientRect();
     this.viewportTime = time;
     return this.viewportBounds = Object.freeze({ left, top, right, bottom, width, height });
@@ -3256,11 +3399,11 @@ export class InfiniteBoardView {
       && Math.abs(camera.scale - this.scale) < .0001;
   }
 
-  /** A single immutable view for projection, hit testing and ink capture. */
-  getCameraSnapshot(): CameraSnapshot {
-    if (this.publishing) return this.publishing;
+  /** A single immutable view for projection. Input can request fresh bounds after synchronous reflow. */
+  getCameraSnapshot(freshViewport = false): CameraSnapshot {
+    if (!freshViewport && this.publishing) return this.publishing;
     const camera = Object.freeze(this.getCameraState());
-    const viewport = this.readViewport();
+    const viewport = this.readViewport(!freshViewport);
     // A rounded matrix can match slightly before the real transition ends.
     // Immediate moves and reduced motion have no running transform to wait for.
     const settled = !this.gesture.isActive() && !this.interruptedGlide && this.reachedTarget(camera)
@@ -3276,10 +3419,17 @@ export class InfiniteBoardView {
 
   /** Replays the visible frame immediately. The first argument remains the camera state. */
   subscribeCamera(listener: CameraFrameListener): () => void {
+    const existing = this.cameraListeners.has(listener);
     this.cameraListeners.add(listener);
-    const snapshot = this.getCameraSnapshot();
-    this.withSnapshot(snapshot, () => listener(snapshot.camera, snapshot));
-    if (!snapshot.settled) this.followCamera();
+    try {
+      const snapshot = this.getCameraSnapshot();
+      this.withSnapshot(snapshot, () => listener(snapshot.camera, snapshot));
+      if (!snapshot.settled) this.followCamera();
+    } catch (error) {
+      if (!existing) this.cameraListeners.delete(listener);
+      this.clearUnobservedMove();
+      throw error;
+    }
     return () => {
       this.cameraListeners.delete(listener);
       this.clearUnobservedMove();
@@ -3424,7 +3574,7 @@ export class InfiniteBoardView {
       this.pendingCameraFocus = undefined;
       this.spacePanPointerId = undefined;
       this.finishVariableDrag();
-      this.viewport.classList.remove("dragging");
+      this.finishGestureStyles();
       this.resumeInterruptedGlide();
     }
   }
@@ -3478,7 +3628,7 @@ export class InfiniteBoardView {
     this.gesture.reset();
     this.lineGesturePointers.clear();
     this.spacePanPointerId = undefined;
-    this.viewport.classList.remove("dragging");
+    this.finishGestureStyles();
     this.resumeInterruptedGlide();
     this.replayPendingCameraFocus();
   }
@@ -3503,10 +3653,12 @@ export class InfiniteBoardView {
     if (this.spacePanPointerId === undefined) return;
     // Abort a space-pan drag the moment space is released, like Figma/Miro.
     // Cancelling only this pointer keeps any concurrent touch gesture alive.
+    this.clearMouseCursor(this.spacePanPointerId);
+    this.lineGesturePointers.delete(this.spacePanPointerId);
     this.gesture.handlePointer({ pointerId: this.spacePanPointerId, x: 0, y: 0, type: "cancel" });
     this.spacePanPointerId = undefined;
     if (!this.gesture.isActive()) {
-      this.viewport.classList.remove("dragging");
+      this.finishGestureStyles();
       this.resumeInterruptedGlide();
       this.replayPendingCameraFocus();
     }
@@ -3673,8 +3825,10 @@ export class InfiniteBoardView {
    * anchored to a card (ink, docked controls) stay exactly where they are.
    */
   setPresentation(presentation: BoardPresentation): void {
-    this.presentation = presentation === "stage" ? "stage" : "card";
-    this.viewport.classList.toggle("presentation-stage", this.presentation === "stage");
+    const next = presentation === "stage" ? "stage" : "card";
+    if (this.presentation === next) return;
+    this.presentation = next;
+    toggleClass(this.viewport, "presentation-stage", this.presentation === "stage");
     this.applySpotlight();
   }
 
@@ -3740,8 +3894,8 @@ export class InfiniteBoardView {
       return states.get(id);
     };
     const mark = (element: Element, state: "lit" | "dimmed" | "receded" | undefined) => {
-      element.classList.toggle("spot-dimmed", state === "dimmed");
-      element.classList.toggle("spot-receded", state === "receded");
+      toggleClass(element, "spot-dimmed", state === "dimmed");
+      toggleClass(element, "spot-receded", state === "receded");
     };
     // A lit card carries spot-lit too (B1: the stage's focus accent is drawn from the spotlight itself), and a takeaway
     // card (setTakeaways) carries takeaway.
@@ -3751,8 +3905,8 @@ export class InfiniteBoardView {
       mark(element, state);
       // Only the spotlight's own cards, never ink: an annotation that follows its lit card, or ink the spotlight names, is
       // not accented itself.
-      element.classList.toggle("spot-lit", state === "lit" && this.spotlight.includes(id) && board?.nodes[id]?.kind !== "ink");
-      element.classList.toggle("takeaway", this.presentation === "stage" && Boolean(this.takeaways?.has(id)) && takeawayKinds.has(String(board?.nodes[id]?.kind ?? "")));
+      toggleClass(element, "spot-lit", state === "lit" && this.spotlight.includes(id) && board?.nodes[id]?.kind !== "ink");
+      toggleClass(element, "takeaway", this.presentation === "stage" && Boolean(this.takeaways?.has(id)) && takeawayKinds.has(String(board?.nodes[id]?.kind ?? "")));
     }
     // A frame or a line about several cards takes the strongest state among them.
     const strongest = (ids: string[]) => {
@@ -3867,7 +4021,7 @@ export class InfiniteBoardView {
   ): Rect | undefined {
     if (![rect.x, rect.y, rect.width, rect.height].every(Number.isFinite)
       || rect.width <= 0 || rect.height <= 0) return undefined;
-    const viewport = this.viewport.getBoundingClientRect();
+    const viewport = this.readViewport();
     const camera = planFocusCamera(
       [rect],
       { panX: this.panX, panY: this.panY, scale: this.scale },
@@ -3962,7 +4116,7 @@ export class InfiniteBoardView {
     const target = this.interruptedGlide;
     this.interruptedGlide = undefined;
     if (target) this.glideTo(target);
-    else if (this.cameraPending) this.scheduleCameraNotifications();
+    else if (this.cameraPending || this.lastFrame?.settled === false) this.scheduleCameraNotifications();
   }
 
   releaseHostCamera(): void {
@@ -3972,6 +4126,8 @@ export class InfiniteBoardView {
   }
 
   resize(): void {
+    if (this.annotationObserver) this.retryAnnotations();
+    this.viewportBounds = undefined;
     // A screen turned or resized may change a place-value chart's rows (decision 0025): draw the board again.
     if (this.board && this.layout && Object.values(this.board.nodes).some((node) => node.kind === "place_value_chart"
       && JSON.stringify(this.placeValueBands(node.content, this.cardFitWidth())) !== JSON.stringify(this.renderedPlaceValueBands.get(node.id)))) {
@@ -4048,7 +4204,7 @@ export class InfiniteBoardView {
     const camera = planFocusCamera(
       [this.layout.bounds],
       { panX: this.panX, panY: this.panY, scale: this.scale },
-      this.viewport.getBoundingClientRect(),
+      this.readViewport(),
       "overview",
       this.viewportInsets,
     );
@@ -4233,6 +4389,10 @@ export class InfiniteBoardView {
     this.regionLayouts = {};
     this.activeRegionId = undefined;
     this.stopViewportTracking();
+    this.annotationObserver?.disconnect();
+    this.hiddenAnnotationTargets.clear();
+    this.annotationTargets.clear();
+    if (this.annotationFrame !== undefined) this.hostWindow.cancelAnimationFrame(this.annotationFrame);
     this.settledListeners.clear();
     clearTimeout(this.transitionTimeout);
     this.world.removeEventListener("transitionstart", this.handleCameraTransitionStart);
@@ -4240,10 +4400,12 @@ export class InfiniteBoardView {
     this.world.removeEventListener("transitionend", this.handleCameraTransitionEnd);
     this.cameraListeners.clear();
     this.learnerHoldListeners.clear();
-    this.viewport.classList.remove("dragging", "manual-navigation", "space-panning");
+    this.finishGestureStyles();
+    this.viewport.classList.remove("manual-navigation", "space-panning", "presentation-stage");
   }
 
   private clearBoard(): void {
+    this.annotationTargets.clear();
     for (const element of this.nodeElements.values()) disposeNodeView(element);
     this.nodes.replaceChildren(); this.groups.replaceChildren(); this.connections.replaceChildren(); this.connectionLabels.replaceChildren();
     this.world.querySelector(":scope > svg.math-annotation-layer")?.remove();
@@ -4291,22 +4453,25 @@ export class InfiniteBoardView {
         this.nodes.append(element);
       }
       if (!created && element.dataset.kind !== kind) disposeNodeView(element);
-      const trying = kind === SANDBOX_WIDGET_KIND && element.classList.contains("trying");
-      element.className = `board-node kind-${kind}${trying ? " trying" : ""}${node.placement?.relation === "annotates" ? " annotation" : ""}`;
-      // Ink kept at its drawn size shows at exactly that size.
-      if (kind === "ink" && inkDrawnSize(node.content)) element.classList.add("drawn");
-      // A card that grows (or grows another) is framed with its block, not on its own.
-      if (layout.blocks?.[node.id] || (node.placement?.relation === "continues" && layout.blocks && !layout.blocks[node.id])) element.classList.add("continued");
-      element.dataset.kind = kind;
+      const classes = ["board-node", `kind-${kind}`];
+      if (kind === SANDBOX_WIDGET_KIND && element.classList.contains("trying")) classes.push("trying");
+      if (node.placement?.relation === "annotates") classes.push("annotation");
+      if (kind === "ink" && inkDrawnSize(node.content)) classes.push("drawn");
+      if (layout.blocks?.[node.id] || (node.placement?.relation === "continues" && layout.blocks)) classes.push("continued");
+      if (created && node.id === activeCreateId) classes.push("active");
+      if (board.focus.includes(node.id)) classes.push("focused");
+      if (arrivingFocus?.has(node.id)) classes.push("focus-arrive");
+      const emphasis = emphasisClassName(latestEmphasis(node));
+      if (emphasis) classes.push(emphasis);
+      syncCardClasses(element, classes);
+      if (element.dataset.kind !== kind) element.dataset.kind = kind;
       // The corner tag names a tape picture drawn on a counters card by what it is (decision 0036), not "counters".
       const tag = kind === "counters" ? tapeCardTag(node.content) : kind === "number_line" ? numberLineCardTag(node.number_line_view) : kind === SANDBOX_WIDGET_KIND ? "demo" : undefined;
-      if (tag) element.dataset.tag = tag;
-      else delete element.dataset.tag;
-      element.dataset.plotViewScope = board.board_id;
-      if (created && node.id === activeCreateId) element.classList.add("active");
-      if (board.focus.includes(node.id)) element.classList.add("focused");
-      if (arrivingFocus?.has(node.id)) element.classList.add("focus-arrive");
-      applyEmphasisClass(element, latestEmphasis(node));
+      if (element.dataset.tag !== tag) {
+        if (tag) element.dataset.tag = tag;
+        else delete element.dataset.tag;
+      }
+      if (element.dataset.plotViewScope !== board.board_id) element.dataset.plotViewScope = board.board_id;
       const plotAnimation = kind === "plot" ? plotSampleAnimation(node.content ?? {}, action?.animation) : undefined;
       // Fixed geometry is independent of the immutable page and the current clock sample.
       // The view compares those separately without serializing the HTML on each tick.
@@ -4326,6 +4491,7 @@ export class InfiniteBoardView {
         + (kind === "place_value_compare" ? JSON.stringify([this.cardTapHandler?.live(node.id) ?? false, this.cardNotices.get(node.id) ?? "", this.cardRefusals.get(node.id) ?? null]) : "")
         + (kind === "counters" ? JSON.stringify([this.cardTapHandler?.live(node.id) ?? false]) : "");
       if (this.nodeContentSignatures.get(node.id) !== signature) {
+        if (kind === "math" || this.mathStyles.has(element)) this.invalidateMath(element);
         let updated = kind === SANDBOX_WIDGET_KIND;
         if (kind === "plot") {
           try { updated = updatePlotExplorer(element, node, variableValues, plotAnimation); }
@@ -4477,15 +4643,16 @@ export class InfiniteBoardView {
       const measureKey = kind === SANDBOX_WIDGET_KIND
         ? `widget:${layout.nodes[node.id]!.width}x${layout.nodes[node.id]!.height}`
         : `${this.plotsAwaitingRemeasure.has(node.id) ? "live-plot" : signature}\u0000${layout.nodes[node.id]!.width}\u0000${constrainWidth}`;
+      const metricKey = node.placement?.relation === "annotates" ? "annotation:" + measureKey : measureKey;
       const cachedMeasurement = this.nodeMeasurements.get(node.id);
-      if (!created && cachedMeasurement?.key === measureKey) {
+      if (!created && cachedMeasurement?.key === metricKey) {
         measured[node.id] = { ...cachedMeasurement.size };
         continue;
       }
       const provisional = layout.nodes[node.id]!;
       if (kind === "math") resetRenderedMathFit(element);
       else if (!fixedVisualSize) element.style.height = "auto";
-      dirty.push({ id: node.id, element, key: measureKey, provisional, fixedVisualSize, math: kind === "math",
+      dirty.push({ id: node.id, element, key: metricKey, provisional, fixedVisualSize, math: kind === "math",
         annotation: node.placement?.relation === "annotates" });
     }
 
@@ -4493,7 +4660,12 @@ export class InfiniteBoardView {
     // Read intrinsic formula widths with all previous fitting transforms removed.
     const math = dirty.filter((card) => card.math);
     for (const card of math) {
-      const width = renderedMathCardWidth(card.element);
+      const style = getComputedStyle(card.element);
+      this.mathStyles.set(card.element, mathMetrics(card.element, style));
+      const intrinsic = this.intrinsicMathWidths.get(card.element) ?? renderedMathIntrinsicWidth(card.element);
+      if (intrinsic === undefined) continue;
+      this.intrinsicMathWidths.set(card.element, intrinsic);
+      const width = renderedMathCardWidth(intrinsic, style);
       if (width !== undefined) card.mathWidth = constrainWidth ? Math.min(width, card.provisional.width) : width;
     }
     for (const { element, mathWidth } of math) {
@@ -4519,7 +4691,14 @@ export class InfiniteBoardView {
             : Math.max(72, Math.ceil(element.scrollHeight + 8)),
       };
       measured[id] = size;
-      this.nodeMeasurements.set(id, { key, size: { ...size } });
+      const drawn = element.getBoundingClientRect();
+      if (drawn.width > 0 && drawn.height > 0) {
+        this.nodeMeasurements.set(id, { key, size: { ...size } });
+      } else {
+        this.measurable = false;
+        this.nodeMeasurements.delete(id);
+        if (math) this.invalidateMath(element);
+      }
     }
     this.scheduleRemeasureOfRedrawnPlots();
     return measured;
@@ -4631,9 +4810,10 @@ export class InfiniteBoardView {
         element = document.createElement("div"); element.dataset.id = group.id;
         appendText(element, "", "group-label"); this.groupElements.set(group.id, element); this.groups.append(element);
       }
-      element.className = "board-group";
-      if (board.focus.includes(group.id)) element.classList.add("focused");
-      if (arrivingFocus?.has(group.id)) element.classList.add("focus-arrive");
+      const classes = ["board-group"];
+      if (board.focus.includes(group.id)) classes.push("focused");
+      if (arrivingFocus?.has(group.id)) classes.push("focus-arrive");
+      syncCardClasses(element, classes);
       setRect(element, rect);
       const label = element.querySelector<HTMLElement>(".group-label");
       if (label) bindUi(this.viewport,label,"text",()=>{label.textContent=text(group.title||ui(this.viewport,"知识组"));});
@@ -4758,6 +4938,7 @@ export class InfiniteBoardView {
   }
 
   private applyTransform(): void {
+    this.viewportBounds = undefined;
     this.visibleCamera = undefined;
     this.world.style.transform = `translate(${this.panX}px, ${this.panY}px) scale(${this.scale})`;
   }
@@ -4825,7 +5006,7 @@ export class InfiniteBoardView {
     // The visual a note explains joins the frame only while both stay
     // readable together; otherwise a note far below its diagram would shrink
     // the camera a little more with every card added to the row.
-    const viewport = this.viewport.getBoundingClientRect();
+    const viewport = this.readViewport();
     const plan = (rects: Rect[]) => planFocusCamera(
       rects,
       { panX: this.panX, panY: this.panY, scale: this.scale },
@@ -4888,7 +5069,7 @@ export class InfiniteBoardView {
     const camera = planFocusCamera(
       rects,
       { panX: this.panX, panY: this.panY, scale: this.scale },
-      this.viewport.getBoundingClientRect(),
+      this.readViewport(),
       "relationship",
       this.viewportInsets,
       this.automaticCameraMinimumScale,
@@ -4928,7 +5109,7 @@ export class InfiniteBoardView {
   private withTeachingContext(targetIds: string[], rects: Rect[], board: SemanticBoardState, own = this.beatTargets): Rect[] {
     const layout = this.layout;
     if (!layout || !rects.length) return rects;
-    const viewport = this.viewport.getBoundingClientRect();
+    const viewport = this.readViewport();
     const plan = (candidate: Rect[]) => planFocusCamera(
       candidate,
       { panX: this.panX, panY: this.panY, scale: this.scale },
@@ -4980,7 +5161,7 @@ export class InfiniteBoardView {
     if (Object.keys(board.nodes).some((id) => visual(id) && composed.some((rect) => same(rect, layout.nodes[id])))) return undefined;
     const cards = (ids: string[]) => focusTargetsInRegion(board, ids, this.activeRegionId).filter((id) => board.nodes[id] && visual(id));
     const animated = this.animatedCards(board), written = cards(this.beatTargets), earlier = cards(this.stepContextTargets);
-    const viewport = this.viewport.getBoundingClientRect();
+    const viewport = this.readViewport();
     const shown = (id: string) => insideViewport(this.resolveFocusRects([id], board, layout), usual, viewport, this.viewportInsets);
     // A card of the Step the usual frame shows whole is never cut to show another.
     if ([...animated, ...written, ...earlier].some(shown)) return undefined;
@@ -4998,7 +5179,7 @@ export class InfiniteBoardView {
    * controls are dropped first, oldest first, so a long demonstration on an
    * earlier card never leaves only its slider in the frame.
    */
-  private readableRects(rects: Rect[], current: CameraState, viewport: DOMRect, own: Rect[] = []): Rect[] {
+  private readableRects(rects: Rect[], current: CameraState, viewport: CameraSnapshot["viewport"], own: Rect[] = []): Rect[] {
     const floor = this.automaticCameraMinimumScale;
     const fits = (candidate: Rect[]) => planFocusCamera(
       candidate, current, viewport, "relationship", this.viewportInsets, floor, this.automaticCameraMaximumScale,
@@ -5016,7 +5197,7 @@ export class InfiniteBoardView {
    * cards stay fully inside the usable viewport, so earlier related cards
    * remain partly or wholly visible.
    */
-  private towardLeftContext(camera: CameraState, kept: Rect[], all: Rect[], viewport: DOMRect): CameraState {
+  private towardLeftContext(camera: CameraState, kept: Rect[], all: Rect[], viewport: CameraSnapshot["viewport"]): CameraState {
     const keptRect = unionRects(kept); const allRect = unionRects(all);
     const margin = 16; const insets = this.viewportInsets;
     const left = (insets.left ?? 0) + margin; const right = viewport.width - (insets.right ?? 0) - margin;
@@ -5068,7 +5249,7 @@ export class InfiniteBoardView {
     // asked for is kept (as when Learn asks for the Beat's targets at the animation's end), unless the usual frame
     // would show one of the Beat's own targets this frame does not. A new viewport size re-plans it.
     const current = { panX: this.panX, panY: this.panY, scale: this.scale };
-    const viewport = this.viewport.getBoundingClientRect();
+    const viewport = this.readViewport();
     const layout = this.layout;
     const composed = this.withTeachingContext(targetIds, requestedRects, board, ownTargets);
     const usual = this.planComposedFrame(targetIds, composed, board, ownTargets);
@@ -5094,7 +5275,7 @@ export class InfiniteBoardView {
   private cutsShownCard(board: SemanticBoardState, before: CameraState, next: CameraState): boolean {
     const layout = this.layout;
     if (!layout) return false;
-    const viewport = this.viewport.getBoundingClientRect();
+    const viewport = this.readViewport();
     return Object.keys(board.nodes)
       .some((id) => {
         const rects = this.resolveFocusRects([id], board, layout);
@@ -5104,7 +5285,7 @@ export class InfiniteBoardView {
   private planComposedFrame(targetIds: string[], composed: Rect[], board: SemanticBoardState, ownTargets: string[]): {
     camera: CameraState; scene: Rect; held: boolean; withinFrame: boolean;
   } {
-    const viewport = this.viewport.getBoundingClientRect();
+    const viewport = this.readViewport();
     const current = { panX: this.panX, panY: this.panY, scale: this.scale };
     // The Beat's own cards, without the controls attached under them: a shared slider is context.
     const layout = this.layout;
@@ -5184,7 +5365,7 @@ export class InfiniteBoardView {
   private beginManualNavigation(): void {
     this.cameraAuthority.beginManualNavigation();
     this.lastFramedScene = undefined;
-    this.viewport.classList.add("manual-navigation");
+    if (!this.viewport.classList.contains?.("manual-navigation")) this.viewport.classList.add("manual-navigation");
   }
   private resumeAutomaticCamera(): boolean {
     if (!this.cameraAuthority.resumeTeachingCamera()) return false;
@@ -5330,7 +5511,28 @@ export class InfiniteBoardView {
     }
     this.feedGesture(event, "down");
     if (spacePan) this.spacePanPointerId = event.pointerId;
-    if (this.gesture.isActive()) this.viewport.classList.add("dragging");
+    if (!this.gesture.isActive()) return;
+    // Camera authority can change mid-gesture. Suppress transitions on the
+    // moving layer itself until the last pointer leaves.
+    if (this.gestureTransition === undefined) {
+      this.gestureTransition = this.world.style.transition;
+      this.world.style.transition = "none";
+    }
+    if (event.pointerType === "mouse" && !this.mouseDrag) {
+      this.mouseDrag = { pointerId: event.pointerId, cursor: this.viewport.style.cursor };
+      this.viewport.style.cursor = "grabbing";
+    }
+  }
+  private clearMouseCursor(pointerId?: number): void {
+    if (!this.mouseDrag || (pointerId !== undefined && this.mouseDrag.pointerId !== pointerId)) return;
+    this.viewport.style.cursor = this.mouseDrag.cursor;
+    this.mouseDrag = undefined;
+  }
+  private finishGestureStyles(): void {
+    this.clearMouseCursor();
+    if (this.gestureTransition === undefined) return;
+    this.world.style.transition = this.gestureTransition;
+    this.gestureTransition = undefined;
   }
   private onPointerMove(event: PointerEvent): void {
     if (this.variableDragging) {
@@ -5345,8 +5547,9 @@ export class InfiniteBoardView {
     this.finishVariableDrag();
     if (this.gesture.isActive()) this.beginManualNavigation();
     this.feedGesture(event, type);
+    this.clearMouseCursor(event.pointerId);
     if (!this.gesture.isActive()) {
-      this.viewport.classList.remove("dragging");
+      this.finishGestureStyles();
       this.resumeInterruptedGlide();
       // A teaching focus deferred while the gesture owned the camera is
       // replayed exactly once, when the last pointer lifts.

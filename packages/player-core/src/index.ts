@@ -114,17 +114,17 @@ export function compilePlaybackOperations(
       push({ type: "beat.begin", event_index: eventIndex, step_id: step.id, beat_id: beat.id, ...flow });
       for (const phase of PHASES) {
         if (phase === "during_speech" && beat.narration) {
-          push({ type: "narration.begin", event_index: eventIndex, step_id: step.id, beat_id: beat.id, narration: beat.narration, ...flow });
+          push({ type: "narration.begin", event_index: eventIndex, step_id: step.id, beat_id: beat.id, narration: structuredClone(beat.narration), ...flow });
         }
         push({ type: "phase.begin", event_index: eventIndex, step_id: step.id, beat_id: beat.id, phase, ...flow });
         for (const action of beat.stage[phase]) {
           if (actionIds.has(action.action_id)) playbackFail("OLL_DUPLICATE_ACTION_ID", `/events/${eventIndex}/step/beats`, `Action '${action.action_id}' is duplicated`);
           actionIds.add(action.action_id);
-          push({ type: "action.apply", event_index: eventIndex, step_id: step.id, beat_id: beat.id, phase, action });
+          push({ type: "action.apply", event_index: eventIndex, step_id: step.id, beat_id: beat.id, phase, action: structuredClone(action) });
         }
         push({ type: "phase.end", event_index: eventIndex, step_id: step.id, beat_id: beat.id, phase, ...flow });
         if (phase === "during_speech" && beat.narration) {
-          push({ type: "narration.end", event_index: eventIndex, step_id: step.id, beat_id: beat.id, narration: beat.narration, ...flow });
+          push({ type: "narration.end", event_index: eventIndex, step_id: step.id, beat_id: beat.id, narration: structuredClone(beat.narration), ...flow });
         }
       }
       push({ type: "beat.end", event_index: eventIndex, step_id: step.id, beat_id: beat.id, ...flowsOn });
@@ -239,15 +239,22 @@ export function buildPlaybackOutline(
   return steps;
 }
 
+/** Project a canonical program without recording playback frames. Pass allowIncomplete for a prefix. */
+export function projectLessonEvents(events: CanonicalEvent[], options: PlaybackCompileOptions = {}): SemanticBoardState {
+  return new HeadlessLessonPlayer(events, options).projectRemaining();
+}
+
 export class HeadlessLessonPlayer {
   readonly operations: PlaybackOperation[];
   private events: CanonicalEvent[];
   private projection: PlaybackProjection;
   private frames: PlaybackFrame[] = [];
   private readonly allowIncomplete: boolean;
+  private readonly executionExtensions?: readonly ExecutionExtension[];
 
   constructor(events: CanonicalEvent[], options: PlaybackCompileOptions = {}) {
     this.allowIncomplete = options.allowIncomplete ?? false;
+    this.executionExtensions = options.executionExtensions;
     this.events = structuredClone(events);
     this.operations = compilePlaybackOperations(this.events, options);
     this.projection = {
@@ -322,7 +329,8 @@ export class HeadlessLessonPlayer {
     if (!this.allowIncomplete) {
       playbackFail("OLL_PLAYBACK_NOT_INCREMENTAL", "player", "This player was not created for incremental playback");
     }
-    const candidate = structuredClone(this.events);
+    // Compiled operations own their mutable payloads. Only new events need copying.
+    const candidate = this.events.slice();
     let accepted = 0;
     let duplicates = 0;
     for (const event of events) {
@@ -340,7 +348,7 @@ export class HeadlessLessonPlayer {
       accepted += 1;
     }
 
-    const compiled = compilePlaybackOperations(candidate, { allowIncomplete: true });
+    const compiled = compilePlaybackOperations(candidate, { allowIncomplete: true, executionExtensions: this.executionExtensions });
     if (accepted > 0) {
       const priorStatus = this.projection.status;
       this.events = candidate;
@@ -396,6 +404,15 @@ export class HeadlessLessonPlayer {
     return frames;
   }
 
+  /**
+   * Consume only the remaining operations, including a newly appended batch, even from pause.
+   * Earlier trace entries are preserved. No intermediate frames are created. The result is
+   * independent of the player, and a failed batch leaves the original cursor and board intact.
+   */
+  projectRemaining(): SemanticBoardState {
+    return this.projectTo(this.operations.length, structuredClone(this.projection)).board!;
+  }
+
   seek(cursor: number): PlaybackProjection {
     if (!Number.isInteger(cursor) || cursor < 0 || cursor > this.operations.length) {
       playbackFail(
@@ -404,17 +421,18 @@ export class HeadlessLessonPlayer {
         `Cursor ${cursor} is outside the operation stream`,
       );
     }
+    const result = this.projectTo(cursor, {
+      status: "ready", cursor: 0, total_operations: this.operations.length,
+      lesson_id: this.events[0]!.lesson_id, board: null,
+    });
+    this.frames = [];
+    return result;
+  }
+
+  private projectTo(cursor: number, start: PlaybackProjection): PlaybackProjection {
     const previous = this.projection;
-    const previousFrames = this.frames;
+    this.projection = start;
     try {
-      this.projection = {
-        status: "ready",
-        cursor: 0,
-        total_operations: this.operations.length,
-        lesson_id: this.events[0]!.lesson_id,
-        board: null,
-      };
-      this.frames = [];
       while (this.projection.cursor < cursor) {
         const operation = this.operations[this.projection.cursor]!;
         this.applyOperation(operation);
@@ -428,7 +446,6 @@ export class HeadlessLessonPlayer {
       return this.snapshot;
     } catch (error) {
       this.projection = previous;
-      this.frames = previousFrames;
       throw error;
     }
   }

@@ -1,6 +1,6 @@
 // Browser checks for writing zones and exact camera moves: a press in a box writes and one outside it moves the board,
 // with a mouse, a pen and fingers, in the page and with a stand-in for the Android app's native ink.
-import { checkInkPipeline, checkInkEdits, checkCaptureRefresh } from './ink-pipeline-checks.mjs';
+import { checkEditorLifetime, checkClosing, checkInkPipeline, checkInkEdits, checkCaptureRefresh } from './ink-pipeline-checks.mjs';
 import { chromium } from 'playwright-core';
 import { build } from 'esbuild';
 import { existsSync } from 'node:fs';
@@ -14,8 +14,10 @@ await build({ stdin: { contents: `
 import './packages/web-runtime/styles.css';
 import './packages/ink-runtime/styles.css';
 import { mountInfiniteBoard } from './packages/web-runtime/src/board-view.ts';
-import { mountInkRuntime } from './packages/ink-runtime/src/index.ts';
-Object.assign(window, { mountInfiniteBoard, mountInkRuntime });
+import { mountEditor } from './packages/ink-runtime/src/editor-lifetime.ts';
+import { SelectionTool, Vec2 } from "js-draw";
+import { mountInkRuntime, createInkDocumentRecord } from './packages/ink-runtime/src/index.ts';
+Object.assign(window, { mountEditor, mountInfiniteBoard, mountInkRuntime, createInkDocumentRecord, SelectionTool, Vec2 });
 `, resolveDir: process.cwd(), loader: 'ts' }, bundle: true, format: 'esm', platform: 'browser', outfile: join(temp, 'probe.js'),
 loader: { '.woff2': 'empty', '.woff': 'empty', '.ttf': 'empty', '.svg': 'text' } });
 const [bundle, styles] = await Promise.all(['probe.js', 'probe.css'].map((name) => readFile(join(temp, name))));
@@ -68,6 +70,10 @@ async function open(bridge) {
     ink.setMode('draw');
     Object.assign(window, { view, ink });
   }, bridge);
+  if (bridge === 'current') {
+    check(await page.evaluate(() => window.native.filter(([name]) => name === 'zones').at(-1)?.[1]
+      === '[100,200,400,300]'), 'initial worksheet box available before the first wait');
+  }
   await page.waitForTimeout(950);
   const cdp = await context.newCDPSession(page);
   const touch = (type, ...points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([id, x, y]) => ({ id, x, y })) });
@@ -90,6 +96,12 @@ const say = JSON.stringify;
 
 async function inThePage() {
   const h = await open();
+  await h.page.evaluate(() => {
+    const board = document.querySelector('#board');
+    window.dragClasses = [];
+    new MutationObserver(changes => window.dragClasses.push(...changes.map(change => change.oldValue)))
+      .observe(board, { attributeFilter: ['class'], attributeOldValue: true });
+  });
   const drags = {
     mouse: async (x, y, dx, dy) => { await h.page.mouse.move(x, y); await h.page.mouse.down(); await h.page.mouse.move(x + dx, y + dy, { steps: 6 }); await h.page.mouse.up(); },
     pen: async (x, y, dx, dy) => { await h.pen('mousePressed', x, y); for (let i = 1; i <= 6; i += 1) await h.pen('mouseMoved', x + dx * i / 6, y + dy * i / 6); await h.pen('mouseReleased', x + dx, y + dy); },
@@ -98,6 +110,8 @@ async function inThePage() {
   let strokes = 0;
   for (const name of ['mouse', 'finger', 'pen']) {
     await drags[name](600, 400, -60, 30);
+    check(await h.page.evaluate(() => document.querySelector('#board').style.cursor !== 'grabbing'
+      && !window.dragClasses.some(value => value?.split(' ').includes('dragging'))), 'drag cursor released without viewport class changes');
     let now = await h.state();
     check(at(now.camera, -60, 30) && now.strokes === strokes, `a ${name} outside the box pans 1:1 and draws nothing (${say(now)})`);
     await h.reset();
@@ -587,7 +601,47 @@ async function besideMovingCards() {
   await h.close();
 }
 
+async function checkReleasedBoards() {
+  const page = await browser.newPage();
+  await page.goto(`http://127.0.0.1:${server.address().port}`);
+  await page.waitForFunction(() => window.mountInfiniteBoard);
+  const session = await page.context().newCDPSession(page);
+  const listenerCount = async () => {
+    let count = 0;
+    for (const expression of ['window', 'document', 'document.fonts', 'visualViewport', 'document.querySelector("#board")']) {
+      const { result: { objectId } } = await session.send('Runtime.evaluate', { expression });
+      const { listeners } = await session.send('DOMDebugger.getEventListeners', { objectId, depth: 0 });
+      count += listeners.length;
+      await session.send('Runtime.releaseObject', { objectId });
+    }
+    return count;
+  };
+  const baseline = await listenerCount();
+  await page.evaluate(async () => {
+    const viewport = document.querySelector('#board');
+    window.weak = { boards: [], canvases: [] };
+    for (let cycle = 0; cycle < 7; cycle++) {
+      const mounted = window.mountInfiniteBoard(viewport);
+      const ink = window.mountInkRuntime({ board: mounted.view, viewport, storageKey: 'cycles', documentId: 'cycles' });
+      await ink.ready;
+      window.weak.boards.push(new WeakRef(mounted.view), new WeakRef(mounted.elements.world));
+      for (const canvas of ink.host.querySelectorAll('canvas')) window.weak.canvases.push(new WeakRef(canvas));
+      await ink.destroy();
+      mounted.destroy();
+    }
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  });
+  await session.send('HeapProfiler.collectGarbage');
+  const retained = await page.evaluate(() => Object.fromEntries(Object.entries(window.weak).map(([key, refs]) =>
+    [key, refs.filter(ref => ref.deref()).length])));
+  retained.listeners = await listenerCount() - baseline;
+  console.log('7 mount cycles, retained:', retained);
+  check(!retained.boards && !retained.canvases && !retained.listeners, 'board disposal leaked resources');
+  await page.close();
+}
+
 try {
+  await checkReleasedBoards();
   const pipeline = await open('current');
   await pipeline.page.evaluate(() => { window.deferEditor = true; });
   await pipeline.page.evaluate(checkInkPipeline);
@@ -595,6 +649,8 @@ try {
   const regression = await open('current');
   await regression.page.evaluate(checkCaptureRefresh);
   await regression.page.evaluate(checkInkEdits);
+  await regression.page.evaluate(checkEditorLifetime);
+  await regression.page.evaluate(checkClosing);
   await regression.close();
   await Promise.all([besideMovingCards(), inThePage(), withNativeInk('current'), withNativeInk('older'), nativeOutOfStep('current'), nativeOutOfStep('older'), onANumberLine()]);
   check(!errors.length, `Browser errors: ${errors.join('; ')}`);

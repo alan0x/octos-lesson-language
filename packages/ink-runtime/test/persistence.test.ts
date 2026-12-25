@@ -1,9 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { setImmediate } from "node:timers/promises";
 import {
+  type InkDocumentRecord,
   InkRuntimeError,
   LocalInkDocumentStore,
   assertInkDocumentIntegrity,
+  claimInkWriter,
   createInkDocumentRecord,
   inkSvgChecksum,
   readInkDocumentForMerge,
@@ -29,6 +32,79 @@ class MemoryStorage implements Storage {
   removeItem(key: string): void { this.values.delete(key); }
   setItem(key: string, value: string): void { this.values.set(key, value); }
 }
+
+test("independent stores keep both writers active under the same key", async () => {
+  const mount = () => {
+    const records = new Map<string, InkDocumentRecord>();
+    const store = {
+      load: (key: string) => records.get(key) ?? null,
+      save(key: string, record: InkDocumentRecord) { records.set(key, record); },
+    };
+    let closed = false;
+    const owner = claimInkWriter(store, "ink", { async destroy() { closed = true; } });
+    return { store, owner, closed: () => closed };
+  };
+  const first = mount();
+  const second = mount();
+  for (const [index, board] of [first, second].entries()) {
+    assert.equal(board.closed(), false);
+    board.store.save("ink", await createInkDocumentRecord({
+      documentId: "board", documentVersion: 1, editorVersion: "1",
+      svg: `<svg><path d="M0 0L10 ${index}"/></svg>`,
+    }));
+  }
+  assert.match(first.store.load("ink")!.svg, /L10 0/);
+  assert.match(second.store.load("ink")!.svg, /L10 1/);
+  first.owner.release();
+  second.owner.release();
+});
+
+test("the same store and key serialize writes, including through another local wrapper", async () => {
+  const storage = new MemoryStorage();
+  const store = new LocalInkDocumentStore(storage);
+  const save = async (version: number, svg: string) => store.save("ink", await createInkDocumentRecord({
+    documentId: "board", documentVersion: version, editorVersion: "1", svg,
+  }));
+  const older = claimInkWriter(store, "ink", { destroy: () => save(1, '<svg><path d="M1 1L2 2"/></svg>') });
+  const newer = claimInkWriter(store, "ink", { async destroy() {} });
+  await newer.pending;
+  older.release();
+  const saved = store.load("ink")!;
+  assert.equal(saved.document_version, 1);
+  await save(2, saved.svg.replace("</svg>", '<path d="M3 3L4 4"/></svg>'));
+  const next = claimInkWriter(new LocalInkDocumentStore(storage), "ink", { async destroy() {} });
+  assert.ok(next.pending, "the older writer must not unregister its replacement");
+  await next.pending;
+  assert.equal(store.load("ink")!.svg.match(/<path/g)?.length, 2);
+  next.release();
+});
+
+test("a synchronous destroy failure keeps the original writer's save pending for the next claim", async () => {
+  const store = new LocalInkDocumentStore(new MemoryStorage());
+  const record = await createInkDocumentRecord({
+    documentId: "board", documentVersion: 1, editorVersion: "1", svg: "<svg/>",
+  });
+  const save = setImmediate().then(() => store.save("ink", record));
+  const failure = new Error("failed to disconnect editor A");
+  let destroyPromise: Promise<void> | undefined;
+  claimInkWriter(store, "ink", {
+    destroy() {
+      if (destroyPromise) return destroyPromise;
+      destroyPromise = save;
+      throw failure;
+    },
+  });
+
+  assert.throws(() => claimInkWriter(store, "ink", {
+    destroy() { assert.fail("editor B must never become the owner"); },
+  }), failure);
+
+  const editorC = claimInkWriter(store, "ink", { async destroy() {} });
+  assert.equal(store.load("ink"), null);
+  await editorC.pending;
+  assert.deepEqual(store.load("ink"), record);
+  editorC.release();
+});
 
 test("student SVG is saved as a versioned, checksummed resource", async () => {
   const svg = '<svg viewBox="0 0 20 20"><path d="M1 1L19 19"/></svg>';
