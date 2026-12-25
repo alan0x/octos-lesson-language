@@ -38,21 +38,28 @@ const bundle = await build({
     import "./packages/web-runtime/styles.css";
     import { mountInfiniteBoard } from "./packages/web-runtime/src/board-view.ts";
     import { BrowserLessonSession, LocalPlaybackStore } from "./packages/web-runtime/src/runtime.ts";
+    import "./packages/ink-runtime/styles.css";
+    import { mountInkRuntime } from "./packages/ink-runtime/src/index.ts";
+    import { sandboxWidgetPlaybackDocument } from "./packages/core/src/sandbox-widget.ts";
     import { sandboxWidgetFrame } from "./packages/web-runtime/src/sandbox-widget-view.ts";
-    Object.assign(window, { mountInfiniteBoard, BrowserLessonSession, LocalPlaybackStore, sandboxWidgetFrame });
+    Object.assign(window, { mountInfiniteBoard, BrowserLessonSession, LocalPlaybackStore, sandboxWidgetFrame, sandboxWidgetPlaybackDocument, mountInkRuntime });
   `, resolveDir: process.cwd(), loader: "ts" },
   bundle: true, format: "esm", platform: "browser", target: "chrome101", write: false, outdir: "/out",
   loader: { ".woff2": "empty", ".woff": "empty", ".ttf": "empty", ".svg": "text" },
 });
 const js = bundle.outputFiles.find((file) => file.path.endsWith(".js")).contents;
-const css = bundle.outputFiles.find((file) => file.path.endsWith(".css")).contents;
+const css = bundle.outputFiles.find((file) => file.path.endsWith(".css")).text;
+// This isolated host has just one board. Supply the base board rules without their scope
+// wrapper on old Chromium, as embedding hosts must. Leave the widget stylesheet unchanged.
+const legacyCss = css.replace(/@scope \(\.oll-board-runtime\) \{([\s\S]*?)\n\}\n@keyframes write-in/u,
+  (_, rules) => rules.replaceAll(":scope", ".oll-board-runtime") + "\n@keyframes write-in");
 const asked = [];
 const server = createServer((request, response) => {
   asked.push(request.url);
   response.setHeader("Content-Type", request.url === "/probe.js" ? "text/javascript" : request.url === "/probe.css" ? "text/css" : "text/html");
   // What a host page must say itself: the page's own policy does not stop it going to another address.
   if (request.url === "/") response.setHeader("Content-Security-Policy", "frame-src 'none'");
-  response.end(request.url === "/probe.js" ? js : request.url === "/probe.css" ? css
+  response.end(request.url === "/probe.js" ? js : request.url === "/probe.css" ? (/Chrome\/101\./.test(request.headers["user-agent"]) ? legacyCss : css)
     : '<!doctype html><meta charset="utf-8"><title>host secret</title><link rel="stylesheet" href="/probe.css"><body style="margin:0"><div id="board" style="position:relative;width:1100px;height:700px;overflow:hidden"></div><script type="module" src="/probe.js"></script>');
 });
 await new Promise((done) => server.listen(0, "127.0.0.1", done));
@@ -72,6 +79,9 @@ const context = await browser.newContext({ viewport: null });
 const outside = [];
 await context.route((url) => url.hostname !== "127.0.0.1", (route) => { outside.push(route.request().url()); return route.abort(); });
 const errors = [];
+context.on("page", (page) => page.on("console", (message) => {
+  if (/ignored.*directive|directive.*ignored|unsupported directive|unrecognized.*directive/i.test(message.text())) errors.push(message.text());
+}));
 
 /** A host page with the board and one lesson, its widgets on unless said otherwise. */
 async function open(name, { widgets = true, store = `${name}:${Math.random()}`, page } = {}) {
@@ -140,11 +150,16 @@ location.href = "${origin}/leak?self";
   await wall.goto(`${origin}/`);
   await wall.waitForFunction(() => window.sandboxWidgetFrame);
   const before = asked.length;
-  const out = await wall.evaluate((attack) => new Promise((done, failed) => {
+  const out = await wall.evaluate(async (attack) => {
+    // Deliberately authorize just the probe, bypassing the checker to exercise the browser policies.
+    const code = attack.split("<script>")[1].split("</script>")[0];
+    const srcdoc = await window.sandboxWidgetPlaybackDocument(attack, code, { elements: 6, pixels: 0 });
+    return new Promise((done, failed) => {
     addEventListener("message", (event) => { if (event.data?.type === "attack") done({ ...event.data.out, messageOrigin: event.origin }); });
     setTimeout(() => failed(new Error("the hostile page never answered")), 4_000);
-    document.querySelector("#board").append(window.sandboxWidgetFrame(document, attack));
-  }), attack);
+    document.querySelector("#board").append(window.sandboxWidgetFrame(document, srcdoc));
+    });
+  }, attack);
   await wall.waitForTimeout(800);
   for (const name of ["parentDocument", "topDocument", "localStorage", "cookie", "indexedDB", "eval", "functionMaker", "topNavigation", "frameElement", "frameMarkup", "imageElement", "handler", "form"]) check(out[name] === "blocked", `wall: ${name}: ${out[name]}`);
   for (const name of ["setTimeout", "setInterval", "requestAnimationFrame", "Date", "performance", "Worker", "fetch", "XMLHttpRequest", "WebSocket", "RTCPeerConnection", "webkitRTCPeerConnection", "Image", "random"]) check(out[name] === "undefined", `wall: ${name} is there: ${out[name]}`);
@@ -156,6 +171,45 @@ location.href = "${origin}/leak?self";
   check(context.pages().length === 1, "wall: no other page opened");
   await wall.close();
 
+  // Content outside the two script hashes cannot execute, even when present in the initial markup.
+  const probe = await context.newPage();
+  await probe.goto(origin);
+  await probe.waitForFunction(() => window.sandboxWidgetFrame);
+  await probe.evaluate(async () => {
+    const code = 'document.body.dataset.allowed="yes";';
+    const html = '<button onclick="document.body.dataset.handler=1">test</button><script>' + code +
+      '</script><script>document.body.dataset.extra=1</script>';
+    const doc = await window.sandboxWidgetPlaybackDocument(html, code, { elements: 3, pixels: 0 });
+    document.body.append(window.sandboxWidgetFrame(document, doc));
+  });
+  await probe.waitForTimeout(300);
+  const csp = await inner(probe).evaluate(() => {
+    document.querySelector("button").click();
+    return { policy: document.querySelector("meta[http-equiv]").content, ...document.body.dataset };
+  });
+  check(csp.allowed === "yes" && !csp.extra && !csp.handler && /script-src 'sha256-[^']+' 'sha256-[^']+'$/.test(csp.policy), "two exact hashes, no inline handler or extra script");
+  const limits = await inner(probe).evaluate(() => {
+    const blocked = (fn) => { try { fn(); return false; } catch { return true; } };
+    const canvas = document.createElement("canvas");
+    canvas.width = 2048;
+    canvas.height = 1024;
+    const results = [
+      blocked(() => { canvas.width = 2049; }),
+      blocked(() => { canvas.height = 1025; }),
+      blocked(() => canvas.setAttribute("height", 1025)),
+      blocked(() => document.createElement("canvas")),
+      blocked(() => document.createElementNS("http://www.w3.org/2000/svg", "script")),
+      blocked(() => document.createElement("circle")),
+      blocked(() => document.createElementNS("http://www.w3.org/2000/svg", "use").setAttribute("href", "#bad id")),
+      blocked(() => document.body.setAttribute("unlisted", "x")),
+      blocked(() => { for (let i = 0; i < 33; i++) addEventListener("click", () => {}); }),
+      blocked(() => { for (let i = 0; i < 513; i++) document.createElement("div"); }),
+    ];
+    return results;
+  });
+  check(limits.every(Boolean), "prelude enforces canvas, element, attribute and listener limits " + JSON.stringify(limits));
+  await probe.close();
+
   /* 2. Off until the host turns it on. */
   const off = await open("circuit", { widgets: false });
   await off.evaluate(() => window.seek(0, 60_000));
@@ -163,11 +217,67 @@ location.href = "${origin}/leak?self";
     lines: [...window.card().querySelectorAll("li")].map((item) => item.textContent), size: [window.card().offsetWidth, window.card().offsetHeight] }));
   check(words.status === "text" && words.frames === 0 && words.title === "Two lamps in series" && words.lines.length === 3, `off: ${JSON.stringify(words)}`);
   await shot(off, "words-only");
+  const progressOnly = (target) => target.evaluate(() => {
+    const { view } = window.mounted, board = window.session.projection.board;
+    const card = window.card(), child = card.lastChild;
+    const widget = board.nodes[card.dataset.id];
+    const stringify = JSON.stringify, before = view.layoutRevision;
+    const measurement = view.nodeMeasurements.get(widget.id);
+    let serialized = false;
+    JSON.stringify = (...args) => {
+      const value = stringify(...args);
+      if (value?.includes("Battery")) serialized = true;
+      return value;
+    };
+    try {
+      for (let i = 0; i < 8; i++) {
+        widget.content = { ...widget.content, progress: i / 8 };
+        view.render(board, window.session.currentOperation);
+      }
+    } finally { JSON.stringify = stringify; }
+    return [view.layoutRevision === before, view.nodeMeasurements.get(widget.id) === measurement, card.lastChild === child, !serialized];
+  });
+  const disabledTick = await progressOnly(off);
+  check(disabledTick.every(Boolean), "off: reuse layout, measurement and words without serializing HTML " + disabledTick);
   // Turned on, the same card gets its page, at the same size.
   await off.evaluate(() => window.mounted.view.setSandboxWidgetsEnabled(true));
   await settled(off, "ready");
   check(same(await off.evaluate(() => [window.card().offsetWidth, window.card().offsetHeight]), words.size), "off: one size for the page and its words");
+  check(!(await status(off)).widgetReason, "ready clears the disabled reason");
+  const liveTick = await progressOnly(off);
+  check(liveTick.every(Boolean), "live: progress alone keeps geometry, measurement and DOM " + liveTick);
+  await off.evaluate(() => {
+    const board = window.session.projection.board, widget = board.nodes[window.card().dataset.id];
+    for (let i = 0; i < 4; i++) {
+      const id = "copy" + i;
+      board.nodes[id] = { ...widget, id };
+    }
+    window.mounted.view.render(board);
+  });
+  await off.waitForFunction(() => document.querySelectorAll("iframe").length >= 3);
+  check(await off.evaluate(() => document.querySelectorAll("iframe").length === 3 &&
+    document.querySelectorAll('[data-widget-reason="live widget limit"]').length === 2), "capacity: excess pages fall back to words");
   await off.close();
+
+  for (const fault of ["srcdoc", "prepend", "digest"]) {
+    const failed = await open("circuit");
+    await failed.evaluate((fault) => {
+      const fail = () => { throw new TypeError("unavailable"); };
+      if (fault === "srcdoc") Object.defineProperty(HTMLIFrameElement.prototype, "srcdoc", { set: fail });
+      if (fault === "prepend") {
+        const prepend = Element.prototype.prepend;
+        Element.prototype.prepend = function (...nodes) {
+          if (nodes[0] instanceof HTMLIFrameElement) fail();
+          return prepend.apply(this, nodes);
+        };
+      }
+      if (fault === "digest") crypto.subtle.digest = () => new Promise(() => {});
+      window.seek(0, 60000);
+    }, fault);
+    const result = await settled(failed, "text");
+    check(!result.frames && result.widgetReason === (fault === "digest" ? "check timed out" : "could not check or start the page"), "startup " + fault);
+    await failed.close();
+  }
 
   /* 3. One start for the lesson; the clock. */
   for (const name of ["circuit", "tangent", "cell"]) {
@@ -251,6 +361,7 @@ location.href = "${origin}/leak?self";
   await button.click();
   check(await button.textContent() === "Done" && await button.getAttribute("aria-pressed") === "true", "button: Done");
   check(await page.evaluate(() => { const stage = document.querySelector(".sandbox-widget-stage"); return stage.dataset.ollBoardInput === "ignore" && stage.dataset.ollInkInput === "ignore"; }), "trying: the board and the ink leave the page alone");
+  check(await page.evaluate(() => { window.draw(); return window.card().classList.contains("trying"); }), "trying survives redraw");
   check(same(await drag(), [0, 0]), "trying: a drag in the page does not move the board");
   // The page's own controls, by the pointer, at the board's scale.
   const spot = await inner(page).evaluate(() => { const rect = document.getElementById("switch").getBoundingClientRect(); return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }; });
@@ -280,10 +391,96 @@ location.href = "${origin}/leak?self";
   await page.evaluate(() => window.mounted.view.setLocale("zh-CN"));
   await drawn(page);
   check(await button.textContent() === "试一试", "button: in the board's language");
+  check(await page.evaluate(() => {
+    const card = window.card(), frame = card.querySelector("iframe");
+    card.querySelector("button").click();
+    const board = window.session.projection.board;
+    Object.assign(board.nodes[card.dataset.id], { kind: "text", content: { text: "Replacement" } });
+    window.mounted.view.render(board);
+    frame.dispatchEvent(new Event("load"));
+    return !frame.isConnected && !card.dataset.widgetStatus && !card.dataset.widgetReason && !card.classList.contains("trying") && card.textContent.includes("Replacement");
+  }), "replacement: stops the old frame, ignores late load, cleans the card");
   // Hidden or gone, the page stops.
   await page.evaluate(() => window.mounted.destroy());
   check(await page.evaluate(() => document.querySelectorAll("iframe").length) === 0, "gone: no frame left");
   await page.close();
+
+  // The native bridge receives new hit regions synchronously, independent of the camera throttle.
+  const inkPage = await open("circuit");
+  await inkPage.evaluate(() => window.seek(0, 60000));
+  await settled(inkPage, "ready");
+  await inkPage.waitForTimeout(800);
+  await inkPage.evaluate(async () => {
+    const viewport = document.querySelector("#board"), { view } = window.mounted;
+    window.exclusions = [];
+    window.OctosNativeInk = { configure() {}, cancel() {}, acknowledge() {}, setInkZones() {},
+      setExclusionRects: (rects) => window.exclusions.push(JSON.parse(rects)) };
+    const stage = document.querySelector(".sandbox-widget-stage");
+    const ink = window.mountInkRuntime({ board: view, viewport, storageKey: "widget-ink", documentId: "widget", locale: "en",
+      inkZones: () => {
+        const box = stage.getBoundingClientRect();
+        return [{ left: box.left, right: box.left + box.width / 2, top: box.top, bottom: box.bottom }];
+      } });
+    await ink.ready;
+    window.ink = ink;
+    ink.setMode("draw");
+    const box = stage.getBoundingClientRect(), camera = view.getCameraState();
+    view.showWorldRect({ x: (box.left + box.width / 2 - camera.panX) / camera.scale - 550,
+      y: (box.top + box.height / 2 - camera.panY) / camera.scale - 350, width: 1100, height: 700 }, { exclusive: true });
+  });
+  await inkPage.waitForTimeout(950);
+  const inkDrag = async (x) => {
+    await inkPage.mouse.move(x, 330);
+    await inkPage.mouse.down();
+    await inkPage.mouse.move(x + 40, 350, { steps: 6 });
+    await inkPage.mouse.up();
+  };
+  const inkState = () => inkPage.evaluate(() => [window.mounted.view.getCameraState().panX, window.ink.state.component_count]);
+  const initial = await inkState();
+  check(await inkPage.evaluate(() => {
+    const r = document.querySelector(".sandbox-widget-stage").getBoundingClientRect();
+    return Math.abs(r.left + r.width / 2 - 550) < 1 && Math.abs(r.top + r.height / 2 - 350) < 1;
+  }), "showWorldRect centers the widget");
+  await inkDrag(430);
+  check(same(await inkState(), [initial[0], 1]), "covered in zone writes");
+  await inkDrag(640);
+  const panned = await inkState();
+  check(Math.abs(panned[0] - initial[0] - 40) < 1 && panned[1] === 1, "covered outside zone pans");
+  await inkPage.waitForTimeout(250);
+  const exclusions = await inkPage.evaluate(() => {
+    const button = document.querySelector(".sandbox-widget-try");
+    const excludesStage = () => {
+      const values = window.exclusions.at(-1) ?? [];
+      for (let i = 0; i < values.length; i += 4) if (values[i] < 500 && values[i + 2] > 500 && values[i + 1] < 350 && values[i + 3] > 350) return true;
+      return false;
+    };
+    const before = excludesStage();
+    button.click();
+    const during = excludesStage();
+    button.click();
+    return [before, during, excludesStage()];
+  });
+  check(same(exclusions, [false, true, false]), "immediate native Try it / Done exclusions " + exclusions);
+  await inkDrag(430);
+  check(same(await inkState(), [panned[0], 2]), "immediate Done returns the zone to ink");
+  // A native press that began on the cover retains its stroke when the cover lifts.
+  const pen = await context.newCDPSession(inkPage);
+  const penEvent = (type, x) => pen.send("Input.dispatchMouseEvent", {
+    type, x, y: 300, pointerType: "pen", button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1,
+  });
+  const batch = (action, x) => inkPage.evaluate(([action, x]) => window.__octosNativeInkBatch({
+    action, pointerType: "pen", pointerId: 9, points: [{ x, y: 300 }],
+  }), [action, x]);
+  await penEvent("mousePressed", 430);
+  await batch("down", 430);
+  await inkPage.evaluate(() => document.querySelector(".sandbox-widget-try").click());
+  await penEvent("mouseMoved", 455);
+  await batch("move", 455);
+  await penEvent("mouseReleased", 465);
+  await batch("up", 465);
+  await inkPage.waitForTimeout(100);
+  check(same(await inkState(), [panned[0], 3]), "Try it preserves the active native stroke");
+  await inkPage.close();
 
   /* 5. Failure leaves the words. */
   const fallback = async (name, { beat = 0, reason, frames = 0, within }) => {

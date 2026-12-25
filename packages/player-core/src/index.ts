@@ -1,5 +1,9 @@
 import {
   OllError,
+  SANDBOX_WIDGET_KIND,
+  normalizeSandboxWidgetContent,
+  setSandboxWidgetState,
+  type JsonObject,
   assertExecutionSupported,
   type ExecutionExtension,
   applyCanonicalAction,
@@ -261,9 +265,30 @@ export class HeadlessLessonPlayer {
     if (checkpoint.profile !== "octos.playback.checkpoint" || checkpoint.version !== "0.1") playbackFail("OLL_CHECKPOINT_VERSION", "checkpoint", "Unsupported checkpoint profile or version");
     if (checkpoint.program_fingerprint !== player.program_fingerprint) playbackFail("OLL_CHECKPOINT_PROGRAM_MISMATCH", "checkpoint.program_fingerprint", "Checkpoint does not belong to this Canonical program");
     if (checkpoint.lesson_id !== player.projection.lesson_id) playbackFail("OLL_CHECKPOINT_LESSON_MISMATCH", "checkpoint.lesson_id", "Checkpoint lesson_id does not match");
-    if (checkpoint.cursor < 1 || checkpoint.cursor > player.operations.length) playbackFail("OLL_CHECKPOINT_CURSOR", "checkpoint.cursor", "Checkpoint cursor is outside the operation stream");
+    if (!Number.isSafeInteger(checkpoint.cursor) || checkpoint.cursor < 1 || checkpoint.cursor > player.operations.length) playbackFail("OLL_CHECKPOINT_CURSOR", "checkpoint.cursor", "Checkpoint cursor is outside the operation stream");
     if (checkpoint.projection.cursor !== checkpoint.cursor || checkpoint.projection.total_operations !== player.operations.length) playbackFail("OLL_CHECKPOINT_PROJECTION", "checkpoint.projection", "Checkpoint projection metadata is inconsistent");
     player.projection = structuredClone(checkpoint.projection);
+    // A saved projection is data, never a source of executable HTML. Reconstruct widget content from
+    // creates and sets up to this cursor, including when restoring a speech-phase snapshot.
+    const widgets = new Map<string, JsonObject>();
+    for (const { action } of player.operations.slice(0, checkpoint.cursor)) {
+      if (action?.op === "board.create" && action.node?.kind === SANDBOX_WIDGET_KIND) {
+        widgets.set(action.node.id, normalizeSandboxWidgetContent(action.node.content));
+      }
+      const id = action?.target?.node_id;
+      if (id && widgets.has(id) && action?.op === "lesson.parameter.set" && action.parameter) {
+        widgets.set(id, setSandboxWidgetState(widgets.get(id)!, action.parameter.path, action.parameter.value,
+          (path, message) => playbackFail("OLL_CHECKPOINT_PROJECTION", path, message)));
+      }
+    }
+    for (const [id, node] of Object.entries(player.projection.board?.nodes ?? {})) {
+      if (node.kind !== SANDBOX_WIDGET_KIND && !widgets.has(id)) continue;
+      const content = widgets.get(id);
+      if (!content || node.kind !== SANDBOX_WIDGET_KIND || node.id !== id) playbackFail("OLL_CHECKPOINT_PROJECTION", id, "Unexpected widget");
+      node.content = content;
+      widgets.delete(id);
+    }
+    if (widgets.size) playbackFail("OLL_CHECKPOINT_PROJECTION", "checkpoint.projection", "Missing widget");
     player.projection.status = checkpoint.cursor === player.operations.length
       ? player.isClosed ? "completed" : "waiting"
       : "paused";

@@ -115,7 +115,8 @@ test("the player's policy, style and prelude come before anything of the page", 
 
 test("a message from the page is one of two, exactly", () => {
   assert.deepEqual(readSandboxWidgetMessage({ type: "oll:ready", v: 1 }), { type: "oll:ready", v: 1 });
-  assert.deepEqual(readSandboxWidgetMessage({ type: "oll:error", v: 1, message: "x".repeat(900) }), { type: "oll:error", v: 1, message: "x".repeat(300) });
+  assert.deepEqual(readSandboxWidgetMessage({ type: "oll:error", v: 1, message: "x".repeat(900) }), undefined);
+  assert.deepEqual(readSandboxWidgetMessage({ type: "oll:error", v: 1, message: "x".repeat(300) }), { type: "oll:error", v: 1, message: "x".repeat(300) });
   for (const bad of [null, "oll:ready", [], { type: "oll:ready" }, { type: "oll:ready", v: 2 }, { type: "oll:ready", v: 1, answer: 3 },
     { type: "oll:state", v: 1 }, { type: "oll:value", v: 1, value: 3 }, { type: "oll:error", v: 1, message: 3 }, { type: "oll:error", v: 1, message: "x", grade: 1 }]) {
     assert.equal(readSandboxWidgetMessage(bad), undefined, JSON.stringify(bad));
@@ -146,8 +147,8 @@ test("counted for and for...of loops pass", () => {
   accepts("let sum = 0; for (let x = -Math.PI; x <= Math.PI; x += 0.05) sum += Math.sin(x);".replaceAll("Math.PI", "3.14"));
   accepts("const count = (n) => { let sum = 0; for (let i = 0; i < Math.min(n, 60); i++) sum += i; return sum; }; count(4);");
   accepts("const xs = [1, 2, 3]; let sum = 0; for (let i = 0; i < xs.length; i++) sum += xs[i]; for (const x of xs) sum += x;");
-  accepts("const xs = [1, 2]; for (const x of [...xs]) xs.push(x);");
-  accepts("const thing = { a: 1 }; for (const key of Object.keys(thing)) draw(key, thing[key]);");
+  finds("loop", "const xs = [1, 2]; for (const x of [...xs]) xs.push(x);");
+  accepts("const thing = { a: 1 }; for (const key of Object.keys(thing)) draw(key, thing.a);");
 });
 
 test("loops that may not end are refused", () => {
@@ -174,8 +175,8 @@ test("recursion is refused, straight, through others, and through an object", ()
   // Called through a value the check cannot follow: refused as that.
   for (const script of ["((f) => f(f))((f) => f(f));", "const fs = []; fs[0] = () => fs[0](); fs[0]();", "const make = () => () => {}; make()();",
     "const f = () => {}; f.call(null);", "class A { f() { this.f(); } }", "const o = { get f() { return o.f; } };"]) finds("script", script);
-  // A listener that draws again when it is used later is not recursion.
-  accepts("const b = document.getElementById(\"view\"); const show = () => { b.onclick = () => { show(); }; b.addEventListener(\"click\", show); }; show();");
+  // Re-registering listeners on each dispatch is unbounded.
+  finds("script", "const b = document.getElementById(\"view\"); const show = () => { b.onclick = () => { show(); }; b.addEventListener(\"click\", show); }; show();");
 });
 
 test("too much work for one call is refused, counted through loops and calls", () => {
@@ -255,4 +256,100 @@ test("a problem names its line in the page as written", () => {
   assert.deepEqual([style!.rule, style!.line], ["frame", 5]);
   const [syntax] = check("<script>\n\nconst = 1;\n</script>");
   assert.deepEqual([syntax!.rule, syntax!.line], ["script", 3]);
+});
+
+test("counted loops distinguish exact inclusive and exclusive boundaries and prove progress", () => {
+  for (const n of [0, 9999, 10000, 10001]) {
+    for (const header of [
+      `let i=0;i<${n};i++`, `let i=0;i<=${n - 1};i++`, `let i=${n};i>0;i--`,
+      `let i=${n};1<=i;i--`, `let i=0;${2 * n}>i;i+=2`,
+    ]) {
+      const script = `for(${header}) {}`;
+      if (n <= 10000) accepts(script);
+      else finds("loop", script);
+    }
+  }
+  for (const script of [
+    "for(let i=1;i<=1;i+=1e-30){}", "for(let i=1e20;i>=1e20;i--){}",
+    "for(let i=0;i<1;i+=1e-10){}", "function f(xs){for(let i=0;i<xs.length;i++){}}",
+    "function f(xs){for(const item of xs){}}", "const a=[1]; const b=a; for(const x of a){}",
+    "const a=[1];function grow(x){x.push(1)} for(const x of a)grow(a);",
+    "const a=[1];function grow(){a.push(1)} for(const x of a)grow();",
+    "const a=[1];for(const x of a) a.length++;",
+  ]) finds("loop", script);
+  accepts("function f(xs){for(let i=0;i<Math.min(xs.length, 90);i++){}}");
+});
+
+test("work accounts for repeated tests, callbacks and listener multiplicity", () => {
+  const heavy = "function heavy(){for(let i=0;i<10000;i++){Math.sin(i);Math.cos(i);Math.sqrt(i);Math.abs(i);}return 10;}";
+  finds("work", heavy + "for(let j=0;j<Math.min(heavy(),10);j++){}");
+  for (const method of ["map", "filter", "forEach", "every", "some", "find", "findIndex", "reduce", "reduceRight", "flatMap", "sort"]) {
+    finds("work", heavy + `[1,2,3].${method}(heavy);`);
+  }
+  finds("work", heavy + "Array.from({length:4},heavy);");
+  finds("work", "for(let i=0;i<1000;i++) new Float64Array(1000);");
+  finds("work", 'for(let i=0;i<512;i++) document.createElement("span");');
+  for (const kind of ["click", "input"]) finds("work", heavy + `addEventListener("click",heavy);addEventListener("${kind}",heavy);`);
+  finds("work", 'for(let i=0;i<33;i++)addEventListener("click",()=>{});');
+  accepts(heavy + 'addEventListener("click",heavy);');
+});
+
+test("checker entry and analysis budgets refuse without exceptions", () => {
+  for (const html of ["a".repeat(32769), "圆".repeat(11000), "<br>".repeat(513), "<!--x-->".repeat(1100),
+    "<div>".repeat(90), page("1;".repeat(3200)), page("!".repeat(90) + "1;"), page("for(let i=0;i<10000;i++){}".repeat(26))]) {
+    assert.equal(check(html)[0]?.rule, "work");
+  }
+  assert.equal(check("a".repeat(32768))[0]?.rule, "script");
+  assert.equal(checkSandboxWidget({ get html(): string { throw new Error(); } })[0]?.rule, "work");
+  assert.equal(check(page(Array.from({ length: 100 }, (_, i) => "missing" + i + ";").join(""))).length, 32);
+  for (const name of Object.getOwnPropertyNames(Object.prototype)) finds("name", name + ";");
+});
+
+test("script property, global, browser and message policies fail closed", () => {
+  for (const script of [
+    "const o={};o['constr'+'uctor'];", "const k='a';function f(o,key){return o[key]}",
+    "const o={};o.__proto__;", "this;", "function f(){return this;}", "const {constructor:C}={};",
+    "const {location:l}=window;", "new Proxy({},{});", "Reflect.ownKeys({});", "Symbol.iterator;", "Symbol.toPrimitive;",
+    "Array.prototype.map=draw;", "Math.min=draw;", "Math['max']=draw;", "const x=Array; x.prototype.foo=draw;",
+    "Math.sumPrecise([]);", "Map.groupBy([],draw);", "Object.groupBy([],draw);", "new Set().isDisjointFrom(new Set());",
+    ...["findLast", "findLastIndex", "toSorted", "toReversed", "toSpliced", "with"].map((name) => `[1].${name}(draw);`),
+  ]) assert.ok(check(page(script)).length, script);
+  accepts("const o={x:1};draw(o['x'],[1][0]);");
+  for (const message of ['{type:"oll:error",v:1}', '{type:"oll:error",v:1,message:3}', '{type:"oll:ready",v:1,v:1}',
+    `{type:"oll:error",v:1,message:"${"x".repeat(301)}"}`]) finds("message", `parent.postMessage(${message},"*");`);
+});
+
+test("namespace, boundaries, CSS tokens and canvas allocations are bounded", () => {
+  for (const markup of [
+    "<math><mi>x</mi></math>", "<svg><foreignObject><div></div></foreignObject></svg>", "<svg><script></script></svg>",
+    "<svg><title><div></div></title></svg>", "<circle></circle>", '<div popover="auto"></div>', '<input type="file">',
+    '<svg><use href="#bad id"/></svg>', '<svg><use xlink:href="image.svg#x"/></svg>', '<svg><path href="#other"/></svg>',
+    '<script type="module"></script>', "</body>", "<style>p{color:red}", "<script>", "<div id=x id=y></div>",
+    '<canvas width="2049"></canvas>', '<canvas height="-1"></canvas>', '<canvas width="2048" height="1024"></canvas><canvas></canvas>',
+  ]) assert.ok(check(page("", markup)).length, markup);
+  accepts("", '<svg><use xlink:href="#part" aria-label="part" data-id="1"/></svg><canvas width="2048" height="1024"></canvas>');
+  finds("work", 'document.createElement("canvas").height=3000;');
+  finds("work", 'document.createElement("canvas").setAttribute("width","2049");');
+  accepts("", `<style>/* url(https://example.org) ' */ p::after{content:"/* url(x) */"}</style>`);
+  for (const css of [":scope p{}", "@scope (p){}", 'p{content:"/*";background:url(x)}', "p{background:url(#x)}", "p{background:image-set('a' 1x)}",
+    "p{filter:blur(999px)}", "p{backdrop-filter:blur(1px)}", "p{box-shadow:0 0 1px}", "p{width:99999px}", "p{animation/**/:x 1s}", "p{transition:all 1s}"]) {
+    assert.ok(check(page("", `<style>${css}</style>`)).length, css);
+  }
+});
+
+test("canonical widgets normalize omitted progress and allow ungraded reflections only", () => {
+  const program = normalizeAuthoringLesson(lesson((_content, authored) => {
+    authored.lesson.reflections = [{ as: "think", anchor: "widget", prompt: "What changed?", availability: { kind: "after_lesson" } }];
+  }), host);
+  const node = program[1]!.step!.beats[0]!.stage.during_speech[0]!.node!;
+  delete node.content.progress;
+  const state: Loose = { applied_actions: [], nodes: {}, groups: {}, connections: {}, focus: [], variables: {} };
+  applyCanonicalAction(state as never, { action_id: "a", op: "board.create", node } as never);
+  assert.equal(state.nodes[node.id].content.progress, 1);
+  assert.doesNotThrow(() => deriveExecutionRequirements(program));
+  for (const field of [{ anchor: node.id }, { completion: { node: node.id } }, { allowed_operations: [{ node: node.id }] }]) {
+    program[0]!.lesson!.tasks = [{ completion: { kind: "numeric_answer" }, allowed_operations: [], ...field } as never];
+    assert.throws(() => deriveExecutionRequirements(program), /not practised or graded/u);
+    assert.throws(() => reduceCanonicalEvents(program), /not practised or graded/u);
+  }
 });

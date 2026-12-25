@@ -4,15 +4,16 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=20"
+    "node": ">=20.19.0"
   },
   "scripts": {
     "build": "node scripts/prepare-dist.mjs && tsc -p tsconfig.json && npm run build:harness",
-    "build:harness": "esbuild apps/playback-harness/src/app.ts apps/playback-harness/src/ink-entry.ts --bundle --splitting --format=esm --platform=browser --target=es2022 --sourcemap --loader:.svg=text --loader:.woff2=file --loader:.woff=file --loader:.ttf=file --asset-names=assets/[name]-[hash] --entry-names=[name] --chunk-names=chunks/[name]-[hash] --outdir=dist/apps/playback-harness/browser",
+    "build:harness": "esbuild apps/playback-harness/src/app.ts apps/playback-harness/src/ink-entry.ts --bundle --splitting --format=esm --platform=browser --target=es2022 --sourcemap --loader:.svg=text --loader:.woff2=file --loader:.woff=file --loader:.ttf=file --asset-names=assets/[name]-[hash] --entry-names=[name] --chunk-names=chunks/[name]-[hash] --outdir=dist/apps/playback-harness/browser --metafile=dist/apps/playback-harness/build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "npm run build && node scripts/check-package-contents.mjs && node --test dist/packages/core/test/*.test.js dist/packages/eval-runner/test/*.test.js dist/packages/ink-runtime/test/*.test.js dist/packages/player-core/test/*.test.js dist/packages/plugin-math/test/*.test.js dist/packages/plugin-physics/test/*.test.js dist/packages/plugin-shared/test/*.test.js dist/packages/plugin-chemistry/test/*.test.js dist/packages/plugin-biology/test/*.test.js dist/packages/plugin-earth-space/test/*.test.js dist/packages/plugin-subjects/test/*.test.js dist/packages/quality-runner/test/*.test.js dist/packages/web-runtime/test/*.test.js dist/apps/playback-harness/test/assets.test.js",
     "test:web-runtime": "npm run build && node --test dist/packages/web-runtime/test/*.test.js",
     "prepare": "npm run build",
+    "check:package-contents": "node scripts/check-package-contents.mjs",
     "check:examples": "npm run build && node dist/packages/core/src/check-examples.js",
     "check:ink-zones-browser": "npm run build && node scripts/check-ink-zones-browser.mjs",
     "check:learner-ink-browser": "npm run build && node scripts/check-learner-ink-browser.mjs",

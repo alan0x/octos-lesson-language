@@ -54,9 +54,30 @@ if (harnessApp.includes("Octos student ink") || !harnessInk.includes("Octos stud
 }
 // The parsers of the sandbox widget's static check are loaded only for a lesson with a widget (decision 0048).
 if (!packageJson.exports?.["./core/sandbox-widget-check"]) throw new Error("package exports must expose the sandbox widget's static check");
-if (harnessApp.includes("so it cannot tell them apart")) {
-  throw new Error("Harness must load the sandbox widget's static check, and its parsers, only through a lazy chunk");
+const { outputs } = JSON.parse(await readFile(new URL("../dist/apps/playback-harness/build.json", import.meta.url), "utf8"));
+const closure = (roots) => {
+  const visited = new Set(roots);
+  for (const path of visited) {
+    for (const edge of outputs[path].imports) {
+      if (!edge.external && edge.kind !== "dynamic-import") visited.add(edge.path);
+    }
+  }
+  return visited;
+};
+const entries = Object.keys(outputs).filter((path) => outputs[path].entryPoint);
+const checker = entries.filter((path) => outputs[path].entryPoint.endsWith("/sandbox-widget-check.ts"));
+if (checker.length !== 1) throw new Error("Expected one lazy checker entry");
+const initial = closure(entries.filter((path) => !checker.includes(path)));
+const lazy = closure(checker);
+for (const name of ["acorn", "parse5", "entities"]) {
+  const chunks = Object.keys(outputs).filter((path) => Object.keys(outputs[path].inputs).some((file) => file.includes("node_modules/" + name + "/")));
+  if (!chunks.length || chunks.some((path) => initial.has(path) || !lazy.has(path))) {
+    throw new Error(name + " must be exclusive to the lazy widget checker");
+  }
 }
+const styles = await readFile(new URL("../packages/web-runtime/styles.css", import.meta.url), "utf8");
+const widget = styles.split("/* sandbox_widget start */")[1]?.split("/* sandbox_widget end */")[0];
+if (!widget || /[@:]scope/i.test(widget) || styles.indexOf(widget) < styles.lastIndexOf("@scope")) throw new Error("Widget styles must work without CSS scope");
 // A host may write its bundle inside a script element, where an opening script tag as text can end its reading.
 for (const name of ["sandbox-widget", "sandbox-widget-check"]) {
   const source = await readFile(fileURLToPath(new URL(`../dist/packages/core/src/${name}.js`, import.meta.url)), "utf8");

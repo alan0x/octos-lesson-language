@@ -539,7 +539,7 @@ export class InkRuntime {
    * DOM changes and camera moves both reach here; measuring is throttled
    * because camera transitions call syncNativeInkCapture every frame.
    */
-  private syncNativeInkExclusions(): void {
+  private syncNativeInkExclusions(immediate = false): void {
     const bridge = this.nativeInkBridge;
     const document = this.options.viewport.ownerDocument;
     const hostWindow = document.defaultView;
@@ -562,8 +562,11 @@ export class InkRuntime {
         attributeFilter: ["class", "hidden", "disabled", "contenteditable", "data-oll-ink-input"],
       });
     }
-    if (this.nativeInkExclusionTimer !== undefined) return;
-    this.nativeInkExclusionTimer = setTimeout(() => {
+    if (this.nativeInkExclusionTimer !== undefined) {
+      if (!immediate) return;
+      clearTimeout(this.nativeInkExclusionTimer);
+    }
+    const refresh = () => {
       this.nativeInkExclusionTimer = undefined;
       if (this.modeValue !== "draw" || this.nativeInkBridge !== bridge) return;
       const rect = this.options.viewport.getBoundingClientRect();
@@ -571,7 +574,9 @@ export class InkRuntime {
       if (key === this.nativeInkExclusionKey) return;
       this.nativeInkExclusionKey = key;
       try { bridge.setExclusionRects?.(key); } catch { /* Activity may be closing. */ }
-    }, NATIVE_INK_EXCLUSION_REFRESH_MS);
+    };
+    if (immediate) refresh();
+    else this.nativeInkExclusionTimer = setTimeout(refresh, NATIVE_INK_EXCLUSION_REFRESH_MS);
   }
 
   private stopNativeInkExclusions(): void {
@@ -1190,6 +1195,8 @@ export class InkRuntime {
       dispatchUp(event, frame ?? this.options.board.getCameraSnapshot());
       this.releaseBoardAfterInk();
     };
+    // Change hit regions for future presses only. An active stroke keeps its original owner.
+    add("oll-ink-exclusions-changed", () => this.syncNativeInkExclusions(true));
     add("pointerdown", onPointerDown);
     add("pointermove", onPointerMove);
     add("pointerup", onPointerUp);

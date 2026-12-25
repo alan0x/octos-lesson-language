@@ -25,6 +25,12 @@ export const SANDBOX_WIDGET_LIMITS = {
   shows: 80,
   /** How long the page has to say it is ready before the card shows its writing instead. */
   readyMs: 1_500,
+  checkMs: 1_500,
+  liveFrames: 3,
+  elements: 512,
+  listeners: 32,
+  canvasSide: 2048,
+  canvasPixels: 2_097_152,
   /** Of an error's message, as kept. */
   errorMessage: 300,
 } as const;
@@ -52,6 +58,7 @@ const utf8Bytes = (text: string): number => new TextEncoder().encode(text).lengt
 
 /** The card's content as a lesson may write it; `progress` may be left out (1: the state shown whole). */
 export function validateSandboxWidgetContent(content: JsonObject, path: string, fail: Fail): void {
+  if (!content || typeof content !== "object" || Array.isArray(content)) fail(path, "Expected widget content");
   for (const key of Object.keys(content)) if (!CONTENT_KEYS.has(key)) fail(`${path}/${key}`, `A sandbox widget has no '${key}'`);
   const line = (value: unknown, at: string, max: number): void => {
     if (typeof value !== "string" || !value.trim()) fail(at, "Expected a line of text");
@@ -70,7 +77,7 @@ export function validateSandboxWidgetContent(content: JsonObject, path: string, 
     return fail(`${path}/states`, `A widget has ${SANDBOX_WIDGET_LIMITS.minStates} to ${SANDBOX_WIDGET_LIMITS.maxStates} states`);
   }
   const names = new Set<string>();
-  states.forEach((state: unknown, index) => {
+  for (const [index, state] of states.entries()) {
     const at = `${path}/states/${index}`;
     if (!state || typeof state !== "object" || Array.isArray(state)) return fail(at, "Expected a state { name, shows }");
     const { name, shows, ...rest } = state as Record<string, unknown>;
@@ -81,7 +88,7 @@ export function validateSandboxWidgetContent(content: JsonObject, path: string, 
     if (names.has(name)) fail(`${at}/name`, `State '${name}' is named twice`);
     names.add(name);
     line(shows, `${at}/shows`, SANDBOX_WIDGET_LIMITS.shows);
-  });
+  }
   if (typeof content.state !== "string" || !names.has(content.state)) fail(`${path}/state`, `The current state is one of ${[...names].join(", ")}`);
   const progress: unknown = content.progress;
   if (progress !== undefined && !(typeof progress === "number" && progress >= 0 && progress <= 1)) fail(`${path}/progress`, "Progress is a number from 0 to 1");
@@ -95,80 +102,13 @@ export function normalizeSandboxWidgetContent(content: JsonObject): JsonObject {
 /** The lesson's `set` on the card: the state changes, and stands at its end (a player shows it on its way there). */
 export function setSandboxWidgetState(content: JsonObject, path: string, value: unknown, fail: Fail): JsonObject {
   if (path !== SANDBOX_WIDGET_STATE_PATH) fail("path", `Only a sandbox widget's '${SANDBOX_WIDGET_STATE_PATH}' is set, not '${path}'`);
+  validateSandboxWidgetContent(content, "content", fail);
   const names = (content.states as SandboxWidgetState[]).map((state) => state.name);
   if (typeof value !== "string" || !names.includes(value)) fail("value", `The widget has no state '${String(value)}'; its states: ${names.join(", ")}`);
   return { ...content, state: value, progress: 1 };
 }
 
 /* The page. */
-
-/**
- * No source of anything but its own inline script and style. `frame-src` falls back to `default-src`. The host page
- * needs `frame-src 'none'` of its own besides: a policy in the page does not stop the page navigating itself.
- */
-export const SANDBOX_WIDGET_CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'";
-
-/** Elements a widget's page may have; the prelude holds elements made by its script to the same list. */
-export const SANDBOX_WIDGET_ELEMENTS: readonly string[] = [
-  "html", "head", "body", "style", "script",
-  "div", "span", "p", "h1", "h2", "h3", "h4", "ul", "ol", "li", "table", "thead", "tbody", "tr", "td", "th", "caption",
-  "strong", "b", "em", "i", "small", "sub", "sup", "br", "hr", "main", "section", "header", "footer", "figure", "figcaption",
-  "button", "input", "label", "select", "option", "output", "fieldset", "legend", "canvas",
-  "svg", "g", "path", "line", "circle", "ellipse", "rect", "polygon", "polyline", "text", "tspan", "defs", "linearGradient",
-  "radialGradient", "stop", "marker", "pattern", "clipPath", "mask", "title", "desc", "symbol", "use",
-];
-
-/** Globals the prelude takes away before the page's own script runs (the static check refuses them by name first). */
-const REMOVED_GLOBALS = [
-  "setTimeout", "setInterval", "requestAnimationFrame", "requestIdleCallback", "queueMicrotask", "Date", "performance",
-  "Worker", "SharedWorker", "fetch", "XMLHttpRequest", "WebSocket", "EventSource", "RTCPeerConnection", "webkitRTCPeerConnection",
-  "DOMParser", "Image", "Audio", "open", "BroadcastChannel", "MessageChannel", "WebAssembly", "crypto",
-];
-
-/**
- * Runs before anything of the page: tells the board of an error the page did not catch, takes away clocks, workers and
- * the network, and holds what the page's script makes to the elements and attributes its markup may have. It is the
- * second line after the static check, not a wall: the sandbox and the policy are the wall.
- */
-const PRELUDE = `(()=>{"use strict";
-const board=window.parent,tell=(m)=>board.postMessage({type:"oll:error",v:1,message:String(m||"error").slice(0,${SANDBOX_WIDGET_LIMITS.errorMessage})},"*");
-addEventListener("error",(e)=>tell(e.message),true);
-addEventListener("unhandledrejection",(e)=>tell(e.reason&&e.reason.message));
-addEventListener("securitypolicyviolation",(e)=>tell("blocked: "+e.violatedDirective));
-addEventListener("wheel",(e)=>{if(e.ctrlKey)e.preventDefault()},{passive:false});
-for(const n of ${JSON.stringify(REMOVED_GLOBALS)})try{Object.defineProperty(window,n,{value:undefined,writable:false,configurable:false})}catch(e){}
-Object.defineProperty(Math,"random",{value:undefined,writable:false,configurable:false});
-const allowed=new Set(${JSON.stringify(SANDBOX_WIDGET_ELEMENTS.filter((name) => name !== "script" && name !== "style").map((name) => name.toLowerCase()))});
-const no=(what)=>{throw new Error("A widget may not use "+what)};
-const wrap=(owner,name,check)=>{const own=owner[name];Object.defineProperty(owner,name,{value(...a){check(a);return own.apply(this,a)},writable:false,configurable:false})};
-const element=(n)=>{if(!allowed.has(String(n).toLowerCase()))no("<"+n+">")};
-const attribute=(n,v)=>{n=String(n).toLowerCase().replace(/^xlink:/,"");
-if(n.startsWith("on")||n==="src"||n==="srcset"||n==="srcdoc"||n==="action"||n==="formaction"||(n==="href"&&!String(v).startsWith("#")))no("the attribute "+n);
-if(n==="style"&&/animation|transition|url\\(\\s*["']?(?!#)/i.test(String(v)))no("a style that moves or loads by itself")};
-wrap(Document.prototype,"createElement",(a)=>element(a[0]));
-wrap(Document.prototype,"createElementNS",(a)=>element(String(a[1]).split(":").pop()));
-wrap(Element.prototype,"setAttribute",(a)=>attribute(a[0],a[1]));
-wrap(Element.prototype,"setAttributeNS",(a)=>attribute(a[1],a[2]));
-for(const [owner,name] of [[Element.prototype,"insertAdjacentHTML"],[Element.prototype,"animate"],[Document.prototype,"write"],[Document.prototype,"writeln"],[Range.prototype,"createContextualFragment"]])Object.defineProperty(owner,name,{value:()=>no(name),writable:false,configurable:false});
-for(const name of ["innerHTML","outerHTML"])Object.defineProperty(Element.prototype,name,{get:()=>"",set:()=>no(name),configurable:false});
-})();`;
-
-/** Nothing moves by itself: time comes from the board. */
-const PRELUDE_STYLE = "*,*::before,*::after,*::marker{animation:none!important;transition:none!important}html,body{margin:0;height:100%;overflow:hidden;background:#fff;color:#1d2433;font:15px/1.45 system-ui,-apple-system,\"PingFang SC\",\"Noto Sans SC\",sans-serif;touch-action:none;-webkit-user-select:none;user-select:none}";
-
-/**
- * The script element's tags, put together while running: a host may write its bundle inside a script element of its page,
- * and there the opening tag as text, after the comment mark in acorn's source, would change how that page is read.
- */
-const scriptTag = (slash: "" | "/"): string => ["<", slash, "script>"].join("");
-const HEAD = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${SANDBOX_WIDGET_CSP}"><style>${PRELUDE_STYLE}</style>${scriptTag("")}${PRELUDE}${scriptTag("/")}</head><body>\n`;
-/** The elements of the page's head, all the player's: the static check starts after them. */
-export const SANDBOX_WIDGET_HEAD_ELEMENTS = 4;
-
-/** The whole document the iframe gets: the player's policy, style and prelude first, then the page as written. */
-export function sandboxWidgetDocument(html: string): string {
-  return `${HEAD}${html}\n</body></html>`;
-}
 
 /* The messages. */
 
@@ -178,18 +118,148 @@ export interface SandboxWidgetStateMessage { type: "oll:state"; v: 1; seq: numbe
 export type SandboxWidgetMessage = { type: "oll:ready"; v: 1 } | { type: "oll:error"; v: 1; message: string };
 
 export function sandboxWidgetStateMessage(seq: number, content: Pick<SandboxWidgetContent, "state" | "progress">): SandboxWidgetStateMessage {
-  return { type: "oll:state", v: 1, seq, state: content.state, progress: content.progress };
+  return { type: "oll:state", v: 1, seq, state: content.state, progress: content.progress ?? 1 };
 }
 
 /** A message from the widget's frame, if it is exactly one of the two; the caller has checked who sent it. */
 export function readSandboxWidgetMessage(data: unknown): SandboxWidgetMessage | undefined {
   if (!data || typeof data !== "object" || Array.isArray(data)) return undefined;
   const message = data as Record<string, unknown>;
-  const keys = Object.keys(message).sort().join();
-  if (message.v !== 1) return undefined;
-  if (message.type === "oll:ready" && keys === "type,v") return { type: "oll:ready", v: 1 };
-  if (message.type === "oll:error" && (keys === "type,v" || (keys === "message,type,v" && typeof message.message === "string"))) {
-    return { type: "oll:error", v: 1, message: String(message.message ?? "").slice(0, SANDBOX_WIDGET_LIMITS.errorMessage) };
+  if (message.v !== 1 || !Object.hasOwn(message, "type") || !Object.hasOwn(message, "v")) return undefined;
+  const count = Object.keys(message).length;
+  if (message.type === "oll:ready" && count === 2) return { type: "oll:ready", v: 1 };
+  if (message.type === "oll:error" && count === 3 && Object.hasOwn(message, "message")
+    && typeof message.message === "string" && message.message.length <= SANDBOX_WIDGET_LIMITS.errorMessage) {
+    return { type: "oll:error", v: 1, message: message.message };
   }
   return undefined;
+}
+
+export const HTML_NS = "http://www.w3.org/1999/xhtml";
+export const SVG_NS = "http://www.w3.org/2000/svg";
+export const XLINK_NS = "http://www.w3.org/1999/xlink";
+const common = "id class role title lang dir hidden tabindex style";
+export const WIDGET_MARKUP = {
+  html: ("div span p h1 h2 h3 h4 ul ol li table thead tbody tr td th caption strong b em i small sub sup br hr " +
+    "main section header footer figure figcaption button input label select option output fieldset legend canvas").split(" "),
+  svg: ("svg g path line circle ellipse rect polygon polyline text tspan defs linearGradient radialGradient stop " +
+    "marker clipPath symbol use").split(" "),
+  htmlAttrs: (common + " type value min max step checked disabled selected for width height colspan rowspan placeholder readonly").split(" "),
+  svgAttrs: (common + " xmlns xmlns:xlink viewBox preserveAspectRatio width height x y x1 x2 y1 y2 cx cy r rx ry dx dy d points " +
+    "fill fill-opacity fill-rule opacity stroke stroke-linecap stroke-linejoin stroke-width stroke-opacity stroke-dasharray stroke-dashoffset " +
+    "transform text-anchor font-size font-weight font-family dominant-baseline vector-effect pointer-events offset stop-color stop-opacity " +
+    "gradientUnits gradientTransform clip-path clip-rule marker-start marker-mid marker-end markerWidth markerHeight markerUnits orient refX refY href xlink:href").split(" "),
+  extra: /^(?:data|aria)-[a-z][a-z0-9_-]*$/u.source,
+  fragment: /^#[a-zA-Z_][\w.-]*$/u.source,
+  paint: /^url\(#[a-zA-Z_][\w.-]*\)$/u.source,
+  inputTypes: ["range", "number", "text", "checkbox", "radio", "button"],
+  events: /^(?:click|dblclick|contextmenu|input|change|message|load|resize|wheel|DOMContentLoaded|(?:pointer|mouse|touch|key)[a-z]+)$/u.source,
+};
+
+// The checking document executes nothing. Only the two exact script bodies are authorized for playback.
+export const SANDBOX_WIDGET_CSP = "default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; style-src 'unsafe-inline'";
+const REMOVED_GLOBALS = [
+  "setTimeout", "setInterval", "requestAnimationFrame", "requestIdleCallback", "queueMicrotask", "Date", "performance",
+  "Worker", "SharedWorker", "fetch", "XMLHttpRequest", "WebSocket", "EventSource", "RTCPeerConnection", "webkitRTCPeerConnection",
+  "DOMParser", "Image", "Audio", "open", "BroadcastChannel", "MessageChannel", "WebAssembly", "crypto", "Proxy", "Reflect", "Symbol",
+  "WebTransport", "MutationObserver", "ResizeObserver", "IntersectionObserver", "OffscreenCanvas", "Promise",
+];
+
+export interface WidgetUsage { elements: number; pixels: number }
+
+/** Capture intrinsics before removing globals. Reserve all parsed elements, including those after the script. */
+function prelude(usage: WidgetUsage): string {
+  return String.raw`(()=>{"use strict";
+const policy=${JSON.stringify(WIDGET_MARKUP)},limit=${JSON.stringify(SANDBOX_WIDGET_LIMITS)};
+let elements=${usage.elements},pixels=${usage.pixels},listeners=0;
+const html="${HTML_NS}",svg="${SVG_NS}",xlink="${XLINK_NS}";
+const define=Object.defineProperty,descriptor=Object.getOwnPropertyDescriptor,invoke=Reflect.apply;
+const string=String,number=Number,Err=Error,Canvas=HTMLCanvasElement;
+const bind=fn=>Function.prototype.call.bind(fn);
+const includes=bind(Array.prototype.includes),slice=bind(String.prototype.slice),test=bind(RegExp.prototype.test);
+const extra=new RegExp(policy.extra),fragment=new RegExp(policy.fragment),paint=new RegExp(policy.paint),events=new RegExp(policy.events);
+const post=window.parent.postMessage.bind(window.parent);
+const tell=m=>post({type:"oll:error",v:1,message:slice(string(m||"error"),0,limit.errorMessage)},"*");
+addEventListener("error",e=>tell(e.message),true);
+addEventListener("unhandledrejection",e=>tell(e.reason&&e.reason.message));
+addEventListener("securitypolicyviolation",e=>tell("blocked: "+e.violatedDirective));
+addEventListener("wheel",e=>{if(e.ctrlKey)e.preventDefault()},{passive:false});
+const lock=(owner,name,value)=>define(owner,name,{value,writable:false,configurable:false});
+for(const n of ${JSON.stringify(REMOVED_GLOBALS)})try{lock(window,n,undefined)}catch(e){}
+lock(Math,"random",undefined);
+const no=what=>{throw new Err("A widget may not use "+what)};
+const wrap=(owner,name,check)=>{
+  const own=owner[name];
+  lock(owner,name,function(...args){check(this,args);return invoke(own,this,args)});
+};
+// A page can draw text, but cannot replace the contents of a style or script.
+const writable=el=>{if(el.localName==="style"||el.localName==="script")no("active content")};
+const text=descriptor(Node.prototype,"textContent");
+define(Node.prototype,"textContent",{get:text.get,set(v){writable(this);invoke(text.set,this,[v])},configurable:false});
+for(const method of ["append","prepend","replaceChildren"])wrap(Element.prototype,method,writable);
+wrap(Node.prototype,"appendChild",writable);
+const element=(ns,name)=>{
+  if(++elements>limit.elements||typeof name!=="string"||!(ns===html?includes(policy.html,name):ns===svg&&includes(policy.svg,name)))no("element");
+  if(name==="canvas")area(300,150);
+};
+wrap(Document.prototype,"createElement",(_,a)=>element(html,a[0]));
+wrap(Document.prototype,"createElementNS",(_,a)=>element(a[0],a[1]));
+const area=(w,h,old=0)=>{
+  const next=pixels-old+w*h;
+  if(next>limit.canvasPixels)no("canvas pixels");
+  pixels=next;
+};
+const resize=(el,n,v)=>{
+  if(!test(/^\d{1,4}$/,v)||number(v)>limit.canvasSide)no("canvas size");
+  area(n==="width"?number(v):el.width,n==="height"?number(v):el.height,el.width*el.height);
+};
+for(const n of ["width","height"]){
+  const {get,set}=descriptor(Canvas.prototype,n);
+  define(Canvas.prototype,n,{get,set(v){const s=string(v);resize(this,n,s);invoke(set,this,[number(s)])},configurable:false});
+}
+const attribute=(el,a,i)=>{
+  const n=a[i],v=a[i+1]=string(a[i+1]),isSvg=el.namespaceURI===svg;
+  writable(el);
+  if(typeof n!=="string"||i&&a[0]!=null&&!(a[0]===xlink&&n==="xlink:href"))no("attribute namespace");
+  if(!includes(isSvg?policy.svgAttrs:policy.htmlAttrs,n)&&!test(extra,n))no("attribute");
+  if(n==="style"||n==="xmlns"||n==="xmlns:xlink")no(n);
+  if(n==="type"&&el.localName==="input"&&!includes(policy.inputTypes,v))no("input type");
+  if((n==="href"||n==="xlink:href")&&(el.localName!=="use"||!test(fragment,v)))no("address");
+  if(test(/\\|\/\*|(?:url|image-set)\s*\(/i,v)&&!test(paint,v))no("paint");
+  if(el instanceof Canvas&&(n==="width"||n==="height"))resize(el,n,v);
+};
+wrap(Element.prototype,"setAttribute",(el,a)=>attribute(el,a,0));
+wrap(Element.prototype,"setAttributeNS",(el,a)=>attribute(el,a,1));
+wrap(EventTarget.prototype,"addEventListener",(_,a)=>{
+  if(++listeners>limit.listeners||typeof a[0]!=="string"||!test(events,a[0]))no("listener");
+});
+wrap(Canvas.prototype,"getContext",(_,a)=>{if(a[0]!=="2d")no("canvas context")});
+for(const [owner,name] of [[Node.prototype,"cloneNode"],[Element.prototype,"insertAdjacentHTML"],[Element.prototype,"animate"],[Document.prototype,"write"],[Document.prototype,"writeln"],[Range.prototype,"createContextualFragment"]])lock(owner,name,()=>no(name));
+for(const name of ["innerHTML","outerHTML"])define(Element.prototype,name,{get:()=>"",set:()=>no(name),configurable:false});
+for(const intrinsic of [Object.prototype,Function.prototype,Array.prototype,String.prototype,RegExp.prototype,Math])Object.freeze(intrinsic);
+})();`;
+}
+
+const PRELUDE_STYLE = "*,*::before,*::after,*::marker{animation:none!important;transition:none!important}html,body{margin:0;height:100%;overflow:hidden;background:#fff;color:#1d2433;font:15px/1.45 system-ui,-apple-system,\"PingFang SC\",\"Noto Sans SC\",sans-serif;touch-action:none;-webkit-user-select:none;user-select:none}";
+const scriptTag = (slash: "" | "/"): string => ["<", slash, "script>"].join("");
+export const WIDGET_CHECK_HEAD = {
+  policy: SANDBOX_WIDGET_CSP + "; script-src 'none'", style: PRELUDE_STYLE, script: prelude({ elements: 0, pixels: 0 }),
+};
+function page(html: string, { policy, style, script }: typeof WIDGET_CHECK_HEAD): string {
+  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}"><style>${style}</style>${scriptTag("")}${script}${scriptTag("/")}</head><body>\n${html}\n</body></html>`;
+}
+
+export function sandboxWidgetDocument(html: string): string {
+  return page(html, WIDGET_CHECK_HEAD);
+}
+
+/** Hash the normalized text parsed by parse5. The host must provide Web Crypto. */
+export async function sandboxWidgetPlaybackDocument(html: string, code: string, usage: WidgetUsage): Promise<string> {
+  const hash = async (source: string): Promise<string> => {
+    const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(source));
+    return `'sha256-${btoa(String.fromCharCode(...new Uint8Array(bytes)))}'`;
+  };
+  const script = prelude(usage);
+  const hashes = await Promise.all([hash(script), hash(code)]);
+  return page(html, { script, style: PRELUDE_STYLE, policy: SANDBOX_WIDGET_CSP + "; script-src " + hashes.join(" ") });
 }

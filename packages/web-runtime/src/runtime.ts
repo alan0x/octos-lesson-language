@@ -1,4 +1,4 @@
-import { checkComponentAnswer, checkNumericAnswer, checkNumericRow, numericRowBlanks, scene3dViewForIntent, type AuthoringCardStudentTask, type AuthoringComponentAnswerStudentTask, type AuthoringComponentStudentTask, type AuthoringStudentTask, type CanonicalAction, type CanonicalEvent, type Delivery, type PracticeStep } from "../../core/src/index.js";
+import { assertNoWidgetPractice, checkComponentAnswer, checkNumericAnswer, checkNumericRow, numericRowBlanks, scene3dViewForIntent, type AuthoringCardStudentTask, type AuthoringComponentAnswerStudentTask, type AuthoringComponentStudentTask, type AuthoringStudentTask, type CanonicalAction, type CanonicalEvent, type Delivery, type PracticeStep } from "../../core/src/index.js";
 import {
   SET_ACTION_OP, componentCardAt, componentDefinition, componentParameterValue, componentPracticeStart, componentTargetMet, componentTaskStart, learnerCanSet,
   parameterAddress, parameterValue, planLessonSet, withParameter,
@@ -635,6 +635,8 @@ export class BrowserLessonSession {
     // artifact while restoring playback from the prefix checkpoint. Keep the
     // newest lesson-level task definitions before restorePlayer() replaces
     // this.events with the checkpoint's Canonical events.
+    assertNoWidgetPractice(this.events);
+    if (options.deliveredProgram) assertNoWidgetPractice(options.deliveredProgram);
     const deliveredStudentTasks = structuredClone(this.events[0]?.lesson?.tasks ?? []);
     this.player = this.restorePlayer();
     this.studentOperationLog = this.restoreStudentOperations();
@@ -1409,6 +1411,9 @@ export class BrowserLessonSession {
   appendEvents(events: CanonicalEvent[]): PlaybackAppendResult {
     if (this.failureState) throw new Error(this.failureState.message);
     try {
+      if (this.studentTaskDefinitions.length) {
+        assertNoWidgetPractice([{ ...this.events[0]!, lesson: { ...this.events[0]!.lesson!, tasks: this.studentTaskDefinitions } }, ...events]);
+      }
       const result = this.player.appendEvents(events);
       if (result.accepted > 0) {
         this.events.splice(0, this.events.length, ...this.player.canonicalEvents);
@@ -3388,6 +3393,15 @@ export class BrowserLessonSession {
         )) {
         throw new Error("Saved incremental program does not match the delivered lesson");
       }
+      if (checkpointEvents) {
+        assertNoWidgetPractice([...deliveredProgram, ...checkpointEvents]);
+        // An incremental checkpoint may remember later steps, but cannot supply new executable pages.
+        for (const event of checkpointEvents.slice(deliveredProgram.length)) for (const beat of event.step?.beats ?? []) {
+          if (Object.values(beat.stage).some((actions) => actions.some((a) => a.node?.kind === SANDBOX_WIDGET_KIND))) {
+            throw new Error("Undelivered widget in checkpoint");
+          }
+        }
+      }
       const events = checkpointEvents ? structuredClone(checkpointEvents) : this.events;
       const restoredCheckpoint = structuredClone(checkpoint);
       if (checkpointEvents && lessonOpenCanExtend(deliveredProgram[0]!, events[0]!)) {
@@ -3443,6 +3457,9 @@ export class BrowserLessonSession {
     }
     catch {
       this.discardedIncompatibleCheckpoint = true;
+      this.discardParameterAnimation();
+      this.discardVariableAnimation();
+      this.speechPhase = undefined;
       this.store.remove(this.storageKey);
       return new HeadlessLessonPlayer(this.events, options);
     }
@@ -3606,7 +3623,7 @@ export class BrowserLessonSession {
     // It ends where the board holds the set's end (the canonical target, as resolved).
     let ends = false;
     // A sandbox widget holds the state it was set to; its progress is the clock's alone.
-    const widget = animation?.widget === true && snapshot.board?.nodes?.[animation.nodeId]?.kind === SANDBOX_WIDGET_KIND;
+    const widget = !!animation && snapshot.board?.nodes?.[animation.nodeId]?.kind === SANDBOX_WIDGET_KIND;
     if (widget) ends = (card as unknown as { state?: unknown }).state === operation?.action?.parameter?.value;
     else try { ends = Boolean(card?.component) && Math.abs((componentParameterValue(card!, animation!.path) as number) - animation!.to) < 1e-9; } catch { ends = false; }
     if (animation && operation?.type === "action.apply" && operation.action?.action_id === animation.action_id
@@ -3615,7 +3632,15 @@ export class BrowserLessonSession {
       && Number.isFinite(animation.progress) && animation.progress >= 0 && animation.progress < 1
       && Number.isFinite(animation.from) && Number.isFinite(animation.to) && animation.start && typeof animation.start === "object") {
       const { duration_ms: _duration, ...descriptor } = animation;
-      this.parameterAnimation = structuredClone(descriptor);
+      const { easing, duration_intent } = operation.action.parameter;
+      if (widget) {
+        if (!this.demonstrationsAtOnce()) {
+          this.parameterAnimation = { action_id: operation.action.action_id, nodeId: animation.nodeId, path: operation.action.parameter.path,
+            start: {}, from: 0, to: 1, integer: false, progress: animation.progress, easing, duration_intent, widget: true };
+        }
+      } else if (!this.options.reducedMotion) {
+        this.parameterAnimation = { ...structuredClone(descriptor), widget: undefined, easing, duration_intent };
+      }
     }
     const phase = saved.speech_phase;
     if (phase && phase.beat_id === snapshot.current_beat_id && Number.isSafeInteger(phase.cursor)

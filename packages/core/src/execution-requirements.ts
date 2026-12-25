@@ -22,6 +22,7 @@ import { BAR_CHART_COMPONENT_FEATURE, BAR_CHART_COMPONENT_ID, BAR_CHART_COMPONEN
 import {
   NUMBER_LINE_SOLUTION_COMPONENT_FEATURE, NUMBER_LINE_SOLUTION_COMPONENT_ID, NUMBER_LINE_SOLUTION_COMPONENT_PLUGIN_VERSION,
 } from "../../plugin-math/src/number-line-solution-component.js";
+import { SANDBOX_WIDGET_KIND, validateSandboxWidgetContent } from "./sandbox-widget.js";
 import type { CanonicalEvent } from "./types.js";
 import type { ComponentDefinition } from "./component-types.js";
 import { FIRST_PARTY_COMPONENTS, SET_ACTION_OP, componentFeatures, componentParameterUses } from "./components.js";
@@ -347,8 +348,28 @@ export function compareExecutionVersions(left: string, right: string): number {
   return 0;
 }
 
+/** Task definitions precede creates. Recheck the whole candidate whenever an incremental prefix grows. */
+export function assertNoWidgetPractice(events: readonly CanonicalEvent[]): void {
+  if (!events.some((event) => event.lesson?.tasks?.length)) return;
+  const widgets = new Set<string>();
+  for (const event of events) for (const beat of event.step?.beats ?? []) {
+    for (const actions of Object.values(beat.stage)) for (const action of actions ?? []) {
+      if (action.op === "board.create" && action.node?.kind === SANDBOX_WIDGET_KIND) widgets.add(action.node.id);
+    }
+  }
+  if (!widgets.size) return;
+  for (const event of events) for (const task of event.lesson?.tasks ?? []) {
+    const ids = ["anchor" in task && task.anchor, "node" in task.completion && task.completion.node,
+      ...task.allowed_operations.map((op) => "node" in op && op.node)];
+    if (ids.some((id) => typeof id === "string" && widgets.has(id))) {
+      throw new ExecutionCapabilityError("/lesson/tasks/" + task.as, "A sandbox widget is not practised or graded");
+    }
+  }
+}
+
 /** Inspect structural units only; never infer intention from narration or labels. */
 export function deriveExecutionRequirements(events: readonly CanonicalEvent[], options: ExecutionOptions = {}): ExecutionRequirements {
+  assertNoWidgetPractice(events);
   const extensions = installedExtensions(options);
   const features = extensions.length ? composeExecutionFeatures(extensions) : OLL_EXECUTION_FEATURES;
   const required = new Set<string>();
@@ -489,6 +510,9 @@ export function deriveExecutionRequirements(events: readonly CanonicalEvent[], o
           if (relation === "annotates" || relation === "replaces" || relation === "continues") add(`placement:${relation}`, `${actionPath}/node/placement`);
           if (action.node.source !== undefined) add("write-source", `${actionPath}/node/source`);
           if (action.node.continues !== undefined) add("math:continues", `${actionPath}/node/continues`);
+          if (action.node.kind === SANDBOX_WIDGET_KIND) {
+            validateSandboxWidgetContent(action.node.content, actionPath + "/node/content", (path, message) => { throw new ExecutionCapabilityError(path, message); });
+          }
           kinds.set(action.node.id, String(action.node.kind));
           content(action.node.content, `${actionPath}/node/content`, String(action.node.kind));
           if (action.node.kind === "component") {

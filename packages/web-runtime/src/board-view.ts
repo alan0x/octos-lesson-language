@@ -1,7 +1,7 @@
 import { bindUi, ui, setBoardUiLocale, disposeBoardUiLocale } from "./ui-localization.js";
 import { COMPONENT_PLOT_WORDS, presentComponentCards } from "./component-cards.js";
 import { COMPONENT_KIND } from "../../core/src/components.js";
-import { SANDBOX_WIDGET_KIND, type SandboxWidgetContent } from "../../core/src/sandbox-widget.js";
+import { SANDBOX_WIDGET_KIND, SANDBOX_WIDGET_LIMITS, type SandboxWidgetContent } from "../../core/src/sandbox-widget.js";
 import { disposeSandboxWidget, syncSandboxWidget } from "./sandbox-widget-view.js";
 import { regularPolygonGeometry } from "../../core/src/regular-polygon.js";
 import { disposePlotExplorer, renderPlotExplorer, updatePlotExplorer } from "./plot-explorer.js";
@@ -4266,6 +4266,7 @@ export class InfiniteBoardView {
       disposeSandboxWidget(element);
       element.remove(); this.nodeElements.delete(id); this.nodeContentSignatures.delete(id); this.plotsAwaitingRemeasure.delete(id); this.nodeMeasurements.delete(id);
     }
+    let widgetCount = 0;
     for (const node of Object.values(board.nodes)) {
       const kind = String(node.kind ?? "text");
       const fixedVisualSize = kind === "geometry" || kind === "scene3d" || kind === SANDBOX_WIDGET_KIND
@@ -4282,7 +4283,9 @@ export class InfiniteBoardView {
         this.nodeElements.set(node.id, element);
         this.nodes.append(element);
       }
-      element.className = `board-node kind-${kind}${node.placement?.relation === "annotates" ? " annotation" : ""}`;
+      if (element.dataset.kind === SANDBOX_WIDGET_KIND && kind !== SANDBOX_WIDGET_KIND) disposeSandboxWidget(element);
+      const trying = kind === SANDBOX_WIDGET_KIND && element.classList.contains("trying");
+      element.className = `board-node kind-${kind}${trying ? " trying" : ""}${node.placement?.relation === "annotates" ? " annotation" : ""}`;
       // Ink kept at its drawn size shows at exactly that size.
       if (kind === "ink" && inkDrawnSize(node.content)) element.classList.add("drawn");
       // A card that grows (or grows another) is framed with its block, not on its own.
@@ -4298,11 +4301,16 @@ export class InfiniteBoardView {
       if (arrivingFocus?.has(node.id)) element.classList.add("focus-arrive");
       applyEmphasisClass(element, latestEmphasis(node));
       const plotAnimation = kind === "plot" ? plotSampleAnimation(node.content ?? {}, action?.animation) : undefined;
-      const signature = nodeContentSignature(node)
+      // Fixed geometry is independent of the immutable page and the current clock sample.
+      // The view compares those separately without serializing the HTML on each tick.
+      if (kind === SANDBOX_WIDGET_KIND) {
+        const atCapacity = this.sandboxWidgetsEnabled && ++widgetCount > SANDBOX_WIDGET_LIMITS.liveFrames;
+        syncSandboxWidget(element, node.content as unknown as SandboxWidgetContent, { enabled: this.sandboxWidgetsEnabled && !atCapacity, atCapacity });
+      }
+      const signature = kind === SANDBOX_WIDGET_KIND ? SANDBOX_WIDGET_KIND : nodeContentSignature(node)
         + JSON.stringify(kind === "scene3d" ? this.scene3dViews[node.id] ?? null : null)
         + (kind === "plot" ? plotVariableSignature(node, variableValues) + JSON.stringify(plotAnimation ?? null) : "")
         + (kind === "scene3d" ? scene3dVariableSignature(node, variableValues) : "")
-        + (kind === SANDBOX_WIDGET_KIND ? String(this.sandboxWidgetsEnabled) : "")
         + (kind === "base_ten_trade" ? JSON.stringify([this.cardTapHandler?.live(node.id) ?? false, this.cardNotices.get(node.id) ?? ""]) : "")
         + (kind === "place_value_chart" ? JSON.stringify([this.cardTapHandler?.live(node.id) ?? false, this.cardNotices.get(node.id) ?? "", this.placeValueBands(node.content, fitWidth)]) : "")
         + (kind === "place_value_trade" ? JSON.stringify([this.cardTapHandler?.live(node.id) ?? false, this.cardNotices.get(node.id) ?? "", this.cardRefusals.get(node.id) ?? null]) : "")
@@ -4311,7 +4319,7 @@ export class InfiniteBoardView {
         + (kind === "place_value_compare" ? JSON.stringify([this.cardTapHandler?.live(node.id) ?? false, this.cardNotices.get(node.id) ?? "", this.cardRefusals.get(node.id) ?? null]) : "")
         + (kind === "counters" ? JSON.stringify([this.cardTapHandler?.live(node.id) ?? false]) : "");
       if (this.nodeContentSignatures.get(node.id) !== signature) {
-        let updated = false;
+        let updated = kind === SANDBOX_WIDGET_KIND;
         if (kind === "plot") {
           try { updated = updatePlotExplorer(element, node, variableValues, plotAnimation); }
           catch { /* Recreate the plot if an incremental update cannot render. */ }
@@ -4419,11 +4427,6 @@ export class InfiniteBoardView {
         if (compareContext) {
           try { updated = updatePlaceValueCompare(element, node.content ?? {}, compareContext); } catch { updated = false; }
         }
-        // A sandbox widget is always brought to its state in place: its frame, drawn again, would start again.
-        if (kind === SANDBOX_WIDGET_KIND) {
-          syncSandboxWidget(element, node.content as unknown as SandboxWidgetContent, { enabled: this.sandboxWidgetsEnabled });
-          updated = true;
-        }
         if (!updated) {
           if (cardContext) this.stopCardSteps(node.id);
           disposeScene3d(element);
@@ -4464,7 +4467,9 @@ export class InfiniteBoardView {
       }
       this.syncNodeFragmentEmphasis(element, node);
       setRect(element, layout.nodes[node.id]!);
-      const measureKey = `${this.plotsAwaitingRemeasure.has(node.id) ? "live-plot" : signature}\u0000${layout.nodes[node.id]!.width}\u0000${constrainWidth}`;
+      const measureKey = kind === SANDBOX_WIDGET_KIND
+        ? `widget:${layout.nodes[node.id]!.width}x${layout.nodes[node.id]!.height}`
+        : `${this.plotsAwaitingRemeasure.has(node.id) ? "live-plot" : signature}\u0000${layout.nodes[node.id]!.width}\u0000${constrainWidth}`;
       const cachedMeasurement = this.nodeMeasurements.get(node.id);
       if (!created && cachedMeasurement?.key === measureKey) {
         measured[node.id] = { ...cachedMeasurement.size };

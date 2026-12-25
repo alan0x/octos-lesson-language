@@ -9,8 +9,13 @@ const READY = `parent.postMessage({ type: "oll:ready", v: 1 }, "*");`;
 /** Every sample's helpers: an SVG element with its attributes, and a number between two. */
 const HELPERS = `const NS = "http://www.w3.org/2000/svg";
 const make = (parentNode, tag, attributes, words) => {
-  const node = document.createElementNS(NS, tag);
-  for (const key of Object.keys(attributes)) node.setAttribute(key, attributes[key]);
+  const node = tag === "g" ? document.createElementNS(NS, "g")
+    : tag === "path" ? document.createElementNS(NS, "path")
+    : tag === "text" ? document.createElementNS(NS, "text")
+    : tag === "ellipse" ? document.createElementNS(NS, "ellipse") : document.createElementNS(NS, "circle");
+  ${["x", "y", "cx", "cy", "r", "rx", "ry", "d", "class", "fill", "opacity", "transform", "stroke", "stroke-width",
+    "stroke-linecap", "font-size", "font-weight", "text-anchor"].map((key) =>
+      `if (attributes["${key}"] !== undefined) node.setAttribute("${key}", attributes["${key}"]);`).join("\n  ")}
   if (words) node.textContent = words;
   parentNode.append(node);
   return node;
@@ -37,7 +42,7 @@ const OHMS = 6, DOTS = 24;
 const corners = [[60, 90], [60, 40], [420, 40], [420, 210], [60, 210], [60, 122]];
 const lengths = [0];
 for (let i = 1; i < corners.length; i++) lengths.push(lengths[i - 1] + Math.hypot(corners[i][0] - corners[i - 1][0], corners[i][1] - corners[i - 1][1]));
-const total = lengths[lengths.length - 1];
+const total = lengths.at(-1);
 const at = (distance) => {
   for (let i = 1; i < corners.length; i++) {
     if (distance <= lengths[i]) {
@@ -45,7 +50,7 @@ const at = (distance) => {
       return [between(corners[i - 1][0], corners[i][0], t), between(corners[i - 1][1], corners[i][1], t)];
     }
   }
-  return corners[corners.length - 1];
+  return corners.at(-1);
 };
 make(view, "path", { d: "M60 90V40H190M250 40H420V95M420 155V210H270M210 210H60V122", fill: "none", stroke: "#3f4a63", "stroke-width": 4 });
 // The battery, its long + plate at the top.
@@ -64,8 +69,7 @@ const lamp = (x, y, name, nx, ny) => {
   return { glow, bulb };
 };
 const lamps = [lamp(420, 125, "Lamp 1", 356, 130), lamp(240, 210, "Lamp 2", 240, 166)];
-const dots = [];
-for (let i = 0; i < DOTS; i++) dots.push(make(view, "circle", { r: 5, fill: "#1f77b4" }));
+const dots = Array.from({ length: DOTS }, () => make(view, "circle", { r: 5, fill: "#1f77b4" }));
 let closed = false, moved = 0;
 const draw = () => {
   const volts = Number(slider.value), amps = closed ? volts / (2 * OHMS) : 0;
@@ -166,49 +170,47 @@ p { margin: 0; min-height: 48px; padding: 4px 14px 6px; }
 <script>
 ${HELPERS}
 const view = document.getElementById("view"), read = document.getElementById("read");
-const parts = {
-  membrane: { says: "Cell membrane: controls what goes into and out of the cell.", label: [392, 40, "Cell membrane"], from: [352, 62] },
-  cytoplasm: { says: "Cytoplasm: the jelly-like inside, where most of the cell's reactions happen.", label: [58, 40, "Cytoplasm"], from: [140, 90] },
-  nucleus: { says: "Nucleus: holds the DNA and controls the cell's activities.", label: [240, 24, "Nucleus"], from: [232, 96] },
-  mitochondria: { says: "Mitochondria: release energy from glucose by aerobic respiration.", label: [408, 252, "Mitochondria"], from: [340, 190] },
-};
-const groups = {};
-const names = Object.keys(parts);
-for (const id of names) groups[id] = make(view, "g", { class: "part" });
-make(groups.membrane, "ellipse", { cx: 240, cy: 140, rx: 190, ry: 108, fill: "#c98b4a" });
-make(groups.cytoplasm, "ellipse", { cx: 240, cy: 140, rx: 182, ry: 100, fill: "url(#inside)" });
-make(groups.nucleus, "circle", { cx: 225, cy: 135, r: 44, fill: "#b9a0d6", stroke: "#6b4c94", "stroke-width": 3 });
-make(groups.nucleus, "circle", { cx: 236, cy: 128, r: 13, fill: "#6b4c94" });
+const parts = [
+  { id: "membrane", says: "Cell membrane: controls what goes into and out of the cell.", label: [392, 40, "Cell membrane"], from: [352, 62] },
+  { id: "cytoplasm", says: "Cytoplasm: the jelly-like inside, where most of the cell's reactions happen.", label: [58, 40, "Cytoplasm"], from: [140, 90] },
+  { id: "nucleus", says: "Nucleus: holds the DNA and controls the cell's activities.", label: [240, 24, "Nucleus"], from: [232, 96] },
+  { id: "mitochondria", says: "Mitochondria: release energy from glucose by aerobic respiration.", label: [408, 252, "Mitochondria"], from: [340, 190] },
+];
+const groups = parts.map(() => make(view, "g", { class: "part" }));
+make(groups[0], "ellipse", { cx: 240, cy: 140, rx: 190, ry: 108, fill: "#c98b4a" });
+make(groups[1], "ellipse", { cx: 240, cy: 140, rx: 182, ry: 100, fill: "url(#inside)" });
+make(groups[2], "circle", { cx: 225, cy: 135, r: 44, fill: "#b9a0d6", stroke: "#6b4c94", "stroke-width": 3 });
+make(groups[2], "circle", { cx: 236, cy: 128, r: 13, fill: "#6b4c94" });
 for (const [x, y, turn] of [[335, 180, -25], [130, 160, 30], [330, 105, 20], [190, 210, 0]]) {
-  const one = make(groups.mitochondria, "g", { transform: "translate(" + x + " " + y + ") rotate(" + turn + ")" });
+  const one = make(groups[3], "g", { transform: "translate(" + x + " " + y + ") rotate(" + turn + ")" });
   make(one, "ellipse", { cx: 0, cy: 0, rx: 27, ry: 13, fill: "#f2a08a", stroke: "#a8392c", "stroke-width": 2.5 });
   make(one, "path", { d: "M-19 0q4 -9 8 0t8 0t8 0t8 0t6 -2", fill: "none", stroke: "#a8392c", "stroke-width": 2 });
 }
-const marks = {};
-for (const id of names) {
-  const { label, from } = parts[id];
+const marks = parts.map((part) => {
+  const { label, from } = part;
   const mark = make(view, "g", { opacity: 0 });
   make(mark, "path", { d: "M" + label[0] + " " + (label[1] + (label[1] < 135 ? 5 : -15)) + "L" + from[0] + " " + from[1], stroke: "#1d2433", "stroke-width": 1.5 });
   make(mark, "circle", { cx: from[0], cy: from[1], r: 3, fill: "#1d2433" });
   make(mark, "text", { x: label[0], y: label[1], "text-anchor": "middle", "font-size": 16, "font-weight": 600 }, label[2]);
-  marks[id] = mark;
-}
+  return mark;
+});
 // Strengths: how plainly each label shows, 0 to 1; the chosen part stands out and is told about below.
 const draw = (chosen, strengths) => {
-  names.forEach((id, i) => {
-    marks[id].setAttribute("opacity", strengths[i]);
-    groups[id].setAttribute("opacity", chosen && id !== chosen && id !== "membrane" && id !== "cytoplasm" ? 0.3 : 1);
-  });
-  read.textContent = chosen ? parts[chosen].says : "Tap a part of the cell to see what it does.";
+  for (let i = 0; i < parts.length; i++) {
+    const id = parts[i].id;
+    marks[i].setAttribute("opacity", strengths[i]);
+    groups[i].setAttribute("opacity", chosen && id !== chosen && id !== "membrane" && id !== "cytoplasm" ? 0.3 : 1);
+  }
+  read.textContent = chosen ? parts.find((part) => part.id === chosen).says : "Tap a part of the cell to see what it does.";
 };
-const only = (chosen, strength) => draw(chosen, names.map((id) => (id === chosen ? strength : 0)));
-for (const id of names) groups[id].addEventListener("click", () => only(id, 1));
+const only = (chosen, strength) => draw(chosen, parts.map((part) => (part.id === chosen ? strength : 0)));
+for (let i = 0; i < parts.length; i++) groups[i].addEventListener("click", () => only(parts[i].id, 1));
 addEventListener("message", (event) => {
   const { type, state, progress } = event.data;
   if (type !== "oll:state") return;
-  if (state === "plain") draw("", names.map(() => 0));
+  if (state === "plain") draw("", parts.map(() => 0));
   // One label after another.
-  else if (state === "labels") draw("", names.map((id, i) => Math.min(1, Math.max(0, progress * names.length - i))));
+  else if (state === "labels") draw("", parts.map((id, i) => Math.min(1, Math.max(0, progress * parts.length - i))));
   else only(state, progress);
 });
 ${READY}

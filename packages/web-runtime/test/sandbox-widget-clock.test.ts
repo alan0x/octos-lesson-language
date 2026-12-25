@@ -98,3 +98,47 @@ test("the card has one size, and is told about in the lesson's words, never its 
   const told = describeBoardTarget({ id: "w", kind: "sandbox_widget", content });
   assert.deepEqual(told, { kind: "node", label: "Inside an animal cell", value: { state: "plain", shows: "An animal cell with no labels." } });
 });
+
+test("reload reconstructs canonical content and easing and follows the current motion preference", (context) => {
+  clock(context);
+  const store = new MemoryStore(), session = start(store);
+  session.seekStage(beats(session)[1]!, "during_speech", 900);
+  const held = shown(session);
+  const checkpoint = store.load("widget")!;
+  for (const states of [undefined, null, {}, [null]]) {
+    const copy = structuredClone(checkpoint);
+    const node = Object.values(copy.projection.board!.nodes).find((item) => item.kind === "sandbox_widget")!;
+    Object.assign(node.content, { states, title: "Changed", html: "changed", progress: undefined, state: "unknown" });
+    const animation = (copy as any).stage.parameter_animation;
+    Object.assign(animation, { easing: "linear", duration_intent: "brief" });
+    store.save("widget", copy);
+    const restored = start(store);
+    assert.deepEqual(shown(restored), held);
+    const content = Object.values(restored.projection.board!.nodes).find((item) => item.kind === "sandbox_widget")!.content;
+    assert.deepEqual(content, { ...sandboxWidgetSamples.circuit, ...held });
+    store.save("widget", copy);
+    assert.deepEqual(shown(start(store, { ...external, reducedMotion: true })), { state: held.state, progress: 1 });
+  }
+});
+
+test("canonical practice references fail on compilation, append and checkpoint reconciliation", () => {
+  for (const field of ["anchor", "completion", "operation"]) {
+    const program = events();
+    const widget = program[1]!.step!.beats[0]!.stage.during_speech[0]!.node!;
+    const task = {
+      as: "question", prompt: "Question", availability: { kind: "after_lesson" },
+      anchor: field === "anchor" ? widget.id : "widget:node:note",
+      allowed_operations: field === "operation" ? [{ kind: "parameter_change", node: widget.id, parameter: "state" }] : [{ kind: "answer_entry" }],
+      completion: field === "completion" ? { kind: "component_target", node: widget.id, parameter: "state", value: "open" } : { kind: "numeric_answer", answer: "1" },
+    };
+    const store = new MemoryStore();
+    const prior = new BrowserLessonSession(structuredClone(program), store, "widget", { ...external, incremental: true });
+    prior.seekStage(beats(prior)[1]!, "during_speech", 900);
+    program[0]!.lesson!.tasks = [task as never];
+    const refused = /not practised or graded/u;
+    assert.throws(() => new BrowserLessonSession(program, new MemoryStore(), "widget"), refused, field);
+    const prefix = new BrowserLessonSession(program.slice(0, 1), new MemoryStore(), "widget", { incremental: true });
+    assert.throws(() => prefix.appendEvents(program.slice(1)), refused, field);
+    assert.throws(() => new BrowserLessonSession(program.slice(0, 1), store, "widget", { incremental: true, deliveredProgram: program }), refused, field);
+  }
+});

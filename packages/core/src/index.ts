@@ -23,6 +23,7 @@ import { PLACE_VALUE_TIMES_TEN_KIND, validatePlaceValueTimesTenContent } from ".
 import { PLACE_VALUE_COMPARE_KIND, validatePlaceValueCompareContent } from "../../plugin-math/src/place-value-compare.js";
 import { DATA_CHART_KIND, validateDataChartContent } from "../../plugin-shared/src/data-chart.js";
 import { COMPONENT_KIND, SET_ACTION_OP, applyLearnerSet, callComponent, checkComponentArgs, checkComponentTarget, componentAnswerStart, componentDefinition, componentHoldSwitches, componentPracticeStart, componentTaskStart, parameterAddress, planLessonSet, revealComponentAnswer, withPracticeOpening, type ComponentCardState, type PracticeStep } from "./components.js";
+import { assertNoWidgetPractice } from "./execution-requirements.js";
 import { SANDBOX_WIDGET_KIND, normalizeSandboxWidgetContent, setSandboxWidgetState, validateSandboxWidgetContent } from "./sandbox-widget.js";
 import { BASE_TEN_TRADE_CARD, TAP_CARD_KIND_NAMES, TAP_CARD_KINDS, lessonTapCardKindList, tapCardKind, tapCardKindList, type TapCardKind } from "./cards.js";
 import {
@@ -3749,6 +3750,7 @@ export function applyCanonicalAction(state: SemanticBoardState, action: Canonica
     node.content = node.kind === COMPONENT_KIND
       // A recorded call (decision 0043 §20): one written before a parameter was required is read as it was drawn.
       ? callComponent(node.content, "action.node.content", (path, message) => fail("OLL_INVALID_EVENT", path, message), undefined, { recorded: true }) as unknown as JsonObject
+      : node.kind === SANDBOX_WIDGET_KIND ? normalizeSandboxWidgetContent(node.content)
       : evaluateContentBindings(node.content, bindingValues(state));
     state.nodes[action.node.id] = node;
     if (action.node.placement?.relation === "replaces") {
@@ -3956,6 +3958,7 @@ export function applyLessonClose(state: SemanticBoardState, event: CanonicalEven
 
 export function reduceCanonicalEvents(events: CanonicalEvent[]): SemanticBoardState {
   requireArray(events, "events");
+  assertNoWidgetPractice(events);
   const open = events[0]!;
   const state = createSemanticBoardState(open);
 
