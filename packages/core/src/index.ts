@@ -3810,7 +3810,7 @@ export function applyCanonicalAction(state: SemanticBoardState, action: Canonica
           ? state.groups[action.target.group_id]
           : undefined;
     if (!target) fail("OLL_REFERENCE_NOT_FOUND", "action.target", "Emphasis target not found");
-    target.emphasis = [...(target.emphasis ?? []), { target: action.target, emphasis: action.emphasis }];
+    target.emphasis = [...(target.emphasis ?? []), { target: structuredClone(action.target), emphasis: action.emphasis }];
   } else if (action.op === "board.hide") {
     const node = action.target?.node_id ? state.nodes[action.target.node_id] : undefined;
     if (!node) fail("OLL_REFERENCE_NOT_FOUND", "action.target", "Hidden node not found");
@@ -3985,14 +3985,12 @@ export function reduceCanonicalEvents(events: CanonicalEvent[]): SemanticBoardSt
 
 export function canonicalizeState(state: SemanticBoardState): SemanticBoardState {
   const sortObject = <T>(value: Record<string, T>): Record<string, T> => Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)));
-  return {
-    ...structuredClone(state),
-    nodes: sortObject(state.nodes),
-    connections: sortObject(state.connections),
-    groups: sortObject(state.groups),
-    ...(state.variables ? { variables: sortObject(state.variables) } : {}),
-    applied_actions: [...state.applied_actions],
-  };
+  const result = structuredClone(state);
+  result.nodes = sortObject(result.nodes);
+  result.connections = sortObject(result.connections);
+  result.groups = sortObject(result.groups);
+  if (result.variables) result.variables = sortObject(result.variables);
+  return result;
 }
 
 export function assertDeepEqual(actual: unknown, expected: unknown): void {

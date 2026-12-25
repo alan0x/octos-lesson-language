@@ -114,17 +114,17 @@ export function compilePlaybackOperations(
       push({ type: "beat.begin", event_index: eventIndex, step_id: step.id, beat_id: beat.id, ...flow });
       for (const phase of PHASES) {
         if (phase === "during_speech" && beat.narration) {
-          push({ type: "narration.begin", event_index: eventIndex, step_id: step.id, beat_id: beat.id, narration: beat.narration, ...flow });
+          push({ type: "narration.begin", event_index: eventIndex, step_id: step.id, beat_id: beat.id, narration: structuredClone(beat.narration), ...flow });
         }
         push({ type: "phase.begin", event_index: eventIndex, step_id: step.id, beat_id: beat.id, phase, ...flow });
         for (const action of beat.stage[phase]) {
           if (actionIds.has(action.action_id)) playbackFail("OLL_DUPLICATE_ACTION_ID", `/events/${eventIndex}/step/beats`, `Action '${action.action_id}' is duplicated`);
           actionIds.add(action.action_id);
-          push({ type: "action.apply", event_index: eventIndex, step_id: step.id, beat_id: beat.id, phase, action });
+          push({ type: "action.apply", event_index: eventIndex, step_id: step.id, beat_id: beat.id, phase, action: structuredClone(action) });
         }
         push({ type: "phase.end", event_index: eventIndex, step_id: step.id, beat_id: beat.id, phase, ...flow });
         if (phase === "during_speech" && beat.narration) {
-          push({ type: "narration.end", event_index: eventIndex, step_id: step.id, beat_id: beat.id, narration: beat.narration, ...flow });
+          push({ type: "narration.end", event_index: eventIndex, step_id: step.id, beat_id: beat.id, narration: structuredClone(beat.narration), ...flow });
         }
       }
       push({ type: "beat.end", event_index: eventIndex, step_id: step.id, beat_id: beat.id, ...flowsOn });
@@ -329,6 +329,7 @@ export class HeadlessLessonPlayer {
     if (!this.allowIncomplete) {
       playbackFail("OLL_PLAYBACK_NOT_INCREMENTAL", "player", "This player was not created for incremental playback");
     }
+    // Compiled operations own their mutable payloads. Only new events need copying.
     const candidate = this.events.slice();
     let accepted = 0;
     let duplicates = 0;

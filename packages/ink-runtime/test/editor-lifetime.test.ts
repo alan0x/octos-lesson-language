@@ -87,3 +87,70 @@ test("restore errors release clipboard listeners without writing", async (t) => 
   await closeEditor(Promise.reject(new Error("load")), async () => assert.fail("unexpected save"), mounted.dispose);
   assert.deepEqual(send(), []);
 });
+
+for (const throwing of [false, true]) {
+  test(`nested editor retains its listeners and observer after outer ${throwing ? "failure" : "disposal"}`, (t) => {
+    const { host, create, send, disconnected } = environment(t);
+    const original = Object.getOwnPropertyDescriptors(window);
+    let inner!: ReturnType<typeof mountEditor>;
+    const outer = () => mountEditor(host, () => {
+      const observer = window.ResizeObserver;
+      const result = create();
+      inner = mountEditor(host, create);
+      assert.equal(window.ResizeObserver, observer);
+      assert.equal(send().length, 6);
+      if (throwing) throw new Error("outer");
+      return result;
+    });
+    if (throwing) assert.throws(outer, /outer/);
+    else outer().dispose();
+    assert.deepEqual(Object.getOwnPropertyDescriptors(window), original);
+    assert.equal(Object.hasOwn(document, "addEventListener"), false);
+    assert.equal(disconnected(), 1);
+    assert.deepEqual(send(), ["copy", "paste", "resize"]);
+    inner.disconnectClipboard();
+    assert.deepEqual(send(), ["resize"]);
+    inner.dispose();
+    inner.dispose();
+    assert.equal(disconnected(), 2);
+    assert.deepEqual(send(), []);
+  });
+}
+
+test("only live distinct editor registrations are removed", (t) => {
+  const { host } = environment(t);
+  const removed = t.mock.method(document, "removeEventListener");
+  const listener = () => {};
+  const mounted = mountEditor(host, () => {
+    document.addEventListener("paste", listener, { signal: AbortSignal.abort() });
+    document.addEventListener("copy", listener);
+    document.addEventListener("copy", listener, { capture: false });
+    document.addEventListener("copy", listener, true);
+    document.addEventListener("change", listener);
+    return { remove() {} };
+  });
+  document.addEventListener("paste", listener);
+  mounted.dispose();
+  assert.deepEqual(removed.mock.calls.map(call => call.arguments[0]), ["copy", "copy"]);
+});
+
+test("a duplicate registration after returning from a nested mount stays with its first owner", t => {
+  const { host } = environment(t);
+  let calls = 0;
+  const create = () => {
+    document.addEventListener("paste", listener);
+    return { remove() {} };
+  };
+  const listener = () => { calls++; };
+  let inner!: ReturnType<typeof mountEditor>;
+  const outer = mountEditor(host, () => {
+    inner = mountEditor(host, create);
+    return create();
+  });
+  outer.dispose();
+  document.dispatchEvent(new Event("paste"));
+  assert.equal(calls, 1);
+  inner.dispose();
+  document.dispatchEvent(new Event("paste"));
+  assert.equal(calls, 1);
+});

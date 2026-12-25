@@ -614,15 +614,47 @@ test("a failed projection rolls back the entire batch", () => {
 });
 
 test("growing boards clone a bounded number of projections independent of operation count", (t) => {
-  const events = growingLesson(24);
+  const events = growingLesson(96);
   const clone = structuredClone;
   const copies = t.mock.method(globalThis, "structuredClone", clone);
   const player = new HeadlessLessonPlayer(events);
   const result = player.projectRemaining();
-  assert.equal(Object.keys(result.nodes).length, 24);
+  assert.equal(Object.keys(result.nodes).length, 96);
   assert.ok(player.operations.length > 300);
   const snapshots = copies.mock.calls.filter(({ arguments: [value] }) =>
     value && typeof value === "object" && ("cursor" in value || "nodes" in value));
   assert.ok(snapshots.length <= 2, `copied the growing state ${snapshots.length} times`);
   assert.deepEqual(player.trace, []);
+});
+
+test("quadratic final state owns its nodes and emphasis targets across seeks", () => {
+  const player = new HeadlessLessonPlayer(quadratic.events);
+  const fingerprint = player.program_fingerprint;
+  player.projectRemaining();
+  const expected = player.finalState();
+  const node = Object.values(player.finalState().nodes).find(node => node.emphasis?.length)!;
+  node.emphasis![0]!.target.node_id = "missing";
+  node.content.changed = true;
+  assert.equal(player.program_fingerprint, fingerprint);
+  assert.deepEqual(player.finalState(), expected);
+  player.seek(player.operations.length);
+  assert.deepEqual(player.finalState(), expected);
+});
+
+test("appended events and retained operation payloads cannot change the canonical program", () => {
+  const events = structuredClone(quadratic.events);
+  const player = new HeadlessLessonPlayer(events.slice(0, 1), { allowIncomplete: true });
+  player.appendEvents(events.slice(1, -1));
+  const retained = player.operations.find(op => op.action?.node)!.action!.node!;
+  const narration = player.operations.find(op => op.narration)!.narration!;
+  events[1]!.step!.beats[0]!.narration!.text = "changed";
+  const original = events.flatMap(event => event.step?.beats ?? [])
+    .flatMap(beat => Object.values(beat.stage).flat()).find(action => action.node)!;
+  original.node!.content.changed = true;
+  retained.content.changed = true;
+  player.appendEvents(events.slice(-1));
+  retained.id = "missing";
+  narration.text = "changed again";
+  assert.deepEqual(player.canonicalEvents, quadratic.events);
+  assert.deepEqual(player.projectRemaining(), new HeadlessLessonPlayer(quadratic.events).projectRemaining());
 });

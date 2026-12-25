@@ -60,7 +60,7 @@ type Box = { left: number; top: number; right: number; bottom: number };
 
 /** Elements whose border or background is ink: fraction bars, over- and underlines, boxes. */
 const INK_CLASSES = ["frac-line", "overline-line", "underline-line", "katex-rule", "katex-sout", "fbox", "fcolorbox", "boxpad"];
-const ROOT_BASES = ".katex-html > .katex-base, .katex-html > .base";
+export const KATEX_BASES = ".katex-html > .katex-base, .katex-html > .base";
 
 let inkContext: CanvasRenderingContext2D | null | undefined;
 
@@ -145,7 +145,7 @@ function unitBox(unit: LatexUnit, element: Element, middleIndex: number, asDrawn
 
 /** The formula's reference point: the left of its content (first base) and the top of its .katex-html. */
 function reference(root: Element): { x: number; y: number } {
-  const bases = [...root.parentElement!.querySelectorAll(ROOT_BASES)];
+  const bases = [...root.parentElement!.querySelectorAll(KATEX_BASES)];
   const rootRect = root.getBoundingClientRect();
   const x = bases.length ? Math.min(...bases.map((base) => base.getBoundingClientRect().left)) : rootRect.left;
   return { x, y: rootRect.top };

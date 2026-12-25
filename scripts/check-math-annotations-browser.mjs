@@ -330,6 +330,55 @@ try {
     check(stage.link && /spot-(dimmed|receded)/.test(stage.link.classes), `a link between two dimmed cards is dimmed: ${JSON.stringify(stage.link)}`);
     check(stage.linksWithHidden === 0 && stage.marksWithHidden === 3, `a link from a hidden card is not drawn; marks on shown cards are: ${stage.linksWithHidden} links, ${stage.marksWithHidden} marks`);
 
+    await page.evaluate(({ events }) => {
+      const check = (ok, message) => { if (!ok) throw new Error(message); };
+      const viewport = document.querySelector("#board");
+      window.__mounted.view.setPresentation("stage");
+      window.__mounted.destroy();
+      const { view, elements, destroy } = window.mountInfiniteBoard(viewport);
+      view.setPresentation("card");
+      check(!viewport.classList.contains("presentation-stage"), "stage class survives remount");
+      const session = new window.BrowserLessonSession(events, new window.LocalPlaybackStore(), "metrics", { reducedMotion: true });
+      while (session.projection.status !== "completed" && !session.failureState) session.advance();
+      const board = session.projection.board;
+      const [first, second] = Object.values(board.nodes);
+      const created = { type: "action.apply", operation_id: "create", action: { op: "board.create", node: first } };
+      const single = { ...board, nodes: { [first.id]: { ...first, kind: "text", content: { text: "One" } } }, focus: [] };
+      view.render(single, created);
+      const card = elements.nodes.querySelector(".board-node");
+      check(card.classList.contains("active"), "newly created card is active");
+      view.showPointerAt({ x: 70, y: 80 });
+      view.render(single, created);
+      check(elements.pointer.hidden && !card.classList.contains("active"), "repeat clears transient pointer and creation");
+
+      viewport.style.transform = "scale(0)";
+      view.render({ ...single, focus: [first.id] }, created);
+      check(!view.staticProjectionKey, "zero-scale layout cannot commit even when all sizes are cached");
+      view.render(board);
+      check(!view.staticProjectionKey, "zero-scale layout must be retried");
+      viewport.style.transform = "";
+      view.render(board);
+      check(elements.world.querySelectorAll("path.math-mark").length === 3, "visible retry draws all marks");
+      const math = view.nodeElements.get(second.id);
+      const width = () => view.layoutMeasuredSizes[second.id].width;
+      const original = width();
+      math.style.paddingLeft = "38px";
+      view.render(board);
+      check(Math.abs(width() - original - 20) <= 1, "new padding is included without changing formula content");
+      math.style.paddingLeft = "";
+      const note = structuredClone(board);
+      delete note.nodes[second.id].continues;
+      note.nodes[second.id].placement = { relation: "annotates", anchor: first.id,
+        annotation: { x: 0, y: 0, width: .5, height: .5 } };
+      view.render(note);
+      check(Math.abs(original - width() - 26) <= 1, "annotation uses its own padding and border");
+      const height = view.layoutMeasuredSizes[second.id].height;
+      math.style.paddingTop = "42px";
+      view.render(note);
+      check(view.layoutMeasuredSizes[second.id].height >= height + 39, "vertical metrics invalidate layout");
+      destroy();
+    }, { events: events.algebra });
+
     // The stage clock: the first mark of the algebra lesson, paused part way, then sought into, then reduced motion.
     // Played into the algebra lesson's first mark and paused half way (a shot), sought within the phase to where it
     // stands and a quarter of the mark back (a shot), then the same with reduced motion (a shot).

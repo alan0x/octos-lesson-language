@@ -260,3 +260,17 @@ test("without getAnimations, transform events guard rounded frames until end, ca
     assert.equal(h.frames.length, 0);
   }
 });
+
+test("a throwing initial replay does not poison future camera publications", () => {
+  const h = createTransitionHarness();
+  let attempts = 0;
+  assert.throws(() => h.view.subscribeCamera(() => {
+    attempts++;
+    throw new Error("projection failed");
+  }), /projection failed/);
+  const received: CameraState[] = [];
+  h.view.subscribeCamera(camera => received.push(camera));
+  h.finishTransition();
+  assert.equal(attempts, 1);
+  assert.deepEqual(received.at(-1), { panX: 80, panY: 60, scale: .78 });
+});

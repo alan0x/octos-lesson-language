@@ -49,13 +49,27 @@ export async function checkInkPipeline() {
   const viewportReads = count(board, 'getBoundingClientRect');
   for (let i = 0; i < 5; i++) {
     await frame();
-    view.getCameraSnapshot();
+    const snapshot = view.getCameraSnapshot();
+    check(view.getCameraSnapshot().viewport === snapshot.viewport, 'one viewport per frame');
   }
-  check(viewportReads() <= 1, 'stable camera consumers reuse the observed viewport');
+  check(viewportReads() === 5, 'viewport expires on every frame');
   const pan = [resets(), paints(), configs()];
   send('pointerdown', 10, 600, 400, 'mouse');
-  const cursor = board.querySelector('.oll-drag-cursor');
-  check(!cursor.hidden && getComputedStyle(cursor).cursor === 'grabbing', 'mouse drag has a grabbing cursor');
+  check(getComputedStyle(board).cursor === 'grabbing', 'mouse drag has a grabbing cursor');
+  const button = document.createElement('button');
+  button.style.cssText = 'position:absolute;left:30px;top:40px;width:90px;height:50px;z-index:5';
+  board.append(button);
+  const hit = document.elementFromPoint(60, 60);
+  check(hit === button, 'drag leaves controls hittable');
+  board.dispatchEvent(new Event('oll-ink-exclusions-changed'));
+  check(window.native.some(([name, rects]) => name === 'exclude' && rects.includes('30,40,120,90')),
+    'native exclusions include controls during drag');
+  const wheel = new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: 30 });
+  hit.dispatchEvent(wheel);
+  check(!wheel.defaultPrevented, 'wheel over the control does not zoom');
+  button.remove();
+  view.releaseHostCamera();
+  check(getComputedStyle(view.world).transitionDuration === '0s', 'gesture suppresses transitions after host release');
   for (let i = 1; i <= 4; i++) {
     send('pointermove', 10, 600 - 15 * i, 400, 'mouse');
     await frame();
@@ -64,7 +78,7 @@ export async function checkInkPipeline() {
     && configs() === pan[2], 'hidden draw-mode canvas and capture stay idle during manual pan');
   send('pointerup', 10, 540, 400, 'mouse');
   await frame();
-  check(cursor.hidden && resets() === pan[0] + 1, 'pan settles and cursor clears at release');
+  check(board.style.cursor !== 'grabbing' && resets() === pan[0] + 1, 'pan settles and cursor clears at release');
 
   // Move the container and glide from the manual camera. Write in the very
   // first settled frame, with no quiet-period polling or extra animation frame.
@@ -197,6 +211,12 @@ export async function checkCaptureRefresh() {
   });
   check(messages.join() === 'null,[],null', 'explicit permission changes publish inside the same settlement frame');
 
+  view.getCameraSnapshot();
+  board.style.transform = 'translateX(100px)';
+  window.__octosNativeInkBatch({ pointerId: 99, action: 'down', pointerType: 'pen', points: [{ x: 300, y: 225 }] });
+  check(ink.nativeInkPointers.get(99)?.points[0]?.x === 200, 'native-first sample uses the new viewport origin');
+  window.__octosNativeInkBatch({ pointerId: 99, action: 'cancel' });
+  board.style.transform = '';
   let fail = true;
   bridge.setInkZones = (message) => {
     if (fail) { fail = false; throw new Error('bridge unavailable'); }
@@ -432,6 +452,7 @@ export async function checkEditorLifetime() {
       }
       const closed = ink.destroy();
       check(closed === ink.destroy(), 'destroy is idempotent');
+      check(!active.copy.size && !active.paste.size, 'clipboard disconnected synchronously');
       if (release) {
         check(canvases.every(canvas => canvas.width && canvas.height), 'pending save keeps surfaces alive');
         release();
@@ -447,5 +468,199 @@ export async function checkEditorLifetime() {
     delete navigator.clipboard;
     delete document.addEventListener;
     delete document.removeEventListener;
+  }
+}
+
+// Control the storage and paste boundaries without depending on frame timing.
+export async function checkClosing() {
+  const viewport = document.querySelector('#board');
+  const { view, OctosNativeInk: bridge } = window;
+  const check = (ok, message) => { if (!ok) throw new Error(message); };
+  const gate = () => {
+    let resolve;
+    const promise = new Promise(done => { resolve = done; });
+    return { promise, resolve };
+  };
+  const timeout = async operation => {
+    let timer;
+    try {
+      return await Promise.race([operation, new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('editor did not settle')), 3000);
+      })]);
+    } finally { clearTimeout(timer); }
+  };
+  const mount = (store, options) => window.mountInkRuntime({ board: view, viewport, store,
+    storageKey: 'current', documentId: 'current', autosaveDelayMs: 60000, ...options });
+  const path = 'M 20 20 L 120 20 L 120 50 Z';
+  const clipboard = () => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('image/svg+xml', '<svg xmlns="http://www.w3.org/2000/svg"><path d="' + path + '"/></svg>');
+    const event = new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData });
+    document.activeElement.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  const writes = [];
+  const writing = gate(), finish = gate();
+  const writer = mount({ load: () => null, save: (_key, record) => {
+    writes.push(record);
+    if (writes.length === 2) { writing.resolve(); return finish.promise; }
+  } });
+  await writer.ready;
+  await writer.writeAiPaths('shape', [path]);
+  const component = writer.editor.image.getAllComponents().find(item => item.isSelectable());
+  await writer.undo();
+  writer.editor.focus();
+  const release = view.releaseCameraAfterInk.bind(view);
+  let reentered;
+  view.releaseCameraAfterInk = () => { reentered = writer.destroy(); release(); };
+  const closed = writer.destroy();
+  view.releaseCameraAfterInk = release;
+  check(closed === reentered, 'reentrant destroy shares the original promise');
+  await timeout(writing.promise);
+  check(!clipboard(), 'paste blocked during final write');
+  await writer.redo();
+  check(writer.state.component_count === 0 && writer.mounted, 'closing blocks edits and retains pending writer');
+  // Model a completion from a tool already running when input disconnected.
+  writer.editor.dispatch(writer.editor.image.addComponent(component));
+  const late = writer.saveNow();
+  finish.resolve();
+  await timeout(Promise.all([closed, late]));
+  check(!writer.mounted && writes.length === 3 && writes[2].document_version === 3
+    && writes[2].svg.includes('<path'), 'teardown drains the later revision before releasing');
+  writer.releaseEditor();
+
+  const accepted = [];
+  const immediate = mount({ load: () => null, save: (_key, record) => accepted.push(record) });
+  const edit = immediate.writeAiPaths('shape', [path]);
+  await timeout(Promise.all([edit, immediate.destroy()]));
+  check(accepted.length === 1 && accepted[0].svg.includes('<path'), 'teardown drains edits waiting for restore');
+
+  const source = writes[0];
+  for (const failed of [false, true]) {
+    const read = gate();
+    const saves = [];
+    const ink = mount({ load: () => read.promise, save: (_key, record) => saves.push(record) });
+    const early = ink.saveNow().then(() => 'saved', error => error.message);
+    await new Promise(requestAnimationFrame);
+    check(!saves.length, 'early save waits for load');
+    viewport.style.display = 'none';
+    const closing = ink.destroy();
+    read.resolve(failed ? { ...source, document_id: 'other' } : source);
+    await timeout(closing);
+    viewport.style.display = '';
+    check((await early === 'saved') !== failed && !saves.length && !ink.mounted,
+      'hidden restore terminates without overwriting storage');
+  }
+
+  const detached = mount({ load: () => source, save: () => { throw new Error('unexpected save'); } });
+  viewport.remove();
+  await timeout(detached.ready);
+  check(detached.state.component_count === 1, 'detached editor restores the model independently of paint');
+  await timeout(detached.destroy());
+  const wrapper = document.createElement('div');
+  document.body.append(wrapper);
+  wrapper.append(viewport);
+  const frame = () => new Promise(requestAnimationFrame);
+  await frame();
+  await frame();
+  const origins = [];
+  const unsubscribe = view.subscribeCamera((_camera, snapshot) => origins.push(snapshot.viewport.left));
+  wrapper.style.transform = 'translateX(30px)';
+  await frame();
+  await frame();
+  check(origins.at(-1) === 30, 'camera observes the new ancestors after reparenting');
+  unsubscribe();
+  wrapper.replaceWith(viewport);
+  await frame();
+
+  const reading = gate(), loaded = gate(), merged = [];
+  const destination = mount({
+    load(key) { if (key === 'source') { reading.resolve(); return loaded.promise; } return null; },
+    save: (_key, record) => merged.push(record),
+  }, { storageKey: 'destination', documentId: 'destination' });
+  await destination.ready;
+  const merge = destination.mergeSavedDocument('source', 'current');
+  await timeout(reading.promise);
+  const closing = destination.destroy();
+  await new Promise(requestAnimationFrame);
+  check(destination.mounted, 'merge still owns its editor during source read');
+  loaded.resolve(source);
+  await timeout(Promise.all([merge, closing]));
+  check(merged.length === 1 && merged[0].svg.includes('data-octos-ai-writing') && !destination.mounted,
+    'accepted merge saved before release');
+
+  const pasted = [], importing = gate(), proceed = gate();
+  const receiver = mount({ load: () => null, save: (_key, record) => pasted.push(record) });
+  await receiver.ready;
+  receiver.editor.focus();
+  const add = receiver.editor.addAndCenterComponents.bind(receiver.editor);
+  receiver.editor.addAndCenterComponents = async (...args) => {
+    importing.resolve();
+    await proceed.promise;
+    return add(...args);
+  };
+  check(clipboard(), 'accepted paste');
+  const closePaste = receiver.destroy();
+  await timeout(importing.promise);
+  await new Promise(requestAnimationFrame);
+  check(receiver.mounted && !clipboard(), 'only the accepted paste may finish');
+  proceed.resolve();
+  await timeout(closePaste);
+  check(pasted.length === 1 && pasted[0].svg.includes('<path'), 'accepted paste persisted');
+
+  const empty = { load: () => null, save() {} };
+  const listeners = view.cameraListeners.size;
+  let failed = false;
+  try { mount(empty, { inkZones() { throw new Error('zones'); } }); }
+  catch (error) { failed = error.message === 'zones'; }
+  check(failed && view.cameraListeners.size === listeners && !viewport.querySelector('.oll-ink-layer')
+    && !window.__octosNativeInkBatch, 'failed replay unwinds acquired resources');
+
+  const calls = [];
+  bridge.configure = enabled => calls.push(enabled);
+  bridge.setInkZones = () => calls.push('zones');
+  bridge.setExclusionRects = () => calls.push('exclude');
+  const older = mount(empty, { inkZones: () => [] });
+  await older.ready;
+  older.setMode('draw');
+  const newer = mount(empty);
+  await newer.ready;
+  newer.setMode('draw');
+  const owner = window.__octosNativeInkBatch;
+  calls.length = 0;
+  await older.destroy();
+  check(owner === window.__octosNativeInkBatch && !calls.length && view.getInputOwner() === 'ink',
+    'older runtime cannot reset new capture');
+  owner({ action: 'down', pointerId: 31, points: [{ x: 100, y: 120 }] });
+  check(newer.nativeInkPointers.has(31), 'new bridge still receives ink');
+  await newer.destroy();
+  check(!window.__octosNativeInkBatch && calls.includes(false), 'current owner disables bridge');
+
+  delete window.OctosNativeInk;
+  const touch = mount(empty);
+  await touch.ready;
+  touch.setMode('draw');
+  const held = new Set(), timers = new Set();
+  viewport.setPointerCapture = id => held.add(id);
+  viewport.releasePointerCapture = id => held.delete(id);
+  const start = window.setTimeout, stop = window.clearTimeout;
+  window.setTimeout = (fn, ms, ...args) => {
+    const id = start(fn, ms, ...args);
+    if (ms === 500) timers.add(id);
+    return id;
+  };
+  window.clearTimeout = id => { timers.delete(id); stop(id); };
+  try {
+    viewport.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'touch', pointerId: 41,
+      clientX: 120, clientY: 130, buttons: 1, isPrimary: true, bubbles: true, cancelable: true }));
+    check(held.has(41) && timers.size, 'stationary touch starts recognizer');
+    await touch.destroy();
+    check(!timers.size && !held.size, 'cancel releases capture and clears long press timer');
+  } finally {
+    window.setTimeout = start;
+    window.clearTimeout = stop;
+    delete viewport.setPointerCapture;
+    delete viewport.releasePointerCapture;
+    window.OctosNativeInk = bridge;
   }
 }

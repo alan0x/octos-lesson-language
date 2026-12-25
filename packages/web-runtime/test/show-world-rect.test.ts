@@ -16,6 +16,7 @@ function harness(size: [number, number] = [960, 540]) {
   const moves: Array<CameraState & { glides: boolean }> = [];
   const view = Object.assign(Object.create(InfiniteBoardView.prototype), {
     viewport: {
+      style: { cursor: "" },
       getBoundingClientRect: () => ({ left: 0, top: 0, width, height }) as DOMRect,
       classList: {
         add: (name: string) => classes.add(name),
@@ -23,7 +24,7 @@ function harness(size: [number, number] = [960, 540]) {
         contains: (name: string) => classes.has(name),
       },
     },
-    world: { offsetWidth: 1 },
+    world: { offsetWidth: 1, style: { transition: "" } },
     viewportInsets: { top: 92, bottom: 120 }, automaticCameraMinimumScale: .55, automaticCameraMaximumScale: .8,
     panX: 0, panY: 0, scale: 1, inputOwner: "ink", spacePanHeld: false,
     gesture: new BoardGestureRecognizer(), lineGesturePointers: new Map(), numberLineWindows: new Map(),
@@ -256,4 +257,40 @@ test("a press the ink layer left to the board is the board's on a live card and 
   assert.equal(pinch("ink"), 2);
   assert.equal(pinch("runtime"), 2);
   assert.deepEqual([taps, drags], [[], []]);
+});
+
+test("focus reads the new viewport width even before a resize notification", () => {
+  const h = harness();
+  h.view.viewport.ownerDocument = { timeline: { currentTime: 10 } };
+  h.view.getCameraSnapshot();
+  h.view.viewport.getBoundingClientRect = () => ({ left: 0, top: 0, width: 480, height: 540 });
+  const target = { x: 800, y: 100, width: 300, height: 200 };
+  const expected = harness([480, 540]);
+  expected.view.focusWorldRect(target);
+  h.view.focusWorldRect(target);
+  assert.deepEqual(h.camera(), expected.camera());
+  assert.equal(h.view.panX + 950 * h.view.scale, 240);
+});
+
+test("camera release cannot re-enable transitions until the last pointer leaves", () => {
+  const h = harness();
+  const { world, viewport } = h.view;
+  world.style.transition = "transform 1s";
+  viewport.style.cursor = "crosshair";
+  h.press(1, 40, 50);
+  h.press(2, 100, 100, "touch");
+  h.view.releaseHostCamera();
+  assert.equal(world.style.transition, "none");
+  assert.equal(viewport.style.cursor, "grabbing");
+  h.lift(1, 40, 50);
+  assert.equal(viewport.style.cursor, "crosshair");
+  assert.equal(world.style.transition, "none");
+  h.view.abortActiveGesture();
+  assert.equal(world.style.transition, "transform 1s");
+  h.press(3, 10, 20);
+  h.view.releaseHostCamera();
+  h.move(3, 40, 20);
+  assert.equal(world.style.transition, "none");
+  h.lift(3, 40, 20);
+  assert.equal(world.style.transition, "transform 1s");
 });

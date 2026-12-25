@@ -8,7 +8,7 @@
 import type { SemanticBoardState } from "../../core/src/index.js";
 import { changedLatexAtoms, chunkLatex, resolveLatexTarget, type LatexChunks, type LatexUnit } from "../../core/src/latex-chunks.js";
 import { mathDisplayLines, mathSource } from "./math-text.js";
-import { measureMathLines, type MeasuredUnit } from "./math-twin.js";
+import { KATEX_BASES, measureMathLines, type MeasuredUnit } from "./math-twin.js";
 import { textWidth } from "./text-width.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -42,7 +42,11 @@ function displayLineHosts(element: HTMLElement, count: number): HTMLElement[] | 
 
 interface PendingLine { host: HTMLElement; source: string; displayMode: boolean; key: string }
 
-const measurements = new WeakMap<HTMLElement, { key: string; line: Omit<MeasuredLine, "offset"> | undefined }>();
+const measurements = new WeakMap<HTMLElement, { key: string; line: Omit<MeasuredLine, "offset"> }>();
+
+export function invalidateMathAnnotations(element: HTMLElement): void {
+  for (const host of element.querySelectorAll<HTMLElement>(".math-render, .math-line")) measurements.delete(host);
+}
 
 /**
  * A node's lines measured, in the world's own (unscaled) coordinates: each line is placed where the board drew it (its
@@ -59,10 +63,14 @@ function prepareNode(
   const offsets = hosts.map((host, index) => {
     const formula = host.querySelector<HTMLElement>(".katex");
     // Font loads change intrinsic glyph widths even when the line box stays fixed.
-    const parts = [...(formula?.querySelector(".katex-html")?.children ?? [])].map((part) => (part as HTMLElement).offsetWidth).join(",");
-    const key = `${sources[index]}|${host.clientWidth}|${formula?.style.transform ?? ""}|${parts}`;
-    if (measurements.get(host)?.key !== key) pending.push({ host, source: sources[index]!, displayMode: true, key });
+    const parts = [...(formula?.querySelector(".katex-html")?.children ?? [])].map((part) =>
+      [part.clientWidth, part.clientHeight].join("x")).join(",");
+    const style = getComputedStyle(host);
+    const key = [sources[index], host.clientWidth, host.clientHeight, style.padding, style.lineHeight,
+      style.fontSize, formula?.style.transform, parts].join("|");
     const rect = host.getBoundingClientRect();
+    if (!rect.width || !rect.height) measurements.delete(host);
+    if (measurements.get(host)?.key !== key) pending.push({ host, source: sources[index]!, displayMode: true, key });
     return { x: (rect.left - worldRect.left) * scale, y: (rect.top - worldRect.top) * scale };
   });
   return () => {
@@ -415,7 +423,7 @@ export function renderMathAnnotations(
   elements: ReadonlyMap<string, HTMLElement>,
   rects: Readonly<Record<string, Rect>>,
   world: HTMLElement,
-): void {
+): boolean {
   const targets = new Set<string>();
   let hasLinks = false, needsInk = false;
   for (const node of Object.values(board.nodes)) {
@@ -431,13 +439,14 @@ export function renderMathAnnotations(
   }
   if (!targets.size) {
     world.querySelector(":scope > svg.math-annotation-layer")?.remove();
-    return;
+    return true;
   }
 
   // The ink a label or a link should not cover, in world coordinates: a measured line's units, else the formula
   // parts (KaTeX's .base boxes) or the whole card; and every label placed so far.
   const worldRect = world.getBoundingClientRect();
   const scale = worldRect.width ? world.offsetWidth / worldRect.width : 0;
+  if (!scale || !worldRect.height) return false;
   const toWorld = (rect: DOMRect): Rect => ({ x: (rect.left - worldRect.left) * scale, y: (rect.top - worldRect.top) * scale, width: rect.width * scale, height: rect.height * scale });
   // Labels are placed last, clear of the ink, every mark and every link: [text, where it may sit, its group, progress, id].
   const pendingLabels: Array<[string, Point[], SVGGElement, number, string]> = [];
@@ -456,13 +465,18 @@ export function renderMathAnnotations(
     }
     if (hasLinks) cardRects.set(node.id, toWorld(element.getBoundingClientRect()));
     if (!needsInk) continue;
-    const parts = [...element.querySelectorAll(".katex-html .base")].map(part => toWorld(part.getBoundingClientRect()));
+    const parts = [...element.querySelectorAll(KATEX_BASES)].map(part => toWorld(part.getBoundingClientRect()));
     if (!parts.length) parts.push(cardRects.get(node.id) ?? toWorld(element.getBoundingClientRect()));
     fallbackInk.set(node.id, parts.filter(rect => rect.width > 0 && rect.height > 0));
   }
+  let complete = true;
   measureMathLines(pending).forEach((line, index) => {
     const { host, key } = pending[index]!;
-    measurements.set(host, { key, line });
+    if (line) measurements.set(host, { key, line });
+    else {
+      measurements.delete(host);
+      complete = false;
+    }
   });
   const measured = new Map([...prepared].map(([id, read]) => [id, read()]));
   const ink = [...fallbackInk].flatMap(([id, fallback]) =>
@@ -530,4 +544,5 @@ export function renderMathAnnotations(
     group.append(label(text, center.x, center.y, progress, "math-annotation-label", id));
   }
   annotationLayer(world).replaceChildren(layer);
+  return complete;
 }
