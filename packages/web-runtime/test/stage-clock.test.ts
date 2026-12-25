@@ -570,10 +570,15 @@ test("a component change before speech survives a later set and a reload with no
   session.seekStage(beat, "during_speech", 5_000);
   assert.equal(apples(session), 10);
   const saved = store.load("earlier")! as PhaseCheckpoint;
-  for (const legacy of [false, true]) {
+  for (const source of ["phase inputs", "legacy projection", "log without overrides"]) {
     const copy = structuredClone(saved);
-    if (legacy) delete copy.stage.speech_phase.inputs;
-    else delete copy.stage.speech_phase.projection;
+    const phase = copy.stage.speech_phase;
+    assert.equal(phase.overrides.length, 0);
+    if (source !== "phase inputs") {
+      delete phase.inputs;
+      delete phase.first_override_sequence;
+    }
+    if (source !== "legacy projection") delete phase.projection;
     store.save("earlier", copy);
     const restored = new BrowserLessonSession(setEvents(), store, "earlier", external);
     restored.seekStage(beat, "during_speech", 0);
@@ -618,7 +623,7 @@ test("phase inputs exclude edits before a full seek and later speech edits of th
   assert.ok(session.changeStudentParameter(id, "rows.r1.value", 3));
   const saved = store.load("bounds") as PhaseCheckpoint;
   assert.deepEqual(saved.stage.speech_phase.inputs?.components[id], expected);
-  delete saved.stage.speech_phase.first_override_sequence;
+  assert.equal(saved.stage.speech_phase.first_override_sequence, 3);
   delete saved.stage.speech_phase.inputs;
   delete saved.stage.speech_phase.projection;
   store.save("bounds", saved);
@@ -653,7 +658,7 @@ const dependentControls = [
 ] as const;
 
 for (const example of dependentControls) {
-  for (const source of ["phase inputs", "legacy checkpoint", "legacy student log only", "legacy projection only", "legacy edit list only"]) {
+  for (const source of ["phase inputs", "legacy checkpoint", "bounded student log", "legacy projection only", "legacy edit list only"]) {
     test(`${example.content.component} replays dependent controls in order after reload from ${source}`, () => {
       const lesson = setLesson();
       lesson.steps[0]!.beats = [
@@ -682,11 +687,9 @@ for (const example of dependentControls) {
       const saved = store.load("controls") as PhaseCheckpoint;
       const phase = saved.stage.speech_phase;
       assert.deepEqual(phase.inputs?.components[id], expected);
-      if (source !== "phase inputs") {
-        delete phase.inputs;
-        delete phase.first_override_sequence;
-      }
-      if (source === "phase inputs" || source === "legacy student log only" || source === "legacy edit list only") delete phase.projection;
+      if (source !== "phase inputs") delete phase.inputs;
+      if (source !== "phase inputs" && source !== "bounded student log") delete phase.first_override_sequence;
+      if (source === "phase inputs" || source === "bounded student log" || source === "legacy edit list only") delete phase.projection;
       if (source === "legacy edit list only") Object.assign(phase, { inputs: edits });
       const noLog = source === "legacy projection only" || source === "legacy edit list only";
       if (noLog) store.removeStudentOperations("controls");
@@ -736,13 +739,24 @@ function checkClampedRewind(frame: ReturnType<typeof tenFrameSpeech>, counts: nu
   const { session, beat, id, enterSpeech, read, store, reload } = frame;
   enterSpeech();
   assert.deepEqual(read(session), [...counts, false]);
+  // Without speech edits the current card still contains clamps missing from the log.
+  const untouched = store.load("frame") as PhaseCheckpoint;
+  delete untouched.stage.speech_phase.inputs;
+  delete untouched.stage.speech_phase.projection;
+  delete untouched.stage.speech_phase.first_override_sequence;
+  store.save("frame", untouched);
+  const fromLog = reload();
+  fromLog.seekStage(beat, "during_speech", 0);
+  assert.equal(fromLog.failure, undefined);
+  assert.deepEqual(read(fromLog), [...counts, false]);
+
   assert.ok(session.changeStudentParameter(id, "show_count", true));
   const original = store.load("frame") as PhaseCheckpoint;
-  for (const source of ["complete", "snapshot only", "legacy student log only"]) {
+  for (const source of ["complete", "snapshot only", "legacy projection"]) {
     const saved = structuredClone(original);
     const phase = saved.stage.speech_phase;
-    if (source !== "complete") delete phase.projection;
-    if (source === "legacy student log only") {
+    if (source === "snapshot only") delete phase.projection;
+    if (source === "legacy projection") {
       delete phase.inputs;
       delete phase.first_override_sequence;
     }
@@ -774,17 +788,16 @@ test("ten frame rewind keeps crossed clamped by an unlogged intermediate drag va
   checkClampedRewind(frame, [5, 2, 3]);
 });
 
-test("ten frame rewind uses the legacy phase projection before coalesced speech edits", () => {
+test("ten frame rewind excludes a clamp caused by a speech edit to another control", () => {
   const { session, beat, id, enterSpeech, read, store, reload } = tenFrameSpeech();
   enterSpeech();
-  assert.ok(session.changeStudentParameter(id, "crossed", 1));
-  assert.ok(session.changeStudentParameter(id, "crossed", 3));
+  assert.ok(session.changeStudentParameter(id, "first", 2));
+  assert.deepEqual(read(session), [2, 2, 0, false]);
   const saved = store.load("frame") as PhaseCheckpoint;
   const phase = saved.stage.speech_phase;
-  assert.equal(phase.overrides.length, 1);
-  assert.ok(phase.projection?.board!.nodes[id]);
-  delete phase.first_override_sequence;
+  assert.equal(phase.first_override_sequence, 2);
   delete phase.inputs;
+  delete phase.projection;
   store.save("frame", saved);
   const restored = reload();
   restored.seekStage(beat, "during_speech", 0);
@@ -792,7 +805,44 @@ test("ten frame rewind uses the legacy phase projection before coalesced speech 
   assert.deepEqual(read(restored), [7, 4, 3, false]);
   restored.seekStage(beat, "during_speech", 900);
   assert.equal(restored.failure, undefined);
-  assert.deepEqual(read(restored), [7, 3, 4, false]);
+  assert.deepEqual(read(restored), [2, 2, 0, false]);
+});
+
+test("ten frame rewind never treats a coalesced speech edit as a pre-speech value", (context) => {
+  context.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
+  const { session, beat, id, enterSpeech, read, store, reload } = tenFrameSpeech();
+  enterSpeech();
+  assert.ok(session.changeStudentParameter(id, "crossed", 1));
+  assert.ok(session.changeStudentParameter(id, "crossed", 3));
+  const saved = store.load("frame") as PhaseCheckpoint;
+  assert.equal(session.studentOperations.length, 3);
+  assert.equal(saved.stage.speech_phase.overrides.length, 1);
+  assert.ok(saved.stage.speech_phase.projection?.board!.nodes[id]);
+  for (const source of ["complete", "legacy projection", "stripped"]) {
+    const copy = structuredClone(saved);
+    const phase = copy.stage.speech_phase;
+    if (source !== "complete") {
+      delete phase.first_override_sequence;
+      delete phase.inputs;
+    }
+    if (source === "stripped") delete phase.projection;
+    store.save("frame", copy);
+    const restored = reload();
+    const cursor = restored.cursor;
+    restored.play();
+    tickElapsed(context, 500);
+    assert.equal(restored.cursor, cursor, source);
+    assert.equal(restored.stagePosition.speechOffsetMs, 900, source);
+    assert.deepEqual(read(restored), [7, 3, 4, false], source);
+    restored.startNarration(beat, restored.playbackEpoch, { generation: restored.stagePosition.seekGeneration, offsetMs: 0 });
+    assert.equal(restored.failure, undefined);
+    assert.equal(restored.stagePosition.speechOffsetMs, 0, source);
+    assert.deepEqual(read(restored), source === "stripped" ? [7, 0, 7, false] : [7, 4, 3, false], source);
+    restored.seekStage(beat, "during_speech", 900);
+    assert.equal(restored.failure, undefined);
+    assert.deepEqual(read(restored), [7, 3, 4, false], source);
+    assert.deepEqual(restored.studentOperations, session.studentOperations);
+  }
 });
 
 test("invalid phase components fall back to the other saved start, then the bounded log", () => {

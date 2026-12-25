@@ -190,20 +190,9 @@ function legacyPhaseInputs(phase: SavedSpeechPhase, log: StudentOperation[], fir
 
   let end = phase.first_override_sequence;
   if (end === undefined || !Number.isSafeInteger(end) || end < first) {
-    // Older checkpoints have no sequence boundary. Match timed overrides from the end of the log.
+    // Several log entries can coalesce into one override, so matching its last value cannot locate phase.begin.
+    if (phase.overrides.length) return { parameters, variables };
     end = Infinity;
-    const timed = phase.overrides.slice();
-    for (let i = log.length - 1; i >= 0 && timed.length; i--) {
-      const op = log[i]!;
-      if (op.sequence < first) break;
-      const override = timed.at(-1)!;
-      if (override.kind === "parameter") {
-        if (op.kind !== "parameter_change" || op.target.node_id !== override.nodeId
-          || op.target.path !== override.path || op.after.value !== override.value) continue;
-      } else if (op.kind !== "variable_change" || override.values[op.target.alias] !== op.after.value) continue;
-      end = op.sequence;
-      timed.pop();
-    }
   }
   for (const op of log) {
     if (op.sequence < first || op.sequence >= end) continue;
@@ -232,10 +221,9 @@ function legacyPhaseComponent(card: ComponentCardState, nodeId: string, current:
   for (const edit of edits) {
     if (edit.nodeId === nodeId && (setDuringSpeech || moved.includes(edit.path) || timed.has(edit.path))) apply(edit.path, edit.value);
   }
-  // Untouched paths still show the final settled value, including unlogged drag points and lesson clamps.
-  if (!setDuringSpeech && latest) {
+  // A speech edit can clamp other paths. Only an untouched card still has its phase-start values.
+  if (!setDuringSpeech && !timed.size && latest) {
     for (const path of moved) {
-      if (timed.has(path)) continue;
       try { apply(path, componentParameterValue(latest, path)); }
       catch { /* Ignore a stale path in an older checkpoint. */ }
     }
