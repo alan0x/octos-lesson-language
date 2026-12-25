@@ -243,6 +243,13 @@ export async function checkCaptureRefresh() {
   ink.refreshInkZones();
   check(messages.at(-1) === '[]', 'identical block retried after bridge recovery');
 
+  zones = [
+    { left: 18, top: 40, right: 216, bottom: 92 },
+    { left: 22, top: 190, right: 518, bottom: 244 },
+  ];
+  ink.refreshInkZones();
+  check(messages.at(-1) === '[18,40,216,92,22,190,518,244]', 'all worksheet boxes published synchronously');
+
   // A fixed-height parent and a resized sibling leave all observed sizes unchanged.
   document.body.style.height = '540px';
   const sibling = document.createElement('div');
@@ -250,8 +257,7 @@ export async function checkCaptureRefresh() {
   ink.options.inkZones = ({ viewport: { left, top } }) =>
     [{ left: left + 100, top: top + 200, right: left + 400, bottom: top + 300 }];
   ink.refreshInkZones();
-  await new Promise((resolve) => setTimeout(resolve, 180));
-  check(messages.at(-1) === '[100,200,400,300]', 'initial zone');
+  check(messages.at(-1) === '[100,200,400,300]', 'initial zone published immediately');
   let bounds;
   bridge.configure = (_enabled, ...args) => { bounds = args.slice(0, 4); };
   view.getCameraSnapshot();
@@ -442,11 +448,30 @@ export async function checkInkEdits() {
 export async function checkEditorLifetime() {
   const viewport = document.querySelector('#board');
   const check = (ok, message) => { if (!ok) throw new Error(message); };
+  // Node attaches abort handlers even to duplicate registrations. Exercise
+  // real DOM identity, removal and disposal in the browser.
+  for (const explicit of [false, true]) {
+    let calls = 0;
+    const listener = () => calls++;
+    document.addEventListener('paste', listener, true);
+    const mounted = window.mountEditor(document.createElement('div'), () => {
+      document.addEventListener('paste', listener, { capture: true });
+      return { remove() {} };
+    });
+    document.dispatchEvent(new Event('paste'));
+    check(calls === 1, 'duplicate listener fires once');
+    if (explicit) document.removeEventListener('paste', listener, true);
+    mounted.dispose();
+    document.dispatchEvent(new Event('paste'));
+    check(calls === (explicit ? 1 : 2), 'host listener follows explicit removal');
+    document.removeEventListener('paste', listener, true);
+  }
   const active = { copy: new Set(), paste: new Set() };
   const add = document.addEventListener, remove = document.removeEventListener;
   const observer = window.ResizeObserver;
   document.addEventListener = function (type, listener, options) {
     active[type]?.add(listener);
+    options?.signal?.addEventListener('abort', () => active[type]?.delete(listener), { once: true });
     add.call(this, type, listener, options);
   };
   document.removeEventListener = function (type, listener, options) {
@@ -596,17 +621,70 @@ export async function checkClosing() {
       && saves[0].svg.match(/<path/g)?.length === 2, 'stored and newly written strokes persisted together');
   }
 
+  {
+    const read = gate(), saves = [];
+    const ink = mount({ load: () => read.promise, save: (_key, record) => saves.push(record) });
+    ink.setMode('draw');
+    nativeStroke(8, 'down');
+    nativeStroke(8, 'up');
+    const canvases = [...ink.host.querySelectorAll('canvas')];
+    const closing = ink.destroy();
+    const error = new Error('read failed');
+    read.resolve(Promise.reject(error));
+    check(await timeout(closing.catch(reason => reason)) === error && !saves.length
+      && !ink.mounted && canvases.every(canvas => !canvas.width && !canvas.height),
+      'failed restore surfaces unsaved edits without overwriting or leaking');
+  }
+
+  {
+    const started = gate(), release = gate(), records = [];
+    const store = {
+      load: () => records.at(-1) ?? null,
+      async save(_key, record) {
+        if (!records.length) { started.resolve(); await release.promise; }
+        records.push(record);
+      },
+    };
+    const older = mount(store);
+    await older.ready;
+    older.setMode('draw');
+    nativeStroke(4, 'down');
+    nativeStroke(4, 'up');
+    const pending = older.saveNow();
+    await timeout(started.promise);
+    const newer = mount(store);
+    newer.setMode('draw');
+    nativeStroke(5, 'down');
+    nativeStroke(5, 'up');
+    release.resolve();
+    await timeout(Promise.all([pending, newer.ready]));
+    await newer.saveNow();
+    await older.destroy();
+    await newer.destroy();
+    check(records.length === 2 && records[1].document_version === 2 && records[1].svg.match(/<path/g)?.length === 2,
+      'replacement loads after pending write and preserves both strokes');
+  }
+
   const buffered = [];
   const zoned = mount({ load: () => null, save: (_key, record) => buffered.push(record) },
     { inkZones: () => [{ left: 0, top: 0, right: 300, bottom: 300 }] });
   await zoned.ready;
   zoned.setMode('draw');
-  await new Promise(resolve => setTimeout(resolve, 160));
   nativeStroke(9, 'down');
   nativeStroke(9, 'up');
   check(zoned.nativeInkPointers.get(9)?.waiting?.ended, 'completed stroke awaits DOM press');
+  const boxes = zoned.options.inkZones;
+  zoned.options.inkZones = () => [];
+  zoned.refreshInkZones();
+  zoned.setMode('navigate');
+  check(zoned.state.component_count === 1, 'navigate resolves the original press after zones close');
+  zoned.options.inkZones = boxes;
+  zoned.refreshInkZones();
+  zoned.setMode('draw');
+  for (const action of ['down', 'up', 'down', 'up', 'cancel', 'down', 'up']) nativeStroke(9, action);
   await timeout(zoned.destroy());
-  check(buffered.length === 1 && buffered[0].svg.includes('<path'), 'close commits completed native stroke');
+  check(buffered.length === 1 && buffered[0].svg.match(/<path/g)?.length === 4,
+    'replacement, cancellation and close each commit a completed stroke once');
 
   for (const failed of [false, true]) {
     const read = gate();
@@ -706,6 +784,76 @@ export async function checkClosing() {
   } finally { delete navigator.clipboard; }
 
   const empty = { load: () => null, save() {} };
+  const Item = window.ClipboardItem;
+  try {
+    for (const failure of ['constructor', 'write']) {
+      const ink = mount(empty);
+      await ink.ready;
+      await ink.writeAiPaths('copy', [path]);
+      ink.selectAll();
+      ink.editor.focus();
+      let formats;
+      window.ClipboardItem = class {
+        static supports(type) { return type === 'image/png'; }
+        constructor(data) {
+          formats = Object.keys(data);
+          if (failure === 'constructor') throw new Error('unsupported');
+        }
+      };
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+        write: () => Promise.reject(new Error('denied')),
+      } });
+      const clipboardData = new DataTransfer();
+      document.activeElement.dispatchEvent(new ClipboardEvent('copy', { bubbles: true, cancelable: true, clipboardData }));
+      await frame();
+      check(formats?.join() === 'image/png' && clipboardData.getData('image/svg+xml').includes('<path'),
+        failure + ' filters unsupported HTML and falls back to the original copy event');
+      await ink.destroy();
+    }
+  } finally {
+    window.ClipboardItem = Item;
+    delete navigator.clipboard;
+  }
+
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+    read: () => Promise.reject(new Error('denied')),
+  } });
+  try {
+    const records = [], fileRead = gate(), fileText = gate();
+    const ink = mount({ load: () => null, save: (_key, record) => records.push(record) });
+    await ink.ready;
+    ink.setMode('select');
+    const editor = ink.editor;
+    const selection = editor.toolController.getMatchingTools(window.SelectionTool)[0];
+    const shown = selection.showContextMenu(window.Vec2.of(100, 100), false);
+    ink.host.querySelector('.editor-popup-menu [role="menuitem"]').click();
+    await shown;
+    await frame();
+    const box = ink.host.querySelector('.clipboard-error-dialog textarea');
+    check(box, 'selection menu opened the retry dialog');
+    const file = new File([source.svg], 'ink.svg', { type: 'image/svg+xml' });
+    file.text = () => { fileRead.resolve(); return fileText.promise; };
+    const retry = () => {
+      const clipboardData = new DataTransfer();
+      clipboardData.items.add(file);
+      box.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }));
+    };
+    retry();
+    await timeout(fileRead.promise);
+    const closed = ink.destroy();
+    await frame();
+    check(ink.mounted && editor.pastes.size, 'retry file decoding holds the editor');
+    retry();
+    await editor.addAndCenterComponents([component.clone()]);
+    await editor.loadFrom({ start() { throw new Error('load after close'); } });
+    fileText.resolve(source.svg);
+    await timeout(closed);
+    retry();
+    await editor.loadFromSVG(source.svg);
+    check(!ink.mounted && records.length === 1 && records[0].svg.match(/<path/g)?.length === 1
+      && editor.image.getAllComponents().filter(item => item.isSelectable()).length === 1,
+      'only the accepted retry imports, including after release');
+  } finally { delete navigator.clipboard; }
   const listeners = view.cameraListeners.size;
   let failed = false;
   try { mount(empty, { inkZones() { throw new Error('zones'); } }); }
@@ -743,6 +891,20 @@ export async function checkClosing() {
   catch (error) { failed = error.message === 'replacement'; }
   check(failed && original === window.__octosNativeInkBatch && !calls.length && view.getInputOwner() === 'ink',
     'failed replacement leaves live bridge untouched');
+  const setOwner = view.setInputOwner.bind(view);
+  for (const failure of ['normalize', 'owner']) {
+    if (failure === 'owner') view.setInputOwner = owner => {
+      setOwner(owner);
+      if (owner === 'runtime') throw new Error('owner');
+    };
+    let result;
+    try {
+      mount(empty, { inkZones: () => failure === 'owner' ? null : [{ get left() { throw new Error('normalize'); } }] });
+    } catch (error) { result = error.message; }
+    finally { view.setInputOwner = setOwner; }
+    check(result === failure && original === window.__octosNativeInkBatch && !calls.length
+      && view.getInputOwner() === 'ink' && !older.host.inert, 'rollback after ' + failure);
+  }
   nativeStroke(31, 'down');
   check(older.nativeInkPointers.has(31), 'previous owner still receives ink');
   const newer = mount(empty);
@@ -760,7 +922,59 @@ export async function checkClosing() {
   await newer.destroy();
   check(!window.__octosNativeInkBatch && calls.includes(false), 'current owner disables bridge');
 
+  let unavailable = true;
+  calls.length = 0;
+  bridge.setInkZones = zones => {
+    if (unavailable) throw new Error('unavailable');
+    calls.push(zones);
+  };
+  const retry = mount(empty, { inkZones: boxes });
+  await retry.ready;
+  retry.setMode('draw');
+  check(!calls.includes(true), 'no capture before initial zone delivery');
+  unavailable = false;
+  await new Promise(resolve => setTimeout(resolve, 180));
+  check(calls.indexOf('[0,0,300,300]') >= 0 && calls.indexOf(true) > calls.indexOf('[0,0,300,300]'),
+    'stationary retry sends exact zones before capture');
+  await retry.destroy();
+
   delete window.OctosNativeInk;
+  const mouse = (type, x, y) => viewport.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true,
+    pointerType: 'mouse', pointerId: 12, isPrimary: true, clientX: x, clientY: y, button: 0, buttons: 1 }));
+  for (const end of ['destroy', 'pointercancel', 'replacement']) {
+    const saved = [];
+    const eraser = mount({ load: () => null, save: (_key, record) => saved.push(record) }, { autosaveDelayMs: 10 });
+    await eraser.ready;
+    eraser.setMode('draw');
+    for (const y of [100, 200]) {
+      mouse('pointerdown', 100, y);
+      mouse('pointermove', 160, y);
+      mouse('pointerup', 200, y);
+    }
+    eraser.setMode('erase');
+    if (end === 'replacement') {
+      const active = mount(empty, { storageKey: 'other' });
+      await active.ready;
+      let holds = 0;
+      const hold = view.holdCameraForInk;
+      view.holdCameraForInk = () => { holds++; };
+      mouse('pointerdown', 150, 80);
+      mouse('pointermove', 150, 120);
+      mouse('pointerup', 150, 120);
+      view.holdCameraForInk = hold;
+      check(!holds && !eraser.activePointers.size && eraser.host.inert, 'old eraser cannot take input or hold camera');
+      await active.destroy();
+    } else {
+      mouse('pointerdown', 150, 80);
+      mouse('pointermove', 150, 100);
+      check(eraser.serialize().match(/<path/g)?.length === 1, 'erase preview removes one stroke');
+      await new Promise(resolve => setTimeout(resolve, 30));
+      check(!saved.length && !eraser.state.saved, 'autosave waits for erase decision');
+      if (end === 'pointercancel') mouse('pointercancel', 150, 100);
+    }
+    await timeout(eraser.destroy());
+    check(saved.length === 1 && saved[0].svg.match(/<path/g)?.length === 2, end + ' saves both original strokes');
+  }
   const touch = mount(empty);
   await touch.ready;
   touch.setMode('draw');
@@ -800,5 +1014,24 @@ export async function checkClosing() {
     check(ink.state.component_count === 520, 'large restore completes without a display frame');
     await timeout(ink.destroy());
     check(!ink.mounted, 'large hidden editor released');
+    for (const undo of [false, true]) {
+      const records = [];
+      const receiver = mount({ load: () => null, save: (_key, record) => records.push(record) });
+      await receiver.ready;
+      receiver.editor.focus();
+      const clipboardData = new DataTransfer();
+      clipboardData.setData('image/svg+xml', large.svg);
+      document.activeElement.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }));
+      if (undo) {
+        await timeout(receiver.drainOperations());
+        await timeout(receiver.saveNow());
+        check(receiver.state.component_count === 520, 'all components applied without frames');
+        void receiver.undo();
+        check(receiver.pendingEdits.size, 'chunked unapply still pending');
+      }
+      await timeout(receiver.destroy());
+      check((records.at(-1)?.svg.match(/<path/g)?.length ?? 0) === (undo ? 0 : 520) && !receiver.mounted,
+        'hidden close completes chunked ' + (undo ? 'undo' : 'paste'));
+    }
   } finally { window.requestAnimationFrame = request; }
 }

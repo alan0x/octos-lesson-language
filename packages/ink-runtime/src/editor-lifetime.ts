@@ -1,9 +1,8 @@
 interface Registration {
-  target: EventTarget;
   type: string;
   listener: EventListenerOrEventListenerObject;
   capture: boolean;
-  wrapper: EventListener;
+  controller: AbortController;
   retire(): void;
 }
 
@@ -14,9 +13,8 @@ interface Owner {
 
 const constructing: Owner[] = [];
 
-// EventTarget cannot enumerate pre-existing listeners. Register a private
-// callback so teardown never removes a host's copy of the same listener.
-// Translate explicit removal by original identity until the last wrapper leaves.
+// A browser may remove a later registration of the same callback on abort.
+// Retire the old controller on explicit removal, once or caller cancellation.
 interface Registry {
   entries: Set<Registration>;
   restore(): void;
@@ -41,7 +39,7 @@ function interceptRemovals(target: EventTarget): Registry {
       for (const entry of entries) {
         if (entry.listener === listener && entry.type === type && entry.capture === captureOf(options)) {
           entry.retire();
-          return remove.call(target, type, entry.wrapper, { capture: entry.capture });
+          break;
         }
       }
     }
@@ -90,24 +88,28 @@ function intercept(restore: Array<() => void>): void {
       for (const entry of registry.entries) {
         if (entry.listener === listener && entry.type === type && entry.capture === capture) return;
       }
+      // Use the original identity so the browser ignores duplicates, even
+      // when the first registration predates this mount.
+      const controller = new AbortController();
       const entry: Registration = {
-        target, type, listener, capture,
-        wrapper(event) {
-          if (once) entry.retire();
-          if (typeof listener === "function") listener.call(target, event);
-          else listener.handleEvent(event);
-        },
+        type, listener, capture, controller,
         retire() {
           if (!registry.entries.delete(entry)) return;
           owner.registrations.delete(entry);
-          signal?.removeEventListener("abort", entry.retire);
+          signal?.removeEventListener("abort", cancel);
+          if (once) target.removeEventListener(type, entry.retire, { capture });
           if (!registry.entries.size) registry.restore();
         },
       };
+      const cancel = () => {
+        entry.retire();
+        controller.abort();
+      };
       registry.entries.add(entry);
       owner.registrations.add(entry);
-      signal?.addEventListener("abort", entry.retire, { once: true });
-      add.call(target, type, entry.wrapper, options);
+      signal?.addEventListener("abort", cancel, { once: true });
+      if (once) add.call(target, type, entry.retire, { capture, once: true });
+      add.call(target, type, listener, { ...(typeof options === "object" ? options : {}), capture, signal: controller.signal });
     });
   }
   if (typeof window.ResizeObserver === "function") {
@@ -132,7 +134,7 @@ export function mountEditor<T extends { remove(): void }>(
     for (const entry of owner.registrations) {
       if (clipboardOnly && entry.type === "resize") continue;
       entry.retire();
-      entry.target.removeEventListener(entry.type, entry.wrapper, { capture: entry.capture });
+      entry.controller.abort();
     }
   }
 
@@ -172,9 +174,13 @@ export function mountEditor<T extends { remove(): void }>(
 /** A failed restore must never overwrite the saved source. Always release after the last write settles. */
 export async function closeEditor(
   ready: Promise<void>, flush: () => Promise<void>, release: () => void,
+  hasUnsavedEdits: () => boolean = () => false,
 ): Promise<void> {
   try {
-    try { await ready; } catch { return; }
+    try { await ready; } catch (error) {
+      if (hasUnsavedEdits()) throw error;
+      return;
+    }
     await flush();
   } finally {
     release();

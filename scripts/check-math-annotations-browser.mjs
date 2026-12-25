@@ -376,6 +376,8 @@ try {
         "reveal retries the latest annotation progress without another render");
       const formula = math.querySelector(".katex");
       const line = math.querySelector(".math-render");
+      view.render(board);
+      check(view.staticProjectionKey && marks().length === 3, "visible projection cached");
       line.style.transform = "scale(0)";
       view.render(board);
       check(marks().length === 1, "only marks on measurable targets remain");
@@ -385,6 +387,13 @@ try {
       check(marks().length === 3, "individual formula reveal restores its marks");
 
       const oldMark = marks()[0].getBBox();
+      const bases = formula.querySelectorAll(".katex-html > .base, .katex-html > .katex-base");
+      for (const base of bases) base.style.fontSize = "150%";
+      view.render(board);
+      check(width() > original + 30 && marks()[0].getBBox().width > oldMark.width + 5,
+        "base font changes invalidate both widths and annotation twins");
+      for (const base of bases) base.style.fontSize = "";
+      view.render(board);
       formula.style.fontSize = "150%";
       view.render(board);
       check(width() > original + 30 && marks()[0].getBBox().width > oldMark.width + 5,

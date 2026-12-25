@@ -84,15 +84,32 @@ export class NativeInkZones {
   private latest: string | undefined;
   private current: InkZone[] | null = null;
   private timer?: ReturnType<typeof setTimeout>;
+  private retry?: ReturnType<typeof setTimeout>;
 
-  constructor(private readonly send: (message: string) => void, private readonly settleMs: number) {}
+  constructor(
+    private readonly send: (message: string) => void,
+    private readonly settleMs: number,
+    private readonly onRecovery?: () => void,
+  ) {}
+
+  get delivered(): boolean { return this.sent !== undefined; }
 
   /** What the APK was last told, which is also what the page must decide a finger or pen press by. */
   get zones(): readonly InkZone[] | null { return this.current; }
 
   update(measured: readonly InkZone[] | null, immediate = false): void {
     const zones = settledInkZones(measured);
+    this.publish(zones, inkZonesMessage(zones), immediate);
+  }
+
+  /** Validate a host projection before transferring ownership of the bridge. */
+  prepare(measured: readonly InkZone[] | null, immediate: boolean): () => void {
+    const zones = settledInkZones(measured);
     const message = inkZonesMessage(zones);
+    return () => this.publish(zones, message, immediate);
+  }
+
+  private publish(zones: InkZone[] | null, message: string, immediate: boolean): void {
     if (!immediate && message === this.latest) {
       // Retry a failed block or final list without extending the quiet period.
       if (this.timer === undefined) this.tell(zones, message);
@@ -116,6 +133,7 @@ export class NativeInkZones {
   dispose(): void {
     this.stopTimer();
     if (this.latest !== undefined) this.tell(null);
+    clearTimeout(this.retry);
     this.latest = undefined;
     this.sent = undefined;
   }
@@ -126,14 +144,19 @@ export class NativeInkZones {
   }
 
   private tell(zones: InkZone[] | null, message = inkZonesMessage(zones)): void {
+    clearTimeout(this.retry);
     if (message === this.sent) return;
     try {
       this.send(message);
       this.sent = message;
       this.current = zones;
     } catch {
-      // The bridge may be temporarily unavailable. Keep routing by the last
-      // successful message and retry on the next projection.
+      // There may be no more frames on a stationary board. A newer message
+      // or disposal cancels this retry.
+      this.retry = setTimeout(() => {
+        this.tell(zones, message);
+        if (message === this.sent) this.onRecovery?.();
+      }, this.settleMs);
     }
   }
 }

@@ -55,7 +55,7 @@ export function invalidateMathAnnotations(element: HTMLElement): void {
  */
 function prepareNode(
   element: HTMLElement, node: Record<string, any>, worldRect: DOMRect, scale: number,
-  pending: PendingLine[], hidden: Set<Element>,
+  pending: PendingLine[], hidden: Set<Element>, visible: Set<Element>,
 ): (() => MeasuredLine[] | undefined) | undefined {
   const sources = displayLineSources(node);
   const hosts = sources ? displayLineHosts(element, sources.length) : undefined;
@@ -68,6 +68,8 @@ function prepareNode(
     const style = getComputedStyle(host);
     const key = [sources[index], host.clientWidth, host.clientHeight, style.padding, style.lineHeight,
       style.fontSize, formula && getComputedStyle(formula).fontSize, formula?.style.transform, parts].join("|");
+    visible.add(host);
+    if (formula) visible.add(formula);
     const rect = host.getBoundingClientRect();
     const bounds = formula?.getBoundingClientRect();
     if (!rect.width || !rect.height || !bounds?.width || !bounds.height) {
@@ -426,7 +428,7 @@ export function renderMathAnnotations(
   elements: ReadonlyMap<string, HTMLElement>,
   rects: Readonly<Record<string, Rect>>,
   world: HTMLElement,
-  hidden: Set<Element>,
+  hidden: Set<Element>, visible: Set<Element>,
 ): boolean {
   const targets = new Set<string>();
   let hasLinks = false, needsInk = false;
@@ -468,7 +470,7 @@ export function renderMathAnnotations(
     const element = elements.get(node.id);
     if (!element || !rects[node.id] || node.hidden) continue;
     if (targets.has(node.id) && node.kind === "math") {
-      const read = prepareNode(element, node, worldRect, scale, pending, hidden);
+      const read = prepareNode(element, node, worldRect, scale, pending, hidden, visible);
       if (read) prepared.set(node.id, read);
     }
     if (hasLinks) cardRects.set(node.id, toWorld(element.getBoundingClientRect()));

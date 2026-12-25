@@ -14,9 +14,10 @@ await build({ stdin: { contents: `
 import './packages/web-runtime/styles.css';
 import './packages/ink-runtime/styles.css';
 import { mountInfiniteBoard } from './packages/web-runtime/src/board-view.ts';
+import { mountEditor } from './packages/ink-runtime/src/editor-lifetime.ts';
 import { SelectionTool, Vec2 } from "js-draw";
 import { mountInkRuntime, createInkDocumentRecord } from './packages/ink-runtime/src/index.ts';
-Object.assign(window, { mountInfiniteBoard, mountInkRuntime, createInkDocumentRecord, SelectionTool, Vec2 });
+Object.assign(window, { mountEditor, mountInfiniteBoard, mountInkRuntime, createInkDocumentRecord, SelectionTool, Vec2 });
 `, resolveDir: process.cwd(), loader: 'ts' }, bundle: true, format: 'esm', platform: 'browser', outfile: join(temp, 'probe.js'),
 loader: { '.woff2': 'empty', '.woff': 'empty', '.ttf': 'empty', '.svg': 'text' } });
 const [bundle, styles] = await Promise.all(['probe.js', 'probe.css'].map((name) => readFile(join(temp, name))));
@@ -69,6 +70,10 @@ async function open(bridge) {
     ink.setMode('draw');
     Object.assign(window, { view, ink });
   }, bridge);
+  if (bridge === 'current') {
+    check(await page.evaluate(() => window.native.filter(([name]) => name === 'zones').at(-1)?.[1]
+      === '[100,200,400,300]'), 'initial worksheet box available before the first wait');
+  }
   await page.waitForTimeout(950);
   const cdp = await context.newCDPSession(page);
   const touch = (type, ...points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([id, x, y]) => ({ id, x, y })) });

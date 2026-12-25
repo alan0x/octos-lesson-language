@@ -156,7 +156,7 @@ test("a duplicate registration after returning from a nested mount stays with it
   assert.equal(calls, 1);
 });
 
-test("disposing a duplicate clipboard registration preserves the host listener", t => {
+test("an explicit removal also removes a pre-existing duplicate while mounted", t => {
   const { host } = environment(t);
   let calls = 0;
   const listener = () => { calls++; };
@@ -165,9 +165,23 @@ test("disposing a duplicate clipboard registration preserves the host listener",
     document.addEventListener("paste", listener);
     return { remove() {} };
   });
+  document.dispatchEvent(new Event("paste"));
+  assert.equal(calls, 1);
+  document.removeEventListener("paste", listener);
+  document.dispatchEvent(new Event("paste"));
   mounted.dispose();
   document.dispatchEvent(new Event("paste"));
   assert.equal(calls, 1);
+});
+
+test("restore failure with accepted edits rejects shutdown after releasing the editor", async t => {
+  const { create, host, send, disconnected } = environment(t);
+  const mounted = mountEditor(host, create);
+  const error = new Error("storage read failed");
+  await assert.rejects(closeEditor(Promise.reject(error), async () => assert.fail("unexpected save"),
+    mounted.dispose, () => true), error);
+  assert.deepEqual(send(), []);
+  assert.equal(disconnected(), 1);
 });
 
 for (const end of ["once", "remove", "abort"]) {

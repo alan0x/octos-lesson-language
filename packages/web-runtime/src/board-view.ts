@@ -513,6 +513,9 @@ function mathMetrics(element: HTMLElement, style: CSSStyleDeclaration): string {
     metrics.push(child.fontSize, child.lineHeight, child.padding, child.letterSpacing);
     if (part.classList.contains("math-render")) metrics.push(child.columnGap, child.rowGap);
   }
+  for (const base of element.querySelectorAll<HTMLElement>(KATEX_BASES)) {
+    metrics.push(getComputedStyle(base).fontSize, String(base.offsetWidth), String(base.offsetHeight));
+  }
   return metrics.join("|");
 }
 
@@ -2580,6 +2583,7 @@ export class InfiniteBoardView {
   private staticProjectionKey?: string;
   private readonly mathStyles = new WeakMap<HTMLElement, string>();
   private measurable = true;
+  private readonly annotationTargets = new Set<Element>();
   private readonly hiddenAnnotationTargets = new Set<Element>();
   private annotationObserver?: MutationObserver;
   private annotationFrame?: number;
@@ -2737,6 +2741,14 @@ export class InfiniteBoardView {
 
   // A CSS transform can hide a formula without producing a resize. Retry on
   // reveal, without polling a hidden board or repeatedly rebuilding its twins.
+  private annotationsVisible(): boolean {
+    for (const target of this.annotationTargets) {
+      const bounds = target.getBoundingClientRect();
+      if (!bounds.width || !bounds.height) return false;
+    }
+    return true;
+  }
+
   private readonly retryAnnotations = (): void => {
     if (this.disposed || !this.hiddenAnnotationTargets.size || this.annotationFrame !== undefined) return;
     this.annotationFrame = this.hostWindow.requestAnimationFrame(() => {
@@ -2752,7 +2764,9 @@ export class InfiniteBoardView {
   };
 
   private drawAnnotations(board: SemanticBoardState, layout: BoardLayout): boolean {
-    const complete = renderMathAnnotations(board, this.nodeElements, layout.nodes, this.world, this.hiddenAnnotationTargets);
+    this.annotationTargets.clear();
+    const complete = renderMathAnnotations(board, this.nodeElements, layout.nodes, this.world,
+      this.hiddenAnnotationTargets, this.annotationTargets);
     if (this.hiddenAnnotationTargets.size) {
       this.annotationObserver ??= new MutationObserver(this.retryAnnotations);
       this.annotationObserver.observe(this.world, {
@@ -2923,7 +2937,8 @@ export class InfiniteBoardView {
         this.staticProjectionKey = undefined;
       }
     }
-    if (!teachingCameraChanged && board && staticKey && staticKey === this.staticProjectionKey && this.layout) {
+    if (!teachingCameraChanged && board && staticKey && staticKey === this.staticProjectionKey && this.layout
+      && this.annotationsVisible()) {
       this.board = board;
       this.operation = operation;
       if (operation?.action?.op === "board.create" && operation.action.node) {
@@ -4376,6 +4391,7 @@ export class InfiniteBoardView {
     this.stopViewportTracking();
     this.annotationObserver?.disconnect();
     this.hiddenAnnotationTargets.clear();
+    this.annotationTargets.clear();
     if (this.annotationFrame !== undefined) this.hostWindow.cancelAnimationFrame(this.annotationFrame);
     this.settledListeners.clear();
     clearTimeout(this.transitionTimeout);
@@ -4389,6 +4405,7 @@ export class InfiniteBoardView {
   }
 
   private clearBoard(): void {
+    this.annotationTargets.clear();
     for (const element of this.nodeElements.values()) disposeNodeView(element);
     this.nodes.replaceChildren(); this.groups.replaceChildren(); this.connections.replaceChildren(); this.connectionLabels.replaceChildren();
     this.world.querySelector(":scope > svg.math-annotation-layer")?.remove();

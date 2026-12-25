@@ -232,19 +232,58 @@ interface InkExport {
 class InkEditor extends Editor {
   readonly loadedComponents = new WeakSet<AbstractComponent>();
 
+  private loadingDocument = false;
+
+  // Restore and merge may have been accepted before shutdown, while their
+  // storage reads were still pending. js-draw calls loadFrom synchronously.
+  loadDocument(svg: string, sanitize = false): Promise<void> {
+    this.loadingDocument = true;
+    try { return this.loadFromSVG(svg, sanitize); }
+    finally { this.loadingDocument = false; }
+  }
+
+  private yieldToBrowser(): Promise<void> {
+    return new Promise(resolve => setTimeout(resolve, 0));
+  }
+
+  // js-draw 1.33 waits on an animation frame between chunks, even for undo.
+  // Keep the same order and progress UI without depending on a visible tab.
+  override async asyncApplyOrUnapplyCommands(commands: Command[], apply: boolean, chunkSize: number): Promise<void> {
+    if (commands.length <= chunkSize) return super.asyncApplyOrUnapplyCommands(commands, apply, chunkSize);
+    this.display.setDraftMode(true);
+    try {
+      for (let i = 0; i < commands.length; i += chunkSize) {
+        this.showLoadingWarning(i / commands.length);
+        for (const command of commands.slice(i, i + chunkSize)) {
+          const result = apply ? command.apply(this) : command.unapply(this);
+          if (result) await result;
+        }
+        if (i + chunkSize < commands.length) {
+          if (this.acceptingPaste && !document.hidden) void this.queueRerender();
+          await this.yieldToBrowser();
+        }
+      }
+    } finally {
+      this.display.setDraftMode(false);
+      this.hideLoadingWarning();
+    }
+  }
+
   // Keep js-draw's import, background and viewport handling, but supply a
   // progress callback that can yield even when no display frames are produced.
   override loadFrom(loader: Parameters<Editor["loadFrom"]>[0]): Promise<void> {
-    return super.loadFrom({
+    if (!this.acceptingPaste && !this.loadingDocument) return Promise.resolve();
+    const task = super.loadFrom({
       start: (add, _progress, bounds) => loader.start(component => {
         this.loadedComponents.add(component);
         return add(component);
       }, (count, total) => {
         if (count % 500 !== 0) return;
         this.showLoadingWarning(count / total);
-        return new Promise<void>(resolve => setTimeout(resolve, 0));
+        return this.yieldToBrowser();
       }, bounds),
     });
+    return this.loadingDocument ? task : this.trackPaste(task);
   }
 
   onEdit?: (command: Command, result: void | Promise<void>) => void | Promise<void>;
@@ -252,6 +291,7 @@ class InkEditor extends Editor {
   // ClipboardHandler finishes reading before PasteHandler finishes importing.
   // Track both lifetimes, including imports that dispatch after closing starts.
   readonly pastes = new Set<Promise<unknown>>();
+  private readonly pasteComponents = new WeakSet<AbstractComponent[]>();
   acceptingPaste = true;
 
   private trackPaste<T>(task: Promise<T>): Promise<T> {
@@ -270,7 +310,10 @@ class InkEditor extends Editor {
   // for the handler to decode a second time after the operation completes.
   readClipboard(): Promise<Map<string, Blob | string>> {
     if (!this.acceptingPaste) return Promise.resolve(new Map());
-    return this.trackPaste(this.pasteClipboardItems()).then(() => new Map());
+    return this.trackPaste(this.pasteClipboardItems()).catch(error => {
+      // A failed read must not open a new modal on a retiring editor.
+      if (this.acceptingPaste) throw error;
+    }).then(() => new Map());
   }
 
   private async pasteClipboardItems(): Promise<void> {
@@ -293,18 +336,68 @@ class InkEditor extends Editor {
     }
   }
 
+  private copyEvent?: Event;
+  readonly copying = (event: Event): void => {
+    this.copyEvent = event;
+    setTimeout(() => { if (this.copyEvent === event) this.copyEvent = undefined; }, 0);
+  };
+
+  // Keep js-draw's own ClipboardItem filtering and copy-to-event fallback
+  // for the entire synchronous dispatch, including the retry dialog.
+  override getCurrentSettings(): ReturnType<Editor["getCurrentSettings"]> {
+    const settings = super.getCurrentSettings();
+    return this.copyEvent?.eventPhase ? { ...settings, clipboardApi: null } : settings;
+  }
+
   trackPasteImports(): void {
+    const root = this.getRootElement();
+    root.addEventListener("dragstart", this.copying, true);
+
+    // The retry dialog installs its own ClipboardHandler before focusing the
+    // textarea. Track the whole read (including file decoding) and don't let
+    // the same paste bubble to the editor a second time.
+    const retries = new WeakSet<HTMLTextAreaElement>();
+    root.addEventListener("focusin", ({ target }) => {
+      if (!(target instanceof HTMLTextAreaElement) || !target.closest(".clipboard-error-dialog")
+        || retries.has(target)) return;
+      retries.add(target);
+      const paste = target.onpaste, drop = target.ondrop;
+      const retry = (event: ClipboardEvent | DragEvent) => {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!this.acceptingPaste) return;
+        const task = event instanceof ClipboardEvent ? paste?.call(target, event) : drop?.call(target, event);
+        // A failed retry leaves the dialog open for another attempt.
+        return this.trackPaste(Promise.resolve(task)).catch(() => undefined);
+      };
+      target.onpaste = target.ondrop = retry;
+    });
+
     // In the pinned js-draw 1.33, onPaste returns a boolean immediately
     // and only calls onComplete on success. Observe the import promises
     // themselves so a rejected import cannot leave teardown waiting.
     const methods = ["doSVGPaste", "doTextPaste", "doImagePaste"] as const;
     for (const handler of this.toolController.getMatchingTools(PasteHandler)) {
-      const imports = handler as unknown as Record<typeof methods[number], (data: string) => Promise<void>>;
+      const imports = handler as unknown as Record<typeof methods[number], (data: string) => Promise<void>> & {
+        addComponentsFromPaste(components: AbstractComponent[]): Promise<void>;
+      };
+      const add = imports.addComponentsFromPaste.bind(handler);
+      imports.addComponentsFromPaste = components => {
+        this.pasteComponents.add(components);
+        return add(components);
+      };
       for (const method of methods) {
         const run = imports[method].bind(handler);
-        imports[method] = data => this.trackPaste(run(data));
+        imports[method] = data => this.acceptingPaste || this.pastes.size
+          ? this.trackPaste(run(data)) : Promise.resolve();
       }
     }
+  }
+
+  override addAndCenterComponents(...args: Parameters<Editor["addAndCenterComponents"]>): Promise<void> {
+    const accepted = this.pasteComponents.delete(args[0]);
+    if (!this.acceptingPaste && !accepted) return Promise.resolve();
+    return this.trackPaste(super.addAndCenterComponents(...args));
   }
 
   override remove(): void {
@@ -324,8 +417,15 @@ class InkEditor extends Editor {
   }
 }
 
+function gestureBarrier() {
+  let finish!: () => void;
+  const done = new Promise<void>(resolve => { finish = resolve; });
+  return { done, finish };
+}
+
 // Mounts can briefly overlap during a host handoff.
 const nativeOwners = new WeakMap<Window, InkRuntime>();
+const writers = new Map<string, InkRuntime>();
 const inputOwners = new WeakMap<InfiniteBoardView, InkRuntime>();
 
 export class InkRuntime {
@@ -359,7 +459,8 @@ export class InkRuntime {
   private savedMetadataRevision = 0;
   private exported?: InkExport;
   private readonly pendingEdits = new Set<Promise<void>>();
-  private selectionDrag?: { done: Promise<void>; finish: () => void };
+  private eraseGesture?: ReturnType<typeof gestureBarrier>;
+  private selectionDrag?: ReturnType<typeof gestureBarrier>;
   private saving?: InkExport;
   private vectorComponentRefs: Map<string, AbstractComponent> | null = null;
   private vectorRevision = -1;
@@ -427,7 +528,14 @@ export class InkRuntime {
       try { this.disconnectInput(); } finally { this.releaseEditor(); }
       throw error;
     }
-    this.ready = this.restoreSavedDocument().then(() => { this.restored = true; });
+    // A replacement must read after the last write, including a close already
+    // in progress. The retiring editor retains its own shutdown result.
+    const previous = writers.get(options.storageKey);
+    writers.set(options.storageKey, this);
+    const restore = previous
+      ? previous.destroy().catch(() => undefined).then(() => this.restoreSavedDocument())
+      : this.restoreSavedDocument();
+    this.ready = restore.then(() => { this.restored = true; });
   }
 
   static mount(options: MountInkRuntimeOptions): InkRuntime {
@@ -469,7 +577,10 @@ export class InkRuntime {
           for (const [type, value] of data) {
             const blob = typeof value === "string" ? new Blob([value], { type }) : value;
             if (type === "image/svg+xml") formats["text/html"] ??= blob;
-            if (!ClipboardItem.supports || ClipboardItem.supports(type)) formats[type] = blob;
+            formats[type] = blob;
+          }
+          if (typeof ClipboardItem.supports === "function") {
+            for (const type of Object.keys(formats)) if (!ClipboardItem.supports(type)) delete formats[type];
           }
           return navigator.clipboard.write([new ClipboardItem(formats)]);
         },
@@ -556,6 +667,14 @@ export class InkRuntime {
     return pending;
   }
 
+  private finishErase(): void {
+    if (!this.eraseGesture) return;
+    // The tool removes components provisionally until pointer-up or cancel.
+    this.exported = undefined;
+    this.eraseGesture.finish();
+    this.eraseGesture = undefined;
+  }
+
   private finishSelectionDrag(cancel = false): void {
     if (!this.selectionDrag) return;
     if (cancel) this.getTool(SelectionTool).onGestureCancel();
@@ -613,25 +732,40 @@ export class InkRuntime {
   private acquireInput(snapshot: CameraSnapshot): void {
     const { board, viewport, inkZones } = this.options;
     const win = viewport.ownerDocument.defaultView as NativeInkWindow | null;
-    // Finish the host's fallible initial projection before changing any live
-    // callback, capture setting or board owner.
-    const zones = this.nativeInkZones ? inkZones?.(snapshot) ?? null : null;
-    if (win && this.nativeBatch) {
-      nativeOwners.get(win)?.retireInput();
-      nativeOwners.set(win, this);
-      win.__octosNativeInkBatch = this.nativeBatch;
+    const previous = inputOwners.get(board);
+    const native = win && this.nativeBatch ? nativeOwners.get(win) : undefined;
+    const otherBoard = native && native !== previous ? native.options.board : undefined;
+    const otherOwner = otherBoard?.getInputOwner?.() ?? (native?.modeValue === "navigate" ? "runtime" : "ink");
+    const callback = win?.__octosNativeInkBatch;
+    const owner = board.getInputOwner?.() ?? (previous && previous.modeValue !== "navigate" ? "ink" : "runtime");
+    // Read host-provided coordinates (including getters) before changing owners.
+    const publishZones = this.nativeInkZones?.prepare(inkZones?.(snapshot) ?? null, snapshot.settled);
+    const config = this.nativeInkBridge && win ? this.captureSettings(snapshot, win) : undefined;
+    try {
+      board.setInputOwner("runtime");
+      otherBoard?.setInputOwner("runtime");
+      if (win && this.nativeBatch) win.__octosNativeInkBatch = this.nativeBatch;
+    } catch (error) {
+      if (win && win.__octosNativeInkBatch !== callback) win.__octosNativeInkBatch = callback;
+      if (board.getInputOwner?.() !== owner) board.setInputOwner(owner);
+      if (otherBoard && otherBoard.getInputOwner?.() !== otherOwner) otherBoard.setInputOwner(otherOwner);
+      throw error;
     }
+
+    previous?.retireInput(true);
+    if (native && native !== previous) native.retireInput(true);
     inputOwners.set(board, this);
-    if (this.ownsInput()) board.setInputOwner("runtime");
-    if (this.nativeInkZones) {
-      this.nativeInkZones.update(zones);
+    if (win && this.nativeBatch && config && this.nativeInkBridge) {
+      nativeOwners.set(win, this);
+      this.configureNativeInk(this.nativeInkBridge, config);
+      publishZones?.();
       this.projectedFrame = snapshot;
+      this.stopNativeInkExclusions();
     }
-    this.syncNativeInkCapture(snapshot);
   }
 
   private ownsInput(): boolean {
-    return inputOwners.get(this.options.board) === this && (!this.nativeInkBridge || this.ownsNativeBridge());
+    return !!this.mounted && inputOwners.get(this.options.board) === this && (!this.nativeInkBridge || this.ownsNativeBridge());
   }
 
   private ownsNativeBridge(): boolean {
@@ -654,10 +788,15 @@ export class InkRuntime {
     if (relocated || snapshot !== this.projectedFrame) this.projectInkZones(snapshot, relocated);
     // A new owner cannot reuse controls or restrictions from its predecessor.
     this.syncNativeInkExclusions(this.modeValue === "draw" && !this.nativeConfiguration?.[0]);
-    this.configureNativeInk(bridge, [
-      this.modeValue === "draw", rect.left, rect.top, rect.right, rect.bottom,
-      hostWindow.devicePixelRatio || 1, this.penColor, Math.max(.5, this.getTool(PenTool).getThickness() * .5),
-    ]);
+    this.configureNativeInk(bridge, this.captureSettings(snapshot, hostWindow));
+  }
+
+  private captureSettings({ viewport: rect }: CameraSnapshot, win: Window): Parameters<NativeInkBridge["configure"]> {
+    return [
+      this.modeValue === "draw" && (this.nativeInkZones?.delivered ?? true),
+      rect.left, rect.top, rect.right, rect.bottom,
+      win.devicePixelRatio || 1, this.penColor, Math.max(.5, this.getTool(PenTool).getThickness() * .5),
+    ];
   }
 
   private configureNativeInk(bridge: NativeInkBridge, args: Parameters<NativeInkBridge["configure"]>): void {
@@ -674,12 +813,15 @@ export class InkRuntime {
   /** Reproject when the host changes the writing boxes independently of the camera. */
   refreshInkZones(): void {
     if (this.destroyPromise) return;
-    if (this.nativeInkZones) this.projectInkZones(this.options.board.getCameraSnapshot(true));
+    if (!this.nativeInkZones || !this.ownsInput()) return;
+    const snapshot = this.options.board.getCameraSnapshot(true);
+    this.projectInkZones(snapshot);
+    if (this.modeValue === "draw" && !this.nativeConfiguration?.[0]) this.syncNativeInkCapture(snapshot);
   }
 
   private projectInkZones(snapshot: CameraSnapshot, immediate = false): void {
     if (!this.nativeInkZones || !this.ownsNativeBridge()) return;
-    this.nativeInkZones.update(this.options.inkZones?.(snapshot) ?? null, immediate);
+    this.nativeInkZones.update(this.options.inkZones?.(snapshot) ?? null, immediate || snapshot.settled);
     this.projectedFrame = snapshot;
   }
 
@@ -808,7 +950,13 @@ export class InkRuntime {
       return;
     }
     const samples = Array.isArray(batch?.points) ? batch.points : [];
+    const prior = this.nativeInkPointers.get(pointerId);
+    if (prior?.waiting?.ended) {
+      this.settleNativeInk(pointerId, prior, true);
+      if (batch.action !== "down") return;
+    }
     if (batch.action === "down") {
+      clearTimeout(prior?.waiting?.timer);
       const first = samples[0];
       const at = this.pageTime();
       // With zones the page has decided already whose this touch is, or is about to. That holds, wherever the zones
@@ -838,7 +986,9 @@ export class InkRuntime {
         pointer.waiting = {
           samples: [...samples],
           ended: false,
-          timer: setTimeout(() => this.settleNativeInk(pointerId, pointer, true), NATIVE_INK_PRESS_WAIT_MS),
+          timer: setTimeout(() => {
+            if (this.ownsInput()) this.settleNativeInk(pointerId, pointer, true);
+          }, NATIVE_INK_PRESS_WAIT_MS),
         };
       }
       return;
@@ -904,7 +1054,9 @@ export class InkRuntime {
     const press = this.nativeInkPresses.take(first, pointer.at, overdue);
     if (!press && !overdue) return;
     const ink = press ? press.ink
-      : this.routePress(this.inkZones(true), first.x, first.y, pointer.pointerType, pointer.at, pointer) === "write";
+      // Native down already passed the zone test. Only contact arbitration
+      // remains, even if a refresh has since moved or closed the box.
+      : this.routePress(null, first.x, first.y, pointer.pointerType, pointer.at, pointer) === "write";
     if (!ink) {
       if (!press) this.nativeInkUnheard.push({ first, at: pointer.at });
       this.cancelNativeInk(pointerId);
@@ -960,7 +1112,7 @@ export class InkRuntime {
   /** Once nothing writes any more the board goes on to where it was going. */
   private releaseBoardAfterInk(): void {
     // A stroke of the APK whose touch the page has not heard of holds the board by itself.
-    if (this.ownsInput() && this.nativeDomPointers.size === 0 && this.activePointers.size === 0
+    if (inputOwners.get(this.options.board) === this && this.nativeDomPointers.size === 0 && this.activePointers.size === 0
       && ![...this.nativeInkPointers.values()].some((pointer) => !pointer.press)) this.options.board.releaseCameraAfterInk();
   }
 
@@ -1019,11 +1171,11 @@ export class InkRuntime {
         this.nativeInkZones = new NativeInkZones(
           (message) => {
             if (this.ownsNativeBridge()) candidateBridge.setInkZones!(message);
-          }, NATIVE_INK_EXCLUSION_REFRESH_MS,
+          }, NATIVE_INK_EXCLUSION_REFRESH_MS, () => this.syncNativeInkCapture(),
         );
       }
       this.nativeBatch = (batch) => {
-        if (!this.destroyPromise && this.ownsNativeBridge()) this.handleNativeInkBatch(batch);
+        if (!this.destroyPromise && this.ownsInput() && this.nativeConfiguration?.[0]) this.handleNativeInkBatch(batch);
       };
     }
     const add = (name: string, listener: EventListener) => {
@@ -1031,8 +1183,11 @@ export class InkRuntime {
       // before they bubble to the host viewport. Capture them first so direct
       // selection dragging works when the ink layer is mounted alongside the
       // whiteboard's world layers, as it is in the real product.
-      inputTarget.addEventListener(name, listener, { capture: true });
-      listeners.push([name, listener]);
+      const owned: EventListener = event => {
+        if (!this.destroyPromise && this.ownsInput()) listener(event);
+      };
+      inputTarget.addEventListener(name, owned, { capture: true });
+      listeners.push([name, owned]);
     };
     const pointerDevice = (event: PointerEvent): PointerDevice => {
       if (event.pointerType === "pen" && (event.buttons & 0x20) !== 0) return PointerDevice.Eraser;
@@ -1067,11 +1222,7 @@ export class InkRuntime {
         if (this.selectedComponents.length > 0) {
           this.selectionRegionValid = false;
           // The selection tool detaches the strokes until pointer-up.
-          if (!this.selectionDrag) {
-            let finish!: () => void;
-            const done = new Promise<void>((resolve) => { finish = resolve; });
-            this.selectionDrag = { done, finish };
-          }
+          this.selectionDrag ??= gestureBarrier();
         }
         this.selectionInput = event.pointerType === "touch"
           ? "touch"
@@ -1083,6 +1234,7 @@ export class InkRuntime {
         this.selectionGesture = [point];
       }
       const pointer = mappedPointer(event, true, point);
+      if (this.modeValue === "erase" || pointer.device === PointerDevice.Eraser) this.eraseGesture ??= gestureBarrier();
       this.activePointers.set(pointer.id, pointer);
       try { inputTarget.setPointerCapture(event.pointerId); } catch { /* Synthetic tests may not support capture. */ }
       this.editor.display.onPointerEvent(event);
@@ -1123,7 +1275,10 @@ export class InkRuntime {
         allPointers: allPointers(),
       });
       this.activePointers.delete(pointer.id);
-      if (!this.activePointers.size) this.finishSelectionDrag();
+      if (!this.activePointers.size) {
+        this.finishSelectionDrag();
+        this.finishErase();
+      }
       try { inputTarget.releasePointerCapture(event.pointerId); } catch { /* Synthetic tests may not support capture. */ }
       if (this.modeValue === "select" && this.selectedComponents.length > 0) {
         this.selectionTransformEnabled = true;
@@ -1151,7 +1306,7 @@ export class InkRuntime {
     const resolveMarqueeHold = (): void => {
       const pending = pendingMarquee;
       pendingMarquee = undefined;
-      if (!pending || pending.arbiter.holdElapsed() !== "marquee") return;
+      if (!this.ownsInput() || !pending || pending.arbiter.holdElapsed() !== "marquee") return;
       // The mode may have changed during the hold; the buffered events then
       // already happened as board pan and there is nothing to select.
       if (this.modeValue !== "select") return;
@@ -1167,7 +1322,7 @@ export class InkRuntime {
       if (event.pointerType === "pen") this.lastPenActiveAt = event.timeStamp;
       if (this.modeValue === "navigate") return;
       const interactive = inkInputTargetsInteractiveUi(rawEvent.composedPath());
-      const apkPress = this.nativeInkBridge !== null
+      const apkPress = this.nativeConfiguration?.[0] === true
         && this.modeValue === "draw"
         && (event.pointerType === "touch" || event.pointerType === "pen");
       // The other end of a pen erases, in draw mode too.
@@ -1363,6 +1518,9 @@ export class InkRuntime {
       if (!this.activePointers.has(event.pointerId)) return;
       event.preventDefault();
       event.stopPropagation();
+      if (this.eraseGesture && event.type === "pointercancel") {
+        this.editor.toolController.dispatchInputEvent({ kind: InputEvtType.GestureCancelEvt });
+      }
       dispatchUp(event, frame ?? this.options.board.getCameraSnapshot(true));
       this.releaseBoardAfterInk();
     };
@@ -1375,7 +1533,10 @@ export class InkRuntime {
     add("contextmenu", (event) => {
       if (this.modeValue !== "navigate") event.preventDefault();
     });
+    const editor = this.editor;
+    hostWindow?.addEventListener("copy", editor.copying, true);
     return () => {
+      hostWindow?.removeEventListener("copy", editor.copying, true);
       for (const [name, listener] of listeners) {
         inputTarget.removeEventListener(name, listener, { capture: true });
       }
@@ -1403,6 +1564,7 @@ export class InkRuntime {
           try { inputTarget.releasePointerCapture(pointer.id); } catch { /* Already released. */ }
         }
         this.activePointers.clear();
+        this.finishErase();
       }
       if (inputOwners.get(this.options.board) === this) this.releaseBoardAfterInk();
       discardPendingMarquee();
@@ -1446,7 +1608,7 @@ export class InkRuntime {
   private async restoreSavedDocument(): Promise<void> {
     const record = await this.store.load(this.options.storageKey);
     if (!record) {
-      if (!this.changeRevision && !this.pendingEdits.size && !this.selectionDrag) this.rememberSaved(this.currentExport());
+      if (!this.changeRevision && !this.pendingEdits.size && !this.eraseGesture && !this.selectionDrag) this.rememberSaved(this.currentExport());
       this.emit();
       return;
     }
@@ -1456,13 +1618,13 @@ export class InkRuntime {
     }
     const sourceSvg = new DOMParser().parseFromString(record.svg, "image/svg+xml").documentElement as unknown as SVGElement;
     this.aiWritingRecords = readAiWritingRecords(sourceSvg);
-    await this.editor.loadFromSVG(record.svg);
+    await this.editor.loadDocument(record.svg);
     this.enableInfiniteCanvas();
     this.documentVersion = record.document_version;
     this.metadataRevision += 1;
     // Loading invalidates revision-zero geometry. Only a pristine editor
     // represents the stored baseline: input was live throughout the read.
-    const edited = this.changeRevision !== 0 || this.pendingEdits.size > 0 || !!this.selectionDrag;
+    const edited = this.changeRevision !== 0 || this.pendingEdits.size > 0 || !!this.eraseGesture || !!this.selectionDrag;
     this.changeRevision += 1;
     if (edited) this.scheduleSave();
     else this.rememberSaved(this.currentExport());
@@ -1577,6 +1739,7 @@ export class InkRuntime {
   setMode(mode: InkMode): void {
     if (this.destroyPromise) return;
     this.finishSelectionDrag(true);
+    if (mode !== "draw") this.finishNativeStrokes();
     this.modeValue = mode;
     this.selectionTransformEnabled = false;
     this.selectionRegionValid = false;
@@ -1714,7 +1877,7 @@ export class InkRuntime {
       documentId, svg, revision: this.changeRevision, metadataRevision: this.metadataRevision,
       containsAiWriting: this.aiWritingRecords.length > 0,
     };
-    if (!this.selectionDrag && !this.pendingEdits.size && !this.ledgerCommand) this.exported = snapshot;
+    if (!this.eraseGesture && !this.selectionDrag && !this.pendingEdits.size && !this.ledgerCommand) this.exported = snapshot;
     return snapshot;
   }
 
@@ -1832,10 +1995,11 @@ export class InkRuntime {
   private enqueueSave(): Promise<InkDocumentRecord | null> {
     if (this.saveTimer) clearTimeout(this.saveTimer);
     this.saveTimer = undefined;
-    // Pointer-up can start a chunked transform. Recheck both barriers before
+    // Pointer-up can start a chunked transform. Recheck all barriers before
     // taking the immutable snapshot, even for autosave and teardown.
-    if (!this.restored || this.selectionDrag || this.pendingEdits.size) {
-      const ready = !this.restored ? this.ready : this.selectionDrag?.done ?? Promise.all(this.pendingEdits);
+    const gesture = this.eraseGesture ?? this.selectionDrag;
+    if (!this.restored || gesture || this.pendingEdits.size) {
+      const ready = !this.restored ? this.ready : gesture?.done ?? Promise.all(this.pendingEdits);
       const deferred = ready.then(() => this.enqueueSave()).finally(() => this.deferredSaves.delete(deferred));
       this.deferredSaves.add(deferred);
       return deferred;
@@ -1903,7 +2067,7 @@ export class InkRuntime {
   private async importDocument(source: InkDocumentRecord): Promise<void> {
     const sourceSvg = new DOMParser().parseFromString(source.svg, "image/svg+xml").documentElement as unknown as SVGElement;
     const sourceRecords = readAiWritingRecords(sourceSvg);
-    await this.editor.loadFromSVG(source.svg, true);
+    await this.editor.loadDocument(source.svg, true);
     const existing = new Set(this.aiWritingRecords.map((record) => record.artifact_id));
     const added = sourceRecords.filter((record) => !existing.has(record.artifact_id));
     this.aiWritingRecords.push(...added);
@@ -2006,26 +2170,31 @@ export class InkRuntime {
 
   serialize(): string { return this.currentExport().svg; }
 
-  private retireInput(): void {
+  private retireInput(replaced = false): void {
+    if (!this.removeInputListeners) return;
     this.editor.acceptingPaste = false;
     this.mounted!.disconnectClipboard();
     this.host.inert = true;
+    this.finishNativeStrokes();
+    this.finishSelectionDrag(true);
+    this.disconnectInput(replaced);
+  }
+
+  private finishNativeStrokes(): void {
     // A completed native stroke may still be waiting for its matching DOM
     // press. Resolve it with the normal timeout policy while we own the board.
     for (const [id, pointer] of this.nativeInkPointers) {
       if (pointer.waiting?.ended) this.settleNativeInk(id, pointer, true);
     }
-    this.finishSelectionDrag(true);
-    this.disconnectInput();
   }
 
-  private disconnectInput(): void {
+  private disconnectInput(replaced = false): void {
     this.unsubscribeCamera?.();
     this.unsubscribeCamera = undefined;
     this.removeInputListeners?.();
     this.removeInputListeners = undefined;
     const { board, viewport } = this.options;
-    if (this.ownsInput()) board.setInputOwner("runtime");
+    if (!replaced && this.ownsInput()) board.setInputOwner("runtime");
     if (inputOwners.get(board) === this) inputOwners.delete(board);
     const win = viewport.ownerDocument.defaultView as NativeInkWindow | null;
     if (win && this.ownsNativeBridge()) delete win.__octosNativeInkBatch;
@@ -2039,6 +2208,8 @@ export class InkRuntime {
   private releaseEditor(): void {
     const mounted = this.mounted;
     if (!mounted) return;
+    const key = mounted.options.storageKey;
+    if (writers.get(key) === this) writers.delete(key);
     this.mounted = undefined;
     if (this.saveTimer) clearTimeout(this.saveTimer);
     if (this.geometryFrame !== undefined) mounted.host.ownerDocument.defaultView?.cancelAnimationFrame(this.geometryFrame);
@@ -2055,6 +2226,7 @@ export class InkRuntime {
     while (this.operations.size || this.editor.pastes.size) {
       await Promise.allSettled([...this.operations, ...this.editor.pastes]);
     }
+    await Promise.allSettled(this.pendingEdits);
     // Deferred requests must see their own result before the final retry.
     await Promise.allSettled(this.deferredSaves);
     await this.saveQueue.catch(() => null);
@@ -2075,6 +2247,7 @@ export class InkRuntime {
       this.ready.finally(() => this.drainOperations()),
       () => this.flushChanges(),
       () => this.releaseEditor(),
+      () => this.changeRevision !== 0 || this.pendingEdits.size > 0,
     );
     if (this.saveTimer) clearTimeout(this.saveTimer);
     this.retireInput();

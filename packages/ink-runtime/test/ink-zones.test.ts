@@ -150,3 +150,27 @@ test("failed bridge messages retry on the next identical projection, including a
   zones.update(null);
   assert.deepEqual(sent, ["null", "[]", "[100,50,200,90]", "null"]);
 });
+
+test("native capture waits for successful delivery and retries only current zones", t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let offline = true, recovered = 0;
+  const sent: string[] = [];
+  const zones = new NativeInkZones(message => {
+    if (offline) throw new Error("offline");
+    sent.push(message);
+  }, 120, () => recovered++);
+  zones.update(null);
+  zones.update([box], true);
+  assert.equal(zones.delivered, false);
+  offline = false;
+  t.mock.timers.tick(120);
+  assert.deepEqual(sent, ["[100,50,200,90]"]);
+  assert.equal(zones.delivered, true);
+  assert.equal(recovered, 1);
+  offline = true;
+  zones.update([]);
+  zones.dispose();
+  offline = false;
+  t.mock.timers.tick(500);
+  assert.equal(sent.length, 1);
+});

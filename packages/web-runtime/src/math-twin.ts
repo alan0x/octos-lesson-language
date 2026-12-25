@@ -213,6 +213,11 @@ function prepareTwin({ host, source, displayMode, probe }: MathLineRequest, clea
   const twinRoot = twin.querySelector(".katex .katex-html");
   if (!twinFormula || !twinRoot) return undefined;
   twinFormula.style.fontSize = getComputedStyle(visibleFormula).fontSize;
+  // Inline base metrics on the visible line are not inherited by its twin.
+  const bases = visibleRoot.querySelectorAll(KATEX_BASES);
+  twinRoot.querySelectorAll<HTMLElement>(KATEX_BASES).forEach((base, index) => {
+    if (bases[index]) base.style.fontSize = getComputedStyle(bases[index]).fontSize;
+  });
   twinFormula.style.transform = visibleFormula.style.transform;
   twinFormula.style.transformOrigin = visibleFormula.style.transformOrigin;
   const visibleDisplay = visibleFormula.parentElement?.classList.contains("katex-display") ? visibleFormula.parentElement : undefined;
