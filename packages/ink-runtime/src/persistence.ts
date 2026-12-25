@@ -149,9 +149,11 @@ export function claimInkWriter(store: InkDocumentStore, key: string, writer: Ink
     writers.set(backend, owners);
   }
   const previous = owners.get(key);
+  // Keep the previous writer registered if destroy throws synchronously.
+  const pending = previous?.destroy().catch(() => undefined);
   owners.set(key, writer);
   return {
-    pending: previous?.destroy().catch(() => undefined),
+    pending,
     release() {
       if (owners.get(key) === writer) owners.delete(key);
     },

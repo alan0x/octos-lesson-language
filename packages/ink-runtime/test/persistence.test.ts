@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { setImmediate } from "node:timers/promises";
 import {
   type InkDocumentRecord,
   InkRuntimeError,
@@ -76,6 +77,33 @@ test("the same store and key serialize writes, including through another local w
   await next.pending;
   assert.equal(store.load("ink")!.svg.match(/<path/g)?.length, 2);
   next.release();
+});
+
+test("a synchronous destroy failure keeps the original writer's save pending for the next claim", async () => {
+  const store = new LocalInkDocumentStore(new MemoryStorage());
+  const record = await createInkDocumentRecord({
+    documentId: "board", documentVersion: 1, editorVersion: "1", svg: "<svg/>",
+  });
+  const save = setImmediate().then(() => store.save("ink", record));
+  const failure = new Error("failed to disconnect editor A");
+  let destroyPromise: Promise<void> | undefined;
+  claimInkWriter(store, "ink", {
+    destroy() {
+      if (destroyPromise) return destroyPromise;
+      destroyPromise = save;
+      throw failure;
+    },
+  });
+
+  assert.throws(() => claimInkWriter(store, "ink", {
+    destroy() { assert.fail("editor B must never become the owner"); },
+  }), failure);
+
+  const editorC = claimInkWriter(store, "ink", { async destroy() {} });
+  assert.equal(store.load("ink"), null);
+  await editorC.pending;
+  assert.deepEqual(store.load("ink"), record);
+  editorC.release();
 });
 
 test("student SVG is saved as a versioned, checksummed resource", async () => {
