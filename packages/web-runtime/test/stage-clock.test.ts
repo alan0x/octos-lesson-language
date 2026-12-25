@@ -570,6 +570,60 @@ test("a component change before speech survives a later set and a reload with no
   }
 });
 
+for (const source of ["phase inputs", "legacy checkpoint", "legacy student log only", "legacy projection only"]) {
+  test(`dependent fraction controls replay in order after reload from ${source}`, () => {
+    const lesson = setLesson();
+    const content = { component: "math/fraction_parts@1", args: { numerator: 7, denominator: 8 } };
+    lesson.steps[0]!.beats = [
+      { key: "parts", say: "Here is a fraction.", actions: [{ do: "write", as: "card", kind: "component", role: "main_visual", content, place }] },
+      { key: "split", say: "Split the parts.", actions: [{ do: "emphasize", target: "card", emphasis: "focus" }] },
+    ] as AuthoringLesson["steps"][number]["beats"];
+    const events = normalizeAuthoringLesson(lesson, { lessonId: "parts", boardId: "b", baseRevision: 0, regionIntent: "new_topic" });
+    const store = new MemoryStore();
+    const start = () => new BrowserLessonSession(events, store, "parts", external);
+    const fraction = (session: BrowserLessonSession) => {
+      const { numerator, denominator, split } = card(session).content.derived;
+      return [numerator, denominator, split];
+    };
+    const session = start();
+    const beat = session.outline[0]!.beats[1]!.id;
+    session.seek(session.operations.findIndex(op => op.beat_id === beat && op.type === "phase.begin" && op.phase === "during_speech"));
+    const { id } = card(session);
+    assert.deepEqual(fraction(session), [7, 8, 1]);
+    assert.ok(session.changeStudentParameter(id, "denominator", 9));
+    assert.ok(session.changeStudentParameter(id, "numerator", 1));
+    assert.ok(session.changeStudentParameter(id, "denominator", 4));
+    assert.deepEqual(fraction(session), [1, 4, 1]);
+    session.advance();
+    session.seekStage(beat, "during_speech", 900);
+    assert.ok(session.changeStudentParameter(id, "split", 4));
+    assert.deepEqual(fraction(session), [1, 4, 4]);
+    const saved = store.load("parts") as PlaybackCheckpoint & {
+      stage: { speech_phase: { inputs?: { path: string; value: number }[]; projection?: unknown } };
+    };
+    const phase = saved.stage.speech_phase;
+    const changes = (checkpoint: typeof saved) => checkpoint.stage.speech_phase.inputs?.map(({ path, value }) => [path, value]);
+    const expected = [["denominator", 9], ["numerator", 1], ["denominator", 4]];
+    assert.deepEqual(changes(saved), expected);
+    if (source !== "phase inputs") delete phase.inputs;
+    if (source === "phase inputs" || source === "legacy student log only") delete phase.projection;
+    if (source === "legacy projection only") store.removeStudentOperations("parts");
+    store.save("parts", saved);
+    const restored = start();
+    assert.deepEqual(fraction(restored), [1, 4, 4]);
+    restored.seekStage(beat, "during_speech", 0);
+    assert.equal(restored.failure, undefined);
+    assert.deepEqual(fraction(restored), [1, 4, 1]);
+    if (source !== "legacy projection only") {
+      assert.deepEqual(changes(store.load("parts") as typeof saved), expected);
+    }
+    restored.seekStage(beat, "during_speech", 900);
+    assert.equal(restored.failure, undefined);
+    assert.deepEqual(fraction(restored), [1, 4, 4]);
+    assert.deepEqual(restored.studentOperations, source === "legacy projection only" ? [] : session.studentOperations);
+  });
+}
+
 test("review P1: a seek past the phase's last set or animate, into phase.end, shows it done (it showed its start)", () => {
   for (const at of [4_000, 4_080, 5_000, 60_000]) {
     const session = new BrowserLessonSession(setEvents(), new MemoryStore(), `past-${at}`, external);

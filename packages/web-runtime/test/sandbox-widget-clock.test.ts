@@ -218,8 +218,8 @@ test("an ahead-of-phase action history cannot skip the closing set on seek", () 
   assert.deepEqual((store.load("widget") as SpeechCheckpoint).stage.speech_phase.projection.board!.applied_actions, expected);
 });
 
-for (const fault of ["invalid", "missing"]) {
-  test(`external narration holds and rewinds when the speech projection is ${fault}`, (context) => {
+for (const fault of ["invalid projection", "missing projection", "missing speech phase", "wrong phase cursor"]) {
+  test(`external narration holds and rewinds despite ${fault}`, (context) => {
     clock(context);
     const store = new MemoryStore(), session = start(store);
     const beat = beats(session)[1]!;
@@ -230,10 +230,13 @@ for (const fault of ["invalid", "missing"]) {
     assert.ok(held.progress > 0 && held.progress < 1);
     const saved = store.load("widget") as SpeechCheckpoint;
     const phase = saved.stage.speech_phase;
-    if (fault === "invalid") phase.projection.board!.nodes = {};
-    else Reflect.deleteProperty(phase, "projection");
+    if (fault === "invalid projection") phase.projection.board!.nodes = {};
+    if (fault === "missing projection") Reflect.deleteProperty(phase, "projection");
+    if (fault === "missing speech phase") Reflect.deleteProperty(saved.stage, "speech_phase");
+    if (fault === "wrong phase cursor") phase.cursor = saved.cursor;
     store.save("widget", saved);
     const restored = start(store);
+    assert.deepEqual(shown(restored), held);
     restored.play();
     elapse(context, 600);
     assert.deepEqual(shown(restored), held);
@@ -266,9 +269,10 @@ for (const fault of ["missing widget", "wrong phase cursor", "changed widget con
     assert.deepEqual(shown(restored), shown(session));
     restored.pause();
     const retained = (store.load("widget") as SpeechCheckpoint).stage.speech_phase;
-    if (fault !== "wrong phase cursor") {
-      assert.deepEqual(retained.projection.board!.nodes[widget.id]!.content, sandboxWidgetSamples.circuit);
-    } else assert.equal(retained, undefined);
+    assert.equal(retained.cursor, session.operations.findIndex(op => op.beat_id === beat
+      && op.type === "phase.begin" && op.phase === "during_speech") + 1);
+    assert.equal(retained.projection.cursor, retained.cursor);
+    assert.deepEqual(retained.projection.board!.nodes[widget.id]!.content, sandboxWidgetSamples.circuit);
     restored.seekStage(beat, "during_speech", 900);
     assert.equal(restored.failure, undefined);
     assert.deepEqual(shown(restored), shown(session));

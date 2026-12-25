@@ -112,6 +112,7 @@ type LearnerOverride =
   | { cursor: number; phase_ms?: number; kind: "parameter"; nodeId: string; path: string; value: number | boolean | string };
 
 type PhaseInput = DistributiveOmit<LearnerOverride, "cursor" | "phase_ms">;
+type ParameterInput = Extract<PhaseInput, { kind: "parameter" }>;
 interface SpeechPhase {
   beat_id: string;
   cursor: number;
@@ -122,8 +123,8 @@ interface SpeechPhase {
 type SavedSpeechPhase = Pick<SpeechPhase, "beat_id" | "cursor" | "overrides"> & Partial<Pick<SpeechPhase, "projection" | "inputs">>;
 
 /** Read only controls the learner moved. The component itself comes from canonical replay. */
-function movedParameters(board: PlaybackProjection["board"]): Extract<PhaseInput, { kind: "parameter" }>[] {
-  const inputs: Extract<PhaseInput, { kind: "parameter" }>[] = [];
+function movedParameters(board: PlaybackProjection["board"]): ParameterInput[] {
+  const inputs: ParameterInput[] = [];
   for (const node of Object.values(board?.nodes ?? {})) {
     if (node?.kind !== "component") continue;
     const card = node.content as unknown as ComponentCardState;
@@ -140,11 +141,58 @@ function movedParameters(board: PlaybackProjection["board"]): Extract<PhaseInput
   return inputs;
 }
 
+const parameterKey = (nodeId: string, path: string) => JSON.stringify([nodeId, path]);
+
+/**
+ * A card lists each moved path once, even if another control had to move between two edits of it.
+ * Follow the log backwards from the phase-start values to find the edits that still apply, then
+ * replay them in student operation order, including the intermediate values.
+ */
+function orderedPhaseInputs(inputs: PhaseInput[], operations: StudentOperation[]): PhaseInput[] {
+  if (!operations.length || !inputs.length) return inputs;
+  const parameters = new Map<string, ParameterInput["value"] | null>();
+  const variables = new Map<string, number>();
+  for (const input of inputs) {
+    if (input.kind === "parameter") parameters.set(parameterKey(input.nodeId, input.path), input.value);
+    else for (const [alias, value] of Object.entries(input.values)) variables.set(alias, value);
+  }
+  const ordered: PhaseInput[] = [];
+  const matched = new Set<string>();
+  for (let i = operations.length - 1; i >= 0; i--) {
+    const op = operations[i]!;
+    if (op.kind === "parameter_change") {
+      const { node_id: nodeId, path } = op.target;
+      const id = parameterKey(nodeId, path);
+      if (parameters.get(id) !== op.after.value) continue;
+      ordered.push({ kind: "parameter", nodeId, path, value: op.after.value });
+      parameters.set(id, op.before.value);
+      matched.add(id);
+    } else if (op.kind === "variable_change") {
+      const { alias } = op.target;
+      if (variables.get(alias) !== op.after.value) continue;
+      ordered.push({ kind: "variables", values: { [alias]: op.after.value } });
+      variables.set(alias, op.before.value);
+      matched.add(alias);
+    }
+  }
+  // Host variable changes, gestures in progress and older stores may have no corresponding log entry.
+  ordered.reverse();
+  for (const input of inputs) {
+    if (input.kind === "parameter") {
+      if (!matched.has(parameterKey(input.nodeId, input.path))) ordered.push(input);
+    } else {
+      const values = Object.fromEntries(Object.entries(input.values).filter(([alias]) => !matched.has(alias)));
+      if (Object.keys(values).length) ordered.push({ kind: "variables", values });
+    }
+  }
+  return ordered;
+}
+
 /** Before inputs were saved separately, only the phase board held values overwritten during speech.
  * For untouched controls the main checkpoint still has the phase-start value, even if the cache is gone. */
 function legacyPhaseInputs(phase: SavedSpeechPhase, start: PlaybackProjection, current: PlaybackProjection,
-  operations: PlaybackOperation[], overrides: LearnerOverride[]): PhaseInput[] {
-  const cached = phase.projection;
+  operations: PlaybackOperation[]): PhaseInput[] {
+  const { projection: cached, overrides } = phase;
   const compatible = cached?.cursor === phase.cursor && cached.current_beat_id === phase.beat_id
     && cached.current_phase === "during_speech" && cached.lesson_id === start.lesson_id
     && JSON.stringify(cached.board?.applied_actions) === JSON.stringify(start.board?.applied_actions);
@@ -152,16 +200,18 @@ function legacyPhaseInputs(phase: SavedSpeechPhase, start: PlaybackProjection, c
   const changedVariable = (alias: string) => actions.some(action => action?.animation?.variable === alias
     || action?.transition?.values[alias] !== undefined || action?.op === "card.tap")
     || overrides.some(input => input.kind === "variables" && alias in input.values);
-  const changedCard = (id: string) => actions.some(action => action?.op === SET_ACTION_OP && action.target?.node_id === id)
-    || overrides.some(input => input.kind === "parameter" && input.nodeId === id);
   const prior = compatible ? cached.board : null;
+  // Prefer the whole earlier card when available, since one control can affect another. Without
+  // it, retain the other paths as evidence for matching the learner's earlier operations.
+  const changedControl = ({ nodeId, path }: ParameterInput) => actions.some(action => action?.op === SET_ACTION_OP && action.target?.node_id === nodeId)
+    || overrides.some(input => input.kind === "parameter" && input.nodeId === nodeId && (prior || input.path === path));
   const values = Object.fromEntries(Object.entries(start.board?.variables ?? {}).map(([alias, variable]) => {
     const board = changedVariable(alias) ? prior : current.board;
     return [alias, board?.variables?.[alias]?.value ?? variable.value];
   }));
   return [{ kind: "variables", values },
-    ...movedParameters(current.board).filter(input => !changedCard(input.nodeId)),
-    ...movedParameters(prior).filter(input => changedCard(input.nodeId))];
+    ...movedParameters(current.board).filter(input => !changedControl(input)),
+    ...movedParameters(prior).filter(changedControl)];
 }
 
 /**
@@ -691,8 +741,8 @@ export class BrowserLessonSession {
     assertNoWidgetPractice(this.events);
     if (options.deliveredProgram) assertNoWidgetPractice(options.deliveredProgram);
     this.studentTaskDefinitions = structuredClone(this.events[0]?.lesson?.tasks ?? []);
-    this.player = this.restorePlayer();
     this.studentOperationLog = this.restoreStudentOperations();
+    this.player = this.restorePlayer();
     this.studentTaskProgressLog = this.restoreStudentTaskProgress();
     this.nextStudentOperationSequence =
       (this.studentOperationLog.operations.at(-1)?.sequence ?? 0) + 1;
@@ -1730,37 +1780,60 @@ export class BrowserLessonSession {
   }
 
   /** Save inputs separately so a missing projection cannot lose a learner's earlier changes. */
-  private captureSpeechPhase(beatId: string, player: HeadlessLessonPlayer, overrides: LearnerOverride[] = []): SpeechPhase {
+  private captureSpeechPhase(beatId: string, player: HeadlessLessonPlayer): SpeechPhase {
     const projection = player.snapshot;
     const inputs: PhaseInput[] = movedParameters(projection.board);
     if (projection.board?.variables) {
       const values = Object.fromEntries(Object.entries(projection.board.variables).map(([alias, variable]) => [alias, variable.value]));
       inputs.push({ kind: "variables", values });
     }
-    return { beat_id: beatId, cursor: player.cursor, projection, inputs, overrides };
+    return { beat_id: beatId, cursor: player.cursor, projection,
+      inputs: orderedPhaseInputs(inputs, this.studentOperationLog.operations), overrides: [] };
   }
 
   /** Replay the reconciled opening and action history. Only learner inputs can modify that board. */
-  private rebuildSpeechPhase(events: CanonicalEvent[], phase: SavedSpeechPhase, current: PlaybackProjection, overrides: LearnerOverride[]): SpeechPhase {
+  private rebuildSpeechPhase(events: CanonicalEvent[], phase: SavedSpeechPhase, current: PlaybackProjection): SpeechPhase {
     const start = new HeadlessLessonPlayer(events, { allowIncomplete: this.options.incremental });
     const canonical = start.seek(phase.cursor);
-    const inputs = Array.isArray(phase.inputs) ? phase.inputs : legacyPhaseInputs(phase, canonical, current, start.operations, overrides);
-    for (const input of inputs) {
+    const saved = Array.isArray(phase.inputs) ? phase.inputs : orderedPhaseInputs(
+      legacyPhaseInputs(phase, canonical, current, start.operations), this.studentOperationLog.operations);
+    const inputs: PhaseInput[] = [];
+    const deferred = new Map<string, ParameterInput>();
+    const applyParameter = (input: ParameterInput) => {
+      const { nodeId, path, value } = input;
+      const key = parameterKey(nodeId, path);
+      try {
+        start.setParameter(nodeId, path, value);
+        inputs.push({ kind: "parameter", nodeId, path, value });
+        deferred.delete(key);
+      } catch {
+        deferred.set(key, input);
+      }
+    };
+    for (const input of saved) {
       if (input?.kind === "variables") {
         const changes = Object.fromEntries(Object.entries(input.values ?? {}).filter(([alias, value]) => {
           const variable = canonical.board?.variables?.[alias];
-          return variable && Number.isFinite(value) && value !== variable.value && value >= variable.min && value <= variable.max;
+          return variable && Number.isFinite(value) && value >= variable.min && value <= variable.max;
         }));
         if (Object.keys(changes).length) {
-          try { start.setVariables(changes); }
-          catch { /* A stale combination can violate a binding even when each value is in range. */ }
+          try {
+            start.setVariables(changes);
+            inputs.push({ kind: "variables", values: changes });
+          } catch { /* A stale combination can violate a binding even when each value is in range. */ }
         }
       } else if (input?.kind === "parameter") {
-        try { start.setParameter(input.nodeId, input.path, input.value); }
-        catch { /* Ignore a stale input without dropping the phase or its narration clock. */ }
+        applyParameter(input);
       }
     }
-    return this.captureSpeechPhase(phase.beat_id, start, overrides);
+    // A projection-only store can supply final values but no history. Moving another control can
+    // make a blocked value legal. Stop as soon as no further control can move.
+    while (deferred.size) {
+      const before = deferred.size;
+      for (const input of deferred.values()) applyParameter(input);
+      if (deferred.size === before) break;
+    }
+    return { beat_id: phase.beat_id, cursor: phase.cursor, projection: start.snapshot, inputs, overrides: structuredClone(phase.overrides) };
   }
 
   /** The board and session as the current speech phase began, with the learner's changes made at its start. */
@@ -3546,6 +3619,8 @@ export class BrowserLessonSession {
     }
     catch {
       this.discardedIncompatibleCheckpoint = true;
+      this.store.removeStudentOperations?.(this.storageKey);
+      this.studentOperationLog = emptyStudentOperationLog(this.events[0]!.lesson_id);
       this.discardParameterAnimation();
       this.discardVariableAnimation();
       this.speechPhase = undefined;
@@ -3555,11 +3630,7 @@ export class BrowserLessonSession {
   }
 
   private restoreStudentOperations(): StudentOperationLog {
-    const lessonId = this.player.snapshot.lesson_id;
-    if (this.discardedIncompatibleCheckpoint) {
-      this.store.removeStudentOperations?.(this.storageKey);
-      return emptyStudentOperationLog(lessonId);
-    }
+    const lessonId = this.events[0]!.lesson_id;
     const raw = this.store.loadStudentOperations?.(this.storageKey);
     if (raw === undefined) return emptyStudentOperationLog(lessonId);
     const restored = parseStudentOperationLog(raw, lessonId);
@@ -3731,18 +3802,20 @@ export class BrowserLessonSession {
         this.parameterAnimation = { ...structuredClone(descriptor), widget: undefined, easing, duration_intent };
       }
     }
-    const phase = saved.speech_phase;
-    const speech = Number.isFinite(saved.speech_ms) && saved.speech_ms! >= 0 ? saved.speech_ms! : this.phaseElapsedMs;
-    if (phase && phase.beat_id === snapshot.current_beat_id) {
+    // The clip can still be speaking after phase.end. Only an already reached phase.begin can anchor a rewind.
+    const beatId = snapshot.current_beat_id;
+    const begin = beatId && (snapshot.current_phase === "during_speech" || snapshot.current_narration)
+      ? player.operations.findIndex((op, index) => index < snapshot.cursor && op.beat_id === beatId
+        && op.type === "phase.begin" && op.phase === "during_speech") : -1;
+    if (beatId && begin >= 0) {
+      const cursor = begin + 1;
+      const cached = saved.speech_phase?.beat_id === beatId ? saved.speech_phase : undefined;
+      const speech = Number.isFinite(saved.speech_ms) && saved.speech_ms! >= 0 ? saved.speech_ms! : this.phaseElapsedMs;
       this.speechElapsedMs = speech;
       if (snapshot.current_narration) this.speechOffsetMs = speech;
-    }
-    const begin = phase && Number.isSafeInteger(phase.cursor) ? player.operations[phase.cursor - 1] : undefined;
-    if (phase && begin?.type === "phase.begin" && begin.phase === "during_speech" && begin.beat_id === phase.beat_id
-      && phase.beat_id === snapshot.current_beat_id && phase.cursor <= player.cursor) {
-      const overrides = Array.isArray(phase.overrides)
-        ? phase.overrides.filter((override) => validOverride(override, phase.cursor, player.operations.length)) : [];
-      this.speechPhase = this.rebuildSpeechPhase(events, phase, snapshot, structuredClone(overrides));
+      const overrides = Array.isArray(cached?.overrides)
+        ? cached.overrides.filter((override) => validOverride(override, cursor, player.operations.length)) : [];
+      this.speechPhase = this.rebuildSpeechPhase(events, { ...cached, beat_id: beatId, cursor, overrides }, snapshot);
       // The changes before this point are on the saved board already; the others are still ahead.
       this.laidOverrides = new Set(this.speechPhase.overrides.filter((override) => override.cursor < player.cursor
         || (override.cursor === player.cursor && (override.phase_ms ?? 0) <= speech + 0.5)));
