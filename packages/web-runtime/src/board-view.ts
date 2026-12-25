@@ -2828,11 +2828,14 @@ export class InfiniteBoardView {
       && this.layout && this.layoutMeasuredSizes && semanticSizes === this.layoutSemanticSizes) {
       const candidate = computeBoardLayout(board, this.layoutMeasuredSizes, layoutOptions);
       if (JSON.stringify(candidate) === JSON.stringify(this.layout)) {
+        // An edit can move the equals sign inside a card without resizing it.
+        const priorEqualsX = { ...this.equalsX };
         const priorSizes = new Map([...this.nodeMeasurements].map(([id, measurement]) => [id, measurement.size]));
         const sizes = this.syncNodes(board, this.layout, fit.cardFitWidth, operation?.action, true);
         const unchanged = Object.keys(sizes).length === priorSizes.size && Object.entries(sizes).every(([id, size]) => {
           const prior = priorSizes.get(id);
-          return prior && Math.abs(prior.width - size.width) < .5 && Math.abs(prior.height - size.height) < .5;
+          return prior && priorEqualsX[id] === this.equalsX[id]
+            && Math.abs(prior.width - size.width) < .5 && Math.abs(prior.height - size.height) < .5;
         });
         if (unchanged) {
           this.board = board;

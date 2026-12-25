@@ -1,4 +1,4 @@
-import { assertNoWidgetPractice, checkComponentAnswer, checkNumericAnswer, checkNumericRow, numericRowBlanks, scene3dViewForIntent, type AuthoringCardStudentTask, type AuthoringComponentAnswerStudentTask, type AuthoringComponentStudentTask, type AuthoringStudentTask, type CanonicalAction, type CanonicalEvent, type Delivery, type PracticeStep } from "../../core/src/index.js";
+import { assertNoWidgetPractice, checkComponentAnswer, checkNumericAnswer, checkNumericRow, createSemanticBoardState, numericRowBlanks, scene3dViewForIntent, type AuthoringCardStudentTask, type AuthoringComponentAnswerStudentTask, type AuthoringComponentStudentTask, type AuthoringStudentTask, type CanonicalAction, type CanonicalEvent, type Delivery, type PracticeStep } from "../../core/src/index.js";
 import {
   SET_ACTION_OP, componentCardAt, componentDefinition, componentParameterValue, componentPracticeStart, componentTargetMet, componentTaskStart, learnerCanSet,
   parameterAddress, parameterValue, planLessonSet, withParameter,
@@ -111,6 +111,59 @@ type LearnerOverride =
   | { cursor: number; phase_ms?: number; kind: "variables"; values: Record<string, number> }
   | { cursor: number; phase_ms?: number; kind: "parameter"; nodeId: string; path: string; value: number | boolean | string };
 
+type PhaseInput = DistributiveOmit<LearnerOverride, "cursor" | "phase_ms">;
+interface SpeechPhase {
+  beat_id: string;
+  cursor: number;
+  projection: PlaybackProjection;
+  inputs: PhaseInput[];
+  overrides: LearnerOverride[];
+}
+type SavedSpeechPhase = Pick<SpeechPhase, "beat_id" | "cursor" | "overrides"> & Partial<Pick<SpeechPhase, "projection" | "inputs">>;
+
+/** Read only controls the learner moved. The component itself comes from canonical replay. */
+function movedParameters(board: PlaybackProjection["board"]): Extract<PhaseInput, { kind: "parameter" }>[] {
+  const inputs: Extract<PhaseInput, { kind: "parameter" }>[] = [];
+  for (const node of Object.values(board?.nodes ?? {})) {
+    if (node?.kind !== "component") continue;
+    const card = node.content as unknown as ComponentCardState;
+    if (!Array.isArray(card?.moved)) continue;
+    for (const path of card.moved) {
+      try {
+        const value = componentParameterValue(card, path);
+        if (typeof value === "number" || typeof value === "boolean" || typeof value === "string") {
+          inputs.push({ kind: "parameter", nodeId: node.id, path, value });
+        }
+      } catch { /* A stale control in an older checkpoint cannot supply an input. */ }
+    }
+  }
+  return inputs;
+}
+
+/** Before inputs were saved separately, only the phase board held values overwritten during speech.
+ * For untouched controls the main checkpoint still has the phase-start value, even if the cache is gone. */
+function legacyPhaseInputs(phase: SavedSpeechPhase, start: PlaybackProjection, current: PlaybackProjection,
+  operations: PlaybackOperation[], overrides: LearnerOverride[]): PhaseInput[] {
+  const cached = phase.projection;
+  const compatible = cached?.cursor === phase.cursor && cached.current_beat_id === phase.beat_id
+    && cached.current_phase === "during_speech" && cached.lesson_id === start.lesson_id
+    && JSON.stringify(cached.board?.applied_actions) === JSON.stringify(start.board?.applied_actions);
+  const actions = operations.slice(phase.cursor, current.cursor).map(op => op.action);
+  const changedVariable = (alias: string) => actions.some(action => action?.animation?.variable === alias
+    || action?.transition?.values[alias] !== undefined || action?.op === "card.tap")
+    || overrides.some(input => input.kind === "variables" && alias in input.values);
+  const changedCard = (id: string) => actions.some(action => action?.op === SET_ACTION_OP && action.target?.node_id === id)
+    || overrides.some(input => input.kind === "parameter" && input.nodeId === id);
+  const prior = compatible ? cached.board : null;
+  const values = Object.fromEntries(Object.entries(start.board?.variables ?? {}).map(([alias, variable]) => {
+    const board = changedVariable(alias) ? prior : current.board;
+    return [alias, board?.variables?.[alias]?.value ?? variable.value];
+  }));
+  return [{ kind: "variables", values },
+    ...movedParameters(current.board).filter(input => !changedCard(input.nodeId)),
+    ...movedParameters(prior).filter(input => changedCard(input.nodeId))];
+}
+
 /**
  * Where the stage clock stands (North Star M2): browser playback state, never part of the Canonical Lesson. The
  * speech phase's start is kept so it can be shown again from its start (`seekStage`, a clip that cannot start part
@@ -131,7 +184,7 @@ interface StageCheckpoint {
   speech_done?: boolean;
   /** A lesson's set on its way, with what it was resolved from: its start cannot be rebuilt from where it ends. */
   parameter_animation?: ParameterAnimation & { duration_ms: number };
-  speech_phase?: { beat_id: string; cursor: number; projection: PlaybackProjection; overrides: LearnerOverride[] };
+  speech_phase?: SavedSpeechPhase;
 }
 
 type BrowserCheckpoint = PlaybackCheckpoint & {
@@ -608,7 +661,7 @@ export class BrowserLessonSession {
   /** Time since the clip started (external timing), from the speech phase's beginning to `narration.end`. */
   private speechElapsedMs = 0;
   private speechRunStartedAt?: number;
-  private speechPhase?: NonNullable<StageCheckpoint["speech_phase"]>;
+  private speechPhase?: SpeechPhase;
   /** Where the clip should start when the speech phase plays on (paused part way, or restored). */
   private speechOffsetMs = 0;
   private speechSpread = 1;
@@ -1481,7 +1534,7 @@ export class BrowserLessonSession {
     if (operation.type === "phase.begin" && operation.phase === "during_speech" && operation.beat_id) {
       const replaying = this.speechPhase?.beat_id === operation.beat_id && this.speechPhase.cursor === this.player.cursor;
       if (!replaying) {
-        this.speechPhase = { beat_id: operation.beat_id, cursor: this.player.cursor, projection: this.player.snapshot, overrides: [] };
+        this.speechPhase = this.captureSpeechPhase(operation.beat_id, this.player);
         this.laidOverrides.clear();
         this.speechOffsetMs = 0;
         this.speechElapsedMs = 0;
@@ -1509,7 +1562,7 @@ export class BrowserLessonSession {
    * it followed and its moment in the phase. Changes of the same thing from an earlier showing of the phase, still
    * ahead of the stage, give way to it.
    */
-  private recordLearnerOverride(override: DistributiveOmit<LearnerOverride, "cursor" | "phase_ms">): void {
+  private recordLearnerOverride(override: PhaseInput): void {
     const phase = this.speechPhase;
     if (!phase || phase.beat_id !== this.player.snapshot.current_beat_id || this.quiet) return;
     const cursor = this.player.cursor;
@@ -1676,11 +1729,38 @@ export class BrowserLessonSession {
     return Math.max(1, (clipMs - fixed) / ordinary);
   }
 
-  private playerAtSpeechStart(player: HeadlessLessonPlayer, events: CanonicalEvent[], phase: NonNullable<StageCheckpoint["speech_phase"]>): HeadlessLessonPlayer {
-    // Appends may have increased the operation count since this phase began.
-    const projection = { ...phase.projection, total_operations: player.operations.length };
-    return HeadlessLessonPlayer.fromCheckpoint(events, { ...player.checkpoint(), cursor: phase.cursor, projection },
-      { allowIncomplete: this.options.incremental });
+  /** Save inputs separately so a missing projection cannot lose a learner's earlier changes. */
+  private captureSpeechPhase(beatId: string, player: HeadlessLessonPlayer, overrides: LearnerOverride[] = []): SpeechPhase {
+    const projection = player.snapshot;
+    const inputs: PhaseInput[] = movedParameters(projection.board);
+    if (projection.board?.variables) {
+      const values = Object.fromEntries(Object.entries(projection.board.variables).map(([alias, variable]) => [alias, variable.value]));
+      inputs.push({ kind: "variables", values });
+    }
+    return { beat_id: beatId, cursor: player.cursor, projection, inputs, overrides };
+  }
+
+  /** Replay the reconciled opening and action history. Only learner inputs can modify that board. */
+  private rebuildSpeechPhase(events: CanonicalEvent[], phase: SavedSpeechPhase, current: PlaybackProjection, overrides: LearnerOverride[]): SpeechPhase {
+    const start = new HeadlessLessonPlayer(events, { allowIncomplete: this.options.incremental });
+    const canonical = start.seek(phase.cursor);
+    const inputs = Array.isArray(phase.inputs) ? phase.inputs : legacyPhaseInputs(phase, canonical, current, start.operations, overrides);
+    for (const input of inputs) {
+      if (input?.kind === "variables") {
+        const changes = Object.fromEntries(Object.entries(input.values ?? {}).filter(([alias, value]) => {
+          const variable = canonical.board?.variables?.[alias];
+          return variable && Number.isFinite(value) && value !== variable.value && value >= variable.min && value <= variable.max;
+        }));
+        if (Object.keys(changes).length) {
+          try { start.setVariables(changes); }
+          catch { /* A stale combination can violate a binding even when each value is in range. */ }
+        }
+      } else if (input?.kind === "parameter") {
+        try { start.setParameter(input.nodeId, input.path, input.value); }
+        catch { /* Ignore a stale input without dropping the phase or its narration clock. */ }
+      }
+    }
+    return this.captureSpeechPhase(phase.beat_id, start, overrides);
   }
 
   /** The board and session as the current speech phase began, with the learner's changes made at its start. */
@@ -1688,7 +1768,10 @@ export class BrowserLessonSession {
     const saved = this.speechPhase!;
     // A transition on its way finishes as if it ran its course (its key ready), before the board goes back.
     if (this.phaseState.transition) this.completePhaseTransition();
-    this.player = this.playerAtSpeechStart(this.player, this.events, saved);
+    // The in-memory projection was captured live or rebuilt on restore. Appends can increase its operation count.
+    const projection = { ...saved.projection, total_operations: this.player.operations.length };
+    this.player = HeadlessLessonPlayer.fromCheckpoint(this.events, { ...this.player.checkpoint(), cursor: saved.cursor, projection },
+      { allowIncomplete: this.options.incremental });
     this.discardScheduledDelay();
     this.discardVariableAnimation();
     this.discardParameterAnimation();
@@ -1821,7 +1904,7 @@ export class BrowserLessonSession {
         this.quiet = true;
         try { this.seek(begin + 1, beat.focus_targets, false); } finally { this.quiet = false; }
         if (phase === "during_speech") {
-          this.speechPhase = { beat_id: beatId, cursor: this.player.cursor, projection: this.player.snapshot, overrides: [] };
+          this.speechPhase = this.captureSpeechPhase(beatId, this.player);
           this.laidOverrides.clear();
         }
       }
@@ -3426,16 +3509,9 @@ export class BrowserLessonSession {
         events[0] = deliveredOpen;
         if (restoredCheckpoint.projection.board && addedVariables.length > 0) {
           restoredCheckpoint.projection.board.variables ??= {};
+          const variables = createSemanticBoardState(deliveredOpen).variables!;
           for (const variable of addedVariables) {
-            restoredCheckpoint.projection.board.variables[variable.as] ??= {
-              value: variable.initial,
-              initial: variable.initial,
-              min: variable.min,
-              max: variable.max,
-              ...(variable.label ? { label: variable.label } : {}),
-              ...(variable.unit ? { unit: variable.unit } : {}),
-              ...(variable.control ? { control: structuredClone(variable.control) } : {}),
-            };
+            restoredCheckpoint.projection.board.variables[variable.as] = variables[variable.as]!;
           }
         }
         restoredCheckpoint.program_fingerprint = new HeadlessLessonPlayer(
@@ -3663,21 +3739,13 @@ export class BrowserLessonSession {
     }
     const begin = phase && Number.isSafeInteger(phase.cursor) ? player.operations[phase.cursor - 1] : undefined;
     if (phase && begin?.type === "phase.begin" && begin.phase === "during_speech" && begin.beat_id === phase.beat_id
-      && phase.beat_id === snapshot.current_beat_id && phase.cursor <= player.cursor && phase.projection?.cursor === phase.cursor
-      && phase.projection.current_phase === begin.phase && phase.projection.current_beat_id === begin.beat_id
-      && phase.projection.lesson_id === snapshot.lesson_id && phase.projection.board && Array.isArray(phase.overrides)) {
-      // An entry that is not a learner's change is left out; the others are kept.
-      const overrides = phase.overrides.filter((override) => validOverride(override, phase.cursor, player.operations.length));
-      try {
-        const projection = this.playerAtSpeechStart(player, events, phase).snapshot;
-        this.speechPhase = { beat_id: phase.beat_id, cursor: phase.cursor, projection, overrides: structuredClone(overrides) };
-        // The changes before this point are on the saved board already; the others are still ahead.
-        this.laidOverrides = new Set(this.speechPhase.overrides.filter((override) => override.cursor < player.cursor
-          || (override.cursor === player.cursor && (override.phase_ms ?? 0) <= speech + 0.5)));
-      } catch {
-        // Keep the main checkpoint. A seek can replay the ordinary stream without this optional snapshot.
-        this.speechPhase = undefined;
-      }
+      && phase.beat_id === snapshot.current_beat_id && phase.cursor <= player.cursor) {
+      const overrides = Array.isArray(phase.overrides)
+        ? phase.overrides.filter((override) => validOverride(override, phase.cursor, player.operations.length)) : [];
+      this.speechPhase = this.rebuildSpeechPhase(events, phase, snapshot, structuredClone(overrides));
+      // The changes before this point are on the saved board already; the others are still ahead.
+      this.laidOverrides = new Set(this.speechPhase.overrides.filter((override) => override.cursor < player.cursor
+        || (override.cursor === player.cursor && (override.phase_ms ?? 0) <= speech + 0.5)));
     }
     if (samePlace && !this.variableAnimation && !this.parameterAnimation && typeof saved.delay_ms === "number"
       && Number.isFinite(saved.delay_ms) && saved.delay_ms > 0) this.scheduledBaseDelay = Math.min(saved.delay_ms, 600_000);

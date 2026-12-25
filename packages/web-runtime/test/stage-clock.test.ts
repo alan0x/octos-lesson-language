@@ -548,6 +548,28 @@ function toBeforeSetNarration(session: BrowserLessonSession): string {
   }
 }
 
+test("a component change before speech survives a later set and a reload with no cached projection", () => {
+  const store = new MemoryStore();
+  const session = new BrowserLessonSession(setEvents(), store, "earlier", external);
+  const beat = toBeforeSetNarration(session);
+  session.changeStudentParameter(card(session).id, "rows.r1.value", 2, "touch");
+  toBeforeSet(session);
+  session.seekStage(beat, "during_speech", 5_000);
+  assert.equal(apples(session), 10);
+  const saved = store.load("earlier")! as PlaybackCheckpoint & { stage: { speech_phase: { projection?: unknown; inputs?: unknown } } };
+  for (const legacy of [false, true]) {
+    const copy = structuredClone(saved);
+    if (legacy) delete copy.stage.speech_phase.inputs;
+    else delete copy.stage.speech_phase.projection;
+    store.save("earlier", copy);
+    const restored = new BrowserLessonSession(setEvents(), store, "earlier", external);
+    restored.seekStage(beat, "during_speech", 0);
+    assert.equal(restored.failure, undefined);
+    assert.equal(apples(restored), 2);
+    assert.deepEqual(restored.studentOperations, session.studentOperations);
+  }
+});
+
 test("review P1: a seek past the phase's last set or animate, into phase.end, shows it done (it showed its start)", () => {
   for (const at of [4_000, 4_080, 5_000, 60_000]) {
     const session = new BrowserLessonSession(setEvents(), new MemoryStore(), `past-${at}`, external);

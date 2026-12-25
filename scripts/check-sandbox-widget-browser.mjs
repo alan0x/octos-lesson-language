@@ -279,6 +279,7 @@ location.href = "${origin}/leak?self";
     const math = (id, latex, placement) => ({ id, kind: "math", role: "derivation", placement,
       content: { fragments: [{ id: id + "-formula", latex }] } });
     board.nodes.problem = math("problem", "3x+5=20", { relation: "new_region" });
+    window.problem = board.nodes.problem;
     board.nodes.answer = math("answer", "x=5", { relation: "continues", anchor: "problem", offset: { x: 0, y: 90 }, align: "equals" });
     window.renderBoard();
   });
@@ -296,16 +297,29 @@ location.href = "${origin}/leak?self";
   await drawn(mixed);
   const aligned = await mixed.evaluate(() => {
     const { view } = window.mounted;
-    const signs = [...document.querySelectorAll(".kind-math .katex-html .mrel")].filter((el) => el.textContent.trim() === "=");
-    const x = signs.map((el) => el.getBoundingClientRect().left);
+    const measure = () => {
+      const signs = [...document.querySelectorAll(".kind-math .katex-html .mrel")].filter((el) => el.textContent.trim() === "=");
+      const card = document.querySelector('.board-node[data-id="problem"]');
+      const x = signs.map((el) => el.getBoundingClientRect().left);
+      return { x, width: card.offsetWidth, height: card.offsetHeight, equalsX: view.equalsX.problem, revision: view.layoutRevision };
+    };
+    const initialEquation = measure();
+    window.problem.content.fragments[0].latex = "20=3x+5";
+    window.renderBoard();
+    const edited = measure();
     const before = view.layoutRevision;
     for (let i = 0; i < 8; i++) {
       window.widget.content.progress = i / 8;
       window.renderBoard();
     }
-    return { x, before, after: view.layoutRevision };
+    return { initialEquation, edited, before, after: view.layoutRevision };
   });
-  check(aligned.x.length === 2 && Math.abs(aligned.x[0] - aligned.x[1]) < 1, "equations aligned at equals " + JSON.stringify(aligned));
+  const { initialEquation, edited } = aligned;
+  const inLine = ({ x }) => x.length === 2 && Math.abs(x[0] - x[1]) < 1;
+  check(inLine(initialEquation), "equations aligned at equals " + JSON.stringify(aligned));
+  check(initialEquation.width === edited.width && initialEquation.height === edited.height && Math.abs(initialEquation.equalsX - edited.equalsX) > 1,
+    "equation edit shifts only the equals position within the card " + JSON.stringify(aligned));
+  check(edited.revision > initialEquation.revision && inLine(edited), "same-size equation edit realigns on its first render " + JSON.stringify(aligned));
   check(aligned.before === aligned.after, "progress alone preserves mixed-board layout revision " + JSON.stringify(aligned));
   await inner(mixed).evaluate(() => { window.last = null; addEventListener("message", (e) => { window.last = e.data; }); });
   await mixed.evaluate(() => { window.widget.content.progress = .375; window.renderBoard(); });

@@ -164,6 +164,89 @@ type SpeechCheckpoint = PlaybackCheckpoint & {
   stage: { speech_phase: Pick<PlaybackCheckpoint, "cursor" | "projection"> };
 };
 
+test("seeking a restored incremental beat keeps new variables and earlier learner changes", () => {
+  const program = events(), store = new MemoryStore();
+  const variable = { as: "first", initial: 1, min: 0, max: 10 };
+  program[0]!.lesson!.variables = [variable];
+  const options = { ...external, incremental: true };
+  const session = new BrowserLessonSession(structuredClone(program), store, "widget", options);
+  const beat = beats(session)[1]!;
+  session.seek(session.operations.findIndex((op) => op.beat_id === beat && op.type === "phase.begin" && op.phase === "during_speech"));
+  session.changeStudentVariable("first", 4, { control: "slider", input: "mouse" });
+  session.advance();
+  session.seekStage(beat, "during_speech", 900);
+  const saved = store.load("widget") as SpeechCheckpoint;
+  program[0]!.lesson!.variables.push({ ...variable, as: "later", initial: 2, wrap: true });
+  for (const legacy of [false, true]) {
+    if (legacy) {
+      // Older checkpoints can also lack a usable phase-start board.
+      Reflect.deleteProperty(saved.stage.speech_phase, "inputs");
+      Reflect.deleteProperty(saved.stage.speech_phase, "projection");
+    }
+    store.save("widget", saved);
+    const restored = new BrowserLessonSession(program.slice(0, 1), store, "widget", { ...options, deliveredProgram: program });
+    assert.equal(restored.cursor, session.cursor);
+    assert.equal(restored.projection.board!.variables!.later!.value, 2);
+    assert.equal(restored.projection.board!.variables!.later!.wrap, true);
+    restored.setVariable("later", 7);
+    restored.seekStage(beat, "during_speech", 0);
+    assert.equal(restored.failure, undefined);
+    assert.equal(restored.projection.board!.variables!.first!.value, 4);
+    assert.equal(restored.projection.board!.variables!.later!.value, 2);
+    restored.seekStage(beat, "during_speech", 900);
+    assert.equal(restored.failure, undefined);
+    assert.equal(restored.projection.board!.variables!.later!.value, 7);
+    assert.deepEqual(shown(restored), shown(session));
+  }
+});
+
+test("an ahead-of-phase action history cannot skip the closing set on seek", () => {
+  const store = new MemoryStore(), session = start(store);
+  const beat = beats(session)[1]!;
+  session.seekStage(beat, "during_speech", 900);
+  const saved = store.load("widget") as SpeechCheckpoint;
+  const board = saved.stage.speech_phase.projection.board!;
+  const expected = board.applied_actions;
+  board.applied_actions = saved.projection.board!.applied_actions;
+  assert.ok(board.applied_actions.length > expected.length);
+  store.save("widget", saved);
+  const restored = start(store);
+  restored.seekStage(beat, "during_speech", 900);
+  assert.equal(restored.failure, undefined);
+  assert.equal(shown(restored).state, "closed");
+  assert.deepEqual(shown(restored), shown(session));
+  assert.deepEqual((store.load("widget") as SpeechCheckpoint).stage.speech_phase.projection.board!.applied_actions, expected);
+});
+
+for (const fault of ["invalid", "missing"]) {
+  test(`external narration holds and rewinds when the speech projection is ${fault}`, (context) => {
+    clock(context);
+    const store = new MemoryStore(), session = start(store);
+    const beat = beats(session)[1]!;
+    session.seekStage(beat, "during_speech", 0);
+    const initial = shown(session), cursor = session.cursor;
+    session.seekStage(beat, "during_speech", 900);
+    const held = shown(session);
+    assert.ok(held.progress > 0 && held.progress < 1);
+    const saved = store.load("widget") as SpeechCheckpoint;
+    const phase = saved.stage.speech_phase;
+    if (fault === "invalid") phase.projection.board!.nodes = {};
+    else Reflect.deleteProperty(phase, "projection");
+    store.save("widget", saved);
+    const restored = start(store);
+    restored.play();
+    elapse(context, 600);
+    assert.deepEqual(shown(restored), held);
+    assert.equal(restored.stagePosition.speechOffsetMs, 900);
+    restored.startNarration(beat, restored.playbackEpoch, { offsetMs: 0 });
+    assert.equal(restored.failure, undefined);
+    assert.equal(restored.cursor, cursor);
+    assert.equal(restored.stagePosition.speechOffsetMs, 0);
+    assert.deepEqual(shown(restored), initial);
+    restored.pause();
+  });
+}
+
 for (const fault of ["missing widget", "wrong phase cursor", "changed widget content"]) {
   test(`speech snapshot with ${fault} preserves the main checkpoint and subsequent seeks`, () => {
     const store = new MemoryStore(), session = start(store);
@@ -183,7 +266,7 @@ for (const fault of ["missing widget", "wrong phase cursor", "changed widget con
     assert.deepEqual(shown(restored), shown(session));
     restored.pause();
     const retained = (store.load("widget") as SpeechCheckpoint).stage.speech_phase;
-    if (fault === "changed widget content") {
+    if (fault !== "wrong phase cursor") {
       assert.deepEqual(retained.projection.board!.nodes[widget.id]!.content, sandboxWidgetSamples.circuit);
     } else assert.equal(retained, undefined);
     restored.seekStage(beat, "during_speech", 900);
