@@ -708,14 +708,17 @@ for (const example of dependentControls) {
   }
 }
 
-function tenFrameSpeech(lessonSet = false) {
+function tenFrameStart(lessonSet?: "before" | "during") {
   const lesson = setLesson();
   lesson.steps[0]!.beats = [
     { key: "show", say: "Here it is.", actions: [
       { do: "write", as: "card", kind: "component", role: "main_visual", content: dependentControls[1].content, place },
-      ...(lessonSet ? [{ do: "set", target: "card.first", value: 2 }] : []),
+      ...(lessonSet === "before" ? [{ do: "set", target: "card.first", value: 2 }] : []),
     ] },
-    { key: "look", say: "Look again.", actions: [{ do: "emphasize", target: "card", emphasis: "focus" }] },
+    { key: "look", say: "Look again.", actions: [
+      { do: "emphasize", target: "card", emphasis: "focus" },
+      ...(lessonSet === "during" ? [{ do: "set", target: "card.first", value: 9 }] : []),
+    ] },
   ] as AuthoringLesson["steps"][number]["beats"];
   const events = normalizeAuthoringLesson(lesson, { lessonId: "frame", boardId: "b", baseRevision: 0, regionIntent: "new_topic" });
   const store = new MemoryStore();
@@ -723,17 +726,100 @@ function tenFrameSpeech(lessonSet = false) {
   const session = reload();
   const beat = session.outline[0]!.beats[1]!.id;
   const begin = session.operations.findIndex(op => op.beat_id === beat && op.type === "phase.begin" && op.phase === "during_speech");
-  session.seek(lessonSet ? session.operations.findIndex(op => op.action?.op === "lesson.parameter.set") : begin);
+  session.seek(lessonSet === "before" ? session.operations.findIndex(op => op.action?.op === "lesson.parameter.set") : begin);
   const { id } = card(session);
   const read = (player: BrowserLessonSession) => dependentControls[1].read(card(player).content.derived);
   assert.deepEqual(read(session), [7, 0, 7, false]);
-  assert.ok(session.changeStudentParameter(id, "crossed", 4));
   const enterSpeech = () => {
     while (session.cursor <= begin) assert.ok(session.advance());
     session.seekStage(beat, "during_speech", 900);
   };
   return { session, beat, id, enterSpeech, read, store, reload };
 }
+
+function tenFrameSpeech(lessonSet = false) {
+  const frame = tenFrameStart(lessonSet ? "before" : undefined);
+  assert.ok(frame.session.changeStudentParameter(frame.id, "crossed", 4));
+  return frame;
+}
+
+for (const source of ["stripped checkpoint", "bounded log with an uncommitted drag"]) {
+  test(`ten frame drops crossed=9 when a ${source} loses first=10 before speech`, () => {
+    const { session, beat, id, enterSpeech, read, store, reload } = tenFrameStart();
+    const committed = source === "stripped checkpoint";
+    if (committed) {
+      assert.ok(session.changeStudentParameter(id, "first", 10));
+    } else {
+      session.handleStudentParameterInput(id, "first", 7, { phase: "start", input: "touch" });
+      session.handleStudentParameterInput(id, "first", 10, { phase: "update", input: "touch" });
+      assert.equal(session.studentOperations.length, 0);
+    }
+    enterSpeech();
+    assert.deepEqual(read(session), [10, 0, 10, false]);
+    assert.ok(session.changeStudentParameter(id, "crossed", 9));
+    const saved = store.load("frame") as PhaseCheckpoint;
+    const phase = saved.stage.speech_phase;
+    assert.equal(phase.first_override_sequence, committed ? 2 : 1);
+    assert.equal(phase.overrides.length, 1);
+    delete phase.inputs;
+    delete phase.projection;
+    if (committed) delete phase.first_override_sequence;
+    store.save("frame", saved);
+
+    const restored = reload();
+    assert.equal(restored.failure, undefined);
+    assert.deepEqual(read(restored), [10, 9, 1, false]);
+    restored.seekStage(beat, "during_speech", 0);
+    assert.equal(restored.failure, undefined);
+    assert.deepEqual(read(restored), [7, 0, 7, false]);
+    assert.deepEqual((store.load("frame") as PhaseCheckpoint).stage.speech_phase.overrides, []);
+    restored.seekStage(beat, "during_speech", 900);
+    assert.equal(restored.failure, undefined);
+    assert.deepEqual(read(restored), [7, 0, 7, false]);
+    const again = reload();
+    assert.equal(again.failure, undefined);
+    assert.equal(again.stagePosition.speechOffsetMs, 900);
+    assert.deepEqual(read(again), [7, 0, 7, false]);
+    assert.deepEqual(again.studentOperations, session.studentOperations);
+  });
+}
+
+test("ten frame validates future overrides against the lesson set and earlier learner edits", () => {
+  const { session, beat, id, enterSpeech, read, reload } = tenFrameStart("during");
+  enterSpeech();
+  session.seekStage(beat, "during_speech", 5_000);
+  assert.ok(session.changeStudentParameter(id, "crossed", 9));
+  session.seekStage(beat, "during_speech", 5_500);
+  assert.ok(session.changeStudentParameter(id, "first", 10));
+  assert.ok(session.changeStudentParameter(id, "crossed", 10));
+  session.seekStage(beat, "during_speech", 0);
+  const restored = reload();
+  assert.deepEqual(read(restored), [7, 0, 7, false]);
+  restored.seekStage(beat, "during_speech", 5_000);
+  assert.equal(restored.failure, undefined);
+  assert.deepEqual(read(restored), [9, 9, 0, false]);
+  restored.seekStage(beat, "during_speech", 5_500);
+  assert.equal(restored.failure, undefined);
+  assert.deepEqual(read(restored), [10, 10, 0, false]);
+});
+
+test("a new edit after rewind can invalidate a restored override without blocking later edits", () => {
+  const { session, beat, id, enterSpeech, read, store, reload } = tenFrameStart();
+  assert.ok(session.changeStudentParameter(id, "first", 10));
+  enterSpeech();
+  assert.ok(session.changeStudentParameter(id, "crossed", 9));
+  assert.ok(session.changeStudentParameter(id, "show_count", true));
+  const restored = reload();
+  restored.seekStage(beat, "during_speech", 0);
+  assert.ok(restored.changeStudentParameter(id, "first", 7));
+  restored.seekStage(beat, "during_speech", 900);
+  assert.equal(restored.failure, undefined);
+  assert.deepEqual(read(restored), [7, 0, 7, true]);
+  assert.equal((store.load("frame") as PhaseCheckpoint).stage.speech_phase.overrides.length, 2);
+  const again = reload();
+  assert.equal(again.failure, undefined);
+  assert.deepEqual(read(again), [7, 0, 7, true]);
+});
 
 function checkClampedRewind(frame: ReturnType<typeof tenFrameSpeech>, counts: number[]) {
   const { session, beat, id, enterSpeech, read, store, reload } = frame;

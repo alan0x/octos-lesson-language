@@ -1,4 +1,9 @@
-import { assertNoWidgetPractice, checkComponentAnswer, checkNumericAnswer, checkNumericRow, createSemanticBoardState, numericRowBlanks, scene3dViewForIntent, type AuthoringCardStudentTask, type AuthoringComponentAnswerStudentTask, type AuthoringComponentStudentTask, type AuthoringStudentTask, type CanonicalAction, type CanonicalEvent, type Delivery, type PracticeStep } from "../../core/src/index.js";
+import {
+  OllError, applyCanonicalAction, assertNoWidgetPractice, checkComponentAnswer, checkNumericAnswer, checkNumericRow,
+  createSemanticBoardState, numericRowBlanks, scene3dViewForIntent, setComponentParameter, setLessonVariables,
+  type AuthoringCardStudentTask, type AuthoringComponentAnswerStudentTask, type AuthoringComponentStudentTask,
+  type AuthoringStudentTask, type CanonicalAction, type CanonicalEvent, type Delivery, type PracticeStep,
+} from "../../core/src/index.js";
 import {
   SET_ACTION_OP, applyLearnerSet, checkComponentArgs, componentCardAt, componentDefinition, componentParameterValue, componentPracticeStart, componentTargetMet, componentTaskStart, learnerCanSet,
   parameterAddress, parameterValue, planLessonSet, withParameter,
@@ -645,6 +650,36 @@ function validOverride(value: unknown, phaseCursor: number, operations: number):
       && ((typeof entry.value === "number" && Number.isFinite(entry.value)) || typeof entry.value === "boolean" || typeof entry.value === "string");
   }
   return false;
+}
+
+/** A missing phase start can change a control's bounds. Test each edit on a copy, including earlier edits and
+ * lesson actions still ahead of the saved cursor. Equal timestamps retain the learner's input order. */
+function replayableOverrides(start: PlaybackProjection, operations: PlaybackOperation[], overrides: LearnerOverride[]): LearnerOverride[] {
+  if (!start.board || !overrides.length) return [];
+  let board = structuredClone(start.board);
+  let cursor = start.cursor;
+  const accepted: LearnerOverride[] = [];
+  const ordered = structuredClone(overrides).sort((a, b) => a.cursor - b.cursor || (a.phase_ms ?? 0) - (b.phase_ms ?? 0));
+  for (const override of ordered) {
+    while (cursor < override.cursor) {
+      const operation = operations[cursor++]!;
+      if (operation.type === "narration.end" || operation.type === "beat.end") return accepted;
+      if (operation.action) {
+        // If a future action cannot run, leave playback to report it at that cursor.
+        try { applyCanonicalAction(board, operation.action); }
+        catch { return accepted; }
+      }
+    }
+    try {
+      board = override.kind === "variables"
+        ? setLessonVariables(board, override.values)
+        : setComponentParameter(board, override.nodeId, override.path, override.value);
+      accepted.push(override);
+    } catch {
+      // Both setters are atomic. Later edits can still apply to the last accepted board.
+    }
+  }
+  return accepted;
 }
 
 /** A media clock's reading that is a position (finite, not negative), or null. */
@@ -1683,17 +1718,25 @@ export class BrowserLessonSession {
     for (const override of phase.overrides) {
       if (this.laidOverrides.has(override) || override.cursor > cursor) continue;
       if (override.cursor === cursor && (override.phase_ms ?? 0) > at + 0.5) continue;
+      try {
+        if (override.kind === "variables") this.player.setVariables(override.values);
+        else this.player.setParameter(override.nodeId, override.path, override.value);
+      } catch (error) {
+        // A new edit after rewind can invalidate a previously valid change. Leave any animation running.
+        if (!(error instanceof OllError)) throw error;
+        phase.overrides = phase.overrides.filter(entry => entry !== override);
+        continue;
+      }
       this.laidOverrides.add(override);
       laid = true;
-      let endsAnimation = false;
       if (override.kind === "variables") {
-        if (this.variableAnimation && this.variableAnimation.variable in override.values) { this.discardVariableAnimation(); endsAnimation = true; }
-        this.player.setVariables(override.values);
+        if (!this.variableAnimation || !(this.variableAnimation.variable in override.values)) continue;
+        this.discardVariableAnimation();
       } else {
-        if (this.parameterAnimation?.nodeId === override.nodeId) { this.discardParameterAnimation(); endsAnimation = true; }
-        this.player.setParameter(override.nodeId, override.path, override.value);
+        if (this.parameterAnimation?.nodeId !== override.nodeId) continue;
+        this.discardParameterAnimation();
       }
-      if (endsAnimation && ended === undefined) ended = Math.max(0, override.phase_ms ?? 0);
+      ended ??= Math.max(0, override.phase_ms ?? 0);
     }
     return { laid, ...(ended !== undefined ? { ended } : {}) };
   }
@@ -1850,7 +1893,7 @@ export class BrowserLessonSession {
       node.content = saved ?? legacyPhaseComponent(card, node.id, current, actions, phase.overrides, fallback().parameters);
     }
     return { beat_id: phase.beat_id, cursor: phase.cursor, projection: canonical, inputs: phaseStart(canonical.board),
-      first_override_sequence: phase.first_override_sequence, overrides: structuredClone(phase.overrides) };
+      first_override_sequence: phase.first_override_sequence, overrides: replayableOverrides(canonical, start.operations, phase.overrides) };
   }
 
   /** The board and session as the current speech phase began, with the learner's changes made at its start. */
