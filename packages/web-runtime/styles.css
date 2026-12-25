@@ -1,12 +1,11 @@
 @import "katex/dist/katex.min.css";
 
 .oll-board-runtime { position: relative; overflow: hidden; color: #2c2520; background-color: #f8f5ed; background-image: radial-gradient(#d7d1c5 1px, transparent 1px); background-size: 24px 24px; touch-action: none; cursor: grab; -webkit-touch-callout: none; }
-.oll-board-runtime.dragging { cursor: grabbing; }
+.oll-board-runtime > .oll-drag-cursor { position: absolute; inset: 0; z-index: 7; cursor: grabbing; }
 .oll-board-runtime.space-panning { cursor: grab; }
-.oll-board-runtime.space-panning.dragging { cursor: grabbing; }
 @scope (.oll-board-runtime) {
 .world { position: absolute; left: 0; top: 0; transform-origin: 0 0; width: 3200px; height: 2200px; transition: transform 680ms cubic-bezier(.22,1,.36,1); }
-:scope.dragging .world, :scope.manual-navigation .world { transition: none; }
+:scope.manual-navigation .world { transition: none; }
 .layer, .connection-layer, .connection-label-layer { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .connection-label-layer { pointer-events: none; z-index: 3; }
 .board-node { position: absolute; box-sizing: border-box; min-height: 72px; padding: 16px 18px; border: 1px solid #d8d0c2; border-radius: 16px; background: rgba(255,253,247,.97); box-shadow: 0 8px 24px rgba(68,57,41,.08); overflow: hidden; }
@@ -169,7 +168,6 @@
 .number-line-zoom button:disabled { opacity: .38; cursor: default; }
 .number-line-zoom button:focus-visible { outline: 2px solid #167d78; outline-offset: 2px; }
 .number-line-preview.number-line-zoomed { cursor: grab; }
-.viewport.dragging .number-line-preview.number-line-zoomed { cursor: grabbing; }
 .number-line-overview-track { fill: #e4ded2; }
 .number-line-overview-window { fill: #167d78; opacity: .5; }
 .number-line-overview-count { fill: #6b7773; font: 600 10px/1 ui-sans-serif, system-ui, sans-serif; }

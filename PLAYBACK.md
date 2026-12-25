@@ -53,6 +53,21 @@ Player 在每个操作后产出 Playback Projection：
 
 Renderer 只能从 Projection 绘制当前课堂，不得提前读取未来动作并显示最终答案。
 
+### 只计算当前事件流末尾的白板
+
+从 `octos-lesson-language/player` 导入 `projectLessonEvents` 和 `HeadlessLessonPlayer`。完整课程可直接调用 `projectLessonEvents(events)`，未结束的事件流传入 `{ allowIncomplete: true }`。返回值为独立的 `SemanticBoardState`，与 `playAll()` 最后一帧的 `projection.board` 一致。
+
+增量接收时保留同一个播放器。首批事件必须包含 `lesson.open`。
+
+```ts
+const player = new HeadlessLessonPlayer(firstBatch, { allowIncomplete: true });
+const initial = player.projectRemaining();
+player.appendEvents(nextBatch);
+const updated = player.projectRemaining();
+```
+
+`projectRemaining()` 从当前游标执行到已接收事件的末尾，即使播放器处于暂停状态。成功后状态为 `waiting` 或 `completed`，失败则恢复原游标和白板。它保留已有的 `trace`，不为跳过的中间状态生成帧。需要逐帧回放时使用 `playAll()`。
+
 ## 4. Step commit 与 revision
 
 Action 逐个改变中间 BoardState，但正式 `revision` 只在 `step.commit` 增加一次。暂停在 Step 中间时，checkpoint 会保存当前中间 Projection；恢复后继续剩余动作，不能重复已经应用的 action，也不能提前提交 Step。

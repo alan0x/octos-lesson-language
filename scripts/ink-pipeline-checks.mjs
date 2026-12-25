@@ -46,8 +46,16 @@ export async function checkInkPipeline() {
   };
   // Verify the real gesture lifecycle as well as the controlled frame counts.
   const frame = () => new Promise(requestAnimationFrame);
+  const viewportReads = count(board, 'getBoundingClientRect');
+  for (let i = 0; i < 5; i++) {
+    await frame();
+    view.getCameraSnapshot();
+  }
+  check(viewportReads() <= 1, 'stable camera consumers reuse the observed viewport');
   const pan = [resets(), paints(), configs()];
   send('pointerdown', 10, 600, 400, 'mouse');
+  const cursor = board.querySelector('.oll-drag-cursor');
+  check(!cursor.hidden && getComputedStyle(cursor).cursor === 'grabbing', 'mouse drag has a grabbing cursor');
   for (let i = 1; i <= 4; i++) {
     send('pointermove', 10, 600 - 15 * i, 400, 'mouse');
     await frame();
@@ -56,7 +64,7 @@ export async function checkInkPipeline() {
     && configs() === pan[2], 'hidden draw-mode canvas and capture stay idle during manual pan');
   send('pointerup', 10, 540, 400, 'mouse');
   await frame();
-  check(resets() === pan[0] + 1, 'pan settles at release');
+  check(cursor.hidden && resets() === pan[0] + 1, 'pan settles and cursor clears at release');
 
   // Move the container and glide from the manual camera. Write in the very
   // first settled frame, with no quiet-period polling or extra animation frame.
@@ -367,5 +375,77 @@ export async function checkInkEdits() {
     check(await closed === (persistent ? 'still offline' : 'saved'), 'teardown reports the final attempt');
     check(attempts.length === 2 && attempts[0].svg === attempts[1].svg
       && attempts.every((record) => record.document_version === 1), 'one ordered retry of the same revision');
+  }
+}
+
+export async function checkEditorLifetime() {
+  const viewport = document.querySelector('#board');
+  const check = (ok, message) => { if (!ok) throw new Error(message); };
+  const active = { copy: new Set(), paste: new Set() };
+  const add = document.addEventListener, remove = document.removeEventListener;
+  const observer = window.ResizeObserver;
+  document.addEventListener = function (type, listener, options) {
+    active[type]?.add(listener);
+    add.call(this, type, listener, options);
+  };
+  document.removeEventListener = function (type, listener, options) {
+    active[type]?.delete(listener);
+    remove.call(this, type, listener, options);
+  };
+  // Keep the test's clipboard entirely inside the page.
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
+  try {
+    for (const mode of ['copy', 'pending', 'failure', 'restore']) {
+      let release, start;
+      const started = new Promise(resolve => { start = resolve; });
+      const store = {
+        load() { if (mode === 'restore') throw new Error('load'); return null; },
+        save() {
+          if (mode === 'failure') throw new Error('offline');
+          if (mode === 'pending') return new Promise(resolve => { release = resolve; start(); });
+        },
+      };
+      const ink = window.mountInkRuntime({ board: window.view, viewport, storageKey: 'test', documentId: 'test', store });
+      const editor = ink.editor;
+      const canvases = [...ink.host.querySelectorAll('canvas')];
+      check(active.copy.size === 1 && active.paste.size === 1 && window.ResizeObserver === observer, 'editor registrations');
+      check(canvases.length >= 2, 'both ink surfaces exist');
+      if (mode === 'restore') {
+        await ink.ready.catch(error => check(error.message === 'load', 'restore failed'));
+      } else {
+        await ink.ready;
+        const edit = ink.writeAiPaths('shape', ['M 20 20 L 100 20 L 100 40 Z']).catch(error => error.message);
+        if (mode === 'pending') await started;
+        else await edit;
+        if (mode === 'copy') {
+          ink.selectAll();
+          editor.focus();
+          const clipboardData = new DataTransfer();
+          for (const type of ['copy', 'paste']) {
+            const event = new ClipboardEvent(type, { bubbles: true, cancelable: true, clipboardData });
+            document.activeElement.dispatchEvent(event);
+            check(event.defaultPrevented, type + ' handled while mounted');
+          }
+          for (let i = 0; i < 60 && ink.state.component_count < 2; i++) await new Promise(requestAnimationFrame);
+          check(ink.state.component_count === 2, 'selection pasted once');
+        }
+      }
+      const closed = ink.destroy();
+      check(closed === ink.destroy(), 'destroy is idempotent');
+      if (release) {
+        check(canvases.every(canvas => canvas.width && canvas.height), 'pending save keeps surfaces alive');
+        release();
+      }
+      const result = await closed.then(() => 'closed', error => error.message);
+      check(result === (mode === 'failure' ? 'offline' : 'closed'), 'save outcome ' + result);
+      await new Promise(requestAnimationFrame);
+      check(!active.copy.size && !active.paste.size, 'no retained clipboard listeners');
+      check(!editor.onEdit && !ink.mounted, 'editor and board references cleared');
+      check(canvases.every(canvas => !canvas.width && !canvas.height), 'canvases released');
+    }
+  } finally {
+    delete navigator.clipboard;
+    delete document.addEventListener;
+    delete document.removeEventListener;
   }
 }

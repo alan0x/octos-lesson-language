@@ -299,6 +299,19 @@ try {
       const wrapperOf = (selector) => document.querySelector(`svg.math-annotation-layer ${selector}`)?.closest("[data-nodes]");
       const read = (selector) => { const wrapper = wrapperOf(selector); return wrapper ? { classes: wrapper.getAttribute("class") ?? "", opacity: Number(getComputedStyle(wrapper).opacity) } : null; };
       const result = { loopOnB: read("path.math-mark-loop"), boxOnC: read("path.math-mark-box"), link: read("path.math-link") };
+      const writes = new MutationObserver(() => {});
+      writes.observe(document.querySelector("#board"), { subtree: true, attributes: true, childList: true });
+      mounted.view.setPresentation("stage");
+      mounted.view.setSpotlight([id("c")]);
+      mounted.view.render(structuredClone(board));
+      result.repeatedWrites = writes.takeRecords().length;
+      // A progress tick redraws marks but leaves unchanged stage classes intact.
+      const tick = structuredClone(board);
+      tick.nodes[id("b")].marks[0].progress = .5;
+      mounted.view.render(tick);
+      result.cardClassWrites = writes.takeRecords().filter(change =>
+        change.attributeName === "class" && change.target.matches(".board-node")).length;
+      writes.disconnect();
       mounted.view.setPresentation("board");
       mounted.view.setSpotlight([]);
       // The first card hidden: the link from it is not drawn (and nothing fails).
@@ -311,6 +324,7 @@ try {
       return result;
     }, { events: events.algebra });
     report.push(`stage at ${viewport.width}: ${JSON.stringify(stage)}`);
+    check(stage.repeatedWrites === 0 && stage.cardClassWrites === 0, `unchanged projection and stage classes stay intact: ${JSON.stringify(stage)}`);
     check(stage.loopOnB && /spot-(dimmed|receded)/.test(stage.loopOnB.classes) && stage.loopOnB.opacity < 1, `a mark on a dimmed card is dimmed: ${JSON.stringify(stage.loopOnB)}`);
     check(stage.boxOnC && !/spot-(dimmed|receded)/.test(stage.boxOnC.classes) && stage.boxOnC.opacity === 1, `a mark on the lit card stays lit: ${JSON.stringify(stage.boxOnC)}`);
     check(stage.link && /spot-(dimmed|receded)/.test(stage.link.classes), `a link between two dimmed cards is dimmed: ${JSON.stringify(stage.link)}`);

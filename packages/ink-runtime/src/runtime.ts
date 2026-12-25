@@ -42,6 +42,7 @@ import {
   type InkDocumentStore,
 } from "./persistence.js";
 import { ProvisionalStrokes, type ProvisionalCommand } from "./provisional-stroke.js";
+import { closeEditor, mountEditor } from "./editor-lifetime.js";
 import { inkInputTargetsInteractiveUi } from "./input-routing.js";
 import { coalescedPointerSamples } from "./pointer-samples.js";
 import { applyInkKeyboardPolicy } from "./keyboard-policy.js";
@@ -238,7 +239,16 @@ class InkEditor extends Editor {
 
 export class InkRuntime {
   readonly ready: Promise<void>;
-  private editor: InkEditor;
+  private mounted?: {
+    options: MountInkRuntimeOptions;
+    host: HTMLElement;
+    editor: InkEditor;
+    dispose: () => void;
+  };
+  private get editor(): InkEditor { return this.mounted!.editor; }
+  private get host(): HTMLElement { return this.mounted!.host; }
+  private get options(): MountInkRuntimeOptions { return this.mounted!.options; }
+  private readonly editorSubscriptions: Array<{ remove(): void }> = [];
   private modeValue: InkMode = "navigate";
   private selectedComponents: AbstractComponent[] = [];
   private selectionRevision = 0;
@@ -287,6 +297,7 @@ export class InkRuntime {
   private readonly provisionalStrokes = new ProvisionalStrokes();
   private nativeInkZones?: NativeInkZones;
   private projectedFrame?: CameraSnapshot;
+  private captureFrame?: CameraSnapshot;
   private nativeInkExclusionTimer?: ReturnType<typeof setTimeout>;
   private nativeInkExclusionObserver?: MutationObserver;
   private nativeInkExclusionKey = "";
@@ -296,26 +307,24 @@ export class InkRuntime {
   private readonly listeners = new Set<(state: InkRuntimeState) => void>();
   private readonly geometryListeners = new Set<() => void>();
   private geometryFrame?: number;
-  private readonly unmountWorldLayer: () => void;
-  private readonly removeInputListeners: () => void;
-  private readonly unsubscribeCamera: () => void;
+  private removeInputListeners?: () => void;
+  private unsubscribeCamera?: () => void;
 
-  private constructor(
-    private readonly options: MountInkRuntimeOptions,
-    private readonly host: HTMLElement,
-    camera: InkCamera,
-    unmountWorldLayer: () => void,
-  ) {
+  private constructor(options: MountInkRuntimeOptions, host: HTMLElement, camera: InkCamera) {
     this.camera = camera;
-    this.editor = this.createEditor();
-    this.prepareEditor();
-    this.unmountWorldLayer = unmountWorldLayer;
-    this.removeInputListeners = this.prepareBoardInput();
-    this.unsubscribeCamera = options.board.subscribeCamera((_camera, snapshot) => {
-      // A host proxy may still forward only the original camera argument.
-      this.updateWorldLayer(snapshot ?? options.board.getCameraSnapshot());
-    });
-    this.setMode("navigate");
+    this.mounted = { options, host, ...mountEditor(host, () => InkRuntime.createEditor(host, options.locale)) };
+    try {
+      this.prepareEditor();
+      this.removeInputListeners = this.prepareBoardInput();
+      this.unsubscribeCamera = options.board.subscribeCamera((_camera, snapshot) => {
+        // A host proxy may still forward only the original camera argument.
+        this.updateWorldLayer(snapshot ?? options.board.getCameraSnapshot());
+      });
+      this.setMode("navigate");
+    } catch (error) {
+      try { this.disconnectInput(); } finally { this.releaseEditor(); }
+      throw error;
+    }
     this.ready = this.restoreSavedDocument().catch((cause) => {
       this.restoreFailure = cause;
       throw cause;
@@ -331,23 +340,22 @@ export class InkRuntime {
     host.style.height = "100%";
     const renderedCamera = options.board.getCameraState();
     options.viewport.append(host);
-    const unmountWorldLayer = () => host.remove();
     try {
-      return new InkRuntime(options, host, renderedCamera, unmountWorldLayer);
+      return new InkRuntime(options, host, renderedCamera);
     } catch (cause) {
-      unmountWorldLayer();
+      host.remove();
       throw cause;
     }
   }
 
-  private createEditor(): InkEditor {
-    const documentLocale = this.host.ownerDocument.documentElement.lang;
-    const userLocales = this.options.locale
-      ? [this.options.locale]
+  private static createEditor(host: HTMLElement, locale?: string): InkEditor {
+    const documentLocale = host.ownerDocument.documentElement.lang;
+    const userLocales = locale
+      ? [locale]
       : documentLocale
         ? [documentLocale]
-        : this.host.ownerDocument.defaultView?.navigator.languages;
-    return new InkEditor(this.host, {
+        : host.ownerDocument.defaultView?.navigator.languages;
+    return new InkEditor(host, {
       wheelEventsEnabled: false,
       // The host board owns zoom, including small whole-course overviews.
       // Clamping its transform here makes ViewportChanged fight the board
@@ -384,7 +392,7 @@ export class InkRuntime {
       pen.setStrokeAutocorrectEnabled(false);
     }
     this.getTool(PenTool).setColor(Color4.fromHex(this.penColor));
-    this.editor.notifier.on(EditorEventType.SelectionUpdated, (event) => {
+    this.editorSubscriptions.push(this.editor.notifier.on(EditorEventType.SelectionUpdated, (event) => {
       if (event.kind !== EditorEventType.SelectionUpdated) return;
       const previousComponents = this.selectedComponents;
       this.selectedComponents = [...event.selectedComponents];
@@ -401,14 +409,14 @@ export class InkRuntime {
         this.getTool(SelectionTool) as unknown as SelectionToolAccess,
       );
       this.emit();
-    });
-    this.editor.notifier.on(EditorEventType.ViewportChanged, () => {
+    }));
+    this.editorSubscriptions.push(this.editor.notifier.on(EditorEventType.ViewportChanged, () => {
       // Selection and imported documents can ask js-draw to zoom. Ignore that:
       // Octos' world is the only camera and this nested viewport is fixed.
       if (!this.editor.viewport.canvasToScreenTransform.eq(this.expectedViewportTransform, 1e-6)) {
         this.editor.viewport.resetTransform(this.expectedViewportTransform);
       }
-    });
+    }));
     this.editor.onEdit = (result) => this.suppressSave ? result : this.finishEdit(result);
   }
 
@@ -493,6 +501,7 @@ export class InkRuntime {
     const snapshot = frame ?? this.options.board.getCameraSnapshot();
     // The APK must have the zones before capture is enabled, even when
     // moving the board leaves every argument to configure unchanged.
+    this.captureFrame = snapshot;
     const rect = snapshot.viewport;
     // A reflow can relocate a stationary board between frames. Publish its
     // new boxes together with the bounds, without a camera debounce.
@@ -569,7 +578,9 @@ export class InkRuntime {
     const refresh = () => {
       this.nativeInkExclusionTimer = undefined;
       if (this.modeValue !== "draw" || this.nativeInkBridge !== bridge) return;
-      const rect = this.options.viewport.getBoundingClientRect();
+      // Camera notifications already publish the observed viewport. Explicit
+      // host refreshes can also precede the next camera notification.
+      const rect = (!immediate && this.captureFrame ? this.captureFrame : this.options.board.getCameraSnapshot()).viewport;
       const key = JSON.stringify(collectNativeInkExclusionRects(document, rect));
       this.sendNativeInkExclusions(key);
     };
@@ -1513,14 +1524,14 @@ export class InkRuntime {
     const parsed = Color4.fromHex(color);
     this.penColor = parsed.toHexString().slice(0, 7);
     this.getTool(PenTool).setColor(parsed);
-    this.syncNativeInkCapture();
+    this.syncNativeInkCapture(this.captureFrame);
     this.emit();
   }
 
   setPenWidth(width: number): void {
     if (!Number.isFinite(width)) return;
     this.getTool(PenTool).setThickness(Math.min(16, Math.max(1, width)));
-    this.syncNativeInkCapture();
+    this.syncNativeInkCapture(this.captureFrame);
     this.emit();
   }
 
@@ -1825,36 +1836,42 @@ export class InkRuntime {
 
   serialize(): string { return this.currentExport().svg; }
 
+  private disconnectInput(): void {
+    this.unsubscribeCamera?.();
+    this.unsubscribeCamera = undefined;
+    this.removeInputListeners?.();
+    this.removeInputListeners = undefined;
+    this.nativeInkBridge = null;
+    this.nativeInkZones = undefined;
+    this.geometryListeners.clear();
+    this.options.board.setInputOwner("runtime");
+  }
+
+  private releaseEditor(): void {
+    if (this.saveTimer) clearTimeout(this.saveTimer);
+    if (this.geometryFrame !== undefined) this.host.ownerDocument.defaultView?.cancelAnimationFrame(this.geometryFrame);
+    this.listeners.clear();
+    this.editor.onEdit = undefined;
+    for (const subscription of this.editorSubscriptions.splice(0)) subscription.remove();
+    this.vectorComponentRefs = null;
+    this.selectedComponents = [];
+    const mounted = this.mounted!;
+    this.mounted = undefined;
+    mounted.dispose();
+  }
+
   destroy(): Promise<void> {
     if (this.destroyPromise) return this.destroyPromise;
     if (this.saveTimer) clearTimeout(this.saveTimer);
     this.finishSelectionDrag(true);
-    this.unsubscribeCamera();
-    this.removeInputListeners();
-    const hostWindow = this.host.ownerDocument.defaultView;
-    if (hostWindow && this.geometryFrame !== undefined) {
-      hostWindow.cancelAnimationFrame(this.geometryFrame);
-      this.geometryFrame = undefined;
-    }
-    this.geometryListeners.clear();
-    this.options.board.setInputOwner("runtime");
-    this.destroyPromise = (async () => {
-      try { await this.ready; }
-      catch { /* Keep a failed restore read-only; never replace the saved source. */ }
-      try {
-        if (!this.restoreFailure) {
-          // Requests waiting on edits have not entered saveQueue yet. Let
-          // their callers see any failure before the final ordered attempt.
-          await Promise.allSettled(this.deferredSaves);
-          await this.saveQueue.catch(() => null);
-          await this.saveNow();
-        }
-      } finally {
-        this.listeners.clear();
-        this.editor.remove();
-        this.unmountWorldLayer();
-      }
-    })();
+    this.disconnectInput();
+    this.destroyPromise = closeEditor(this.ready, async () => {
+      // Requests waiting on edits have not entered saveQueue yet. Let
+      // their callers see any failure before the final ordered attempt.
+      await Promise.allSettled(this.deferredSaves);
+      await this.saveQueue.catch(() => null);
+      await this.saveNow();
+    }, () => this.releaseEditor());
     return this.destroyPromise;
   }
 

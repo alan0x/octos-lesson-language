@@ -1,6 +1,6 @@
 // Browser checks for writing zones and exact camera moves: a press in a box writes and one outside it moves the board,
 // with a mouse, a pen and fingers, in the page and with a stand-in for the Android app's native ink.
-import { checkInkPipeline, checkInkEdits, checkCaptureRefresh } from './ink-pipeline-checks.mjs';
+import { checkEditorLifetime, checkInkPipeline, checkInkEdits, checkCaptureRefresh } from './ink-pipeline-checks.mjs';
 import { chromium } from 'playwright-core';
 import { build } from 'esbuild';
 import { existsSync } from 'node:fs';
@@ -90,6 +90,12 @@ const say = JSON.stringify;
 
 async function inThePage() {
   const h = await open();
+  await h.page.evaluate(() => {
+    const board = document.querySelector('#board');
+    window.dragClasses = [];
+    new MutationObserver(changes => window.dragClasses.push(...changes.map(change => change.oldValue)))
+      .observe(board, { attributeFilter: ['class'], attributeOldValue: true });
+  });
   const drags = {
     mouse: async (x, y, dx, dy) => { await h.page.mouse.move(x, y); await h.page.mouse.down(); await h.page.mouse.move(x + dx, y + dy, { steps: 6 }); await h.page.mouse.up(); },
     pen: async (x, y, dx, dy) => { await h.pen('mousePressed', x, y); for (let i = 1; i <= 6; i += 1) await h.pen('mouseMoved', x + dx * i / 6, y + dy * i / 6); await h.pen('mouseReleased', x + dx, y + dy); },
@@ -98,6 +104,8 @@ async function inThePage() {
   let strokes = 0;
   for (const name of ['mouse', 'finger', 'pen']) {
     await drags[name](600, 400, -60, 30);
+    check(await h.page.evaluate(() => document.querySelector('.oll-drag-cursor').hidden
+      && !window.dragClasses.some(value => value?.split(' ').includes('dragging'))), 'drag cursor released without viewport class changes');
     let now = await h.state();
     check(at(now.camera, -60, 30) && now.strokes === strokes, `a ${name} outside the box pans 1:1 and draws nothing (${say(now)})`);
     await h.reset();
@@ -595,6 +603,7 @@ try {
   const regression = await open('current');
   await regression.page.evaluate(checkCaptureRefresh);
   await regression.page.evaluate(checkInkEdits);
+  await regression.page.evaluate(checkEditorLifetime);
   await regression.close();
   await Promise.all([besideMovingCards(), inThePage(), withNativeInk('current'), withNativeInk('older'), nativeOutOfStep('current'), nativeOutOfStep('older'), onANumberLine()]);
   check(!errors.length, `Browser errors: ${errors.join('; ')}`);

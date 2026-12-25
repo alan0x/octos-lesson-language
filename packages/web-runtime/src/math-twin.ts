@@ -166,6 +166,24 @@ export function measureMathLine(
   displayMode: boolean,
   probe?: MathTwinProbe,
 ): { chunks: LatexChunks; units: MeasuredUnit[] } | undefined {
+  return measureMathLines([{ host, source, displayMode, probe }])[0];
+}
+
+interface MathLineRequest { host: HTMLElement; source: string; displayMode: boolean; probe?: MathTwinProbe }
+
+/** Prepare off-tree, attach all twins together, then measure all of them before removing any. */
+export function measureMathLines(requests: readonly MathLineRequest[]): ReturnType<typeof measureMathLine>[] {
+  const cleanup: Array<() => void> = [];
+  try {
+    const twins = requests.map(request => prepareTwin(request, cleanup));
+    for (const item of twins) if (item) item.host.append(item.twin);
+    return twins.map(item => item?.read());
+  } finally {
+    for (const clear of cleanup) clear();
+  }
+}
+
+function prepareTwin({ host, source, displayMode, probe }: MathLineRequest, cleanup: Array<() => void>) {
   const chunked = chunkLatex(source);
   if (!chunked.ok) return undefined;
   const visibleRoot = host.querySelector(".katex .katex-html");
@@ -177,36 +195,36 @@ export function measureMathLine(
 
   const ids = createTwinIds();
   const twin = host.ownerDocument.createElement("div");
+  cleanup.push(() => { twin.remove(); ids.clear(); });
   twin.className = "math-twin";
   twin.setAttribute("aria-hidden", "true");
   const style = getComputedStyle(host);
   const contentWidth = host.clientWidth - (Number.parseFloat(style.paddingLeft) || 0) - (Number.parseFloat(style.paddingRight) || 0);
   twin.style.cssText = "position:absolute;left:0;top:0;height:0;overflow:hidden;visibility:hidden;pointer-events:none;white-space:nowrap;"
     + (displayMode && contentWidth > 0 ? `width:${contentWidth}px;` : "width:max-content;");
+  const twinSource = latexTwinSource(chunked.chunks, ids.idFor);
   try {
-    const twinSource = latexTwinSource(chunked.chunks, ids.idFor);
-    host.append(twin);
-    try {
-      katex.render(twinSource, twin, { ...KATEX_OPTIONS, displayMode, throwOnError: true, trust: (context) => ids.trust(context as TrustContext) });
-    } catch {
-      return undefined;
-    }
-    // The board may fit a long line with transform: scale() on .katex (fitRenderedMath): the twin takes the same fit.
-    const twinFormula = twin.querySelector<HTMLElement>(".katex");
-    const twinRoot = twin.querySelector(".katex .katex-html");
-    if (!twinFormula || !twinRoot) return undefined;
-    twinFormula.style.transform = visibleFormula.style.transform;
-    twinFormula.style.transformOrigin = visibleFormula.style.transformOrigin;
-    const visibleDisplay = visibleFormula.parentElement?.classList.contains("katex-display") ? visibleFormula.parentElement : undefined;
-    if (visibleDisplay?.classList.contains("math-fitted")) twinFormula.parentElement?.classList.add("math-fitted");
+    katex.render(twinSource, twin, { ...KATEX_OPTIONS, displayMode, throwOnError: true, trust: (context) => ids.trust(context as TrustContext) });
+  } catch {
+    return undefined;
+  }
+  // The board may fit a long line with transform: scale() on .katex (fitRenderedMath): the twin takes the same fit.
+  const twinFormula = twin.querySelector<HTMLElement>(".katex");
+  const twinRoot = twin.querySelector(".katex .katex-html");
+  if (!twinFormula || !twinRoot) return undefined;
+  twinFormula.style.transform = visibleFormula.style.transform;
+  twinFormula.style.transformOrigin = visibleFormula.style.transformOrigin;
+  const visibleDisplay = visibleFormula.parentElement?.classList.contains("katex-display") ? visibleFormula.parentElement : undefined;
+  if (visibleDisplay?.classList.contains("math-fitted")) twinFormula.parentElement?.classList.add("math-fitted");
 
-    const elements = new Map<string, Element>();
-    for (const element of twin.querySelectorAll("[id]")) {
-      if (!ids.issued.has(element.id) || elements.has(element.id)) return undefined;
-      elements.set(element.id, element);
-    }
-    if (elements.size !== ids.issued.size) return undefined;
+  const elements = new Map<string, Element>();
+  for (const element of twin.querySelectorAll("[id]")) {
+    if (!ids.issued.has(element.id) || elements.has(element.id)) return undefined;
+    elements.set(element.id, element);
+  }
+  if (elements.size !== ids.issued.size) return undefined;
 
+  const read = () => {
     const from = reference(twinRoot); const to = reference(visibleRoot);
     const local = (box: Box) => ({
       x: (box.left - from.x + to.x - hostRect.left) / scale,
@@ -227,8 +245,6 @@ export function measureMathLine(
     });
     probe?.(twin, { issued: ids.issued, denied: ids.denied });
     return { chunks: chunked.chunks, units };
-  } finally {
-    twin.remove();
-    ids.clear();
-  }
+  };
+  return { host, twin, read };
 }
