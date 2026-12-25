@@ -645,14 +645,14 @@ export async function checkClosing() {
         records.push(record);
       },
     };
-    const older = mount(store);
+    const older = mount(store, { storageKey: 'ink' });
     await older.ready;
     older.setMode('draw');
     nativeStroke(4, 'down');
     nativeStroke(4, 'up');
     const pending = older.saveNow();
     await timeout(started.promise);
-    const newer = mount(store);
+    const newer = mount(store, { storageKey: 'ink' });
     newer.setMode('draw');
     nativeStroke(5, 'down');
     nativeStroke(5, 'up');
@@ -939,8 +939,36 @@ export async function checkClosing() {
   await retry.destroy();
 
   delete window.OctosNativeInk;
-  const mouse = (type, x, y) => viewport.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true,
+  const mouse = (type, x, y, target = viewport) => target.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true,
     pointerType: 'mouse', pointerId: 12, isPrimary: true, clientX: x, clientY: y, button: 0, buttons: 1 }));
+  {
+    const other = viewport.cloneNode(false);
+    other.removeAttribute('id');
+    other.style.position = 'absolute';
+    other.style.top = '0';
+    document.body.append(other);
+    const board = window.mountInfiniteBoard(other, () => undefined);
+    const records = [new Map(), new Map()];
+    const store = data => ({ load: key => data.get(key) ?? null, save: (key, record) => data.set(key, record) });
+    const first = mount(store(records[0]), { storageKey: 'ink' });
+    await first.ready;
+    const second = mount(store(records[1]), { board: board.view, viewport: other, storageKey: 'ink' });
+    await second.ready;
+    check(first.mounted && !first.host.inert, 'a separate store must leave the first board active');
+    for (const [ink, target, y] of [[first, viewport, 100], [second, other, 200]]) {
+      ink.setMode('draw');
+      mouse('pointerdown', 100, y, target);
+      mouse('pointermove', 160, y, target);
+      mouse('pointerup', 200, y, target);
+      await ink.saveNow();
+    }
+    const [a, b] = records.map(data => data.get('ink')?.svg);
+    check(a?.match(/<path/g)?.length === 1 && b?.match(/<path/g)?.length === 1 && a !== b,
+      'independent boards save distinct strokes under the same key');
+    await Promise.all([first.destroy(), second.destroy()]);
+    board.destroy();
+    other.remove();
+  }
   for (const end of ['destroy', 'pointercancel', 'replacement']) {
     const saved = [];
     const eraser = mount({ load: () => null, save: (_key, record) => saved.push(record) }, { autosaveDelayMs: 10 });

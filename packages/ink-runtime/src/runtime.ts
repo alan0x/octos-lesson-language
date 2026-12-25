@@ -37,6 +37,7 @@ import {
   LocalInkDocumentStore,
   InkRuntimeError,
   assertInkDocumentIntegrity,
+  claimInkWriter,
   createInkDocumentRecord,
   readInkDocumentForMerge,
   type InkDocumentRecord,
@@ -425,7 +426,6 @@ function gestureBarrier() {
 
 // Mounts can briefly overlap during a host handoff.
 const nativeOwners = new WeakMap<Window, InkRuntime>();
-const writers = new Map<string, InkRuntime>();
 const inputOwners = new WeakMap<InfiniteBoardView, InkRuntime>();
 
 export class InkRuntime {
@@ -436,6 +436,7 @@ export class InkRuntime {
     host: HTMLElement;
     editor: InkEditor;
     disconnectClipboard: () => void;
+    releaseWriter?: () => void;
     dispose: () => void;
   };
   private get editor(): InkEditor { return this.mounted!.editor; }
@@ -528,14 +529,7 @@ export class InkRuntime {
       try { this.disconnectInput(); } finally { this.releaseEditor(); }
       throw error;
     }
-    // A replacement must read after the last write, including a close already
-    // in progress. The retiring editor retains its own shutdown result.
-    const previous = writers.get(options.storageKey);
-    writers.set(options.storageKey, this);
-    const restore = previous
-      ? previous.destroy().catch(() => undefined).then(() => this.restoreSavedDocument())
-      : this.restoreSavedDocument();
-    this.ready = restore.then(() => { this.restored = true; });
+    this.ready = this.restoreSavedDocument().then(() => { this.restored = true; });
   }
 
   static mount(options: MountInkRuntimeOptions): InkRuntime {
@@ -1606,7 +1600,13 @@ export class InkRuntime {
   }
 
   private async restoreSavedDocument(): Promise<void> {
-    const record = await this.store.load(this.options.storageKey);
+    const store = this.store;
+    const { storageKey } = this.options;
+    const { pending, release } = claimInkWriter(store, storageKey, this);
+    this.mounted!.releaseWriter = release;
+    // Read after the last write, including a close already in progress.
+    if (pending) await pending;
+    const record = await store.load(storageKey);
     if (!record) {
       if (!this.changeRevision && !this.pendingEdits.size && !this.eraseGesture && !this.selectionDrag) this.rememberSaved(this.currentExport());
       this.emit();
@@ -2208,8 +2208,7 @@ export class InkRuntime {
   private releaseEditor(): void {
     const mounted = this.mounted;
     if (!mounted) return;
-    const key = mounted.options.storageKey;
-    if (writers.get(key) === this) writers.delete(key);
+    mounted.releaseWriter?.();
     this.mounted = undefined;
     if (this.saveTimer) clearTimeout(this.saveTimer);
     if (this.geometryFrame !== undefined) mounted.host.ownerDocument.defaultView?.cancelAnimationFrame(this.geometryFrame);
