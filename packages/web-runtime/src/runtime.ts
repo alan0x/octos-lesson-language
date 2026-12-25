@@ -144,39 +144,44 @@ function movedParameters(board: PlaybackProjection["board"]): ParameterInput[] {
 const parameterKey = (nodeId: string, path: string) => JSON.stringify([nodeId, path]);
 
 /**
- * A card lists each moved path once, even if another control had to move between two edits of it.
- * Follow the log backwards from the phase-start values to find the edits that still apply, then
- * replay them in student operation order, including the intermediate values.
+ * A control can clamp another without a log entry for the clamped value. Use the moved
+ * paths to select controls, but keep every edit of those controls in operation order.
  */
-function orderedPhaseInputs(inputs: PhaseInput[], operations: StudentOperation[]): PhaseInput[] {
-  if (!operations.length || !inputs.length) return inputs;
-  const parameters = new Map<string, ParameterInput["value"] | null>();
+function orderedPhaseInputs(inputs: PhaseInput[], operations: StudentOperation[], firstSequence: number,
+  logOnlyPaths?: ReadonlySet<string>): PhaseInput[] {
+  if (!operations.length || (!inputs.length && !logOnlyPaths?.size)) return inputs;
+  const parameters = new Set(logOnlyPaths);
   const variables = new Map<string, number>();
   for (const input of inputs) {
-    if (input.kind === "parameter") parameters.set(parameterKey(input.nodeId, input.path), input.value);
+    if (input.kind === "parameter") parameters.add(parameterKey(input.nodeId, input.path));
     else for (const [alias, value] of Object.entries(input.values)) variables.set(alias, value);
   }
+  // Variables can also be set by the host. Retain only the chain ending at the saved value.
+  const variableEdits = new Set<StudentVariableOperation>();
+  for (let i = operations.length - 1; i >= 0 && variables.size; i--) {
+    const op = operations[i]!;
+    if (op.kind !== "variable_change" || variables.get(op.target.alias) !== op.after.value) continue;
+    variableEdits.add(op);
+    variables.set(op.target.alias, op.before.value);
+  }
+
   const ordered: PhaseInput[] = [];
   const matched = new Set<string>();
-  for (let i = operations.length - 1; i >= 0; i--) {
-    const op = operations[i]!;
+  for (const op of operations) {
     if (op.kind === "parameter_change") {
+      if (op.sequence < firstSequence) continue;
       const { node_id: nodeId, path } = op.target;
       const id = parameterKey(nodeId, path);
-      if (parameters.get(id) !== op.after.value) continue;
+      if (!parameters.has(id)) continue;
       ordered.push({ kind: "parameter", nodeId, path, value: op.after.value });
-      parameters.set(id, op.before.value);
       matched.add(id);
-    } else if (op.kind === "variable_change") {
+    } else if (op.kind === "variable_change" && variableEdits.has(op)) {
       const { alias } = op.target;
-      if (variables.get(alias) !== op.after.value) continue;
       ordered.push({ kind: "variables", values: { [alias]: op.after.value } });
-      variables.set(alias, op.before.value);
       matched.add(alias);
     }
   }
   // Host variable changes, gestures in progress and older stores may have no corresponding log entry.
-  ordered.reverse();
   for (const input of inputs) {
     if (input.kind === "parameter") {
       if (!matched.has(parameterKey(input.nodeId, input.path))) ordered.push(input);
@@ -191,7 +196,7 @@ function orderedPhaseInputs(inputs: PhaseInput[], operations: StudentOperation[]
 /** Before inputs were saved separately, only the phase board held values overwritten during speech.
  * For untouched controls the main checkpoint still has the phase-start value, even if the cache is gone. */
 function legacyPhaseInputs(phase: SavedSpeechPhase, start: PlaybackProjection, current: PlaybackProjection,
-  operations: PlaybackOperation[]): PhaseInput[] {
+  operations: PlaybackOperation[], log: StudentOperation[], firstSequence: number): PhaseInput[] {
   const { projection: cached, overrides } = phase;
   const compatible = cached?.cursor === phase.cursor && cached.current_beat_id === phase.beat_id
     && cached.current_phase === "during_speech" && cached.lesson_id === start.lesson_id
@@ -209,9 +214,26 @@ function legacyPhaseInputs(phase: SavedSpeechPhase, start: PlaybackProjection, c
     const board = changedVariable(alias) ? prior : current.board;
     return [alias, board?.variables?.[alias]?.value ?? variable.value];
   }));
-  return [{ kind: "variables", values },
+  const inputs: PhaseInput[] = [{ kind: "variables", values },
     ...movedParameters(current.board).filter(input => !changedControl(input)),
     ...movedParameters(prior).filter(changedControl)];
+
+  // Legacy logs have no playback cursor. Locate the timed overrides at the end of
+  // the log so a control edited on both sides of phase.begin keeps only its earlier edits.
+  const loggedOnly = new Set<string>();
+  const timed = overrides.filter(input => input.kind === "parameter");
+  let end = log.length;
+  for (let i = log.length - 1; i >= 0 && timed.length; i--) {
+    const op = log[i]!;
+    if (op.sequence < firstSequence) break;
+    const override = timed.at(-1)!;
+    if (op.kind !== "parameter_change" || op.target.node_id !== override.nodeId
+      || op.target.path !== override.path || op.after.value !== override.value) continue;
+    end = i;
+    timed.pop();
+    if (!prior) loggedOnly.add(parameterKey(override.nodeId, override.path));
+  }
+  return orderedPhaseInputs(inputs, log.slice(0, end), firstSequence, loggedOnly);
 }
 
 /**
@@ -221,6 +243,8 @@ function legacyPhaseInputs(phase: SavedSpeechPhase, start: PlaybackProjection, c
  */
 interface StageCheckpoint {
   seek_generation: number;
+  /** A full seek resets the board but retains the student log. */
+  first_parameter_sequence?: number;
   beat_id?: string;
   phase?: string;
   phase_ms: number;
@@ -677,6 +701,7 @@ export class BrowserLessonSession {
   private studentTaskProgressLog: StudentTaskProgressLog;
   private deliverySettled = false;
   private nextStudentOperationSequence = 1;
+  private firstParameterSequence = 1;
   private suppressStudentTaskEvaluation = false;
   private readonly pendingStudentVariableOperations = new Map<string, {
     sequence: number;
@@ -746,6 +771,7 @@ export class BrowserLessonSession {
     this.studentTaskProgressLog = this.restoreStudentTaskProgress();
     this.nextStudentOperationSequence =
       (this.studentOperationLog.operations.at(-1)?.sequence ?? 0) + 1;
+    if (!this.player.cursor) this.firstParameterSequence = this.nextStudentOperationSequence;
     if (this.player.cursor > 0) this.currentFrame = {
       operation: this.player.operations[this.player.cursor - 1]!,
       projection: this.player.snapshot,
@@ -1559,6 +1585,7 @@ export class BrowserLessonSession {
 
   /** A seek or a reset: a new playback request, every phase's time from zero. */
   private resetStageClock(): void {
+    this.firstParameterSequence = this.nextStudentOperationSequence;
     this.seekGenerationValue += 1;
     this.stopOverrideTimer();
     this.laidOverrides.clear();
@@ -1787,16 +1814,22 @@ export class BrowserLessonSession {
       const values = Object.fromEntries(Object.entries(projection.board.variables).map(([alias, variable]) => [alias, variable.value]));
       inputs.push({ kind: "variables", values });
     }
-    return { beat_id: beatId, cursor: player.cursor, projection,
-      inputs: orderedPhaseInputs(inputs, this.studentOperationLog.operations), overrides: [] };
+    const ordered = orderedPhaseInputs(inputs, this.studentOperationLog.operations, this.firstParameterSequence);
+    // A drag may already have changed a previously logged control, before its commit.
+    for (const input of inputs) {
+      if (input.kind !== "parameter") continue;
+      const pending = this.pendingParameterOperations.get(`${input.nodeId}|${input.path}`);
+      if (pending && pending.before !== input.value && !ordered.includes(input)) ordered.push(input);
+    }
+    return { beat_id: beatId, cursor: player.cursor, projection, inputs: ordered, overrides: [] };
   }
 
   /** Replay the reconciled opening and action history. Only learner inputs can modify that board. */
   private rebuildSpeechPhase(events: CanonicalEvent[], phase: SavedSpeechPhase, current: PlaybackProjection): SpeechPhase {
     const start = new HeadlessLessonPlayer(events, { allowIncomplete: this.options.incremental });
     const canonical = start.seek(phase.cursor);
-    const saved = Array.isArray(phase.inputs) ? phase.inputs : orderedPhaseInputs(
-      legacyPhaseInputs(phase, canonical, current, start.operations), this.studentOperationLog.operations);
+    const saved = Array.isArray(phase.inputs) ? phase.inputs : legacyPhaseInputs(
+      phase, canonical, current, start.operations, this.studentOperationLog.operations, this.firstParameterSequence);
     const inputs: PhaseInput[] = [];
     const deferred = new Map<string, ParameterInput>();
     const applyParameter = (input: ParameterInput) => {
@@ -3739,6 +3772,7 @@ export class BrowserLessonSession {
     const delay = this.remainingDelayBase();
     return {
       seek_generation: this.seekGenerationValue,
+      ...(this.firstParameterSequence > 1 ? { first_parameter_sequence: this.firstParameterSequence } : {}),
       ...(snapshot.current_beat_id ? { beat_id: snapshot.current_beat_id } : {}),
       ...(snapshot.current_phase ? { phase: snapshot.current_phase } : {}),
       phase_ms: this.phaseMs(),
@@ -3774,6 +3808,10 @@ export class BrowserLessonSession {
     if (!saved || typeof saved !== "object") return;
     const snapshot = player.snapshot;
     if (Number.isSafeInteger(saved.seek_generation) && saved.seek_generation >= 0) this.seekGenerationValue = saved.seek_generation;
+    const first = saved.first_parameter_sequence;
+    if (first !== undefined && Number.isSafeInteger(first) && first > 0 && first <= (this.studentOperationLog.operations.at(-1)?.sequence ?? 0) + 1) {
+      this.firstParameterSequence = first;
+    }
     const samePlace = saved.beat_id === snapshot.current_beat_id && saved.phase === snapshot.current_phase;
     if (samePlace && Number.isFinite(saved.phase_ms) && saved.phase_ms >= 0) this.phaseElapsedMs = saved.phase_ms;
     if (samePlace && typeof saved.spread === "number" && Number.isFinite(saved.spread) && saved.spread >= 1) this.speechSpread = saved.spread;
