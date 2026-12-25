@@ -48,6 +48,7 @@ export {
   type InkVectorUpdate,
   type MountInkRuntimeOptions,
 } from "./runtime.js";
+export { type InkZone } from "./ink-zones.js";
 export { coalesceInkOccupiedBounds } from "./occupied-bounds.js";
 export {
   PALM_REJECTION_WINDOW_MS,

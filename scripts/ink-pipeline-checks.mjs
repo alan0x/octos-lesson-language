@@ -1,0 +1,371 @@
+// Runs inside the ink-zones browser fixture with the real editor and a native bridge stand-in.
+export async function checkInkPipeline() {
+  const { ink, view, OctosNativeInk: bridge } = window;
+  const board = document.querySelector('#board');
+  const check = (ok, message) => { if (!ok) throw new Error(message); };
+  const count = (object, name) => {
+    const original = object[name];
+    let calls = 0;
+    object[name] = function (...args) {
+      calls++;
+      return original.apply(this, args);
+    };
+    return () => calls;
+  };
+  const resets = count(ink.editor.viewport, 'resetTransform');
+  const paints = count(ink.editor, 'queueRerender');
+  const configs = count(bridge, 'configure');
+  const projections = count(ink.options, 'inkZones');
+  const viewport = view.getCameraSnapshot().viewport;
+  for (const mode of ['draw', 'navigate']) {
+    ink.setMode(mode);
+    const baseline = [resets(), paints(), configs(), projections()];
+    for (let i = 1; i <= 40; i++) {
+      const camera = { panX: -15 * i, panY: 0, scale: mode === 'draw' ? 1 : 1.25 };
+      ink.updateWorldLayer({ viewport, camera, settled: false });
+      check(ink.camera.panX === camera.panX, 'logical camera follows every frame');
+    }
+    check(resets() === baseline[0] && paints() === baseline[1], mode + ' repainted a hidden editor');
+    check(configs() === baseline[2], mode + ' reconfigured unchanged native capture');
+    check(projections() === baseline[3] + 40, 'one projection per frame');
+    ink.updateWorldLayer({ viewport, camera: ink.camera, settled: true });
+    check(resets() === baseline[0] + 1 && paints() > baseline[1], 'refresh at settlement');
+  }
+  ink.setMode('draw');
+  ink.updateWorldLayer(view.getCameraSnapshot());
+  const before = configs();
+  ink.setPenWidth(9);
+  ink.setPenWidth(9);
+  check(configs() === before + 1, 'changed pen width is sent exactly once');
+
+  const send = (type, id, x, y, pointerType = 'pen', samples = []) => {
+    const event = new PointerEvent(type, { bubbles: true, cancelable: true, isPrimary: true,
+      pointerId: id, pointerType, button: 0, buttons: type === 'pointerup' ? 0 : 1, clientX: x, clientY: y });
+    if (samples.length) Object.defineProperty(event, 'getCoalescedEvents', { value: () => samples });
+    board.dispatchEvent(event);
+  };
+  // Verify the real gesture lifecycle as well as the controlled frame counts.
+  const frame = () => new Promise(requestAnimationFrame);
+  const pan = [resets(), paints(), configs()];
+  send('pointerdown', 10, 600, 400, 'mouse');
+  for (let i = 1; i <= 4; i++) {
+    send('pointermove', 10, 600 - 15 * i, 400, 'mouse');
+    await frame();
+  }
+  check(view.getCameraState().panX === -60 && resets() === pan[0] && paints() === pan[1]
+    && configs() === pan[2], 'hidden draw-mode canvas and capture stay idle during manual pan');
+  send('pointerup', 10, 540, 400, 'mouse');
+  await frame();
+  check(resets() === pan[0] + 1, 'pan settles at release');
+
+  // Move the container and glide from the manual camera. Write in the very
+  // first settled frame, with no quiet-period polling or extra animation frame.
+  board.style.transform = 'translate(13px, 17px)';
+  window.anywhere = true;
+  ink.refreshInkZones();
+  const arrival = new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('missing camera settlement')), 4000);
+    const stop = view.subscribeCameraSettled((snapshot) => {
+      stop();
+      clearTimeout(timer);
+      resolve(snapshot);
+    });
+  });
+  const start = resets();
+  view.showWorldRect({ x: 100, y: 50, width: 480, height: 270 });
+  const landed = await arrival;
+  check(landed.viewport.left === 13 && landed.viewport.top === 17, 'updated viewport origin');
+  check(landed.camera.scale === 2 && landed.camera.panX === -200 && landed.camera.panY === -100, 'landed at target');
+  check(resets() === start + 1, 'real glide refreshes the editor once');
+  send('pointerdown', 1, 213, 217);
+  send('pointerdown', 2, 600, 400, 'touch');
+  const batch = (action, x) => window.__octosNativeInkBatch({
+    pointerId: 7, action, pointerType: 'pen', points: [{ x, y: 217 }],
+  });
+  batch('down', 213);
+  const point = ink.nativeInkPointers.get(7).points[0];
+  check(point.x === 200 && point.y === 150 && !view.isGestureActive(), 'pen and palm at arrival');
+  send('pointerup', 2, 600, 400, 'touch');
+  send('pointerup', 1, 313, 217);
+  batch('up', 313);
+  check(ink.strokeBoundsAt({ x: 225, y: 150 }, 0), 'native stroke committed under pen');
+
+  for (const mode of ['select', 'erase', 'draw']) {
+    ink.setMode('draw');
+    ink.updateWorldLayer({ viewport, camera: { panX: 500, panY: 80, scale: 1 }, settled: false });
+    ink.setMode(mode);
+    send('pointerdown', 3, 213, 217, 'mouse');
+    const pointer = ink.activePointers.get(3);
+    check(pointer.canvasPos.x === 200 && pointer.canvasPos.y === 150
+      && pointer.screenPos.x === 200 && pointer.screenPos.y === 200, mode + ' uses the visible camera');
+    const reads = count(view, 'getCameraSnapshot');
+    const samples = [233, 253, 273].map((clientX) => new PointerEvent('pointermove',
+      { clientX, clientY: 217, pointerId: 3, pointerType: 'mouse', isPrimary: true, buttons: 1 }));
+    send('pointermove', 3, 293, 217, 'mouse', samples);
+    check(reads() === 1, 'one view per coalesced move');
+    if (mode === 'select') check(ink.selectionGesture.map((p) => p.x).join() === '200,210,220,230,240', 'selection samples');
+    send('pointerup', 3, 313, 217, 'mouse');
+  }
+  await ink.saveNow();
+  const revision = ink.state.content_revision;
+  const component = ink.editor.image.getAllComponents().find((item) => item.isSelectable());
+  const attributes = component.getLoadSaveData().svgAttrs;
+  const id = attributes.findIndex(([name]) => name === 'data-octos-ink-component-id');
+  check(id >= 0, 'saved component has a durable ID');
+  attributes.splice(id, 1);
+  ink.getVectorInkUpdate();
+  check(!ink.state.saved && ink.state.content_revision === revision, 'ID repair invalidates metadata alone');
+  check(await ink.saveNow(), 'updated ID is persisted');
+  const exports = count(ink, 'exportSvg');
+  const saved = ink.serialize();
+  check(await ink.saveNow() === null && ink.serialize() === saved, 'clean freeze');
+  await ink.destroy();
+  check(exports() === 0, 'clean freeze and destroy do not export');
+
+  // A failed AI write is still consumed. Retry the same immutable bytes,
+  // then queue an undo and redo without allowing their writes to overtake.
+  const writes = [];
+  let fail = true;
+  const store = {
+    load: () => writes.at(-1) ?? null,
+    save: (_key, record) => {
+      if (fail) throw new Error('offline');
+      writes.push(record);
+    },
+  };
+  const mount = () => window.mountInkRuntime({ board: view, viewport: board, store,
+    storageKey: 'retry', documentId: 'retry', autosaveDelayMs: 60000 });
+  const writer = mount();
+  await writer.ready;
+  const exported = count(writer, 'exportSvg');
+  const write = () => writer.writeAiPaths('shape', ['M 1 1 L 10 1 L 10 10 Z']);
+  await write().then(() => { throw new Error('expected failure'); }, (error) => check(error.message === 'offline', 'storage failure'));
+  check(!writer.state.saved && exported() === 1, 'failed save stays dirty');
+  fail = false;
+  const retry = writer.saveNow();
+  check(retry === writer.saveNow(), 'same revision shares the in-flight save');
+  await retry;
+  check(!await write() && exported() === 1 && writes.length === 1, 'retry without re-export or duplicate AI writing');
+  await writer.undo();
+  const undone = writer.saveNow();
+  await writer.redo();
+  const redone = writer.saveNow();
+  await undone;
+  check(!writer.state.saved, 'older save cannot mark a later edit clean');
+  await redone;
+  check(writes.map((record) => record.document_version).join() === '1,2,3', 'ordered save versions');
+  check(writes.every((record) => record.format_version === 2 && record.svg.includes('data-octos-ai-writing')), 'AI ledger survives undo');
+  check(exported() === 3 && writer.state.saved, 'each edit exports once');
+  await writer.destroy();
+  const restored = mount();
+  await restored.ready;
+  const restoredExports = count(restored, 'exportSvg');
+  await restored.saveNow();
+  await restored.destroy();
+  check(restoredExports() === 0 && writes.length === 3, 'restored document stays clean');
+}
+
+export async function checkCaptureRefresh() {
+  const { ink, view, OctosNativeInk: bridge } = window;
+  const board = document.querySelector('#board');
+  const check = (ok, message) => { if (!ok) throw new Error(message); };
+  const messages = [];
+  bridge.setInkZones = (message) => messages.push(message);
+  let zones = null;
+  ink.options.inkZones = () => zones;
+  ink.refreshInkZones();
+  await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('missing settlement for permission change')), 3000);
+    const stop = view.subscribeCameraSettled(() => {
+      stop();
+      clearTimeout(timer);
+      zones = [];
+      ink.refreshInkZones();
+      zones = null;
+      ink.refreshInkZones();
+      resolve();
+    });
+    view.showWorldRect({ x: 0, y: 0, width: 960, height: 540 });
+  });
+  check(messages.join() === 'null,[],null', 'explicit permission changes publish inside the same settlement frame');
+
+  let fail = true;
+  bridge.setInkZones = (message) => {
+    if (fail) { fail = false; throw new Error('bridge unavailable'); }
+    messages.push(message);
+  };
+  zones = [];
+  ink.refreshInkZones();
+  check(messages.at(-1) === 'null', 'failed block was not delivered');
+  ink.refreshInkZones();
+  check(messages.at(-1) === '[]', 'identical block retried after bridge recovery');
+
+  // A fixed-height parent and a resized sibling leave all observed sizes unchanged.
+  document.body.style.height = '540px';
+  const sibling = document.createElement('div');
+  board.before(sibling);
+  ink.options.inkZones = ({ viewport: { left, top } }) =>
+    [{ left: left + 100, top: top + 200, right: left + 400, bottom: top + 300 }];
+  ink.refreshInkZones();
+  await new Promise((resolve) => setTimeout(resolve, 180));
+  check(messages.at(-1) === '[100,200,400,300]', 'initial zone');
+  let bounds;
+  bridge.configure = (_enabled, ...args) => { bounds = args.slice(0, 4); };
+  view.getCameraSnapshot();
+  sibling.style.height = '150px';
+  const press = (type, x = 150) => board.dispatchEvent(new PointerEvent(type, {
+    bubbles: true, cancelable: true, isPrimary: true, pointerId: 8, pointerType: 'pen',
+    button: 0, buttons: type === 'pointerup' ? 0 : 1, clientX: x, clientY: 375,
+  }));
+  // The old native zone rejected this press, so there will be no batch.
+  ink.syncEditorCamera({ panX: -80, panY: 50, scale: 2 });
+  press('pointerdown');
+  check(bounds?.join() === '0,150,960,690', 'pen-down refreshes relocated capture bounds');
+  check(messages.at(-1) === '[100,350,400,450]', 'relocated zone published immediately');
+  check(!view.isGestureActive(), 'relocated press does not pan');
+  const down = ink.activePointers.get(8);
+  check(down?.screenPos.x === 150 && down.screenPos.y === 225, 'fallback uses the visible camera at pointerdown');
+  press('pointermove', 180);
+  press('pointerup', 210);
+  check(ink.state.component_count === 1 && ink.strokeBoundsAt({ x: 180, y: 225 }, 0),
+    'first press after relocation commits ink under the pen without a native batch');
+  const batch = (action, x) => window.__octosNativeInkBatch({
+    pointerId: 7, action, pointerType: 'pen', points: [{ x, y: 375 }],
+  });
+  press('pointerdown');
+  check(ink.nativeDomPointers.has(8), 'next press returns to native capture');
+  batch('down', 150);
+  press('pointerup', 210);
+  batch('up', 210);
+  check(ink.state.component_count === 2, 'next press at the same position uses refreshed native capture');
+  // Both zones cover this press. A batch already waiting for its DOM event owns it.
+  sibling.style.height = '160px';
+  batch('down', 250);
+  press('pointerdown', 250);
+  check(ink.nativeDomPointers.has(8), 'a waiting native batch keeps the press');
+  press('pointermove', 280);
+  press('pointerup', 310);
+  batch('up', 310);
+  check(ink.state.component_count === 3 && ink.strokeBoundsAt({ x: 280, y: 215 }, 0),
+    'native-first relocated press commits exactly once');
+  sibling.style.height = '170px';
+  press('pointerdown', 300);
+  press('pointermove', 330);
+  press('pointerup', 360);
+  batch('down', 300);
+  batch('up', 360);
+  check(ink.state.component_count === 4 && ink.strokeBoundsAt({ x: 330, y: 205 }, 0),
+    'a late native batch cannot duplicate the DOM stroke');
+  sibling.remove();
+  await ink.destroy();
+}
+
+export async function checkInkEdits() {
+  const board = document.querySelector('#board');
+  const check = (ok, message) => { if (!ok) throw new Error(message); };
+  const mount = (save) => window.mountInkRuntime({
+    board: window.view, viewport: board, storageKey: 'edits', documentId: 'edits',
+    store: { load: () => null, save }, autosaveDelayMs: 60000,
+  });
+  const path = 'M 150 200 L 190 200 L 190 240 Z';
+  const send = (type, x) => board.dispatchEvent(new PointerEvent(type, {
+    bubbles: true, cancelable: true, isPrimary: true, pointerId: 9, pointerType: 'mouse',
+    button: 0, buttons: type === 'pointerup' ? 0 : 1, clientX: x, clientY: 220,
+  }));
+  const assertSaved = (record, label, size, expected) => {
+    const svg = new DOMParser().parseFromString(record.svg, 'image/svg+xml').documentElement;
+    document.body.append(svg);
+    const paths = [...svg.querySelectorAll('path')];
+    const translated = paths.filter((item) => item.getBBox().x === 250).length;
+    svg.remove();
+    check(paths.length === size && translated === expected,
+      label + ': expected ' + expected + ' translated of ' + size + ', got ' + translated + ' of ' + paths.length);
+  };
+  for (const size of [1, 101]) {
+    const writes = [];
+    const ink = mount((_key, record) => writes.push(record));
+    await ink.ready;
+    await ink.writeAiPaths('selection', Array(size).fill(path));
+    ink.selectAll();
+    const expected = {
+      source: await ink.captureSelectionSnapshot(),
+      selectionRevision: ink.state.selection_revision,
+      contentRevision: ink.state.content_revision,
+    };
+    const rejectStale = async (phase) => {
+      check(ink.state.content_revision === expected.contentRevision
+        && ink.state.selection_revision === expected.selectionRevision, phase + ' still has pre-move revisions');
+      const error = await ink.replaceSelectionWithAiPaths('stale', [path], expected).catch((cause) => cause);
+      check(error.code === 'INK_INVALID_RECORD', phase + ' rejects a stale replacement');
+    };
+    const stop = ink.subscribe(() => ink.serialize());
+    send('pointerdown', 170);
+    send('pointermove', 270);
+    check(!ink.editor.image.getAllComponents().some((component) => component.isSelectable()), 'selection detached');
+    if (size === 1) await rejectStale('active drag');
+    ink.setPenWidth(6); // Trigger a subscriber read while the image is missing the selection.
+    const duringDrag = ink.saveNow();
+    send('pointerup', 270);
+    if (size === 101) await rejectStale('chunked move');
+    ink.serialize();
+    await Promise.all([duringDrag, ink.saveNow()]);
+    check(writes.length === 2, 'only the initial and completed images were persisted');
+    assertSaved(writes.at(-1), 'selection move', size, size);
+    stop();
+    if (size === 101) {
+      for (const direction of ['undo', 'redo']) {
+        const completion = ink[direction]();
+        ink.serialize();
+        await completion;
+        await ink.saveNow();
+        assertSaved(writes.at(-1), direction, size, direction === 'undo' ? 0 : size);
+      }
+    }
+    await ink.destroy();
+  }
+
+  for (const persistent of [false, true]) {
+    const attempts = [];
+    const ink = mount((_key, record) => {
+      attempts.push(record);
+      if (attempts.length === 2) throw new Error('offline');
+      if (persistent && attempts.length > 2) throw new Error('still offline');
+    });
+    await ink.ready;
+    await ink.writeAiPaths('selection', Array(101).fill(path));
+    ink.selectAll();
+    send('pointerdown', 170);
+    send('pointermove', 270);
+    send('pointerup', 270);
+    check(ink.pendingEdits.size > 0, 'move is still settling at teardown');
+    const saving = ink.saveNow().catch((error) => error.message);
+    const closed = ink.destroy().then(() => 'saved', (error) => error.message);
+    check(await saving === 'offline', 'deferred writer sees the first failure');
+    check(await closed === (persistent ? 'still offline' : 'saved'), 'teardown retries the deferred save');
+    check(attempts.length === 3 && attempts[1].svg === attempts[2].svg
+      && attempts[1].document_version === 2 && attempts[2].document_version === 2, 'one retry of the moved revision');
+    assertSaved(attempts[2], 'teardown retry', 101, 101);
+  }
+
+  for (const persistent of [false, true]) {
+    const attempts = [];
+    let started;
+    const firstWrite = new Promise((resolve) => { started = resolve; });
+    const ink = mount((_key, record) => {
+      attempts.push(record);
+      if (attempts.length === 1) return new Promise((_, reject) => started(reject));
+      if (persistent) throw new Error('still offline');
+    });
+    await ink.ready;
+    const writing = ink.writeAiPaths('retry', [path]).catch((error) => error.message);
+    const rejectFirst = await Promise.race([firstWrite, writing]);
+    check(typeof rejectFirst === 'function', 'first save is in flight');
+    const closed = ink.destroy().then(() => 'saved', (error) => error.message);
+    await Promise.resolve();
+    rejectFirst(new Error('offline'));
+    check(await writing === 'offline', 'original writer sees the failure');
+    check(await closed === (persistent ? 'still offline' : 'saved'), 'teardown reports the final attempt');
+    check(attempts.length === 2 && attempts[0].svg === attempts[1].svg
+      && attempts.every((record) => record.document_version === 1), 'one ordered retry of the same revision');
+  }
+}

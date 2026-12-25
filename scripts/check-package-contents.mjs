@@ -1,3 +1,4 @@
+import { build } from "esbuild";
 import { access, readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 
@@ -33,6 +34,16 @@ if (packageJson.dependencies?.["js-draw"] !== "1.33.0") {
 }
 if (!packageJson.exports?.["./ink-runtime"] || !packageJson.exports?.["./ink-runtime/styles.css"]) {
   throw new Error("package exports must expose the optional Ink Runtime and its stylesheet");
+}
+const selection = await build({
+  stdin: {
+    contents: 'export { assertInkSelectionIntegrity, validateInkSelectionSnapshot } from "octos-lesson-language/ink-runtime/selection-record"',
+    resolveDir: process.cwd(),
+  },
+  bundle: true, platform: "browser", format: "esm", write: false, metafile: true,
+});
+if (Object.keys(selection.metafile.inputs).some((file) => file.includes("js-draw"))) {
+  throw new Error("Selection validation must not load the editor");
 }
 const [harnessApp, harnessInk] = await Promise.all([
   readFile(harnessAppPath, "utf8"),

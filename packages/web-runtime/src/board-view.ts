@@ -458,10 +458,10 @@ function resetRenderedMathFit(parent: HTMLElement): void {
 function renderedMathIntrinsicWidth(parent: HTMLElement): number | undefined {
   const render = parent.querySelector<HTMLElement>(".math-render");
   if (!render || render.classList.contains("math-plain-text")) return undefined;
-  resetRenderedMathFit(parent);
   const formulas = [...render.querySelectorAll<HTMLElement>(".katex")];
-  const viewportScale = parent.offsetWidth > 0
-    ? parent.getBoundingClientRect().width / parent.offsetWidth
+  const width = parent.offsetWidth;
+  const viewportScale = width > 0
+    ? parent.getBoundingClientRect().width / width
     : 1;
   if (!Number.isFinite(viewportScale) || viewportScale <= 0) return undefined;
   // A display-mode .katex is a block and stretches to the current card width.
@@ -497,20 +497,18 @@ function renderedMathCardWidth(parent: HTMLElement): number | undefined {
   return mathCardWidth(intrinsicWidth, horizontalInsets);
 }
 
-function fitRenderedMath(parent: HTMLElement): void {
+interface MathFit { display: HTMLElement; formula: HTMLElement; scale: number }
+
+function measureMathFit(parent: HTMLElement, fits: MathFit[]): void {
   const render = parent.querySelector<HTMLElement>(".math-render");
   if (!render || render.classList.contains("math-fragments") || render.classList.contains("math-plain-text")) return;
-  resetRenderedMathFit(parent);
   const displays = render.querySelectorAll<HTMLElement>(".katex-display");
   for (const display of displays) {
     const formula = display.querySelector<HTMLElement>(".katex");
     const container = display.closest<HTMLElement>(".math-line") ?? render;
     if (!formula) continue;
     const scale = fitMathScale(formula.scrollWidth, container.clientWidth);
-    if (scale >= 1) continue;
-    display.classList.add("math-fitted");
-    formula.style.transform = `scale(${scale})`;
-    formula.style.transformOrigin = "left center";
+    if (scale < 1) fits.push({ display, formula, scale });
   }
 }
 
@@ -2084,6 +2082,15 @@ export interface MountedInfiniteBoard {
 
 export type BoardInputOwner = "runtime" | "ink" | "course-object";
 export type CameraListener = (camera: CameraState) => void;
+
+export interface CameraSnapshot {
+  readonly camera: Readonly<CameraState>;
+  /** Window-relative CSS pixels, shared by projection and pointer routing. */
+  readonly viewport: Readonly<Pick<DOMRect, "left" | "top" | "right" | "bottom" | "width" | "height">>;
+  readonly settled: boolean;
+}
+
+type CameraFrameListener = (camera: CameraState, snapshot: CameraSnapshot) => void;
 export type VariableInputHandler = StudentVariableInputHandler;
 /**
  * Taps on a card the learner works on (decision 0023). `live` says whether the open task lets the learner
@@ -2520,6 +2527,10 @@ interface LearnerFollow {
   fallbackRect?: Rect;
 }
 
+/** How far the board zooms out and in, by hand or by a host's exact request. */
+const BOARD_SCALE_MIN = .15;
+const BOARD_SCALE_MAX = 2.2;
+
 export class InfiniteBoardView {
   private panX = 80;
   private panY = 60;
@@ -2558,6 +2569,12 @@ export class InfiniteBoardView {
   /** Space-pan override: space+left drag pans in any tool mode. */
   private spacePanHeld = false;
   private spacePanPointerId?: number;
+  /** Presses the ink layer left to the board (`takePointer`), whatever the device. */
+  private readonly releasedPresses = new WeakSet<Event>();
+  /** Where a camera move was going when a press stopped it: it goes on there if the press moves nothing. */
+  private interruptedGlide?: CameraState;
+  /** A stroke is being drawn or erased: an interrupted move waits for its end (`holdCameraForInk`). */
+  private inkHoldsCamera = false;
   private variableDragging?: {
     alias: string;
     operationId?: string;
@@ -2616,7 +2633,15 @@ export class InfiniteBoardView {
   private regionLayouts: Record<string, RegionLayoutConstraint> = {};
   private readonly cameraAuthority = new TeachingCameraAuthority();
   private cameraFrame?: number;
-  private cameraNotifyUntil = 0;
+  private cameraPending?: symbol;
+  private transitionTimeout?: ReturnType<typeof setTimeout>;
+  private publishing?: CameraSnapshot;
+  private viewportBounds?: CameraSnapshot["viewport"];
+  private viewportTime?: CSSNumberish | null;
+  private visibleCamera?: { time: CSSNumberish; camera: CameraState };
+  private lastFrame?: CameraSnapshot;
+  private lastPixelRatio?: number;
+  private readonly stopViewportTracking: () => void;
   private inputOwner: BoardInputOwner = "runtime";
   private sandboxWidgetsEnabled = false;
   private viewportInsets: ViewportInsets = {};
@@ -2626,7 +2651,8 @@ export class InfiniteBoardView {
   private lastFramedScene?: Rect;
   /** Beat whose request last composed or confirmed `lastFramedScene`. */
   private lastFramedBeat?: string;
-  private readonly cameraListeners = new Set<CameraListener>();
+  private readonly cameraListeners = new Set<CameraFrameListener>();
+  private readonly settledListeners = new Set<(snapshot: CameraSnapshot) => void>();
   private readonly learnerHoldListeners = new Set<(held: boolean) => void>();
   /**
    * The latest framing a learner hold kept from the camera (M1b): the focus teaching asked for (an operation's, a
@@ -2671,15 +2697,38 @@ export class InfiniteBoardView {
     });
   };
   private readonly hostWindow: Window;
+  private readonly handleCameraTransitionStart = (event: TransitionEvent): void => this.onCameraTransitionStart(event);
   private readonly handleCameraTransitionEnd = (event: TransitionEvent): void => this.onCameraTransitionEnd(event);
+
+  private onCameraTransitionStart(event: TransitionEvent): void {
+    if (event.target !== this.world || event.propertyName !== "transform" || typeof this.world.getAnimations === "function") return;
+    // Some WebViews expose transition events but no animation list. Allow
+    // extra time beyond the longest CSS duration in case the end event is lost.
+    const durations = this.hostWindow.getComputedStyle(this.world).transitionDuration || "1s";
+    const longest = Math.max(0, ...durations.split(",").map((value) =>
+      parseFloat(value) * (value.trim().endsWith("ms") ? 1 : 1000)));
+    clearTimeout(this.transitionTimeout);
+    this.transitionTimeout = setTimeout(() => {
+      this.transitionTimeout = undefined;
+      this.scheduleCameraNotifications();
+    }, longest + 500);
+    this.followCamera();
+  }
 
   private onCameraTransitionEnd(event: TransitionEvent): void {
     if (event.target !== this.world || event.propertyName !== "transform") return;
-    // The convergence tolerance may be reached just before CSS finishes.
-    // Deliver the exact final transform once, without another repaint loop.
-    const camera = this.getCameraState();
-    for (const listener of this.cameraListeners) listener(camera);
+    clearTimeout(this.transitionTimeout);
+    this.transitionTimeout = undefined;
+    this.visibleCamera = undefined;
+    // A replacement transition may start in the same event batch.
+    if (event.type === "transitioncancel") {
+      this.scheduleCameraNotifications();
+      return;
+    }
+    // An already queued animation frame will pick up the final transform.
+    if (this.cameraFrame === undefined) this.publishCamera();
   }
+
   private readonly handleWheel = (event: WheelEvent): void => this.onWheel(event);
   private readonly handlePointerDown = (event: PointerEvent): void => this.onPointerDown(event);
   private readonly handlePointerMove = (event: PointerEvent): void => this.onPointerMove(event);
@@ -2704,6 +2753,9 @@ export class InfiniteBoardView {
     if (!hostWindow) throw new Error("InfiniteBoardView requires a viewport attached to a browser document");
     this.hostWindow = hostWindow;
     setBoardUiLocale(viewport, "zh-CN");
+    this.stopViewportTracking = this.trackViewport();
+    world.addEventListener("transitionstart", this.handleCameraTransitionStart);
+    world.addEventListener("transitioncancel", this.handleCameraTransitionEnd);
     world.addEventListener("transitionend", this.handleCameraTransitionEnd);
     // Font metrics may settle after the last playback operation. Coalesce font
     // events, and never let a disposed board schedule another render.
@@ -2721,7 +2773,7 @@ export class InfiniteBoardView {
     hostWindow.addEventListener("keydown", this.handleKeyDown);
     hostWindow.addEventListener("keyup", this.handleKeyUp);
     hostWindow.addEventListener("blur", this.handleWindowBlur);
-    this.transform();
+    this.applyTransform();
   }
 
   /**
@@ -2761,14 +2813,15 @@ export class InfiniteBoardView {
     // Try the current widths first; only reflow if semantic or measured sizes
     // changed. Avoid alternating intrinsic/final-width DOM measurements on
     // every slider frame, which also forced layout for unrelated math cards.
+    const fit = board ? { cardFitWidth: this.cardFitWidth(), cardFitHeight: this.cardFitHeight() } : {};
     const semanticSizes = board ? JSON.stringify(Object.values(board.nodes).map(node =>
-      [node.id, node.kind, measureSemanticNode(node, { cardFitWidth: this.cardFitWidth(), cardFitHeight: this.cardFitHeight() })])) : undefined;
+      [node.id, node.kind, measureSemanticNode(node, fit)])) : undefined;
     if (!teachingCameraChanged && board && this.board?.board_id === board.board_id
       && this.layout && this.layoutMeasuredSizes && semanticSizes === this.layoutSemanticSizes) {
-      const candidate = computeBoardLayout(board, this.layoutMeasuredSizes, { regions: this.regionLayouts, cardFitWidth: this.cardFitWidth(), cardFitHeight: this.cardFitHeight() });
+      const candidate = computeBoardLayout(board, this.layoutMeasuredSizes, { regions: this.regionLayouts, ...fit });
       if (JSON.stringify(candidate) === JSON.stringify(this.layout)) {
         const priorSizes = new Map([...this.nodeMeasurements].map(([id, measurement]) => [id, measurement.size]));
-        const sizes = this.syncNodes(board, this.layout, operation?.action, true);
+        const sizes = this.syncNodes(board, this.layout, fit.cardFitWidth, operation?.action, true);
         const unchanged = Object.keys(sizes).length === priorSizes.size && Object.entries(sizes).every(([id, size]) => {
           const prior = priorSizes.get(id);
           return prior && Math.abs(prior.width - size.width) < .5 && Math.abs(prior.height - size.height) < .5;
@@ -2788,7 +2841,8 @@ export class InfiniteBoardView {
       }
     }
     // While the learner holds the camera (North Star M1b), a new operation's reflow keeps the cards they look at still.
-    const stableAnchor = (!teachingCameraChanged || this.cameraAuthority.learnerHeld) && this.board?.board_id === board?.board_id
+    // A host's exact view is of a place on the board, which stays where it is when cards move, also on the way there.
+    const stableAnchor = (!teachingCameraChanged || this.cameraAuthority.learnerHeld) && this.cameraAuthority.followsCards && this.board?.board_id === board?.board_id
       ? this.captureReflowAnchor(board) : undefined;
     // The camera teaching left keeps its own cards still too, as a camera never held would.
     const heldBaseAnchor = this.cameraAuthority.learnerHeld && this.heldBaseCamera && this.board?.board_id === board?.board_id
@@ -2808,13 +2862,13 @@ export class InfiniteBoardView {
     this.pointer.hidden = true;
     this.layoutRevisionCounter += 1;
     if (!board) { this.clearBoard(); return; }
-    const layoutOptions = { regions: this.regionLayouts, equalsX: this.equalsX, cardFitWidth: this.cardFitWidth(), cardFitHeight: this.cardFitHeight() };
+    const layoutOptions = { regions: this.regionLayouts, equalsX: this.equalsX, ...fit };
     const provisionalLayout = computeBoardLayout(board, {}, layoutOptions);
     // Non-math cards report the width they were rendered at, which in a
     // teaching row may already be stretched to their column. Their layout
     // input width is their natural width instead.
     const intrinsicSizes = Object.fromEntries(Object.entries(
-      this.syncNodes(board, provisionalLayout, operation?.action),
+      this.syncNodes(board, provisionalLayout, fit.cardFitWidth, operation?.action),
     ).map(([id, size]) => {
       const node = board.nodes[id];
       return [id, node && node.kind !== "math"
@@ -2833,7 +2887,7 @@ export class InfiniteBoardView {
       const changedWidth = Object.entries(measuredAt).some(([id, width]) =>
         Math.abs(width - (layout.nodes[id]?.width ?? width)) >= .5);
       if (!changedWidth) break;
-      const remeasured = this.syncNodes(board, layout, operation?.action, true);
+      const remeasured = this.syncNodes(board, layout, fit.cardFitWidth, operation?.action, true);
       measuredAt = Object.fromEntries(Object.entries(remeasured).map(([id, size]) => [id, size.width]));
       measuredNodeSizes = Object.fromEntries(Object.entries(remeasured).map(([id, size]) => [id, {
         width: intrinsicSizes[id]?.width ?? size.width,
@@ -2877,6 +2931,15 @@ export class InfiniteBoardView {
           // Commit compensation without animating a passive layout change.
           this.world.getBoundingClientRect();
           this.world.style.transition = transition;
+          // A move that waits for a press to end was toward these cards: it goes where they are now.
+          const waiting = this.interruptedGlide;
+          if (waiting) {
+            this.interruptedGlide = {
+              panX: waiting.panX + (stableAnchor.x - current.x) * waiting.scale,
+              panY: waiting.panY + (stableAnchor.y - current.y) * waiting.scale,
+              scale: waiting.scale,
+            };
+          }
         }
       }
     }
@@ -2898,6 +2961,7 @@ export class InfiniteBoardView {
       Math.min(this.automaticCameraMinimumScale, current.scale), Math.min(this.automaticCameraMaximumScale, current.scale));
     // Never closer than the learner's view: past the automatic range, the card is only moved into view.
     const camera = fitted.scale > current.scale + 1e-6 ? planRevealCamera(unionRects(rects), current, viewport, this.viewportInsets) : fitted;
+    this.interruptedGlide = undefined;
     this.panX = camera.panX;
     this.panY = camera.panY;
     this.scale = camera.scale;
@@ -3084,13 +3148,77 @@ export class InfiniteBoardView {
   }
 
   /** A chart's rows at this screen's width; a change redraws it. */
-  private placeValueBands(content: unknown): number[][] {
-    const fitWidth = this.cardFitWidth();
+  private placeValueBands(content: unknown, fitWidth: number | undefined): number[][] {
     return planPlaceValueChart(content, fitWidth === undefined ? {} : { fitWidth }).bands;
+  }
+
+  private trackViewport(): () => void {
+    const win = this.hostWindow;
+    const invalidate = () => {
+      this.viewportBounds = undefined;
+      this.visibleCamera = undefined;
+      this.scheduleCameraNotifications();
+    };
+    // Origin can change without a resize (scroll, reflow, or a translated
+    // ancestor). Never carry a rectangle across frames, even during a glide.
+    const resize = typeof ResizeObserver === "function" ? new ResizeObserver(invalidate) : undefined;
+    // A sibling can move the viewport without resizing any ancestor.
+    const shifts = typeof PerformanceObserver === "function" && PerformanceObserver.supportedEntryTypes?.includes("layout-shift")
+      ? new PerformanceObserver(invalidate) : undefined;
+    shifts?.observe({ type: "layout-shift" });
+    const movement = new MutationObserver(invalidate);
+    const containers: HTMLElement[] = [];
+    for (let node: HTMLElement | null = this.viewport; node; node = node.parentElement) {
+      containers.push(node);
+      resize?.observe(node);
+      movement.observe(node, { attributes: true, attributeFilter: ["style", "class", "hidden"], childList: true });
+    }
+    const moved = (event: Event) => {
+      if (containers.includes(event.target as HTMLElement)) invalidate();
+    };
+    const press = () => {
+      this.viewportBounds = undefined;
+      this.visibleCamera = undefined;
+    };
+    this.viewport.addEventListener("pointerdown", press, true);
+    win.addEventListener("resize", invalidate);
+    win.addEventListener("scroll", invalidate, true);
+    win.visualViewport?.addEventListener("resize", invalidate);
+    win.visualViewport?.addEventListener("scroll", invalidate);
+    win.addEventListener("transitionend", moved, true);
+    win.addEventListener("animationend", moved, true);
+    return () => {
+      resize?.disconnect();
+      movement.disconnect();
+      shifts?.disconnect();
+      this.viewport.removeEventListener("pointerdown", press, true);
+      win.removeEventListener("resize", invalidate);
+      win.removeEventListener("scroll", invalidate, true);
+      win.visualViewport?.removeEventListener("resize", invalidate);
+      win.visualViewport?.removeEventListener("scroll", invalidate);
+      win.removeEventListener("transitionend", moved, true);
+      win.removeEventListener("animationend", moved, true);
+    };
+  }
+
+  private readViewport(): CameraSnapshot["viewport"] {
+    const time = this.viewport.ownerDocument?.timeline?.currentTime;
+    if (time != null && this.viewportTime === time && this.viewportBounds) return this.viewportBounds;
+    const { left, top, right, bottom, width, height } = this.viewport.getBoundingClientRect();
+    this.viewportTime = time;
+    return this.viewportBounds = Object.freeze({ left, top, right, bottom, width, height });
   }
 
   /** Returns the camera currently visible on screen, including CSS-transition frames. */
   getCameraState(): CameraState {
+    if (this.publishing) return this.publishing.camera;
+    const time = this.viewport.ownerDocument?.timeline?.currentTime;
+    if (time == null) return this.readCamera();
+    if (this.visibleCamera?.time !== time) this.visibleCamera = { time, camera: this.readCamera() };
+    return { ...this.visibleCamera.camera };
+  }
+
+  private readCamera(): CameraState {
     const transform = this.hostWindow.getComputedStyle(this.world).transform;
     if (transform && transform !== "none") {
       const match2d = /^matrix\(([^)]+)\)$/.exec(transform);
@@ -3111,19 +3239,60 @@ export class InfiniteBoardView {
     return { panX: this.panX, panY: this.panY, scale: this.scale };
   }
 
-  subscribeCamera(listener: CameraListener): () => void {
+  private reachedTarget(camera: CameraState): boolean {
+    // Older WebViews serialize large matrix translations with limited precision.
+    return Math.abs(camera.panX - this.panX) < Math.max(.01, Math.abs(this.panX) * .000005)
+      && Math.abs(camera.panY - this.panY) < Math.max(.01, Math.abs(this.panY) * .000005)
+      && Math.abs(camera.scale - this.scale) < .0001;
+  }
+
+  /** A single immutable view for projection, hit testing and ink capture. */
+  getCameraSnapshot(): CameraSnapshot {
+    if (this.publishing) return this.publishing;
+    const camera = Object.freeze(this.getCameraState());
+    const viewport = this.readViewport();
+    // A rounded matrix can match slightly before the real transition ends.
+    // Immediate moves and reduced motion have no running transform to wait for.
+    const settled = !this.gesture.isActive() && !this.interruptedGlide && this.reachedTarget(camera)
+      && !this.transformRunning();
+    return Object.freeze({ camera, viewport, settled });
+  }
+
+  private transformRunning(): boolean {
+    if (typeof this.world.getAnimations !== "function") return this.transitionTimeout !== undefined;
+    return this.world.getAnimations().some((animation) => "transitionProperty" in animation
+      && animation.transitionProperty === "transform" && animation.playState === "running");
+  }
+
+  /** Replays the visible frame immediately. The first argument remains the camera state. */
+  subscribeCamera(listener: CameraFrameListener): () => void {
     this.cameraListeners.add(listener);
-    const camera = this.getCameraState();
-    listener(camera);
-    // The initial transform can start before the first listener exists. Its
-    // replay may still be an early CSS-transition frame, so follow the camera
-    // until it settles instead of leaving ink at that subscribe-time snapshot.
-    if (Math.abs(camera.panX - this.panX) >= .01
-        || Math.abs(camera.panY - this.panY) >= .01
-        || Math.abs(camera.scale - this.scale) >= .0001) {
-      this.scheduleCameraNotifications();
-    }
-    return () => this.cameraListeners.delete(listener);
+    const snapshot = this.getCameraSnapshot();
+    this.withSnapshot(snapshot, () => listener(snapshot.camera, snapshot));
+    if (!snapshot.settled) this.followCamera();
+    return () => {
+      this.cameraListeners.delete(listener);
+      this.clearUnobservedMove();
+    };
+  }
+
+  /** Once per completed movement, including immediate moves. No initial replay. */
+  subscribeCameraSettled(listener: (snapshot: CameraSnapshot) => void): () => void {
+    this.settledListeners.add(listener);
+    const snapshot = this.getCameraSnapshot();
+    // During an arrival callback the published frame can still describe the
+    // previous destination even though a new move has already started.
+    if (!this.cameraPending && (!snapshot.settled || !this.reachedTarget(snapshot.camera))) this.followCamera();
+    return () => {
+      this.settledListeners.delete(listener);
+      this.clearUnobservedMove();
+    };
+  }
+
+  private withSnapshot(snapshot: CameraSnapshot, notify: () => void): void {
+    const previous = this.publishing;
+    this.publishing = snapshot;
+    try { notify(); } finally { this.publishing = previous; }
   }
 
   boardToViewport(point: BoardPoint): BoardPoint {
@@ -3246,6 +3415,7 @@ export class InfiniteBoardView {
       this.spacePanPointerId = undefined;
       this.finishVariableDrag();
       this.viewport.classList.remove("dragging");
+      this.resumeInterruptedGlide();
     }
   }
 
@@ -3258,6 +3428,33 @@ export class InfiniteBoardView {
    * prepareBoardInput in packages/ink-runtime/src/runtime.ts.
    */
   isPanOverrideActive(): boolean { return this.spacePanHeld; }
+
+  /** True while a pointer pans or pinches the board. */
+  isGestureActive(): boolean { return this.gesture.isActive(); }
+
+  /**
+   * The ink layer leaves this press to the board while it owns the input: a drag from it pans and a second one
+   * pinches, with a pen, a finger or a mouse. Call it from a capture-phase handler and let the event through.
+   */
+  takePointer(event: PointerEvent): void { this.releasedPresses.add(event); }
+
+  /**
+   * The ink layer took a press that draws or erases: a camera move running now stops where it is seen, so that the
+   * stroke lies where it was drawn. Returns whether one was running. It goes on after `releaseCameraAfterInk`.
+   */
+  holdCameraForInk(visible?: CameraSnapshot): boolean {
+    this.inkHoldsCamera = true;
+    return this.interruptGlide(visible?.camera);
+  }
+
+  releaseCameraAfterInk(): void {
+    if (!this.inkHoldsCamera) return;
+    this.inkHoldsCamera = false;
+    if (this.gesture.isActive()) return;
+    // Another request took the camera meanwhile: the next move glides again.
+    if (!this.interruptedGlide && this.cameraAuthority.layoutReframeAllowed) this.viewport.classList.remove("manual-navigation");
+    this.resumeInterruptedGlide();
+  }
 
   /**
    * Aborts any in-flight pan/pinch without changing input ownership. The ink
@@ -3272,6 +3469,7 @@ export class InfiniteBoardView {
     this.lineGesturePointers.clear();
     this.spacePanPointerId = undefined;
     this.viewport.classList.remove("dragging");
+    this.resumeInterruptedGlide();
     this.replayPendingCameraFocus();
   }
 
@@ -3299,6 +3497,7 @@ export class InfiniteBoardView {
     this.spacePanPointerId = undefined;
     if (!this.gesture.isActive()) {
       this.viewport.classList.remove("dragging");
+      this.resumeInterruptedGlide();
       this.replayPendingCameraFocus();
     }
   }
@@ -3669,6 +3868,7 @@ export class InfiniteBoardView {
       this.automaticCameraMaximumScale,
       options.parts?.length ? options.parts : undefined,
     );
+    this.interruptedGlide = undefined;
     this.cameraAuthority.holdHostCamera(options.exclusive === true);
     this.lastFramedScene = undefined;
     this.panX = camera.panX;
@@ -3683,6 +3883,78 @@ export class InfiniteBoardView {
     };
   }
 
+  /**
+   * Shows exactly this rectangle of the board, centred, from wherever the learner left the camera: for host content
+   * laid out in screens of its own (a worksheet's pages). Unlike `focusWorldRect` it plans nothing: the insets, the
+   * automatic scale limits and what floats over the board do not change where it lands. `scale` replaces the scale
+   * that fits the rectangle. A gesture on the board ends, and the camera glides from what is on screen.
+   */
+  showWorldRect(rect: Rect, options: { scale?: number; exclusive?: boolean } = {}): void {
+    if (![rect.x, rect.y, rect.width, rect.height].every(Number.isFinite)
+      || rect.width <= 0 || rect.height <= 0) return;
+    const view = this.viewport.getBoundingClientRect();
+    if (!(view.width > 0 && view.height > 0)) return;
+    const asked = options.scale !== undefined && Number.isFinite(options.scale) && options.scale > 0
+      ? options.scale
+      : Math.min(view.width / rect.width, view.height / rect.height);
+    const scale = Math.min(BOARD_SCALE_MAX, Math.max(BOARD_SCALE_MIN, asked));
+    this.interruptedGlide = undefined;
+    this.abortActiveGesture();
+    this.freezeAtVisibleCamera();
+    this.cameraAuthority.holdHostCamera(options.exclusive === true, true);
+    this.lastFramedScene = undefined;
+    this.glideTo({
+      panX: (view.width - rect.width * scale) / 2 - rect.x * scale,
+      panY: (view.height - rect.height * scale) / 2 - rect.y * scale,
+      scale,
+    });
+  }
+
+  /**
+   * Stops a running camera move where it is seen. The camera's own numbers are already the end of the move, so
+   * whatever starts from them (a drag, the next move) would first jump there. Returns where it was going.
+   */
+  private freezeAtVisibleCamera(visible?: CameraState): CameraState | undefined {
+    // Under manual navigation the camera has no transition: what is seen is where it is.
+    if (this.viewport.classList.contains("manual-navigation")) return undefined;
+    const seen = visible ?? this.getCameraState();
+    const target = { panX: this.panX, panY: this.panY, scale: this.scale };
+    if (this.reachedTarget(seen) && !this.transformRunning()) return undefined;
+    this.panX = seen.panX;
+    this.panY = seen.panY;
+    this.scale = seen.scale;
+    this.viewport.classList.add("manual-navigation");
+    this.transform();
+    return target;
+  }
+
+  /** Stops a running camera move for a press, to go on after it unless a newer request took the camera. */
+  private interruptGlide(visible?: CameraState): boolean {
+    const target = this.freezeAtVisibleCamera(visible);
+    if (target) this.interruptedGlide = target;
+    return target !== undefined;
+  }
+
+  /** Moves the camera with its transition, also right after manual navigation, which has none. */
+  private glideTo(camera: CameraState): void {
+    this.viewport.classList.remove("manual-navigation");
+    // The browser must see the transition back on before the transform changes, or the camera would snap.
+    void this.world.offsetWidth;
+    this.panX = camera.panX;
+    this.panY = camera.panY;
+    this.scale = camera.scale;
+    this.transform();
+  }
+
+  /** A press that stopped a camera move without moving the board: the move goes on to where it was going. */
+  private resumeInterruptedGlide(): void {
+    if (this.inkHoldsCamera) return;
+    const target = this.interruptedGlide;
+    this.interruptedGlide = undefined;
+    if (target) this.glideTo(target);
+    else if (this.cameraPending) this.scheduleCameraNotifications();
+  }
+
   releaseHostCamera(): void {
     this.cameraAuthority.releaseHostCamera();
     // A learner hold (`setLearnerHold`) outlives the host's release, and so does its manual-navigation look.
@@ -3692,7 +3964,7 @@ export class InfiniteBoardView {
   resize(): void {
     // A screen turned or resized may change a place-value chart's rows (decision 0025): draw the board again.
     if (this.board && this.layout && Object.values(this.board.nodes).some((node) => node.kind === "place_value_chart"
-      && JSON.stringify(this.placeValueBands(node.content)) !== JSON.stringify(this.renderedPlaceValueBands.get(node.id)))) {
+      && JSON.stringify(this.placeValueBands(node.content, this.cardFitWidth())) !== JSON.stringify(this.renderedPlaceValueBands.get(node.id)))) {
       this.render(this.renderedSemanticBoard, this.renderedOperation);
     }
     if (!this.layout || !this.board) return;
@@ -3762,6 +4034,7 @@ export class InfiniteBoardView {
 
   fit(): void {
     if (!this.layout) return;
+    this.interruptedGlide = undefined;
     const camera = planFocusCamera(
       [this.layout.bounds],
       { panX: this.panX, panY: this.panY, scale: this.scale },
@@ -3853,6 +4126,7 @@ export class InfiniteBoardView {
     if (base || frame) {
       // The planner keeps a frame that already fits, and a scale it can: it starts where a camera never held is.
       // Across a change of board or lesson there is no such camera, and it starts from the current one.
+      this.interruptedGlide = undefined;
       if (base) {
         this.panX = base.panX;
         this.panY = base.panY;
@@ -3895,6 +4169,9 @@ export class InfiniteBoardView {
   }
 
   private markLearnerMove(): void {
+    const interrupted = this.interruptedGlide;
+    this.interruptedGlide = undefined;
+    this.cameraAuthority.leaveExactView();
     if (!this.cameraAuthority.learnerHoldAvailable) return;
     this.beginManualNavigation();
     if (!this.cameraAuthority.beginLearnerNavigation()) return;
@@ -3902,7 +4179,8 @@ export class InfiniteBoardView {
     const follow = this.pendingLearnerFollow;
     this.pendingLearnerFollow = undefined;
     // Where teaching set the camera (an animation toward it may still be running): where a camera never held ends.
-    this.heldBaseCamera = follow ? follow.base : { panX: this.panX, panY: this.panY, scale: this.scale };
+    // A press stops such an animation where it is seen, so its end is kept apart.
+    this.heldBaseCamera = follow ? follow.base : interrupted ?? { panX: this.panX, panY: this.panY, scale: this.scale };
     this.heldTeachingFrame = follow?.frame;
     // A teaching focus waiting for the gesture is kept as the framing the hold held back, the latest one. What waits
     // for an animation's end stays: the hold keeps that frame too when the animation ends.
@@ -3944,6 +4222,11 @@ export class InfiniteBoardView {
     this.scene3dInputHandler = undefined;
     this.regionLayouts = {};
     this.activeRegionId = undefined;
+    this.stopViewportTracking();
+    this.settledListeners.clear();
+    clearTimeout(this.transitionTimeout);
+    this.world.removeEventListener("transitionstart", this.handleCameraTransitionStart);
+    this.world.removeEventListener("transitioncancel", this.handleCameraTransitionEnd);
     this.world.removeEventListener("transitionend", this.handleCameraTransitionEnd);
     this.cameraListeners.clear();
     this.learnerHoldListeners.clear();
@@ -3959,7 +4242,10 @@ export class InfiniteBoardView {
     this.lastFramedScene = undefined;
   }
 
-  private syncNodes(board: SemanticBoardState, layout: BoardLayout, action?: CanonicalAction, constrainWidth = false): MeasuredNodeSizes {
+  private syncNodes(
+    board: SemanticBoardState, layout: BoardLayout, fitWidth: number | undefined,
+    action?: CanonicalAction, constrainWidth = false,
+  ): MeasuredNodeSizes {
     const activeCreateId = action?.op === "board.create" ? action.node?.id : undefined;
     // Writing revised to show more of its strokes draws just the new ones.
     const activeReviseId = action?.op === "board.revise" ? action.target?.node_id : undefined;
@@ -3968,6 +4254,10 @@ export class InfiniteBoardView {
       ([alias, variable]) => [alias, variable.value],
     ));
     const measured: MeasuredNodeSizes = {};
+    const dirty: Array<{
+      id: string; element: HTMLElement; key: string; math: boolean; annotation: boolean;
+      provisional: Rect; fixedVisualSize: boolean; mathWidth?: number;
+    }> = [];
     for (const [id, element] of this.nodeElements) {
       if (board.nodes[id]) continue;
       disposePlotExplorer(element);
@@ -4014,7 +4304,7 @@ export class InfiniteBoardView {
         + (kind === "scene3d" ? scene3dVariableSignature(node, variableValues) : "")
         + (kind === SANDBOX_WIDGET_KIND ? String(this.sandboxWidgetsEnabled) : "")
         + (kind === "base_ten_trade" ? JSON.stringify([this.cardTapHandler?.live(node.id) ?? false, this.cardNotices.get(node.id) ?? ""]) : "")
-        + (kind === "place_value_chart" ? JSON.stringify([this.cardTapHandler?.live(node.id) ?? false, this.cardNotices.get(node.id) ?? "", this.placeValueBands(node.content)]) : "")
+        + (kind === "place_value_chart" ? JSON.stringify([this.cardTapHandler?.live(node.id) ?? false, this.cardNotices.get(node.id) ?? "", this.placeValueBands(node.content, fitWidth)]) : "")
         + (kind === "place_value_trade" ? JSON.stringify([this.cardTapHandler?.live(node.id) ?? false, this.cardNotices.get(node.id) ?? "", this.cardRefusals.get(node.id) ?? null]) : "")
         + (kind === "make_ten" ? JSON.stringify([this.cardTapHandler?.live(node.id) ?? false, this.cardNotices.get(node.id) ?? "", this.cardRefusals.get(node.id) ?? null]) : "")
         + (kind === "place_value_times_ten" ? JSON.stringify([this.cardTapHandler?.live(node.id) ?? false, this.cardNotices.get(node.id) ?? "", this.cardRefusals.get(node.id) ?? null]) : "")
@@ -4072,12 +4362,12 @@ export class InfiniteBoardView {
           applyEmphasis: (target: Element, id: string) => applyEmphasisClass(target, latestEmphasis(node, id)),
           live: this.cardTapHandler?.live(node.id) ?? false,
           notice: this.cardNotices.get(node.id) ?? "",
-          ...(this.cardFitWidth() !== undefined ? { fitWidth: this.cardFitWidth()! } : {}),
+          ...(fitWidth !== undefined ? { fitWidth } : {}),
           // The lesson's own tap on the chart (a take-out) is a demonstration step.
           ...(action?.op === "card.tap" && action.target?.node_id === node.id ? { demonstrationMs: demonstrationStepMs(this.playbackSpeed) } : {}),
         } : undefined;
         if (chartContext) {
-          this.renderedPlaceValueBands.set(node.id, this.placeValueBands(node.content));
+          this.renderedPlaceValueBands.set(node.id, this.placeValueBands(node.content, fitWidth));
           try { updated = updatePlaceValueChart(element, node.content ?? {}, chartContext); } catch { updated = false; }
         }
         // The trade card updates in place too, so the rules' actions (a tap, the demonstration's next columns) animate.
@@ -4180,24 +4470,44 @@ export class InfiniteBoardView {
         measured[node.id] = { ...cachedMeasurement.size };
         continue;
       }
-      const intrinsicMathWidth = kind === "math" ? renderedMathCardWidth(element) : undefined;
-      const measuredMathWidth = intrinsicMathWidth === undefined ? undefined
-        : constrainWidth ? Math.min(intrinsicMathWidth, layout.nodes[node.id]!.width) : intrinsicMathWidth;
-      if (measuredMathWidth) element.style.width = `${measuredMathWidth}px`;
-      if (kind === "math") this.measureEquals(element, node.id);
-      if (!fixedVisualSize) element.style.height = "auto";
-      if (kind === "math") fitRenderedMath(element);
       const provisional = layout.nodes[node.id]!;
-      measured[node.id] = {
-        width: measuredMathWidth ?? provisional.width,
-        height: fixedVisualSize
-          ? provisional.height
-          : kind === "math"
-            // Math over a card (neat writing) is as tall as itself, not a flow card's minimum.
-            ? Math.max(node.placement?.relation === "annotates" ? 0 : 72, element.offsetHeight)
+      if (kind === "math") resetRenderedMathFit(element);
+      else if (!fixedVisualSize) element.style.height = "auto";
+      dirty.push({ id: node.id, element, key: measureKey, provisional, fixedVisualSize, math: kind === "math",
+        annotation: node.placement?.relation === "annotates" });
+    }
+
+    // Each pass has a constant number of layout barriers, independent of card count.
+    // Read intrinsic formula widths with all previous fitting transforms removed.
+    const math = dirty.filter((card) => card.math);
+    for (const card of math) {
+      const width = renderedMathCardWidth(card.element);
+      if (width !== undefined) card.mathWidth = constrainWidth ? Math.min(width, card.provisional.width) : width;
+    }
+    for (const { element, mathWidth } of math) {
+      if (mathWidth) element.style.width = `${mathWidth}px`;
+    }
+    // Align continuations at the unscaled relation, at the chosen card width.
+    for (const { element, id } of math) this.measureEquals(element, id);
+    for (const { element, fixedVisualSize } of math) {
+      if (!fixedVisualSize) element.style.height = "auto";
+    }
+    const fits: MathFit[] = [];
+    for (const { element } of math) measureMathFit(element, fits);
+    for (const { display, formula, scale } of fits) {
+      display.classList.add("math-fitted");
+      formula.style.transform = `scale(${scale})`;
+      formula.style.transformOrigin = "left center";
+    }
+    for (const { id, element, key, provisional, fixedVisualSize, mathWidth, math, annotation } of dirty) {
+      const size = {
+        width: mathWidth ?? provisional.width,
+        height: fixedVisualSize ? provisional.height
+          : math ? Math.max(annotation ? 0 : 72, element.offsetHeight)
             : Math.max(72, Math.ceil(element.scrollHeight + 8)),
       };
-      this.nodeMeasurements.set(node.id, { key: measureKey, size: { ...measured[node.id]! } });
+      measured[id] = size;
+      this.nodeMeasurements.set(id, { key, size: { ...size } });
     }
     this.scheduleRemeasureOfRedrawnPlots();
     return measured;
@@ -4245,7 +4555,8 @@ export class InfiniteBoardView {
   private measureEquals(element: HTMLElement, id: string): void {
     const relation = [...element.querySelectorAll<HTMLElement>(".katex-html .mrel")].find((candidate) => candidate.textContent?.trim() === "=");
     const card = element.getBoundingClientRect();
-    const scale = element.offsetWidth > 0 ? card.width / element.offsetWidth : 0;
+    const width = element.offsetWidth;
+    const scale = width > 0 ? card.width / width : 0;
     if (!relation || !(scale > 0)) { delete this.equalsX[id]; return; }
     const sign = relation.getBoundingClientRect();
     this.equalsX[id] = (sign.left + sign.width / 2 - card.left) / scale;
@@ -4430,33 +4741,65 @@ export class InfiniteBoardView {
     return { x: left + (box.left - drawn.left) * sx, y: top + (box.top - drawn.top) * sy, width: box.width * sx, height: box.height * sy };
   }
 
-  private transform(): void {
+  private applyTransform(): void {
+    this.visibleCamera = undefined;
     this.world.style.transform = `translate(${this.panX}px, ${this.panY}px) scale(${this.scale})`;
+  }
+
+  private transform(): void {
+    this.applyTransform();
+    this.cameraPending = undefined;
+    this.followCamera();
+  }
+
+  private clearUnobservedMove(): void {
+    if (!this.cameraListeners.size && !this.settledListeners.size) this.cameraPending = undefined;
+  }
+
+  private followCamera(): void {
+    if (!this.cameraListeners.size && !this.settledListeners.size) return;
+    this.cameraPending ??= Symbol();
     this.scheduleCameraNotifications();
   }
+
   private scheduleCameraNotifications(): void {
-    if (this.cameraListeners.size === 0) return;
-    const transitionDuration = this.viewport.classList.contains("manual-navigation") ? 0 : 760;
-    this.cameraNotifyUntil = Math.max(this.cameraNotifyUntil, this.hostWindow.performance.now() + transitionDuration);
-    if (this.cameraFrame !== undefined) return;
-    const notify = (timestamp: number): void => {
-      const camera = this.getCameraState();
-      for (const listener of this.cameraListeners) listener(camera);
-      // Slow WebViews can deliver the final scheduled frame before the CSS
-      // transition has visibly settled. Keep the ink camera in step until the
-      // visible transform reaches its target, not only for a fixed interval.
-      // Older WebViews serialize large matrix translations with limited
-      // significant digits. Allow that rounding without polling forever.
-      const cameraUnsettled = Math.abs(camera.panX - this.panX) >= Math.max(.01, Math.abs(this.panX) * .000005)
-        || Math.abs(camera.panY - this.panY) >= Math.max(.01, Math.abs(this.panY) * .000005)
-        || Math.abs(camera.scale - this.scale) >= .0001;
-      if (timestamp < this.cameraNotifyUntil || cameraUnsettled) {
-        this.cameraFrame = this.hostWindow.requestAnimationFrame(notify);
-      }
-      else this.cameraFrame = undefined;
-    };
-    this.cameraFrame = this.hostWindow.requestAnimationFrame(notify);
+    if (this.disposed || this.cameraFrame !== undefined || (!this.cameraListeners.size && !this.settledListeners.size)) return;
+    this.cameraFrame = this.hostWindow.requestAnimationFrame(() => {
+      this.cameraFrame = undefined;
+      this.publishCamera(true);
+    });
   }
+
+  private publishCamera(skipUnchanged = false): void {
+    if (this.disposed || (!this.cameraListeners.size && !this.settledListeners.size)) return;
+    const snapshot = this.getCameraSnapshot();
+    // Container observers can also see unrelated UI updates by subscribers.
+    // Do not start a feedback loop when the effective geometry stayed put.
+    const previous = this.lastFrame;
+    if (skipUnchanged && !this.cameraPending && previous && snapshot.settled && previous.settled
+      && this.lastPixelRatio === this.hostWindow.devicePixelRatio
+      && previous.camera.panX === snapshot.camera.panX && previous.camera.panY === snapshot.camera.panY
+      && previous.camera.scale === snapshot.camera.scale
+      && previous.viewport.left === snapshot.viewport.left && previous.viewport.top === snapshot.viewport.top
+      && previous.viewport.width === snapshot.viewport.width && previous.viewport.height === snapshot.viewport.height) return;
+    this.lastFrame = snapshot;
+    this.lastPixelRatio = this.hostWindow.devicePixelRatio;
+    const move = this.cameraPending;
+    const arrivals = move && snapshot.settled ? [...this.settledListeners] : [];
+    this.withSnapshot(snapshot, () => {
+      for (const listener of this.cameraListeners) listener(snapshot.camera, snapshot);
+      // A listener may have started a different move. A press that paused
+      // the glide or an active drag schedules its own next frame on release.
+      if (this.cameraFrame !== undefined || this.gesture.isActive() || this.interruptedGlide) return;
+      if (!snapshot.settled || !this.reachedTarget(snapshot.camera)) {
+        this.followCamera();
+      } else if (move && this.cameraPending === move) {
+        this.cameraPending = undefined;
+        for (const listener of arrivals) listener(snapshot);
+      }
+    });
+  }
+
   private resolveFocusRects(targetIds: string[], board: SemanticBoardState, layout: BoardLayout): Rect[] {
     const own = this.collectFocusRects(targetIds, board, layout);
     const supporting = supportingVisualFocusTargets(targetIds, board, layout)
@@ -4679,6 +5022,8 @@ export class InfiniteBoardView {
    */
   private focusRects(targetIds: string[], requestedRects: Rect[], board: SemanticBoardState, ownTargets = this.beatTargets): void {
     if (targetIds.length) this.lastAttentionTargets = [...targetIds];
+    // A press may have stopped an older move (`interruptGlide`): this request replaces it, also when it moves nothing.
+    this.interruptedGlide = undefined;
     const { camera, scene, held, withinFrame } = this.planTeachingFrame(targetIds, requestedRects, board, ownTargets);
     const beat = this.operation?.beat_id;
     if (held) {
@@ -4808,7 +5153,7 @@ export class InfiniteBoardView {
     event.preventDefault();
     this.beginManualNavigation();
     this.markLearnerMove();
-    const rect = this.viewport.getBoundingClientRect();
+    const rect = this.readViewport();
     const x = event.clientX - rect.left;
     const y = event.clientY - rect.top;
     if (event.ctrlKey) {
@@ -4849,7 +5194,7 @@ export class InfiniteBoardView {
     }
     this.numberLineWindows.clear();
   }
-  private zoomAt(factor: number, x: number, y: number): void { const next = Math.min(2.2, Math.max(.15, this.scale * factor)); const worldX = (x - this.panX) / this.scale; const worldY = (y - this.panY) / this.scale; this.scale = next; this.panX = x - worldX * next; this.panY = y - worldY * next; this.transform(); }
+  private zoomAt(factor: number, x: number, y: number): void { const next = Math.min(BOARD_SCALE_MAX, Math.max(BOARD_SCALE_MIN, this.scale * factor)); const worldX = (x - this.panX) / this.scale; const worldY = (y - this.panY) / this.scale; this.scale = next; this.panX = x - worldX * next; this.panY = y - worldY * next; this.transform(); }
   private updateVariableDrag(event: PointerEvent): void {
     const drag = this.variableDragging;
     const variable = drag && this.board?.variables?.[drag.alias];
@@ -4889,13 +5234,16 @@ export class InfiniteBoardView {
     // and, in select mode, touches whose long-press marquee arbitration is
     // still pending. Both are pan candidates — the multi-pointer gesture
     // recognizer already tolerates a pen stroke happening alongside.
-    const inkReleasedTouchPan = event.pointerType === "touch" && this.inputOwner === "ink";
+    // A host with writing zones also releases every press outside them (`takePointer`), pen and mouse included.
+    const released = this.releasedPresses.has(event);
+    const inkReleasedTouchPan = released || (this.inputOwner === "ink" && event.pointerType === "touch");
     if (
       (this.inputOwner !== "runtime" && !auxiliaryPan && !spacePan && !inkReleasedTouchPan)
       || boardInputTargetsInteractiveUi(event.composedPath())
     ) return;
-    // A tap on a card the learner works on (decision 0023) is the card's, not a pan.
-    const tapTarget = settledTapTarget((event.target as Element).closest?.("[data-oll-tap]") ?? null, event.clientX, event.clientY);
+    // A tap on a card the learner works on (decision 0023) is the card's, not a pan. A press the ink layer left to the
+    // board (`takePointer`) is the board's wherever it lands: it may be the second finger of a pinch.
+    const tapTarget = released ? null : settledTapTarget((event.target as Element).closest?.("[data-oll-tap]") ?? null, event.clientX, event.clientY);
     if (tapTarget && !auxiliaryPan && !spacePan && event.button === 0 && (tapTarget === SWALLOWED_TAP || this.tapCard(tapTarget, studentInputMethod(event.pointerType)))) {
       event.preventDefault();
       event.stopPropagation();
@@ -4954,11 +5302,13 @@ export class InfiniteBoardView {
     }
     // Middle-button autoscroll and other button defaults would fight the pan.
     if (auxiliaryPan || spacePan) event.preventDefault();
+    if (!this.gesture.isActive()) this.interruptGlide();
     this.beginManualNavigation();
     // A finger or mouse on a number line card may pinch its line, or move the line when it is zoomed in
-    // (decision 0024); the recognizer follows at most two pointers, and so does this.
+    // (decision 0024); the recognizer follows at most two pointers, and so does this. One the ink layer left to the
+    // board moves the board, wherever it lands.
     if (this.lineGesturePointers.size < 2 || this.lineGesturePointers.has(event.pointerId)) {
-      const card = auxiliaryPan || spacePan ? null : (event.target as Element).closest?.(".board-node[data-kind='number_line']") ?? null;
+      const card = auxiliaryPan || spacePan || released ? null : (event.target as Element).closest?.(".board-node[data-kind='number_line']") ?? null;
       const line = numberLineZoomControl(card);
       this.lineGesturePointers.set(event.pointerId, card && line ? { card, onLine: line.onLine(event.target) } : undefined);
     }
@@ -4981,13 +5331,14 @@ export class InfiniteBoardView {
     this.feedGesture(event, type);
     if (!this.gesture.isActive()) {
       this.viewport.classList.remove("dragging");
+      this.resumeInterruptedGlide();
       // A teaching focus deferred while the gesture owned the camera is
       // replayed exactly once, when the last pointer lifts.
       this.replayPendingCameraFocus();
     }
   }
   private feedGesture(event: PointerEvent, type: GesturePointerEventType): void {
-    const rect = this.viewport.getBoundingClientRect();
+    const rect = this.readViewport();
     const actions = this.gesture.handlePointer({
       pointerId: event.pointerId,
       x: event.clientX - rect.left,
@@ -5019,7 +5370,7 @@ export class InfiniteBoardView {
     for (const action of actions) {
       if (line) {
         if (action.type === "panBy") line.panBy(action.dx);
-        else if (action.type === "zoomAt") line.zoomAt(action.factor, action.x + this.viewport.getBoundingClientRect().left);
+        else if (action.type === "zoomAt") line.zoomAt(action.factor, action.x + this.readViewport().left);
         continue;
       }
       if ((action.type === "panBy" && (action.dx !== 0 || action.dy !== 0)) || (action.type === "zoomAt" && action.factor !== 1)) this.markLearnerMove();

@@ -54,11 +54,14 @@ The host owns the page, lesson acquisition, learner/session identity, errors, TT
 
 The board exposes the integration boundary used by optional input layers:
 
-- `getCameraState()` reads the camera actually visible during a transition;
-- `subscribeCamera()` reports target and intermediate camera frames;
+- `getCameraState()` reads the camera actually visible during a transition.
+- `getCameraSnapshot()` combines that camera with window-relative viewport bounds in CSS pixels and a `settled` flag.
+- `subscribeCamera((camera, snapshot) => …)` replays the current view and shares one immutable snapshot across listeners for each frame. One-argument callbacks still receive the camera.
+- `subscribeCameraSettled(snapshot => …)` reports completion once per move, including immediate moves. Subscribe before requesting a move. For an already mounted view, check `getCameraSnapshot().settled` as well. A paused glide waits for release. If a new move supersedes the old one, only the latest destination settles. Check the final position against the intended target before starting dependent work.
 - `boardToViewport()` / `viewportToBoard()` convert stable board coordinates;
 - `setInputOwner()` explicitly hands pointer/wheel input to the Runtime, ink, or a future course-object interaction;
-- `isPanOverrideActive()` lets capture-phase input layers honor the space-pan override, and `abortActiveGesture()` stops an in-flight pan/pinch without changing ownership.
+- `isPanOverrideActive()` lets capture-phase input layers honor the space-pan override, and `abortActiveGesture()` stops an in-flight pan/pinch without changing ownership;
+- `takePointer(event)` leaves one press to the board while an input layer owns the input, whatever the device, and `isGestureActive()` tells whether the board is being dragged or pinched.
 
 The optional `octos-lesson-language/ink-runtime` uses only this public boundary. Do not statically import it on an ordinary lesson route; load its JavaScript and stylesheet when the learner enables writing.
 
@@ -67,6 +70,13 @@ Hosts with persistent overlays should call
 teaching focus is then composed inside the unobstructed rectangle instead of
 the raw canvas viewport. The method also reframes the current teaching target,
 so it can be called from a `ResizeObserver`.
+
+Content a host lays out in screens of its own (the pages of a worksheet) needs
+an exact move instead: `mounted.view.showWorldRect(rect)` centres exactly that
+rectangle at the scale that fits it (or at `scale`), whatever the insets and
+the automatic scale limits, from wherever the learner left the camera. Like
+`focusWorldRect` it holds the camera from layout re-plans; the host asks again
+when the viewport changes size.
 
 ## Stage presentation and spotlight
 
@@ -110,7 +120,8 @@ identically for mouse and touch:
 
 While any gesture is active, new teaching-camera requests are deferred and
 replayed once the last pointer lifts, so automatic camera moves never shift
-pinch baselines mid-gesture. `setInputOwner()` away from the Runtime and
+pinch baselines mid-gesture. A press during a camera move takes the board where
+it is seen; if it moves nothing, the camera move then goes on to its end. `setInputOwner()` away from the Runtime and
 `abortActiveGesture()` both abort in-flight gestures immediately.
 
 ## Teaching clock

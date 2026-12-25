@@ -12,7 +12,10 @@ import { KATEX_OPTIONS } from "./math-text.js";
 export interface MeasuredUnit {
   key: string;
   atom: number;
+  /** Its glyphs' boxes, each as tall as its line of text. */
   rects: Array<{ x: number; y: number; width: number; height: number }>;
+  /** The same as tall and wide as the glyphs are drawn: what a stroke near them has to miss. */
+  ink: Array<{ x: number; y: number; width: number; height: number }>;
 }
 
 /** What a check may inspect of a twin before it is removed: the twin element, the ids issued, any trust denial. */
@@ -59,15 +62,34 @@ type Box = { left: number; top: number; right: number; bottom: number };
 const INK_CLASSES = ["frac-line", "overline-line", "underline-line", "katex-rule", "katex-sout", "fbox", "fcolorbox", "boxpad"];
 const ROOT_BASES = ".katex-html > .katex-base, .katex-html > .base";
 
+let inkContext: CanvasRenderingContext2D | null | undefined;
+
+/** What a text node's glyphs cover, from its font's own metrics; `line`, its line box, where those are not known. */
+function glyphInk(text: Text, line: DOMRect): Box {
+  inkContext ??= text.ownerDocument.createElement("canvas").getContext("2d");
+  const style = getComputedStyle(text.parentElement!);
+  if (!inkContext) return line;
+  inkContext.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+  const glyphs = inkContext.measureText(text.data.trim());
+  const scale = line.height / (glyphs.fontBoundingBoxAscent + glyphs.fontBoundingBoxDescent);
+  if (!Number.isFinite(scale) || scale <= 0) return line;
+  const baseline = line.top + glyphs.fontBoundingBoxAscent * scale;
+  return {
+    left: line.left - glyphs.actualBoundingBoxLeft * scale, right: line.left + glyphs.actualBoundingBoxRight * scale,
+    top: baseline - glyphs.actualBoundingBoxAscent * scale, bottom: baseline + glyphs.actualBoundingBoxDescent * scale,
+  };
+}
+
 /**
  * The ink of `element` in viewport px: glyph boxes (a Range over each text node), SVG (radicals, stretchy arrows) and
  * ruled elements. Pieces inside a nested wrapped element (any descendant carrying an id) belong to that element and are
- * left out, so a scripted base's box excludes its scripts and primes, and a fraction's own ink is its bar.
+ * left out, so a scripted base's box excludes its scripts and primes, and a fraction's own ink is its bar. `asDrawn`
+ * takes each glyph as it is drawn instead of its line box.
  */
-function ownInk(element: Element): Box | undefined {
+function ownInk(element: Element, asDrawn: boolean): Box | undefined {
   let box: Box | undefined;
-  const add = (rect: DOMRect): void => {
-    if (rect.width <= 0 && rect.height <= 0) return;
+  const add = (rect: Box): void => {
+    if (rect.right <= rect.left && rect.bottom <= rect.top) return;
     box = box
       ? { left: Math.min(box.left, rect.left), top: Math.min(box.top, rect.top), right: Math.max(box.right, rect.right), bottom: Math.max(box.bottom, rect.bottom) }
       : { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom };
@@ -84,7 +106,8 @@ function ownInk(element: Element): Box | undefined {
     if (node.nodeType === Node.TEXT_NODE) {
       if (!node.textContent?.replace(/[\s​]/gu, "")) continue;
       range.selectNodeContents(node);
-      add(range.getBoundingClientRect());
+      const line = range.getBoundingClientRect();
+      add(asDrawn ? glyphInk(node as Text, line) : line);
     } else if (INK_CLASSES.some((name) => (node as Element).classList.contains(name))) {
       add((node as Element).getBoundingClientRect());
     }
@@ -92,8 +115,8 @@ function ownInk(element: Element): Box | undefined {
   return box;
 }
 
-const boxOf = (element: Element): Box | undefined => {
-  const ink = ownInk(element);
+const boxOf = (element: Element, asDrawn: boolean): Box | undefined => {
+  const ink = ownInk(element, asDrawn);
   if (ink) return ink;
   const rect = element.getBoundingClientRect();
   return rect.width > 0 || rect.height > 0 ? { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom } : undefined;
@@ -106,18 +129,18 @@ function leftRight(element: Element): Element | undefined {
   return inner.lastElementChild?.classList.contains("msupsub") ? inner.firstElementChild ?? undefined : inner;
 }
 
-function unitBox(unit: LatexUnit, element: Element, middleIndex: number): Box | undefined {
+function unitBox(unit: LatexUnit, element: Element, middleIndex: number, asDrawn: boolean): Box | undefined {
   if (unit.part === "open" || unit.part === "close" || unit.part === "middle") {
     const group = leftRight(element);
     const delimiters = group ? [...group.children] : [];
     if (delimiters.length < 2) return undefined;
-    if (unit.part === "open") return boxOf(delimiters[0]!);
-    if (unit.part === "close") return boxOf(delimiters[delimiters.length - 1]!);
+    if (unit.part === "open") return boxOf(delimiters[0]!, asDrawn);
+    if (unit.part === "close") return boxOf(delimiters[delimiters.length - 1]!, asDrawn);
     const middles = delimiters.slice(1, -1).filter((each) => !each.hasAttribute("id") && !each.classList.contains("mspace"));
     const middle = middles[middleIndex];
-    return middle ? boxOf(middle) : undefined;
+    return middle ? boxOf(middle, asDrawn) : undefined;
   }
-  return boxOf(element);
+  return boxOf(element, asDrawn);
 }
 
 /** The formula's reference point: the left of its content (first base) and the top of its .katex-html. */
@@ -196,8 +219,11 @@ export function measureMathLine(
       const element = elements.get(ids.byPath.get(unit.path) ?? "");
       const middleIndex = unit.part === "middle" ? middles.get(unit.path) ?? 0 : 0;
       if (unit.part === "middle") middles.set(unit.path, middleIndex + 1);
-      const box = element ? unitBox(unit, element, middleIndex) : undefined;
-      return { key: unit.key, atom: unit.atom, rects: box ? [local(box)] : [] };
+      const measured = (asDrawn: boolean) => {
+        const box = element ? unitBox(unit, element, middleIndex, asDrawn) : undefined;
+        return box ? [local(box)] : [];
+      };
+      return { key: unit.key, atom: unit.atom, rects: measured(false), ink: measured(true) };
     });
     probe?.(twin, { issued: ids.issued, denied: ids.denied });
     return { chunks: chunked.chunks, units };
