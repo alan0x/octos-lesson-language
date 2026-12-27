@@ -37,7 +37,7 @@ function harness(size: [number, number] = [960, 540]) {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
   }) as Record<string, any>;
   const pointer = (id: number, x: number, y: number, pointerType = "mouse") => ({
-    pointerId: id, clientX: x, clientY: y, pointerType, button: 0, target: { closest: () => null },
+    pointerId: id, clientX: x, clientY: y, pointerType, button: 0, buttons: 1, target: { closest: () => null },
     composedPath: () => [], preventDefault() {}, stopPropagation() {},
   }) as unknown as PointerEvent;
   return {

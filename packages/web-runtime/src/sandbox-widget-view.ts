@@ -170,8 +170,9 @@ class SandboxWidgetView {
     if (this.status !== "starting") return;
     this.host.clearTimeout(this.readyTimer);
     this.setStatus("ready");
+    // Post the initial state before the learner can reach the controls.
+    this.send();
     this.setNavigating(this.navigating);
-    this.scheduleSend();
   };
 
   /** One message a frame at most, with the latest state. */

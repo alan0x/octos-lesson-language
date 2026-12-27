@@ -2589,7 +2589,7 @@ export class InfiniteBoardView {
   private annotationFrame?: number;
 
   private readonly intrinsicMathWidths = new WeakMap<HTMLElement, number>();
-  private mouseDrag?: { pointerId: number; cursor: string };
+  private mouseDrag?: { pointerId: number; buttonMask: number; cursor: string };
   private gestureTransition?: string;
   private board?: SemanticBoardState;
   private operation?: PlaybackOperation;
@@ -2626,6 +2626,7 @@ export class InfiniteBoardView {
   /** A stroke is being drawn or erased: an interrupted move waits for its end (`holdCameraForInk`). */
   private inkHoldsCamera = false;
   private variableDragging?: {
+    pointerId: number;
     alias: string;
     operationId?: string;
     input: StudentInputMethod;
@@ -2830,10 +2831,15 @@ export class InfiniteBoardView {
   private readonly handlePointerMove = (event: PointerEvent): void => this.onPointerMove(event);
   private readonly handlePointerUp = (event: PointerEvent): void => this.onPointerEnd(event, "up");
   private readonly handlePointerCancel = (event: PointerEvent): void => this.onPointerEnd(event, "cancel");
+  private readonly handleLostCapture = (event: PointerEvent): void => {
+    // Ignore capture changes from controls inside the board.
+    if (event.target === this.viewport) this.onPointerEnd(event, "cancel");
+  };
   private readonly handleKeyDown = (event: KeyboardEvent): void => this.onKeyDown(event);
   private readonly handleKeyUp = (event: KeyboardEvent): void => this.onKeyUp(event);
   private readonly handleWindowBlur = (): void => {
     this.releaseSpacePan();
+    this.finishVariableDrag();
     if (this.gesture.isActive()) this.abortActiveGesture();
   };
   private readonly handleContextMenu = (event: Event): void => event.preventDefault();
@@ -2863,6 +2869,7 @@ export class InfiniteBoardView {
     void fonts?.ready.then(this.handleFontsLoaded);
     viewport.addEventListener("wheel", this.handleWheel, { passive: false });
     viewport.addEventListener("pointerdown", this.handlePointerDown);
+    viewport.addEventListener("lostpointercapture", this.handleLostCapture);
     // Right-button drag pans the board, so the browser context menu would
     // interrupt a first-class gesture anywhere over the canvas.
     viewport.addEventListener("contextmenu", this.handleContextMenu);
@@ -3565,15 +3572,12 @@ export class InfiniteBoardView {
   setInputOwner(owner: BoardInputOwner): void {
     if (owner === this.inputOwner) return;
     this.inputOwner = owner;
-    if (this.sandboxWidgetsEnabled) {
-      for (const card of this.nodeElements.values()) setSandboxWidgetNavigating(card, owner === "runtime");
-    }
+    this.syncWidgetInput();
     if (owner !== "runtime") {
       // Another layer is taking pointer ownership: abort any in-flight board
       // gesture outright so a pending pan/pinch cannot keep moving the
       // camera (or later replay a deferred teaching focus) under new input.
-      this.gesture.reset();
-      this.lineGesturePointers.clear();
+      this.resetGesture();
       this.pendingCameraFocus = undefined;
       this.spacePanPointerId = undefined;
       this.finishVariableDrag();
@@ -3628,8 +3632,7 @@ export class InfiniteBoardView {
    */
   abortActiveGesture(): void {
     if (this.gesture.isActive()) this.beginManualNavigation();
-    this.gesture.reset();
-    this.lineGesturePointers.clear();
+    this.resetGesture();
     this.spacePanPointerId = undefined;
     this.finishGestureStyles();
     this.resumeInterruptedGlide();
@@ -3656,8 +3659,8 @@ export class InfiniteBoardView {
     if (this.spacePanPointerId === undefined) return;
     // Abort a space-pan drag the moment space is released, like Figma/Miro.
     // Cancelling only this pointer keeps any concurrent touch gesture alive.
-    this.clearMouseCursor(this.spacePanPointerId);
     this.lineGesturePointers.delete(this.spacePanPointerId);
+    this.releaseBoardPointer(this.spacePanPointerId);
     this.gesture.handlePointer({ pointerId: this.spacePanPointerId, x: 0, y: 0, type: "cancel" });
     this.spacePanPointerId = undefined;
     if (!this.gesture.isActive()) {
@@ -4372,6 +4375,7 @@ export class InfiniteBoardView {
     for (const element of this.nodeElements.values()) disposeNodeView(element);
     this.viewport.removeEventListener("wheel", this.handleWheel);
     this.viewport.removeEventListener("pointerdown", this.handlePointerDown);
+    this.viewport.removeEventListener("lostpointercapture", this.handleLostCapture);
     this.viewport.removeEventListener("contextmenu", this.handleContextMenu);
     this.hostWindow.removeEventListener("pointermove", this.handlePointerMove);
     this.hostWindow.removeEventListener("pointerup", this.handlePointerUp);
@@ -4381,8 +4385,7 @@ export class InfiniteBoardView {
     this.hostWindow.removeEventListener("blur", this.handleWindowBlur);
     this.cameraAuthority.reset();
     if (this.cameraFrame !== undefined) this.hostWindow.cancelAnimationFrame(this.cameraFrame);
-    this.gesture.reset();
-    this.lineGesturePointers.clear();
+    this.resetGesture();
     this.pendingCameraFocus = undefined;
     this.spacePanHeld = false;
     this.spacePanPointerId = undefined;
@@ -4480,7 +4483,7 @@ export class InfiniteBoardView {
       if (kind === SANDBOX_WIDGET_KIND) {
         const atCapacity = this.sandboxWidgetsEnabled && ++widgetCount > SANDBOX_WIDGET_LIMITS.liveFrames;
         syncSandboxWidget(element, node.content as unknown as SandboxWidgetContent, {
-          enabled: this.sandboxWidgetsEnabled && !atCapacity, atCapacity, navigating: this.inputOwner === "runtime",
+          enabled: this.sandboxWidgetsEnabled && !atCapacity, atCapacity, navigating: this.widgetsInteractive(),
         });
       }
       const signature = kind === SANDBOX_WIDGET_KIND ? SANDBOX_WIDGET_KIND : nodeContentSignature(node)
@@ -5450,6 +5453,7 @@ export class InfiniteBoardView {
       event.stopPropagation();
       return;
     }
+    if (this.variableDragging) return;
     const control = (event.target as Element).closest<SVGElement>("[data-oll-variable-control]");
     const svg = control?.closest<SVGSVGElement>("svg");
     const alias = control?.dataset.ollVariableControl;
@@ -5467,9 +5471,11 @@ export class InfiniteBoardView {
       const input = studentInputMethod(event.pointerType);
       const operationId = this.variableInputHandler(alias, variable.value, { phase: "start", control: "number_line_point", input });
       this.variableDragging = {
+        pointerId: event.pointerId,
         alias, ...(typeof operationId === "string" ? { operationId } : {}), input, lastValue: variable.value,
         centerX: 0, centerY: 0, rect: svg.getBoundingClientRect(), viewBoxWidth: viewBox.width, viewBoxHeight: viewBox.height, line,
       };
+      this.captureBoardPointer(event);
       this.updateVariableDrag(event);
       return;
     }
@@ -5488,6 +5494,7 @@ export class InfiniteBoardView {
         input,
       });
       this.variableDragging = {
+        pointerId: event.pointerId,
         alias,
         ...(typeof operationId === "string" ? { operationId } : {}),
         input,
@@ -5498,6 +5505,7 @@ export class InfiniteBoardView {
         viewBoxWidth: viewBox.width,
         viewBoxHeight: viewBox.height,
       };
+      this.captureBoardPointer(event);
       this.updateVariableDrag(event);
       return;
     }
@@ -5513,7 +5521,9 @@ export class InfiniteBoardView {
       const line = numberLineZoomControl(card);
       this.lineGesturePointers.set(event.pointerId, card && line ? { card, onLine: line.onLine(event.target) } : undefined);
     }
+    if (!this.lineGesturePointers.has(event.pointerId)) return;
     this.feedGesture(event, "down");
+    this.captureBoardPointer(event);
     if (spacePan) this.spacePanPointerId = event.pointerId;
     if (!this.gesture.isActive()) return;
     // Camera authority can change mid-gesture. Suppress transitions on the
@@ -5522,24 +5532,51 @@ export class InfiniteBoardView {
       this.gestureTransition = this.world.style.transition;
       this.world.style.transition = "none";
     }
+  }
+  private widgetsInteractive(): boolean {
+    return this.inputOwner === "runtime" && !this.gesture.isActive() && !this.variableDragging;
+  }
+  private syncWidgetInput(): void {
+    if (!this.sandboxWidgetsEnabled || this.disposed) return;
+    const direct = this.widgetsInteractive();
+    for (const card of this.nodeElements.values()) setSandboxWidgetNavigating(card, direct);
+  }
+  private captureBoardPointer(event: PointerEvent): void {
+    // Keep even a newly ready frame covered if the browser cannot capture.
+    try { this.viewport.setPointerCapture?.(event.pointerId); } catch { /* Pointer already inactive. */ }
+    this.syncWidgetInput();
     if (event.pointerType === "mouse" && !this.mouseDrag) {
-      this.mouseDrag = { pointerId: event.pointerId, cursor: this.viewport.style.cursor };
+      // Middle and right buttons also start pans. Track the initiating button.
+      const buttonMask = event.button === 1 ? 4 : event.button === 2 ? 2 : 1;
+      this.mouseDrag = { pointerId: event.pointerId, buttonMask, cursor: this.viewport.style.cursor };
       this.viewport.style.cursor = "grabbing";
     }
   }
-  private clearMouseCursor(pointerId?: number): void {
-    if (!this.mouseDrag || (pointerId !== undefined && this.mouseDrag.pointerId !== pointerId)) return;
-    this.viewport.style.cursor = this.mouseDrag.cursor;
-    this.mouseDrag = undefined;
+  private releaseBoardPointer(pointerId: number): void {
+    if (this.mouseDrag?.pointerId === pointerId) {
+      this.viewport.style.cursor = this.mouseDrag.cursor;
+      this.mouseDrag = undefined;
+    }
+    if (this.viewport.hasPointerCapture?.(pointerId)) this.viewport.releasePointerCapture(pointerId);
+  }
+  private resetGesture(): void {
+    this.gesture.reset();
+    for (const id of this.lineGesturePointers.keys()) this.releaseBoardPointer(id);
+    this.lineGesturePointers.clear();
   }
   private finishGestureStyles(): void {
-    this.clearMouseCursor();
+    this.syncWidgetInput();
     if (this.gestureTransition === undefined) return;
     this.world.style.transition = this.gestureTransition;
     this.gestureTransition = undefined;
   }
   private onPointerMove(event: PointerEvent): void {
-    if (this.variableDragging) {
+    if (event.pointerType === "mouse" && this.mouseDrag?.pointerId === event.pointerId
+        && (event.buttons & this.mouseDrag.buttonMask) === 0) {
+      this.onPointerEnd(event, "cancel");
+      return;
+    }
+    if (this.variableDragging?.pointerId === event.pointerId) {
       event.preventDefault();
       this.updateVariableDrag(event);
       return;
@@ -5548,10 +5585,12 @@ export class InfiniteBoardView {
     this.feedGesture(event, "move");
   }
   private onPointerEnd(event: PointerEvent, type: "up" | "cancel"): void {
-    this.finishVariableDrag();
-    if (this.gesture.isActive()) this.beginManualNavigation();
+    if (this.variableDragging?.pointerId === event.pointerId) this.finishVariableDrag();
+    if (!this.lineGesturePointers.has(event.pointerId)) return;
+    if (event.pointerId === this.spacePanPointerId) this.spacePanPointerId = undefined;
+    this.beginManualNavigation();
     this.feedGesture(event, type);
-    this.clearMouseCursor(event.pointerId);
+    this.releaseBoardPointer(event.pointerId);
     if (!this.gesture.isActive()) {
       this.finishGestureStyles();
       this.resumeInterruptedGlide();
@@ -5611,6 +5650,8 @@ export class InfiniteBoardView {
     const drag = this.variableDragging;
     if (!drag) return;
     this.variableDragging = undefined;
+    this.releaseBoardPointer(drag.pointerId);
+    this.syncWidgetInput();
     this.variableInputHandler?.(drag.alias, drag.lastValue, {
       phase: "commit",
       control: drag.line ? "number_line_point" : "geometry_point",

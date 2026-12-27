@@ -471,7 +471,62 @@ location.href = "${origin}/leak?self";
       && stage.querySelector(".sandbox-widget-cover").hidden && stage.querySelector("iframe").tabIndex === 0;
   });
   check(await direct(page) && !await page.locator(".sandbox-widget-try").count(), "ready: direct by default");
-  check(same(await drag(".sandbox-widget-stage"), [0, 0]), "first stage drag leaves the camera still");
+  const camera = (target) => target.evaluate(() => window.mounted.view.getCameraState());
+  const slider = inner(page).locator("#volts");
+  const track = await page.evaluate(({ x, y, width, height }) => {
+    const frame = document.querySelector("iframe"), rect = frame.getBoundingClientRect(), scale = rect.width / frame.offsetWidth;
+    return { x: rect.left + x * scale, y: rect.top + y * scale, width: width * scale, height: height * scale };
+  }, await slider.evaluate((input) => input.getBoundingClientRect().toJSON()));
+  const beforeDrag = await camera(page);
+  await page.mouse.move(track.x + track.width * 5 / 11, track.y + track.height / 2);
+  await page.mouse.down();
+  const heldVolts = Number(await slider.inputValue());
+  await page.mouse.move(track.x + track.width * .85, track.y + track.height / 2, { steps: 5 });
+  await page.mouse.up();
+  const volts = Number(await slider.inputValue()), current = await inner(page).locator("#read").textContent();
+  check(heldVolts === 6 && volts > heldVolts && current === `Current ${(volts / 12).toFixed(2)} A`,
+    `direct drag changes voltage and current: ${heldVolts} to ${volts}, ${current}`);
+  check(same(await camera(page), beforeDrag), "first stage drag leaves the camera still");
+
+  // Release at the frame's current center without an intervening move: a normal
+  // stepped drag would simply move the frame along with the pointer.
+  const releaseOverFrame = async (target, label) => {
+    const box = await target.locator(".sandbox-widget-stage").boundingBox();
+    const x = box.x + box.width / 2, y = box.y + box.height / 2;
+    check(await target.evaluate(([x, y]) => document.elementFromPoint(x, y)?.classList.contains("sandbox-widget-cover"), [x, y]),
+      label + ": the cover still owns the hit");
+    const cdp = await context.newCDPSession(target);
+    await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", buttons: 0, clickCount: 1 });
+    check(!await target.evaluate(() => window.mounted.view.isGestureActive()) && await direct(target), label + ": release restores direct input");
+    const released = await camera(target);
+    await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 15, y: 20, buttons: 0 });
+    await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 75, y: 45, buttons: 0 });
+    await cdp.detach();
+    await target.mouse.up(); // Synchronize Playwright's button state with the CDP release.
+    check(same(await camera(target), released), label + ": hover moves the camera by 0 px");
+  };
+  const loading = await open("late");
+  await loading.evaluate(() => window.seek(0, 60_000));
+  await settled(loading, "starting");
+  const stage = await loading.locator(".sandbox-widget-stage").boundingBox();
+  const startX = stage.x + stage.width / 2, startY = stage.y + stage.height / 2;
+  await loading.mouse.move(startX, startY);
+  await loading.mouse.down();
+  await loading.mouse.move(startX + 30, startY + 15);
+  check(await loading.evaluate(() => window.mounted.view.isGestureActive()), "loading stage starts a board pan");
+  await inner(loading).evaluate(() => parent.postMessage({ type: "oll:ready", v: 1 }, "*"));
+  await settled(loading, "ready");
+  await loading.evaluate(() => window.draw());
+  await releaseOverFrame(loading, "ready mid-pan");
+  await loading.close();
+  for (const part of ["title", "padding"]) {
+    const box = await page.locator(part === "title" ? ".kind-sandbox_widget .node-title" : ".kind-sandbox_widget").boundingBox();
+    const x = box.x + (part === "title" ? box.width / 2 : 5), y = box.y + box.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 8, y + 4);
+    await releaseOverFrame(page, "rapid " + part + " drag");
+  }
   check(same((await drag(".kind-sandbox_widget .node-title")).map(Math.round), [40, 25]), "title drag pans the board");
   check(same((await drag(".kind-sandbox_widget", 5)).map(Math.round), [40, 25]), "card padding pans the board");
   check(same((await drag("#board", 5)).map(Math.round), [40, 25]), "board background still pans");
