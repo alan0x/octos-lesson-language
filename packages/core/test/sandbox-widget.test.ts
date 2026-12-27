@@ -140,6 +140,23 @@ test("the three hand-written widgets pass the check", () => {
   for (const [name, content] of Object.entries(sandboxWidgetSamples) as [string, SandboxWidgetContent][]) assert.deepEqual(checkSandboxWidget(content), [], name);
 });
 
+test("widgets can toggle SVG visibility and remove presentation attributes by literal name", () => {
+  const view = 'document.getElementById("view")';
+  for (const value of ["visible", "hidden", "collapse"]) {
+    accepts(`${view}.setAttribute("visibility", "${value}"); ${view}.removeAttribute("visibility");`,
+      `<svg id="view"><g visibility="${value}"></g></svg>`);
+  }
+  accepts(`${view}.removeAttribute("stroke-dasharray"); ${view}.removeAttribute("data-now");`);
+  finds("markup", "", '<div id="view" visibility="hidden"></div>');
+  finds("markup", "", '<svg id="view" visibility="inherit"></svg>');
+  finds("markup", `${view}.setAttribute("visibility", "other");`);
+  finds("url", `${view}.setAttribute("visibility", "url(https://example.org)");`);
+  for (const key of ['"onclick"', '"src"', '"href"', '"xlink:href"', '"xmlns"', 'constKey']) {
+    finds("markup", `const constKey = "fill"; ${view}.removeAttribute(${key});`);
+  }
+  finds("script", `${view}.setPointerCapture(1);`);
+});
+
 test("counted for and for...of loops pass", () => {
   accepts("const xs = []; for (let i = 0; i < 40; i++) xs.push(i);");
   accepts("const N = 12; let sum = 0; for (let i = N; i >= 0; i -= 2) sum += i;");

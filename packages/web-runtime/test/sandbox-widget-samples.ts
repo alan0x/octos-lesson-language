@@ -263,7 +263,7 @@ export function sandboxWidgetLesson(content: SandboxWidgetContent, duration: "br
     steps: [{ key: "look", purpose: "Look", beats: [
       { key: "start", say: "Look at this picture first.", actions: [
         { do: "write", as: "widget", kind: "sandbox_widget", role: "main_visual", content: structuredClone(written), place: { relation: "new_region" } },
-        { do: "write", as: "note", kind: "text", role: "notes", content: { text: "Press Try it to use the picture yourself. Press Done to go back to the lesson." }, place: { relation: "right_of", anchor: "widget" } },
+        { do: "write", as: "note", kind: "text", role: "notes", content: { text: "Use the picture directly. Drag the title to move the board." }, place: { relation: "right_of", anchor: "widget" } },
       ] },
       ...content.states.slice(1).map((state) => ({ key: state.name.replaceAll("_", "-"), say: SAYS[state.name] ?? state.shows, actions: [
         { do: "set", target: "widget.state", value: state.name, duration_intent: duration, easing: "ease_in_out" },

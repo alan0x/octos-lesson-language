@@ -2,7 +2,7 @@ import { bindUi, ui, setBoardUiLocale, disposeBoardUiLocale } from "./ui-localiz
 import { COMPONENT_PLOT_WORDS, presentComponentCards } from "./component-cards.js";
 import { COMPONENT_KIND } from "../../core/src/components.js";
 import { SANDBOX_WIDGET_KIND, SANDBOX_WIDGET_LIMITS, type SandboxWidgetContent } from "../../core/src/sandbox-widget.js";
-import { disposeSandboxWidget, syncSandboxWidget } from "./sandbox-widget-view.js";
+import { disposeSandboxWidget, setSandboxWidgetNavigating, syncSandboxWidget } from "./sandbox-widget-view.js";
 import { regularPolygonGeometry } from "../../core/src/regular-polygon.js";
 import { disposePlotExplorer, renderPlotExplorer, updatePlotExplorer } from "./plot-explorer.js";
 import { disposeGeometryExplorer, renderGeometryExplorer } from "./geometry-explorer.js";
@@ -3565,6 +3565,9 @@ export class InfiniteBoardView {
   setInputOwner(owner: BoardInputOwner): void {
     if (owner === this.inputOwner) return;
     this.inputOwner = owner;
+    if (this.sandboxWidgetsEnabled) {
+      for (const card of this.nodeElements.values()) setSandboxWidgetNavigating(card, owner === "runtime");
+    }
     if (owner !== "runtime") {
       // Another layer is taking pointer ownership: abort any in-flight board
       // gesture outright so a pending pan/pinch cannot keep moving the
@@ -4454,7 +4457,6 @@ export class InfiniteBoardView {
       }
       if (!created && element.dataset.kind !== kind) disposeNodeView(element);
       const classes = ["board-node", `kind-${kind}`];
-      if (kind === SANDBOX_WIDGET_KIND && element.classList.contains("trying")) classes.push("trying");
       if (node.placement?.relation === "annotates") classes.push("annotation");
       if (kind === "ink" && inkDrawnSize(node.content)) classes.push("drawn");
       if (layout.blocks?.[node.id] || (node.placement?.relation === "continues" && layout.blocks)) classes.push("continued");
@@ -4477,7 +4479,9 @@ export class InfiniteBoardView {
       // The view compares those separately without serializing the HTML on each tick.
       if (kind === SANDBOX_WIDGET_KIND) {
         const atCapacity = this.sandboxWidgetsEnabled && ++widgetCount > SANDBOX_WIDGET_LIMITS.liveFrames;
-        syncSandboxWidget(element, node.content as unknown as SandboxWidgetContent, { enabled: this.sandboxWidgetsEnabled && !atCapacity, atCapacity });
+        syncSandboxWidget(element, node.content as unknown as SandboxWidgetContent, {
+          enabled: this.sandboxWidgetsEnabled && !atCapacity, atCapacity, navigating: this.inputOwner === "runtime",
+        });
       }
       const signature = kind === SANDBOX_WIDGET_KIND ? SANDBOX_WIDGET_KIND : nodeContentSignature(node)
         + JSON.stringify(kind === "scene3d" ? this.scene3dViews[node.id] ?? null : null)
