@@ -90,7 +90,7 @@ const HELD = new Map<string, Set<string>>([
 const LISTENED = new RegExp(policy.events, "u");
 const ITERATES = new Set(["forEach", "map", "filter", "some", "every", "find", "findIndex", "findLast", "findLastIndex", "reduce", "reduceRight", "flatMap", "sort"]);
 const METHODS = new Set((MATH + " getElementById querySelector querySelectorAll createElement createElementNS addEventListener postMessage " +
-  "setAttribute setAttributeNS getAttribute append appendChild prepend replaceChildren remove contains toggle add get set has delete clear " +
+  "setAttribute setAttributeNS removeAttribute getAttribute append appendChild prepend replaceChildren remove contains toggle add get set has delete clear " +
   "getBoundingClientRect preventDefault stopPropagation getContext beginPath closePath moveTo lineTo arc arcTo ellipse rect bezierCurveTo quadraticCurveTo " +
   "fill stroke fillRect strokeRect clearRect fillText strokeText measureText save restore scale translate rotate transform setTransform resetTransform setLineDash " +
   "keys values entries from isArray isFinite isNaN isInteger isSafeInteger parseInt parseFloat toFixed toPrecision toString " +
@@ -857,6 +857,12 @@ class ScriptCheck {
       if (!tag || !ns) this.report("markup", "Write out the element name and namespace", node);
       else checkElement(tag, ns, (rule, message) => this.report(rule, message, node), true);
     }
+    if (name === "removeAttribute") {
+      if (!text || policy.protectedAttrs.includes(text) ||
+          !(policy.htmlAttrs.includes(text) || policy.svgAttrs.includes(text) || extra.test(text))) {
+        this.report("markup", "Write out a removable attribute name", node);
+      }
+    }
     if ((name === "setAttribute" || name === "setAttributeNS") && callee.type === "MemberExpression") {
       const [key, value] = name === "setAttribute" ? [text, second] : [literalText(second), node.arguments[2] as Ast | undefined];
       if (!key || (name === "setAttributeNS" && !(first?.value === null || (text === XLINK_NS && key === "xlink:href")))) {
@@ -943,6 +949,9 @@ function checkAttribute(name: string, value: string | undefined, report: Report,
     : policy.svgAttrs.includes(name) || policy.htmlAttrs.includes(name);
   if (/^on/iu.test(name)) report("script", "Listen with addEventListener");
   if (!allowed && !extra.test(name)) report("markup", "Unsupported attribute " + name);
+  if (name === "visibility" && value !== undefined && !policy.visibility.includes(value)) {
+    report("markup", "SVG visibility must be visible, hidden or collapse");
+  }
   if (name === "href" || name === "xlink:href") {
     if ((el && el.tagName !== "use") || !value || !fragment.test(value)) report("url", "Only a local fragment on SVG use");
   } else if (name === "xmlns" || name === "xmlns:xlink") {

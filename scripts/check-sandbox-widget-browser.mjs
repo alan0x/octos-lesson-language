@@ -2,7 +2,7 @@
 // - the wall: a hostile page in the widget's own frame reaches no parent page, storage, network, popup or other address;
 // - the card: off until the host turns it on; one start for the whole lesson, through every redraw, pan and set;
 // - the clock: played, paused, sought forward and back, and loaded again, the same moment draws the same picture;
-// - the learner: the cover lets the board be dragged, Try it gives the page the pointer, Done puts the picture back;
+// - the learner: the stage takes input immediately, the title pans, and ink tools reclaim the stage;
 // - failure: a refused page, one never ready, one that throws, each leaves the title and what the states show.
 // Nothing outside 127.0.0.1 is asked for. Screenshots are saved in dist/sandbox-widget-check/ (OLL_WIDGET_SCREENSHOTS
 // names another folder); OLL_CHROME_PATH names another Chromium.
@@ -202,7 +202,14 @@ location.href = "${origin}/leak?self";
     const canvas = document.createElement("canvas");
     canvas.width = 2048;
     canvas.height = 1024;
+    const shape = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+    shape.setAttribute("visibility", "hidden");
+    shape.removeAttribute("visibility");
     const results = [
+      !shape.hasAttribute("visibility"),
+      blocked(() => shape.setAttribute("visibility", "inherit")),
+      blocked(() => shape.removeAttribute("onclick")),
+      blocked(() => canvas.removeAttribute("width")),
       blocked(() => { canvas.width = 2049; }),
       blocked(() => { canvas.height = 1025; }),
       blocked(() => canvas.setAttribute("height", 1025)),
@@ -250,8 +257,14 @@ location.href = "${origin}/leak?self";
   const disabledTick = await progressOnly(off);
   check(disabledTick.every(Boolean), "off: reuse layout, measurement and words without serializing HTML " + disabledTick);
   // Turned on, the same card gets its page, at the same size.
-  await off.evaluate(() => window.mounted.view.setSandboxWidgetsEnabled(true));
+  await off.evaluate(() => {
+    window.mounted.view.setSandboxWidgetsEnabled(true);
+    window.mounted.view.setInputOwner("ink");
+  });
   await settled(off, "ready");
+  check(await off.evaluate(() => !window.card().querySelector(".sandbox-widget-cover").hidden
+    && window.card().querySelector("iframe").tabIndex === -1), "ink activated during startup keeps the ready stage covered");
+  await off.evaluate(() => window.mounted.view.setInputOwner("runtime"));
   check(same(await off.evaluate(() => [window.card().offsetWidth, window.card().offsetHeight]), words.size), "off: one size for the page and its words");
   check(!(await status(off)).widgetReason, "ready clears the disabled reason");
   const liveTick = await progressOnly(off);
@@ -438,48 +451,100 @@ location.href = "${origin}/leak?self";
     await page.close();
   }
 
-  /* 4. The learner: cover, Try it, Done. */
+  /* 4. The learner: direct manipulation and board panning. */
   const page = await open("circuit");
   await page.evaluate(() => window.seek(1, 60_000));
   await settled(page, "ready");
   await page.waitForTimeout(700);
-  const middle = () => page.evaluate(() => { const rect = document.querySelector(".sandbox-widget-stage").getBoundingClientRect(); return { x: rect.left + rect.width / 2, y: rect.top + rect.height * .4 }; });
-  const drag = async () => {
-    const from = await middle();
+  const drag = async (selector, inset) => {
+    const box = await page.locator(selector).boundingBox();
+    const from = { x: box.x + (inset ?? box.width / 2), y: box.y + box.height / 2 };
     const camera = await page.evaluate(() => window.mounted.view.getCameraState());
     await page.mouse.move(from.x, from.y); await page.mouse.down(); await page.mouse.move(from.x + 40, from.y + 25, { steps: 4 }); await page.mouse.up();
     const now = await page.evaluate(() => window.mounted.view.getCameraState());
     return [now.panX - camera.panX, now.panY - camera.panY];
   };
-  const covered = await picture(page);
-  check(same((await drag()).map(Math.round), [40, 25]), "cover: a drag over the widget moves the board");
-  const button = page.locator(".sandbox-widget-try");
-  check(await button.textContent() === "Try it", "button: Try it");
-  check(await page.evaluate(() => !document.querySelector("[data-oll-board-input], [data-oll-ink-input]") && document.querySelector("iframe").tabIndex === -1), "cover: nothing given up, and no way in by keyboard");
-  await button.click();
-  check(await button.textContent() === "Done" && await button.getAttribute("aria-pressed") === "true", "button: Done");
-  check(await page.evaluate(() => { const stage = document.querySelector(".sandbox-widget-stage"); return stage.dataset.ollBoardInput === "ignore" && stage.dataset.ollInkInput === "ignore"; }), "trying: the board and the ink leave the page alone");
-  check(await page.evaluate(() => { window.draw(); return window.card().classList.contains("trying"); }), "trying survives redraw");
-  check(same(await drag(), [0, 0]), "trying: a drag in the page does not move the board");
+  const original = await picture(page);
+  const direct = (target) => target.evaluate(() => {
+    const stage = document.querySelector(".sandbox-widget-stage");
+    return stage.dataset.ollBoardInput === "ignore" && stage.dataset.ollInkInput === "ignore"
+      && stage.querySelector(".sandbox-widget-cover").hidden && stage.querySelector("iframe").tabIndex === 0;
+  });
+  check(await direct(page) && !await page.locator(".sandbox-widget-try").count(), "ready: direct by default");
+  const camera = (target) => target.evaluate(() => window.mounted.view.getCameraState());
+  const slider = inner(page).locator("#volts");
+  const track = await page.evaluate(({ x, y, width, height }) => {
+    const frame = document.querySelector("iframe"), rect = frame.getBoundingClientRect(), scale = rect.width / frame.offsetWidth;
+    return { x: rect.left + x * scale, y: rect.top + y * scale, width: width * scale, height: height * scale };
+  }, await slider.evaluate((input) => input.getBoundingClientRect().toJSON()));
+  const beforeDrag = await camera(page);
+  await page.mouse.move(track.x + track.width * 5 / 11, track.y + track.height / 2);
+  await page.mouse.down();
+  const heldVolts = Number(await slider.inputValue());
+  await page.mouse.move(track.x + track.width * .85, track.y + track.height / 2, { steps: 5 });
+  await page.mouse.up();
+  const volts = Number(await slider.inputValue()), current = await inner(page).locator("#read").textContent();
+  check(heldVolts === 6 && volts > heldVolts && current === `Current ${(volts / 12).toFixed(2)} A`,
+    `direct drag changes voltage and current: ${heldVolts} to ${volts}, ${current}`);
+  check(same(await camera(page), beforeDrag), "first stage drag leaves the camera still");
+
+  // Release at the frame's current center without an intervening move: a normal
+  // stepped drag would simply move the frame along with the pointer.
+  const releaseOverFrame = async (target, label) => {
+    const box = await target.locator(".sandbox-widget-stage").boundingBox();
+    const x = box.x + box.width / 2, y = box.y + box.height / 2;
+    check(await target.evaluate(([x, y]) => document.elementFromPoint(x, y)?.classList.contains("sandbox-widget-cover"), [x, y]),
+      label + ": the cover still owns the hit");
+    const cdp = await context.newCDPSession(target);
+    await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", buttons: 0, clickCount: 1 });
+    check(!await target.evaluate(() => window.mounted.view.isGestureActive()) && await direct(target), label + ": release restores direct input");
+    const released = await camera(target);
+    await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 15, y: 20, buttons: 0 });
+    await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 75, y: 45, buttons: 0 });
+    await cdp.detach();
+    await target.mouse.up(); // Synchronize Playwright's button state with the CDP release.
+    check(same(await camera(target), released), label + ": hover moves the camera by 0 px");
+  };
+  const loading = await open("late");
+  await loading.evaluate(() => window.seek(0, 60_000));
+  await settled(loading, "starting");
+  const stage = await loading.locator(".sandbox-widget-stage").boundingBox();
+  const startX = stage.x + stage.width / 2, startY = stage.y + stage.height / 2;
+  await loading.mouse.move(startX, startY);
+  await loading.mouse.down();
+  await loading.mouse.move(startX + 30, startY + 15);
+  check(await loading.evaluate(() => window.mounted.view.isGestureActive()), "loading stage starts a board pan");
+  await inner(loading).evaluate(() => parent.postMessage({ type: "oll:ready", v: 1 }, "*"));
+  await settled(loading, "ready");
+  await loading.evaluate(() => window.draw());
+  await releaseOverFrame(loading, "ready mid-pan");
+  await loading.close();
+  for (const part of ["title", "padding"]) {
+    const box = await page.locator(part === "title" ? ".kind-sandbox_widget .node-title" : ".kind-sandbox_widget").boundingBox();
+    const x = box.x + (part === "title" ? box.width / 2 : 5), y = box.y + box.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 8, y + 4);
+    await releaseOverFrame(page, "rapid " + part + " drag");
+  }
+  check(same((await drag(".kind-sandbox_widget .node-title")).map(Math.round), [40, 25]), "title drag pans the board");
+  check(same((await drag(".kind-sandbox_widget", 5)).map(Math.round), [40, 25]), "card padding pans the board");
+  check(same((await drag("#board", 5)).map(Math.round), [40, 25]), "board background still pans");
+  await page.evaluate(() => window.draw());
+  check(await direct(page), "direct input survives redraw");
   // The page's own controls, by the pointer, at the board's scale.
   const spot = await inner(page).evaluate(() => { const rect = document.getElementById("switch").getBoundingClientRect(); return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }; });
   const press = await page.evaluate((spot) => { const frame = document.querySelector("iframe"), rect = frame.getBoundingClientRect(), scale = rect.width / frame.offsetWidth; window.scale = scale; return { x: rect.left + spot.x * scale, y: rect.top + spot.y * scale }; }, spot);
-  check(Math.abs(await page.evaluate(() => window.scale) - 1) > .02, "trying: the board is at a scale of its own");
+  check(Math.abs(await page.evaluate(() => window.scale) - 1) > .02, "direct: the board is at a scale of its own");
   await page.mouse.click(press.x, press.y);
   await drawn(page);
-  check(await inner(page).evaluate(() => document.getElementById("switch").textContent) === "Close switch", "trying: the learner opened the switch");
-  check(await picture(page) !== covered, "trying: the picture is the learner's");
-  check(await inner(page).evaluate(() => [...document.querySelectorAll(".row > *")].every((item) => item.getBoundingClientRect().right <= innerWidth)), "trying: every control is inside the page");
-  await shot(page, "circuit-trying");
-  await button.click();
-  check(await picture(page) === covered, "done: the lesson's picture is back");
-  check(await page.evaluate(() => !document.querySelector("[data-oll-board-input], [data-oll-ink-input]")), "done: the cover is back");
-  check(same((await drag()).map(Math.round), [40, 25]), "done: a drag moves the board again");
-  // The lesson moves on while the learner tries: the picture is the lesson's again.
-  await button.click();
+  check(await inner(page).evaluate(() => document.getElementById("switch").textContent) === "Close switch", "direct: the learner opened the switch");
+  check(await picture(page) !== original, "direct: the picture is the learner's");
+  check(await inner(page).evaluate(() => [...document.querySelectorAll(".row > *")].every((item) => item.getBoundingClientRect().right <= innerWidth)), "direct: every control is inside the page");
+  await shot(page, "circuit-direct");
   await page.evaluate(() => window.seek(2, 60_000));
   await drawn(page);
-  check(await button.textContent() === "Try it" && (await picture(page)).includes("1.00 A"), "trying: the lesson's next state takes the picture back");
+  check(await direct(page) && (await picture(page)).includes("1.00 A"), "next beat restores lesson state and leaves input live");
   // Other senders are not the page.
   await page.evaluate(() => { postMessage({ type: "oll:error", v: 1, message: "not the page" }, "*"); });
   await inner(page).evaluate(() => { parent.postMessage({ type: "oll:answer", v: 1, value: 3 }, "*"); parent.postMessage({ type: "oll:error", v: 1, message: "x", grade: 1 }, "*"); });
@@ -488,15 +553,14 @@ location.href = "${origin}/leak?self";
   check(await page.evaluate(() => window.session.studentOperations.length) === 0, "nothing the learner did in the page is logged");
   await page.evaluate(() => window.mounted.view.setLocale("zh-CN"));
   await drawn(page);
-  check(await button.textContent() === "试一试", "button: in the board's language");
+  check(await direct(page), "locale change leaves input live");
   check(await page.evaluate(() => {
     const card = window.card(), frame = card.querySelector("iframe");
-    card.querySelector("button").click();
     const board = window.session.projection.board;
     Object.assign(board.nodes[card.dataset.id], { kind: "text", content: { text: "Replacement" } });
     window.mounted.view.render(board);
     frame.dispatchEvent(new Event("load"));
-    return !frame.isConnected && !card.dataset.widgetStatus && !card.dataset.widgetReason && !card.classList.contains("trying") && card.textContent.includes("Replacement");
+    return !frame.isConnected && !card.dataset.widgetStatus && !card.dataset.widgetReason && card.textContent.includes("Replacement");
   }), "replacement: stops the old frame, ignores late load, cleans the card");
   // Hidden or gone, the page stops.
   await page.evaluate(() => window.mounted.destroy());
@@ -545,23 +609,35 @@ location.href = "${origin}/leak?self";
   const panned = await inkState();
   check(Math.abs(panned[0] - initial[0] - 40) < 1 && panned[1] === 1, "covered outside zone pans");
   await inkPage.waitForTimeout(250);
-  const exclusions = await inkPage.evaluate(() => {
-    const button = document.querySelector(".sandbox-widget-try");
-    const excludesStage = () => {
-      const values = window.exclusions.at(-1) ?? [];
-      for (let i = 0; i < values.length; i += 4) if (values[i] < 500 && values[i + 2] > 500 && values[i + 1] < 350 && values[i + 3] > 350) return true;
-      return false;
-    };
-    const before = excludesStage();
-    button.click();
-    const during = excludesStage();
-    button.click();
-    return [before, during, excludesStage()];
+  const covered = () => inkPage.evaluate(() => {
+    const stage = document.querySelector(".sandbox-widget-stage");
+    const { left, top, width, height } = stage.getBoundingClientRect();
+    const cover = stage.querySelector(".sandbox-widget-cover");
+    return !stage.dataset.ollBoardInput && !stage.dataset.ollInkInput && stage.querySelector("iframe").tabIndex === -1
+      && document.elementFromPoint(left + width / 2, top + height / 2) === cover;
   });
-  check(same(exclusions, [false, true, false]), "immediate native Try it / Done exclusions " + exclusions);
+  check(await covered(), "draw takes the stage");
+  await inkPage.evaluate(() => window.ink.setMode("erase"));
+  check(await covered(), "erase takes the stage");
   await inkDrag(430);
-  check(same(await inkState(), [panned[0], 2]), "immediate Done returns the zone to ink");
-  // A native press that began on the cover retains its stroke when the cover lifts.
+  check(same(await inkState(), [panned[0], 0]), "erase over the widget removes ink");
+  await inkPage.evaluate(() => window.ink.setMode("navigate"));
+  check(await direct(inkPage), "navigate restores the stage immediately");
+  const toggle = inner(inkPage).locator("#switch");
+  const label = await toggle.textContent();
+  await toggle.click({ timeout: 3000 });
+  check(await toggle.textContent() !== label, "first press after erase reaches the widget");
+  await inkPage.evaluate(() => window.ink.setMode("draw"));
+  check(await inkPage.evaluate(() => {
+    const values = window.exclusions.at(-1) ?? [];
+    for (let i = 0; i < values.length; i += 4) {
+      if (values[i] < 500 && values[i + 2] > 500 && values[i + 1] < 350 && values[i + 3] > 350) return false;
+    }
+    return true;
+  }), "no stale native exclusion over the stage");
+  await inkDrag(430);
+  check(same(await inkState(), [panned[0], 1]), "draw returns the zone to ink");
+  // A native press that began on the cover retains its stroke through a redraw.
   const pen = await context.newCDPSession(inkPage);
   const penEvent = (type, x) => pen.send("Input.dispatchMouseEvent", {
     type, x, y: 300, pointerType: "pen", button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1,
@@ -571,22 +647,25 @@ location.href = "${origin}/leak?self";
   }), [action, x]);
   await penEvent("mousePressed", 430);
   await batch("down", 430);
-  await inkPage.evaluate(() => document.querySelector(".sandbox-widget-try").click());
+  await inkPage.evaluate(() => window.draw());
   await penEvent("mouseMoved", 455);
   await batch("move", 455);
   await penEvent("mouseReleased", 465);
   await batch("up", 465);
   await inkPage.waitForTimeout(100);
-  check(same(await inkState(), [panned[0], 3]), "Try it preserves the active native stroke");
+  check(same(await inkState(), [panned[0], 2]), "redraw preserves the active native stroke");
   const retries = await inkPage.evaluate(() => {
     const attempts = [];
     window.OctosNativeInk.setExclusionRects = (key) => {
       attempts.push(key);
       if (attempts.length === 1) throw new Error("bridge temporarily unavailable");
     };
-    const button = document.querySelector(".sandbox-widget-try");
+    const button = document.createElement("button");
+    button.textContent = "Ink tools";
+    button.style.cssText = "position:absolute;left:10px;top:10px;z-index:100";
+    document.querySelector("#board").append(button);
     const refresh = () => button.dispatchEvent(new Event("oll-ink-exclusions-changed", { bubbles: true }));
-    button.click();
+    refresh();
     refresh();
     refresh();
     const update = attempts.splice(0);

@@ -1,6 +1,6 @@
 /**
- * The sandbox widget's card (decision 0048): the lesson's page in a sandboxed frame, a clear cover over it so the board
- * moves and is written on as over any card, and a button that lifts the cover for the learner to try the page.
+ * The sandbox widget's card (decision 0048). The ready page owns its stage during navigation.
+ * A transparent cover gives the stage back to the board while another tool owns input.
  *
  * The frame is made once and never moved in the document: a frame that is moved starts again. The board's redraws only
  * send it the state it should show. The page is checked here before it runs, whoever wrote or stored it; a page that
@@ -9,12 +9,12 @@
 import {
   SANDBOX_WIDGET_LIMITS, readSandboxWidgetMessage, sandboxWidgetStateMessage, type SandboxWidgetContent,
 } from "../../core/src/sandbox-widget.js";
-import { bindUi, ui } from "./ui-localization.js";
 
 export interface SandboxWidgetViewContext {
   /** Whether this host runs widgets at all. Without it the card is its words. */
   enabled: boolean;
   atCapacity?: boolean;
+  navigating?: boolean;
 }
 
 type Status = "checking" | "starting" | "ready" | "text";
@@ -77,22 +77,18 @@ export function sandboxWidgetFrame(document: Document, srcdoc: string): HTMLIFra
 class SandboxWidgetView {
   private readonly stage: HTMLElement;
   private readonly cover: HTMLElement;
-  private readonly bar: HTMLElement;
-  private readonly button: HTMLButtonElement;
   private readonly host: Window;
   private frame?: HTMLIFrameElement;
   private status: Status = "checking";
-  private trying = false;
   private readyTimer?: number;
   private sendFrame?: number;
   private loads = 0;
-  private forceSend = false;
   private seq = 0;
   /** The state and progress last sent, so a redraw that changes neither (a pause, a pan) sends nothing. */
   private sent?: string;
   private disposed = false;
 
-  constructor(private readonly card: HTMLElement, private readonly content: SandboxWidgetContent) {
+  constructor(private readonly card: HTMLElement, private readonly content: SandboxWidgetContent, private navigating: boolean) {
     const document = card.ownerDocument;
     this.host = document.defaultView!;
     const title = document.createElement("div");
@@ -102,17 +98,8 @@ class SandboxWidgetView {
     this.stage.className = "sandbox-widget-stage";
     this.cover = document.createElement("div");
     this.cover.className = "sandbox-widget-cover";
-    this.bar = document.createElement("div");
-    this.bar.className = "sandbox-widget-bar";
-    this.button = document.createElement("button");
-    this.button.type = "button";
-    this.button.className = "sandbox-widget-try";
-    this.button.hidden = true;
-    this.button.addEventListener("click", () => this.setTrying(!this.trying));
-    this.bar.append(this.button);
     this.stage.append(this.cover);
-    card.replaceChildren(title, this.stage, this.bar);
-    this.nameButton();
+    card.replaceChildren(title, this.stage);
     this.setStatus("checking");
     void this.initialize();
   }
@@ -141,13 +128,10 @@ class SandboxWidgetView {
     if (this.status === "text") { if (stateChanged) this.markCurrent(); return; }
     if (!changed) return;
     if (stateChanged) this.describe();
-    // The lesson moves the picture: it is the lesson's again, whatever the learner had made of it.
-    if (this.trying) this.setTrying(false);
     this.scheduleSend();
   }
 
   dispose(): void {
-    if (this.trying) this.setTrying(false);
     this.disposed = true;
     this.stop();
     delete this.card.dataset.widgetStatus;
@@ -186,13 +170,13 @@ class SandboxWidgetView {
     if (this.status !== "starting") return;
     this.host.clearTimeout(this.readyTimer);
     this.setStatus("ready");
-    this.button.hidden = false;
-    this.scheduleSend();
+    // Post the initial state before the learner can reach the controls.
+    this.send();
+    this.setNavigating(this.navigating);
   };
 
   /** One message a frame at most, with the latest state. */
-  private scheduleSend(force = false): void {
-    this.forceSend ||= force;
+  private scheduleSend(): void {
     if (this.status !== "ready" || this.sendFrame !== undefined) return;
     this.sendFrame = this.host.requestAnimationFrame(() => { this.sendFrame = undefined; this.send(); });
   }
@@ -200,40 +184,18 @@ class SandboxWidgetView {
   private send(): void {
     if (this.status !== "ready") return;
     const key = JSON.stringify([this.content.state, this.content.progress]);
-    if (!this.forceSend && key === this.sent) return;
-    this.forceSend = false;
+    if (key === this.sent) return;
     this.sent = key;
     this.seq += 1;
     // The page has no origin to name; the message holds nothing but the state's name and its progress.
     this.frame!.contentWindow?.postMessage(sandboxWidgetStateMessage(this.seq, this.content), "*");
   }
 
-  private setTrying(trying: boolean): void {
-    if (trying === this.trying || (trying && this.status !== "ready")) return;
-    this.trying = trying;
-    this.card.classList.toggle("trying", trying);
-    this.cover.hidden = trying;
-    if (trying) {
-      this.stage.dataset.ollBoardInput = "ignore";
-      this.stage.dataset.ollInkInput = "ignore";
-      this.frame!.tabIndex = 0;
-    } else {
-      delete this.stage.dataset.ollBoardInput;
-      delete this.stage.dataset.ollInkInput;
-      if (this.frame) {
-        this.frame.tabIndex = -1;
-        if (this.card.ownerDocument.activeElement === this.frame) this.frame.blur();
-      }
-      // Back to the lesson's picture, whatever the learner left.
-      this.scheduleSend(true);
+  setNavigating(navigating: boolean): void {
+    this.navigating = navigating;
+    if (this.frame && this.status === "ready") {
+      setWidgetStageInput(this.stage, this.cover, this.frame, navigating);
     }
-    this.nameButton();
-    this.card.dispatchEvent(new Event("oll-ink-exclusions-changed", { bubbles: true }));
-  }
-
-  private nameButton(): void {
-    this.button.setAttribute("aria-pressed", String(this.trying));
-    bindUi(this.card, this.button, "sandbox-widget", () => { this.button.textContent = ui(this.card, this.trying ? "完成" : "试一试"); });
   }
 
   private shown(): string {
@@ -246,6 +208,7 @@ class SandboxWidgetView {
   }
 
   private stop(): void {
+    this.setNavigating(false);
     this.host.removeEventListener("message", this.hear);
     this.host.clearTimeout(this.readyTimer);
     if (this.sendFrame !== undefined) this.host.cancelAnimationFrame(this.sendFrame);
@@ -259,13 +222,10 @@ class SandboxWidgetView {
   /** The card's words in place of its picture, at the same size. */
   private fail(reason: string): void {
     if (this.disposed || this.status === "text") return;
-    if (this.trying) this.setTrying(false);
     this.stop();
     this.setStatus("text");
     this.card.dataset.widgetReason = reason;
-    this.button.hidden = true;
     this.stage.remove();
-    this.bar.remove();
     this.card.append(wordsOf(this.card.ownerDocument, this.content));
     this.markCurrent();
   }
@@ -294,6 +254,27 @@ function markCurrentState(card: HTMLElement, state: string): void {
 
 const words = new WeakMap<HTMLElement, SandboxWidgetContent>();
 const views = new WeakMap<HTMLElement, SandboxWidgetView>();
+
+/** Only the stage opts out. The title and card padding remain board pan targets. */
+export function setWidgetStageInput(stage: HTMLElement, cover: HTMLElement, frame: HTMLIFrameElement, direct: boolean): void {
+  if (cover.hidden === direct) return;
+  cover.hidden = direct;
+  frame.tabIndex = direct ? 0 : -1;
+  if (direct) {
+    stage.dataset.ollBoardInput = "ignore";
+    stage.dataset.ollInkInput = "ignore";
+  } else {
+    delete stage.dataset.ollBoardInput;
+    delete stage.dataset.ollInkInput;
+    if (stage.ownerDocument.activeElement === frame) frame.blur();
+  }
+  stage.dispatchEvent(new Event("oll-ink-exclusions-changed", { bubbles: true }));
+}
+
+/** Ownership can change without a redraw, including while the page is loading. */
+export function setSandboxWidgetNavigating(card: HTMLElement, navigating: boolean): void {
+  views.get(card)?.setNavigating(navigating);
+}
 
 /** Draws the card or brings it to the content's state, its frame kept. */
 export function syncSandboxWidget(card: HTMLElement, content: SandboxWidgetContent, context: SandboxWidgetViewContext): void {
@@ -329,16 +310,20 @@ export function syncSandboxWidget(card: HTMLElement, content: SandboxWidgetConte
     return;
   }
   const view = views.get(card);
-  if (view?.shows(content)) { view.update(content); return; }
+  const navigating = context.navigating ?? true;
+  if (view?.shows(content)) {
+    view.setNavigating(navigating);
+    view.update(content);
+    return;
+  }
   disposeSandboxWidget(card);
-  views.set(card, new SandboxWidgetView(card, snapshotContent(content)));
+  views.set(card, new SandboxWidgetView(card, snapshotContent(content), navigating));
 }
 
 export function disposeSandboxWidget(card: HTMLElement): void {
   views.get(card)?.dispose();
   views.delete(card);
   words.delete(card);
-  card.classList.remove("trying");
   delete card.dataset.widgetStatus;
   delete card.dataset.widgetReason;
 }
