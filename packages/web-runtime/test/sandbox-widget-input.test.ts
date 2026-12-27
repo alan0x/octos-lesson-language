@@ -76,7 +76,7 @@ async function fixture(t: TestContext) {
     });
     (type === "pointerdown" || type === "lostpointercapture" ? viewport : host).dispatchEvent(event);
   };
-  return { view, viewport, cover, stage, sent, ready, pointer, captured, frame };
+  return { view, viewport, cover, stage, sent, ready, pointer, captured, frame, host };
 }
 
 test("a loading stage stays covered through readiness and cancels a missed release before hover pans", async t => {
@@ -111,6 +111,16 @@ for (const end of ["pointerup", "pointercancel", "lostpointercapture"]) {
     assert.equal(view.getCameraState().panX - start.panX, 40);
   });
 }
+
+test("synthetic events without a pointer ID do not match an absent mouse or variable drag", async t => {
+  const { view, viewport, host, ready, cover } = await fixture(t);
+  ready();
+  viewport.dispatchEvent(new Event("pointerdown"));
+  host.dispatchEvent(new Event("pointerup"));
+  assert.equal(view.isGestureActive(), false);
+  assert.equal(cover.hidden, true);
+  assert.equal(viewport.style.cursor, "");
+});
 
 test("auxiliary pans track the initiating mouse button", async t => {
   const { pointer, view, ready } = await fixture(t);

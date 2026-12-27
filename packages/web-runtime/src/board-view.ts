@@ -5553,7 +5553,7 @@ export class InfiniteBoardView {
     }
   }
   private releaseBoardPointer(pointerId: number): void {
-    if (this.mouseDrag?.pointerId === pointerId) {
+    if (this.mouseDrag && this.mouseDrag.pointerId === pointerId) {
       this.viewport.style.cursor = this.mouseDrag.cursor;
       this.mouseDrag = undefined;
     }
@@ -5571,12 +5571,12 @@ export class InfiniteBoardView {
     this.gestureTransition = undefined;
   }
   private onPointerMove(event: PointerEvent): void {
-    if (event.pointerType === "mouse" && this.mouseDrag?.pointerId === event.pointerId
+    if (event.pointerType === "mouse" && this.mouseDrag && this.mouseDrag.pointerId === event.pointerId
         && (event.buttons & this.mouseDrag.buttonMask) === 0) {
       this.onPointerEnd(event, "cancel");
       return;
     }
-    if (this.variableDragging?.pointerId === event.pointerId) {
+    if (this.variableDragging && this.variableDragging.pointerId === event.pointerId) {
       event.preventDefault();
       this.updateVariableDrag(event);
       return;
@@ -5585,7 +5585,7 @@ export class InfiniteBoardView {
     this.feedGesture(event, "move");
   }
   private onPointerEnd(event: PointerEvent, type: "up" | "cancel"): void {
-    if (this.variableDragging?.pointerId === event.pointerId) this.finishVariableDrag();
+    if (this.variableDragging && this.variableDragging.pointerId === event.pointerId) this.finishVariableDrag();
     if (!this.lineGesturePointers.has(event.pointerId)) return;
     if (event.pointerId === this.spacePanPointerId) this.spacePanPointerId = undefined;
     this.beginManualNavigation();
