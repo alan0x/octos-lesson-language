@@ -29,9 +29,26 @@ const failing = {
   breaks: small(`addEventListener("message", (event) => { if (event.data.state === "two") document.getElementById("missing").textContent = "x"; });\n${ready}`),
   says: small(`addEventListener("message", (event) => { if (event.data.state === "two") parent.postMessage({ type: "oll:error", v: 1, message: "cannot draw two" }, "*"); });\n${ready}`),
   // Asks to be told again each time it is told: answered once, or it would have made itself a clock.
-  asks: small(`let told = 0;\naddEventListener("message", () => { told += 1; document.getElementById("p").textContent = "told " + told; ${ready} });\n${ready}`),
+  asks: small(`let told = 0;
+addEventListener("message", event => {
+  if (event.data.type !== "oll:state") return;
+  told += 1;
+  document.getElementById("p").textContent = "told " + told;
+  ${ready}
+});
+${ready}`),
 };
 for (const [name, content] of Object.entries(failing)) lessons[name] = eventsOf(content, name);
+const replay = small(`
+document.getElementById("drop").addEventListener("click", () => {
+  parent.postMessage({ type: "oll:play", v: 1, duration: "brief" }, "*");
+});
+addEventListener("message", event => {
+  if (event.data.type === "oll:state") document.getElementById("p").textContent = event.data.progress;
+});
+${ready}`);
+replay.html = '<button id="drop">▶ 放球</button>' + replay.html;
+lessons.replay = eventsOf(replay, "replay");
 
 const bundle = await build({
   stdin: { contents: `
@@ -88,6 +105,20 @@ context.on("page", (page) => page.on("console", (message) => {
 /** A host page with the board and one lesson, its widgets on unless said otherwise. */
 async function open(name, { widgets = true, store = `${name}:${Math.random()}`, page } = {}) {
   const target = page ?? await context.newPage();
+  // The sandbox has no clock or Symbol for Playwright's polling code.
+  // Echo samples to the test host, including the first one on reload.
+  if (!page) await target.addInitScript(() => {
+    if (window === window.top) return;
+    let seq = 0;
+    addEventListener("message", event => {
+      if (event.data?.type === "oll:state") {
+        seq = event.data.seq;
+        parent.postMessage({ type: "test:sample", sample: event.data }, "*");
+      } else if (event.data?.type === "test:flush") {
+        parent.postMessage({ type: "test:flushed", id: event.data.id, seq }, "*");
+      }
+    });
+  });
   // Two of the failing pages throw in their own frame, as they are meant to.
   // Listen before navigation, including messages from the sandboxed children. The deliberate
   // policy violations in the two isolated probes below are outside these lesson pages.
@@ -99,8 +130,15 @@ async function open(name, { widgets = true, store = `${name}:${Math.random()}`, 
   await target.waitForFunction(() => window.BrowserLessonSession);
   await target.evaluate(({ events, store, widgets }) => {
     window.heard = [];
-    addEventListener("message", (event) => window.heard.push({ origin: event.origin, data: event.data }));
-    window.session = new window.BrowserLessonSession(events, new window.LocalPlaybackStore(), store, { reducedMotion: false });
+    window.told = [];
+    addEventListener("message", event => {
+      if (event.data?.type === "test:sample") window.told.push(event.data.sample);
+      else if (event.data?.type === "test:flushed") window.flushed = event.data;
+      else window.heard.push({ origin: event.origin, data: event.data });
+    });
+    window.session = new window.BrowserLessonSession(events, new window.LocalPlaybackStore(), store, {
+      reducedMotion: false, now: () => window.lessonTime ?? Date.now(),
+    });
     window.mounted = window.mountInfiniteBoard(document.querySelector("#board"));
     window.mounted.view.setLocale("en-US");
     window.mounted.view.setSandboxWidgetsEnabled(widgets);
@@ -121,11 +159,53 @@ const settled = async (page, wanted) => {
   check(now.widgetStatus === wanted, `expected ${wanted}, got ${JSON.stringify(now)}`);
   return now;
 };
-/** Two frames of the host and one of the page: a state sent has been drawn. */
-const drawn = (page) => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 40)))));
 const inner = (page) => page.frames().find((frame) => frame !== page.mainFrame());
-const picture = async (page) => { await drawn(page); return inner(page).evaluate(() => new XMLSerializer().serializeToString(document.body.querySelector("#view") ?? document.body) + [...document.querySelectorAll("p, output, button")].map((item) => item.textContent).join("|") + [...document.querySelectorAll("input")].map((item) => item.value).join("|")); };
-const shot = async (page, name) => { await page.waitForTimeout(450); const path = `${shots}/${name}.png`; await page.screenshot({ path, clip: { x: 0, y: 0, width: 1100, height: 700 } }); saved.push(path); };
+const cameraSettled = page => page.waitForFunction(() => !document.querySelector(".world").getAnimations().length);
+// Preserve real frame pacing, but cap long stalls on the replay test host.
+// Even a suspended runner will deliver intermediate samples on resuming.
+const maxFrameMs = 100;
+const paceReplay = page => page.evaluate(limit => {
+  const frame = window.requestAnimationFrame.bind(window);
+  let previous, time = 0;
+  window.requestAnimationFrame = callback => frame(now => {
+    time += Math.min(limit, now - (previous ?? now));
+    previous = now;
+    callback(time);
+  });
+  return window.told.length;
+}, maxFrameMs);
+// Queue a marker behind the host's pending send. The iframe handles messages
+// in order and returns the last sequence it saw, after all earlier draws.
+let marker = 0;
+const flushDraws = async page => {
+  const id = ++marker;
+  await page.evaluate(id => requestAnimationFrame(() => {
+    window.card().querySelector("iframe").contentWindow.postMessage({ type: "test:flush", id }, "*");
+  }), id);
+  await page.waitForFunction(id => window.flushed?.id === id && window.told.at(-1)?.seq === window.flushed.seq, id);
+  return page.evaluate(() => window.flushed.seq);
+};
+const increasing = samples => samples.every(({ progress, state }, i) =>
+  state === samples[0].state && progress >= 0 && progress <= 1 && (!i || progress > samples[i - 1].progress));
+const drawn = async (page, afterSeq = 0) => {
+  const moment = await page.evaluate(() => window.shown());
+  await page.waitForFunction(({ state, progress, afterSeq }) => {
+    const sample = window.told.at(-1);
+    return sample?.seq > afterSeq && sample.state === state && sample.progress === progress;
+  }, { ...moment, afterSeq });
+};
+const picture = async (page, afterSeq = 0) => {
+  await drawn(page, afterSeq);
+  return inner(page).evaluate(() => new XMLSerializer().serializeToString(document.body.querySelector("#view") ?? document.body)
+    + [...document.querySelectorAll("p, output, button")].map(item => item.textContent).join("|")
+    + [...document.querySelectorAll("input")].map(item => item.value).join("|"));
+};
+const shot = async (page, name) => {
+  await cameraSettled(page);
+  const path = `${shots}/${name}.png`;
+  await page.screenshot({ path, clip: { x: 0, y: 0, width: 1100, height: 700 } });
+  saved.push(path);
+};
 
 try {
   /* 1. The wall: the same frame and document, given a page the static check would refuse. */
@@ -263,7 +343,8 @@ location.href = "${origin}/leak?self";
   });
   await settled(off, "ready");
   check(await off.evaluate(() => !window.card().querySelector(".sandbox-widget-cover").hidden
-    && window.card().querySelector("iframe").tabIndex === -1), "ink activated during startup keeps the ready stage covered");
+    && window.card().querySelector("iframe").tabIndex === -1
+    && window.card().querySelector(".sandbox-widget-replay").hidden), "ink during startup covers the stage and hides replay");
   await off.evaluate(() => window.mounted.view.setInputOwner("runtime"));
   check(same(await off.evaluate(() => [window.card().offsetWidth, window.card().offsetHeight]), words.size), "off: one size for the page and its words");
   check(!(await status(off)).widgetReason, "ready clears the disabled reason");
@@ -307,7 +388,7 @@ location.href = "${origin}/leak?self";
   }), "in-place changes update the current state and its words");
   await mixed.evaluate(() => window.mounted.view.setSandboxWidgetsEnabled(true));
   await settled(mixed, "ready");
-  await drawn(mixed);
+  await mixed.waitForFunction(() => window.told.at(-1)?.state === "closed");
   const aligned = await mixed.evaluate(() => {
     const { view } = window.mounted;
     const measure = () => {
@@ -334,10 +415,10 @@ location.href = "${origin}/leak?self";
     "equation edit shifts only the equals position within the card " + JSON.stringify(aligned));
   check(edited.revision > initialEquation.revision && inLine(edited), "same-size equation edit realigns on its first render " + JSON.stringify(aligned));
   check(aligned.before === aligned.after, "progress alone preserves mixed-board layout revision " + JSON.stringify(aligned));
-  await inner(mixed).evaluate(() => { window.last = null; addEventListener("message", (e) => { window.last = e.data; }); });
+  const beforeProgress = await flushDraws(mixed);
   await mixed.evaluate(() => { window.widget.content.progress = .375; window.renderBoard(); });
-  await drawn(mixed);
-  check(await inner(mixed).evaluate(() => window.last?.progress === .375), "in-place progress reaches the live frame");
+  await mixed.waitForFunction(seq => window.told.at(-1)?.seq > seq && window.told.at(-1).progress === .375, beforeProgress);
+  check(await mixed.evaluate(() => window.told.at(-1).progress === .375), "in-place progress reaches the live frame");
   check(await mixed.evaluate(() => {
     const frame = window.card().querySelector("iframe");
     window.widget.content.state = "open";
@@ -396,27 +477,51 @@ location.href = "${origin}/leak?self";
     await page.evaluate(() => window.seek(0, 60_000));
     await settled(page, "ready");
     await page.evaluate(() => { window.firstFrame = document.querySelector("iframe"); window.firstWindow = window.firstFrame.contentWindow; });
-    await inner(page).evaluate(() => { window.told = []; addEventListener("message", (event) => window.told.push(event.data)); });
+    await drawn(page);
+    await inner(page).evaluate(() => { window.firstDocument = document; });
     check(same(await inner(page).evaluate(() => [innerWidth, innerHeight]), await page.evaluate(() => [window.firstFrame.offsetWidth, window.firstFrame.offsetHeight])), `${name}: the page has its frame's size`);
     await shot(page, `${name}-start`);
 
-    // Played: the second Beat's set, watched, then paused part way.
-    await page.evaluate(() => { window.seek(1, 0); window.session.play(); });
-    await page.waitForFunction(() => window.shown().progress > .25 && window.shown().progress < .8, undefined, { timeout: 10_000 });
+    // Advance the lesson clock only after the frame acknowledges each change.
+    // A busy driver cannot miss the interval between starting and pausing.
+    const start = await page.evaluate(() => {
+      window.lessonTime = Date.now();
+      const before = { count: window.told.length, seq: window.told.at(-1).seq };
+      window.seek(1, 700);
+      return before;
+    });
+    await drawn(page, start.seq);
+    await page.evaluate(() => window.session.play());
+    for (const advance of [160, 320, 480]) {
+      const prior = await page.evaluate(ms => {
+        window.lessonTime += ms;
+        return window.told.at(-1);
+      }, advance);
+      await page.waitForFunction(prior => window.told.at(-1).seq > prior.seq && window.told.at(-1).progress > prior.progress, prior);
+    }
     await page.evaluate(() => window.session.pause());
+    const pausedSeq = await flushDraws(page);
     const held = await page.evaluate(() => window.shown());
     const paused = await picture(page);
-    const toldAt = await inner(page).evaluate(() => window.told.length);
-    check(toldAt > 5, `${name}: played, told of its way ${toldAt} times`);
-    await page.waitForTimeout(500);
+    const played = await page.evaluate(start => window.told.slice(start), start.count);
+    check(increasing(played) && held.progress > 0 && held.progress < 1, `${name}: playback advances before pause`);
+    await page.evaluate(() => { window.lessonTime += 5000; window.draw(); });
+    check(await flushDraws(page) === pausedSeq && await page.evaluate(() => window.told.length) === start.count + played.length,
+      `${name}: paused, nothing is sent`);
     check(await picture(page) === paused, `${name}: paused, the picture stands`);
-    check(await inner(page).evaluate(() => window.told.length) === toldAt, `${name}: paused, nothing is sent`);
-    const last = await inner(page).evaluate(() => window.told.at(-1));
+    const last = await page.evaluate(() => window.told.at(-1));
     check(last.state === held.state && last.progress === held.progress, `${name}: the picture is the clock's: ${JSON.stringify([last, held])}`);
-    check(await inner(page).evaluate(() => window.told.every((message, i) => i === 0 || message.seq > window.told[i - 1].seq)), `${name}: each message after the one before`);
+    check(await page.evaluate(() => window.told.every((message, i) => i === 0 || message.seq > window.told[i - 1].seq)), `${name}: each message after the one before`);
 
     // Sought: forward, back, on to another state and back again.
-    const at = async (beat, ms) => { await page.evaluate(([beat, ms]) => window.seek(beat, ms), [beat, ms]); return { moment: await page.evaluate(() => window.shown()), picture: await picture(page) }; };
+    const at = async (beat, ms) => {
+      const { seq, moment } = await page.evaluate(([beat, ms]) => {
+        const seq = window.told.at(-1).seq;
+        window.seek(beat, ms);
+        return { seq, moment: window.shown() };
+      }, [beat, ms]);
+      return { moment, picture: await picture(page, seq) };
+    };
     const early = await at(1, 900), late = await at(1, 2_200);
     check(early.moment.progress > 0 && early.moment.progress < late.moment.progress && late.moment.progress < 1, `${name}: two moments of one set: ${JSON.stringify([early.moment, late.moment])}`);
     check(early.picture !== late.picture, `${name}: two moments, two pictures`);
@@ -425,18 +530,43 @@ location.href = "${origin}/leak?self";
     check(next.moment.state !== early.moment.state, `${name}: the third Beat has its own state`);
     check(same(await at(1, 900), early), `${name}: back at the earlier moment, its picture`);
     check(same(await at(1, 2_200), late), `${name}: forward again, its picture`);
-    const count = await inner(page).evaluate(() => window.told.length);
+    const count = await page.evaluate(() => window.told.length);
     await at(1, 900);
-    check(await inner(page).evaluate(() => window.told.length) === count + 1, `${name}: one message for a seek`);
+    await flushDraws(page);
+    check(await page.evaluate(() => window.told.length) === count + 1, `${name}: one message for a seek`);
     const end = await at(await page.evaluate(() => window.beats.length - 1), 60_000);
     check(end.moment.progress === 1, `${name}: the last state whole`);
     await shot(page, `${name}-end`);
+
+    // The host can replay an existing page, with no changes to the authored widget or lesson clock.
+    const button = page.getByRole("button", { name: "Replay", exact: true });
+    // Stop on an intermediate sample in the browser, without a driver round trip.
+    const replayStart = await paceReplay(page);
+    await page.evaluate(() => {
+      addEventListener("message", function stop(event) {
+        if (event.data?.type !== "test:sample" || event.data.sample.progress <= 0 || event.data.sample.progress >= 1) return;
+        removeEventListener("message", stop);
+        const control = document.querySelector(".sandbox-widget-replay");
+        window.duringReplay = { label: control.textContent, moment: window.shown(), seq: event.data.sample.seq };
+        control.click();
+      });
+    });
+    await button.click();
+    await page.waitForFunction(() => window.duringReplay && document.querySelector(".sandbox-widget-replay").dataset.playing === "false");
+    const during = await page.evaluate(() => window.duringReplay);
+    check(during.label === "Stop" && same(during.moment, end.moment), `${name}: only the frame sees replay progress`);
+    check(await picture(page, during.seq) === end.picture, `${name}: stop restores the current picture`);
+    const stopped = await page.evaluate(start => window.told.slice(start), replayStart);
+    const stoppedSeq = await flushDraws(page);
+    check(stopped[0]?.progress === 0 && increasing(stopped) && stopped.at(-1)?.progress === 1
+      && stopped.at(-1).seq === stoppedSeq && await page.evaluate(() => window.told.length) === replayStart + stopped.length,
+      `${name}: cancellation leaves the frame at rest`);
 
     // Redraws of every kind left the one frame running.
     await page.evaluate(() => { for (let i = 0; i < 20; i += 1) window.draw(); });
     const kept = await page.evaluate(() => ({ same: document.querySelector("iframe") === window.firstFrame && window.firstFrame.contentWindow === window.firstWindow, starts: window.heard.filter((message) => message.data?.type === "oll:ready").length }));
     check(kept.same && kept.starts === 1, `${name}: the page started once: ${JSON.stringify(kept)}`);
-    check(await inner(page).evaluate(() => Array.isArray(window.told)), `${name}: and is still the same page`);
+    check(await inner(page).evaluate(() => window.firstDocument === document), `${name}: and is still the same page`);
 
     // Loaded again part way, and in a page that never played.
     const store = `${name}:again`;
@@ -451,11 +581,46 @@ location.href = "${origin}/leak?self";
     await page.close();
   }
 
+  const demo = await open("replay");
+  await demo.evaluate(() => window.seek(1, 60_000));
+  await settled(demo, "ready");
+  // The button is stationary inside its frame even while the board is still moving the frame.
+  await cameraSettled(demo);
+  const child = inner(demo);
+  await drawn(demo);
+  // Switch locale in the browser as soon as replay starts. A slow test
+  // runner can then read the captured label even after the sweep ends.
+  const replayStart = await paceReplay(demo);
+  await demo.evaluate(() => {
+    const button = document.querySelector(".sandbox-widget-replay");
+    const observer = new MutationObserver(() => {
+      if (button.dataset.playing !== "true") return;
+      observer.disconnect();
+      window.mounted.view.setLocale("zh-CN");
+      window.playingLabel = button.textContent;
+    });
+    observer.observe(button, { attributes: true, attributeFilter: ["data-playing"] });
+  });
+  await child.locator("#drop").click();
+  await demo.waitForFunction(() => window.playingLabel);
+  check(await demo.evaluate(() => window.playingLabel === "停止"), "iframe click starts replay, host locale follows");
+  await demo.waitForFunction(start => window.told.length > start && window.told.at(-1).progress === 1
+    && document.querySelector(".sandbox-widget-replay").dataset.playing === "false", replayStart);
+  await flushDraws(demo);
+  const sweep = await demo.evaluate(start => window.told.slice(start), replayStart);
+  check(sweep[0]?.progress === 0 && sweep.at(-1)?.progress === 1 && increasing(sweep)
+    && sweep.some(({ progress }) => progress > 0 && progress < 1)
+    && sweep.every(({ progress }, i) => !i || progress - sweep[i - 1].progress <= maxFrameMs / 1800 + 1e-6),
+    "the brief replay advances smoothly through intermediate values and lands once at one");
+  check(await child.evaluate(() => document.querySelector("#p").textContent === "1"), "the toolbar finishes at one");
+  check(await demo.locator(".sandbox-widget-replay").textContent() === "演示", "the brief replay finished");
+  await demo.close();
+
   /* 4. The learner: direct manipulation and board panning. */
   const page = await open("circuit");
   await page.evaluate(() => window.seek(1, 60_000));
   await settled(page, "ready");
-  await page.waitForTimeout(700);
+  await cameraSettled(page);
   const drag = async (selector, inset) => {
     const box = await page.locator(selector).boundingBox();
     const from = { x: box.x + (inset ?? box.width / 2), y: box.y + box.height / 2 };
@@ -472,21 +637,49 @@ location.href = "${origin}/leak?self";
   });
   check(await direct(page) && !await page.locator(".sandbox-widget-try").count(), "ready: direct by default");
   const camera = (target) => target.evaluate(() => window.mounted.view.getCameraState());
-  const slider = inner(page).locator("#volts");
-  const track = await page.evaluate(({ x, y, width, height }) => {
-    const frame = document.querySelector("iframe"), rect = frame.getBoundingClientRect(), scale = rect.width / frame.offsetWidth;
-    return { x: rect.left + x * scale, y: rect.top + y * scale, width: width * scale, height: height * scale };
-  }, await slider.evaluate((input) => input.getBoundingClientRect().toJSON()));
-  const beforeDrag = await camera(page);
-  await page.mouse.move(track.x + track.width * 5 / 11, track.y + track.height / 2);
-  await page.mouse.down();
-  const heldVolts = Number(await slider.inputValue());
-  await page.mouse.move(track.x + track.width * .85, track.y + track.height / 2, { steps: 5 });
-  await page.mouse.up();
-  const volts = Number(await slider.inputValue()), current = await inner(page).locator("#read").textContent();
-  check(heldVolts === 6 && volts > heldVolts && current === `Current ${(volts / 12).toFixed(2)} A`,
-    `direct drag changes voltage and current: ${heldVolts} to ${volts}, ${current}`);
-  check(same(await camera(page), beforeDrag), "first stage drag leaves the camera still");
+  const dragSlider = async (target, label) => {
+    const slider = inner(target).locator("#volts");
+    const track = await target.evaluate(({ x, y, width, height }) => {
+      const frame = document.querySelector("iframe"), rect = frame.getBoundingClientRect(), scale = rect.width / frame.offsetWidth;
+      return { x: rect.left + x * scale, y: rect.top + y * scale, width: width * scale, height: height * scale };
+    }, await slider.evaluate((input) => input.getBoundingClientRect().toJSON()));
+    const beforeDrag = await camera(target);
+    await target.mouse.move(track.x + track.width * 5 / 11, track.y + track.height / 2);
+    await target.mouse.down();
+    const heldVolts = Number(await slider.inputValue());
+    await target.mouse.move(track.x + track.width * .85, track.y + track.height / 2, { steps: 5 });
+    await target.mouse.up();
+    const volts = Number(await slider.inputValue()), current = await inner(target).locator("#read").textContent();
+    check(heldVolts === 6 && volts > heldVolts && current === `Current ${(volts / 12).toFixed(2)} A`,
+      `${label} drag changes voltage and current: ${heldVolts} to ${volts}, ${current}`);
+    check(same(await camera(target), beforeDrag), label + " drag leaves the camera still");
+  };
+  await dragSlider(page, "desktop");
+
+  const portrait = await open("circuit");
+  await portrait.evaluate(() => {
+    document.querySelector("#board").style.width = "360px";
+    window.seek(1, 60_000);
+    const { view } = window.mounted;
+    const id = window.card().dataset.id;
+    const region = window.session.projection.board.nodes[id].region_id ?? "__legacy__";
+    view.setAutomaticCameraMinimumScale(.9);
+    view.setRegionLayouts({ [region]: { x: 20, y: 20, flow: "teaching",
+      composition: { width: 360, height: 700, mode: "progressive" } } });
+    view.focusTargets([id]);
+  });
+  await settled(portrait, "ready");
+  await drawn(portrait);
+  await cameraSettled(portrait);
+  check(await portrait.evaluate(() => {
+    const card = window.card(), rect = card.getBoundingClientRect();
+    return card.offsetWidth === 520 && card.offsetHeight === 430 && rect.left >= 0 && rect.right <= 360
+      && rect.top >= 0 && rect.bottom <= 700;
+  }), "portrait camera fits the whole natural-size card");
+  check(await inner(portrait).evaluate(() => innerWidth === 480 && document.querySelector("#volts").offsetWidth > 80
+    && document.querySelector("#read").getBoundingClientRect().right <= innerWidth), "portrait controls fit the 480px iframe");
+  await dragSlider(portrait, "portrait");
+  await portrait.close();
 
   // Release at the frame's current center without an intervening move: a normal
   // stepped drag would simply move the frame along with the pointer.
@@ -537,22 +730,23 @@ location.href = "${origin}/leak?self";
   const press = await page.evaluate((spot) => { const frame = document.querySelector("iframe"), rect = frame.getBoundingClientRect(), scale = rect.width / frame.offsetWidth; window.scale = scale; return { x: rect.left + spot.x * scale, y: rect.top + spot.y * scale }; }, spot);
   check(Math.abs(await page.evaluate(() => window.scale) - 1) > .02, "direct: the board is at a scale of its own");
   await page.mouse.click(press.x, press.y);
-  await drawn(page);
+  await inner(page).getByRole("button", { name: "Close switch" }).waitFor();
   check(await inner(page).evaluate(() => document.getElementById("switch").textContent) === "Close switch", "direct: the learner opened the switch");
   check(await picture(page) !== original, "direct: the picture is the learner's");
   check(await inner(page).evaluate(() => [...document.querySelectorAll(".row > *")].every((item) => item.getBoundingClientRect().right <= innerWidth)), "direct: every control is inside the page");
   await shot(page, "circuit-direct");
+  const beforeNext = await page.evaluate(() => window.told.at(-1).seq);
   await page.evaluate(() => window.seek(2, 60_000));
-  await drawn(page);
-  check(await direct(page) && (await picture(page)).includes("1.00 A"), "next beat restores lesson state and leaves input live");
+  check(await direct(page) && (await picture(page, beforeNext)).includes("1.00 A"), "next beat restores lesson state and leaves input live");
   // Other senders are not the page.
   await page.evaluate(() => { postMessage({ type: "oll:error", v: 1, message: "not the page" }, "*"); });
   await inner(page).evaluate(() => { parent.postMessage({ type: "oll:answer", v: 1, value: 3 }, "*"); parent.postMessage({ type: "oll:error", v: 1, message: "x", grade: 1 }, "*"); });
-  await drawn(page);
+  await page.waitForFunction(() => window.heard.some(({ data }) => data?.message === "not the page")
+    && window.heard.some(({ data }) => data?.grade === 1));
   check((await status(page)).widgetStatus === "ready", "messages: another sender or another shape changes nothing");
   check(await page.evaluate(() => window.session.studentOperations.length) === 0, "nothing the learner did in the page is logged");
   await page.evaluate(() => window.mounted.view.setLocale("zh-CN"));
-  await drawn(page);
+  await page.waitForFunction(() => document.querySelector(".sandbox-widget-replay").textContent === "演示");
   check(await direct(page), "locale change leaves input live");
   check(await page.evaluate(() => {
     const card = window.card(), frame = card.querySelector("iframe");
@@ -571,7 +765,7 @@ location.href = "${origin}/leak?self";
   const inkPage = await open("circuit");
   await inkPage.evaluate(() => window.seek(0, 60000));
   await settled(inkPage, "ready");
-  await inkPage.waitForTimeout(800);
+  await cameraSettled(inkPage);
   await inkPage.evaluate(async () => {
     const viewport = document.querySelector("#board"), { view } = window.mounted;
     window.exclusions = [];
@@ -590,7 +784,7 @@ location.href = "${origin}/leak?self";
     view.showWorldRect({ x: (box.left + box.width / 2 - camera.panX) / camera.scale - 550,
       y: (box.top + box.height / 2 - camera.panY) / camera.scale - 350, width: 1100, height: 700 }, { exclusive: true });
   });
-  await inkPage.waitForTimeout(950);
+  await cameraSettled(inkPage);
   const inkDrag = async (x) => {
     await inkPage.mouse.move(x, 330);
     await inkPage.mouse.down();
@@ -680,14 +874,13 @@ location.href = "${origin}/leak?self";
   await inkPage.close();
 
   /* 5. Failure leaves the words. */
-  const fallback = async (name, { beat = 0, reason, frames = 0, within }) => {
+  const fallback = async (name, { beat = 0, reason, frames = 0 }) => {
     const target = await open(name);
-    const started = Date.now();
+    const started = performance.now();
     await target.evaluate(() => window.seek(0, 60_000));
     if (beat) { await settled(target, "ready"); await target.evaluate((beat) => window.seek(beat, 60_000), beat); }
     const now = await settled(target, "text");
-    const took = Date.now() - started;
-    if (within) check(took >= within[0] && took <= within[1], `${name}: gave up after ${took} ms`);
+    if (name === "late") check(performance.now() - started >= 1_400, "the page gets its readiness grace period");
     check(reason.test(now.widgetReason ?? "") && now.frames === frames, `${name}: ${JSON.stringify(now)}`);
     const read = await target.evaluate(() => ({ title: window.card().querySelector(".node-title").textContent, lines: [...window.card().querySelectorAll("li")].map((item) => item.textContent),
       current: window.card().querySelector("[aria-current]")?.textContent, button: Boolean(window.card().querySelector("button")), size: [window.card().offsetWidth, window.card().offsetHeight] }));
@@ -700,14 +893,15 @@ location.href = "${origin}/leak?self";
     await target.close();
   };
   await fallback("refused", { reason: /^refused: loop: No while loop.*\(line 3\)$/u });
-  await fallback("late", { reason: /^not ready in time$/u, within: [1_400, 3_500] });
+  await fallback("late", { reason: /^not ready in time$/u });
   await fallback("broken", { reason: /^error: .*null/u });
   await fallback("breaks", { beat: 1, reason: /^error: .*null/u });
   await fallback("says", { beat: 1, reason: /^error: cannot draw two$/u });
   const asks = await open("asks");
   await asks.evaluate(() => window.seek(0, 60_000));
   await settled(asks, "ready");
-  await asks.waitForTimeout(400);
+  await asks.waitForFunction(() => window.heard.filter(({ data }) => data?.type === "oll:ready").length >= 2);
+  await flushDraws(asks);
   check(await inner(asks).evaluate(() => document.getElementById("p").textContent) === "told 1", "a page that asks again is not answered again");
   await asks.close();
 

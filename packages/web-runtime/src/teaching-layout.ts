@@ -1,4 +1,4 @@
-import { planFocusCamera } from './camera.js';
+import { SANDBOX_WIDGET_KIND } from '../../core/src/sandbox-widget.js';
 import { OLL_PLUGIN_NODE_KINDS, type SemanticBoardState } from '../../core/src/index.js';
 import { COUNTERS_PICTURE_KIND } from '../../plugin-math/src/counters-common.js';
 import type { Rect, MeasuredNodeSizes, RegionLayoutConstraint } from './layout.js';
@@ -15,7 +15,7 @@ export const PLUGIN_PICTURE_KINDS: readonly string[] = [...OLL_PLUGIN_NODE_KINDS
 // Plugin visuals (the number line) are visuals: they open a teaching stage, and their controls and
 // practice dock beside them. As text, a number line's panels were never placed and covered the cards
 // below it (Learn, 2026-11-12).
-const visualKinds = new Set<string>(['geometry', 'scene3d', 'plot', 'image', 'diagram', ...PLUGIN_PICTURE_KINDS]);
+const visualKinds = new Set<string>([SANDBOX_WIDGET_KIND, 'geometry', 'scene3d', 'plot', 'image', 'diagram', ...PLUGIN_PICTURE_KINDS]);
 const gap = 28;
 const bounds = (rects: Rect[]): Rect => {
   const x = Math.min(...rects.map(r => r.x)), y = Math.min(...rects.map(r => r.y));
@@ -75,7 +75,8 @@ function layoutLegacyTeachingRegion(state: SemanticBoardState, ids: string[], si
     const visual=unit.some(id=>visualKinds.has(state.nodes[id]!.kind));
     if(visual||unit.length>1)finishRow();
     const local:Record<string,Rect>={};let x=0,y=0,h=0;
-    for(const id of unit){const size=sizes[id]!;const w=Math.min(size.width,width);
+    for(const id of unit){const size=sizes[id]!;
+      const w=state.nodes[id]!.kind===SANDBOX_WIDGET_KIND ? size.width : Math.min(size.width,width);
       if(x&&x+w>width){y+=h+gap;x=0;h=0;}
       local[id]={x,y,width:w,height:size.height};x+=w+gap;h=Math.max(h,size.height);
     }
@@ -102,20 +103,23 @@ function layoutLegacyTeachingRegion(state: SemanticBoardState, ids: string[], si
   for(const a of region.attachments??[]){if(doneAttachments.has(a.id)||!ids.some(id=>(a.anchorNodeIds??[a.anchorNodeId]).includes(id)))continue;
     const r=avoid({x:region.x,y:bottom,width:Math.min(width,a.width),height:a.height});attachments[a.id]=r;placed.push(r);bottom=r.y+r.height+gap;
   }
-  return {nodes,attachments};
+  return {nodes,attachments,teachingStages: undefined};
 }
 
 type AttachmentSpec = NonNullable<RegionLayoutConstraint['attachments']>[number];
 
 interface Item { id: string; section: string; kind: string; visual: boolean; w: number; h: number }
+interface Stage { open: string; sections: string[] }
 interface Cluster { visualIds: string[]; controls?: AttachmentSpec; tasks?: AttachmentSpec }
 interface Slot { x: number; w: number; y: number }
-interface SideColumn { x: number; width: number; frozenWidth: number; ids: string[]; spans: string[] }
+interface SideColumn { x: number; width: number; frozenWidth: number; nextY: number; ids: string[]; spans: string[] }
 interface StageBox { top: number; bottom: number; slots: Record<string, Slot> | null; slotOf: Record<string, Slot> }
 
 /** Gap between a visual and the variable controls docked under it. */
 const DOCK_GAP = 8;
 const CARD_GAP = 16, WORKBENCH_GAP = 28, SUBCOLUMN_GAP = 20, STEP_GAP = 40, STAGE_GAP = 72, BAND_GAP = 36, CONTROL_GAP = 24;
+/** The widest proof row must still fit beside its widget at the camera's reading floor. */
+export const STAGE_WIDGET_MIN_SCALE = .72;
 const MIN_COLUMN_HEIGHT = 260, MIN_WIDE_COLUMN = 300, SAFE_MARGIN = 80, READING_SCALE = 0.9;
 /** A short step (at most this many cards) may continue under the previous step's column. */
 const STACK_STEP_MAX_CARDS = 2;
@@ -211,28 +215,53 @@ function computeTeachingRegion(state: SemanticBoardState, ids: string[], sizes: 
     if (direct) return direct.visual || supporting ? [direct] : [];
     return members(id).map(member => byId.get(member)!).filter(item => item?.visual);
   };
-  const joinsEarlierRow = (item: Item, stageSections: string[]) => {
+  const stageOf = new Map<string, Stage>();
+  const joinsEarlierRow = (item: Item, stage: Stage) => {
     const node = state.nodes[item.id]!;
     if (!item.visual || node.placement?.relation !== 'right_of'
       || !['comparison_visual', 'supporting_visual'].includes(String(node.role ?? ''))) return false;
     const anchors = anchorItems(node.placement?.anchor ?? '', node.role === 'supporting_visual');
-    return anchors.length > 0 && anchors.every(anchor => anchor.section !== item.section && stageSections.includes(anchor.section));
+    return anchors.length > 0 && anchors.every(anchor => anchor.section !== item.section && stageOf.get(anchor.id) === stage);
   };
   const joiners = new Set<string>();
-  const stages: Array<{ open: string; sections: string[] }> = [];
+  const stages: Stage[] = [];
   for (const section of sections) {
     const current = stages[stages.length - 1];
-    const sectionVisuals = items.filter(item => item.section === section && item.visual);
+    const sectionItems = items.filter(item => item.section === section);
+    const sectionVisuals = sectionItems.filter(item => item.visual);
+    // A widget can itself be the late visual. Once explanations have
+    // started, append it and subsequent visuals after the existing work.
+    let sawVisual = false, sawWidget = false, explaining = false;
+    for (const item of sectionItems) {
+      if (!item.visual) {
+        if (sawVisual) explaining = true;
+        continue;
+      }
+      sawVisual = true;
+      sawWidget ||= item.kind === SANDBOX_WIDGET_KIND;
+      if (sawWidget && explaining) joiners.add(item.id);
+    }
     const joining = current !== undefined && sectionVisuals.length > 0
-      && sectionVisuals.every(item => joinsEarlierRow(item, current.sections));
+      && sectionVisuals.every(item => joinsEarlierRow(item, current));
     if (joining) sectionVisuals.forEach(item => joiners.add(item.id));
-    if (!stages.length || (plannedVisuals(section) > 0 && !joining)) stages.push({ open: section, sections: [section] });
-    else current!.sections.push(section);
+    let stage = current;
+    if (!current || (plannedVisuals(section) > 0 && !joining)) {
+      // A planned visual reserves its lead-in. An unplanned visual starts
+      // the new row at its own turn, leaving earlier cards in the previous row.
+      const firstVisual = sectionItems.findIndex(item => item.visual);
+      if (current && !planned[section]?.visual && firstVisual > 0) {
+        current.sections.push(section);
+        for (const item of sectionItems.splice(0, firstVisual)) stageOf.set(item.id, current);
+      }
+      stage = { open: section, sections: [] };
+      stages.push(stage);
+    }
+    stage.sections.push(section);
+    for (const item of sectionItems) stageOf.set(item.id, stage);
   }
   // An attachment has one display owner. Its dependency set may span rows,
   // but must never reserve space in every row that uses the same variable.
-  const stageOf = new Map(items.map(item => [item.id, stages.find(stage => stage.sections.includes(item.section))]));
-  const clusters: Array<Cluster & { stage: typeof stages[number] }> = [];
+  const clusters: Array<Cluster & { stage: Stage }> = [];
   for (const attachment of region.attachments ?? []) {
     if (attachment.kind === 'reflection') continue;
     const targets = attachment.anchorNodeIds?.length ? attachment.anchorNodeIds : [attachment.anchorNodeId];
@@ -249,11 +278,29 @@ function computeTeachingRegion(state: SemanticBoardState, ids: string[], sizes: 
     cluster.visualIds = [...new Set([...cluster.visualIds, ...visualIds])];
     cluster[kind] = attachment;
   }
-  const widestVisual = Math.max(0, ...items.filter(item => item.visual).map(item => item.w));
-  const wide = readingWidth >= Math.max(DEFAULT_VISUAL_WIDTH, widestVisual) + WORKBENCH_GAP + MIN_WIDE_COLUMN;
-
   const nodes: Record<string, Rect> = {}, attachments: Record<string, Rect> = {};
   const slotted = new Set<string>();
+  // Ordinary comparisons lead their Step, even if a formula was written
+  // first. From the first widget onward, keep each arrival in order.
+  const explanationGroups = (sections: string[], own: Item[], leadIn: Item[]) => {
+    const groups: { section: string; joining: Item[]; cards: Item[] }[] = [];
+    let sawWidget = false;
+    for (const section of sections) {
+      for (const item of own) {
+        if (item.section !== section || leadIn.includes(item) || slotted.has(item.id)) continue;
+        sawWidget ||= item.kind === SANDBOX_WIDGET_KIND;
+        if (item.visual && !joiners.has(item.id)) continue;
+        let group = groups.at(-1);
+        if (!group || group.section !== section || (sawWidget && item.visual && group.cards.length)) {
+          group = { section, joining: [], cards: [] };
+          groups.push(group);
+        }
+        if (item.visual) group.joining.push(item);
+        else group.cards.push(item);
+      }
+    }
+    return groups;
+  };
   const place = (id: string, x: number, y: number, width: number, height: number) => { nodes[id] = { x, y, width, height }; };
   const placeAttachment = (spec: AttachmentSpec, x: number, y: number) => {
     attachments[spec.id] = { x, y, width: spec.width, height: spec.height };
@@ -267,54 +314,52 @@ function computeTeachingRegion(state: SemanticBoardState, ids: string[], sizes: 
     return (dimension === 'h' ? DEFAULT_HEIGHT : DEFAULT_WIDTH)[kind] ?? (dimension === 'h' ? 120 : 320);
   };
 
-  const placeInSlot = (slot: Slot, item: Item, box: StageBox) => {
-    if (item.w > slot.w + 1 || slot.y + item.h > box.top + columnHeight) return false;
-    place(item.id, slot.x, slot.y, slot.w, item.h);
-    slot.y += item.h + CARD_GAP;
+  const nextFreeY = (rect: Rect) => {
+    const placed = [...Object.values(nodes), ...Object.values(attachments)];
+    for (;;) {
+      const hits = placed.filter(r => overlaps(rect, r));
+      if (!hits.length) return rect.y;
+      rect.y = Math.max(...hits.map(r => r.y + r.height)) + CARD_GAP;
+    }
+  };
+
+  const placeInSlot = (slot: Slot, item: Item, box: StageBox, rowStarted = false) => {
+    if (item.w > slot.w + 1) return false;
+    // Controls and practice can be placed after the slot was opened.
+    const y = nextFreeY({ x: slot.x, y: slot.y, width: slot.w, height: item.h });
+    if (y + item.h > box.top + columnHeight || (rowStarted && y + item.h > box.bottom)) return false;
+    place(item.id, slot.x, y, slot.w, item.h);
+    slot.y = y + item.h + CARD_GAP;
     box.bottom = Math.max(box.bottom, slot.y - CARD_GAP);
     box.slotOf[item.id] = slot;
     slotted.add(item.id);
     return true;
   };
 
-  const placeRemainingAttachments = (stage: typeof stages[number]) => {
+  const placeRemainingAttachments = (stage: Stage) => {
     for (const cluster of clusters.filter(c => c.stage === stage)) {
       const bound = cluster.visualIds.map(id => nodes[id]).filter((r): r is Rect => Boolean(r));
       if (!bound.length) continue;
       for (const spec of [cluster.controls, cluster.tasks]) {
         if (!spec || attachments[spec.id]) continue;
         const x = bound[0]!.x;
-        let y = Math.max(...bound.map(r => r.y + r.height)) + CONTROL_GAP;
+        const y = Math.max(...bound.map(r => r.y + r.height)) + CONTROL_GAP;
         // Include cards/attachments in this column, not the height of another row.
-        for (;;) {
-          const rect = { x, y, width: spec.width, height: spec.height };
-          const hits = [...Object.values(nodes), ...Object.values(attachments)].filter(r => overlaps(rect, r));
-          if (!hits.length) break;
-          y = Math.max(...hits.map(r => r.y + r.height)) + CARD_GAP;
-        }
-        placeAttachment(spec, x, y);
+        placeAttachment(spec, x, nextFreeY({ x, y, width: spec.width, height: spec.height }));
       }
     }
   };
 
-  const wideStage = (stage: { open: string; sections: string[] }, top: number, previous: StageBox | null): StageBox => {
-    const own = items.filter(item => stage.sections.includes(item.section) && !slotted.has(item.id));
+  const wideStage = (stage: Stage, top: number): StageBox => {
+    const own = items.filter(item => stageOf.get(item.id) === stage && !slotted.has(item.id));
     const opening = own.filter(item => item.section === stage.open);
     const firstVisual = opening.findIndex(item => item.visual);
-    let leadIn = firstVisual === -1
+    const leadIn = firstVisual === -1
       ? (plannedVisuals(stage.open) > 0 ? opening : [])
       : opening.slice(0, firstVisual).filter(item => !item.visual);
-    // A lead-in card that explains one visual of the previous row's comparison
-    // set is written under that visual instead.
-    if (previous?.slots) {
-      for (const item of leadIn) {
-        const targets = targetsOf(item.id);
-        if (targets.length === 1 && previous.slots[targets[0]!]) placeInSlot(previous.slots[targets[0]!]!, item, previous);
-      }
-      leadIn = leadIn.filter(item => !slotted.has(item.id));
-      top = Math.max(top, previous.bottom + STAGE_GAP);
-    }
-    const visuals = opening.filter(item => item.visual);
+    const visuals = opening.filter(item => item.visual && !joiners.has(item.id));
+    const groups = explanationGroups(stage.sections, own, leadIn);
+    const widgetStage = visuals.some(item => item.kind === SANDBOX_WIDGET_KIND);
     const box: StageBox = { top, bottom: top, slots: null, slotOf: {} };
 
     let x = 0, colTop = top, colWidth = 0, colY = top, colCount = 0;
@@ -340,6 +385,8 @@ function computeTeachingRegion(state: SemanticBoardState, ids: string[], sizes: 
       colTop = Math.max(box.bottom, allBottom()) + BAND_GAP;
       x = 0; colWidth = 0; colY = colTop; colCount = 0; colIds = []; side = null; rowRight = 0; reopened = false;
     };
+    const occupied = (probe: Rect) => Object.values(nodes).some(r => overlaps(probe, r))
+      || Object.values(attachments).some(r => overlaps(probe, r));
     // A card that does not fit to the right of the row continues under an
     // earlier column of the same band when that column is wide enough and
     // has room, instead of opening a new band below everything.
@@ -353,9 +400,7 @@ function computeTeachingRegion(state: SemanticBoardState, ids: string[], sizes: 
         const gapBefore = lastSection === item.section ? CARD_GAP : STEP_GAP;
         const probe = { x: column.x, y: bottom + gapBefore, width: column.width, height: item.h };
         if (probe.y + probe.height > colTop + columnHeight) continue;
-        const occupied = [...Object.entries(nodes).filter(([id]) => !column.ids.includes(id)).map(([, r]) => r),
-          ...Object.values(attachments)];
-        if (occupied.some(r => overlaps(probe, r))) continue;
+        if (occupied(probe)) continue;
         closeColumn();
         columns.splice(index, 1);
         x = column.x; colWidth = column.width; colY = bottom + gapBefore - CARD_GAP;
@@ -371,7 +416,9 @@ function computeTeachingRegion(state: SemanticBoardState, ids: string[], sizes: 
       // After an explained pair, a wider card spans below the pair when it fits
       // the pair's total width; only a card wider than that opens a new column.
       const tooWide = side !== null && item.w > side.x + side.width - x;
-      if (overflow || planBreak || tooWide) {
+      const exceedsColumn = widgetStage && colCount > 0 && (x + item.w > readingWidth || (reopened && item.w > colWidth));
+      const blocked = reopened && occupied({ x, y: colY + CARD_GAP, width: Math.max(colWidth, item.w), height: item.h });
+      if (overflow || planBreak || tooWide || exceedsColumn || blocked) {
         openColumn(SUBCOLUMN_GAP);
         if (plan && (planBreak || overflow)) plan.index = Math.min(plan.index + 1, plan.counts.length - 1);
       }
@@ -391,12 +438,17 @@ function computeTeachingRegion(state: SemanticBoardState, ids: string[], sizes: 
       if (targets.length !== 1 || !colCount || colIds[colIds.length - 1] !== targets[0]) return false;
       if (side?.spans.includes(targets[0]!)) return false;
       const target = nodes[targets[0]!]!;
-      const next = side ?? { x: x + colWidth + CARD_GAP, width: 0, frozenWidth: colWidth, ids: [], spans: [] };
+      const next = side ?? { x: x + colWidth + CARD_GAP, width: 0, frozenWidth: colWidth, nextY: target.y, ids: [], spans: [] };
       if (next.x + item.w > readingWidth + 1) return false;
+      // Reopening a column only cleared the primary card. Its right edge
+      // may already border a visual or an attachment from the same row.
+      const y = Math.max(target.y, next.nextY);
+      if (occupied({ x: next.x, y, width: Math.max(next.width, item.w), height: item.h })) return false;
       side = next;
-      place(item.id, side.x, target.y, item.w, item.h);
+      side.nextY = y + item.h + CARD_GAP;
+      place(item.id, side.x, y, item.w, item.h);
       side.ids.push(item.id); side.width = Math.max(side.width, item.w);
-      colY = Math.max(colY, target.y + item.h);
+      colY = Math.max(colY, y + item.h);
       box.bottom = Math.max(box.bottom, colY);
       return true;
     };
@@ -408,7 +460,9 @@ function computeTeachingRegion(state: SemanticBoardState, ids: string[], sizes: 
     let referenceHeight = columnHeight;
     let referenceBottom = top;
     if (visuals.length || plannedVisuals(stage.open) > 0) {
-      const planCount = plannedVisuals(stage.open);
+      // A late joiner cannot enlarge the opening workbench. Keep any space
+      // already reserved by an ordinary visual's original Step plan.
+      const planCount = widgetStage ? visuals.length : Math.max(visuals.length, planned[stage.open]?.visual ?? 0);
       const cluster = clusters.find(c => c.stage === stage && c.controls && c.visualIds.some(id => visuals.some(v => v.id === id)));
       const besideShape = planCount <= 1;
       // Practice takes space only once it is open; no space is reserved for it,
@@ -492,13 +546,8 @@ function computeTeachingRegion(state: SemanticBoardState, ids: string[], sizes: 
         const bound = c.visualIds.map(id => nodes[id]).filter((r): r is Rect => Boolean(r));
         if (!bound.length) continue;
         const x = Math.min(...bound.map(r => r.x));
-        let y = Math.max(...bound.map(r => r.y + r.height)) + CONTROL_GAP;
-        for (;;) {
-          const rect = { x, y, width: c.tasks.width, height: c.tasks.height };
-          const hits = Object.values(attachments).filter(r => overlaps(rect, r));
-          if (!hits.length) break;
-          y = Math.max(...hits.map(r => r.y + r.height)) + CARD_GAP;
-        }
+        const y = nextFreeY({ x, y: Math.max(...bound.map(r => r.y + r.height)) + CONTROL_GAP,
+          width: c.tasks.width, height: c.tasks.height });
         placeAttachment(c.tasks, x, y);
         visualBottom = Math.max(visualBottom, y + c.tasks.height);
         box.bottom = Math.max(box.bottom, visualBottom);
@@ -506,7 +555,9 @@ function computeTeachingRegion(state: SemanticBoardState, ids: string[], sizes: 
       // The row height that guides column splitting ignores open practice, so
       // opening practice shifts later content but never re-splits a step.
       referenceHeight = referenceBottom - top;
-      if (Object.keys(relations).length && visuals.length) {
+      // Slots are available to future explanations, including lead-ins from
+      // the next stage. Their use never selects a different packing mode.
+      if (visuals.length) {
         box.slots = {};
         for (const visual of visuals.filter(v => nodes[v.id]!.y === top)) {
           const r = nodes[visual.id]!;
@@ -519,14 +570,81 @@ function computeTeachingRegion(state: SemanticBoardState, ids: string[], sizes: 
       x = right + WORKBENCH_GAP;
       rowRight = Math.max(rowRight, right);
     }
+    // For an unadorned widget, use the width beside it before stacking more
+    // derivation cards below it. Start each Step on a fresh line. Once clear
+    // of the widget a line can use the full width. Only the current line grows.
+    if (visuals[0]?.kind === SANDBOX_WIDGET_KIND && visuals.length === 1
+      && readingScale > STAGE_WIDGET_MIN_SCALE && !leadIn.length
+      && !clusters.some(cluster => cluster.stage === stage && cluster.visualIds.includes(visuals[0]!.id))) {
+      const width = safeWidth / STAGE_WIDGET_MIN_SCALE;
+      const lineGap = 12;
+      let beside = x, below = box.bottom + lineGap;
+      let bandTop = top, y = top, bottom = top;
+      let last: { id: string; right: number; nextY: number } | undefined;
+      for (const { joining, cards } of groups) {
+        // A later comparison starts beside the work already written, or in a
+        // new band below it. Its arrival never repacks earlier proof lines.
+        for (const visual of joining) {
+          last = undefined;
+          x = rowRight + WORKBENCH_GAP;
+          if (x + visual.w > width) {
+            x = 0;
+            bandTop = box.bottom + BAND_GAP;
+            box.slots = null;
+          }
+          place(visual.id, x, bandTop, visual.w, visual.h);
+          rowRight = x + visual.w;
+          beside = rowRight + WORKBENCH_GAP;
+          box.bottom = Math.max(box.bottom, bandTop + visual.h);
+          below = box.bottom + lineGap;
+          bottom = bandTop;
+        }
+        let startLine = true;
+        for (const item of cards) {
+          const targets = targetsOf(item.id);
+          const target = targets.length === 1 ? targets[0] : undefined;
+          const slot = target && box.slots && (box.slots[target] ?? box.slotOf[target]);
+          if (slot && placeInSlot(slot, item, box)) {
+            below = Math.max(below, slot.y);
+            continue;
+          }
+          // Stack explanations beside the latest card while that edge is
+          // free. A wider note falls back to the normal line wrap.
+          if (last && target === last.id && last.right + item.w <= width) {
+            place(item.id, last.right, last.nextY, item.w, item.h);
+            bottom = Math.max(bottom, last.nextY + item.h);
+            last.nextY += item.h + CARD_GAP;
+            x = Math.max(x, last.right + item.w + CARD_GAP);
+            rowRight = Math.max(rowRight, x - CARD_GAP);
+            box.bottom = Math.max(box.bottom, bottom);
+            continue;
+          }
+          if (startLine || x + item.w > width) {
+            y = bottom === bandTop ? bandTop : bottom + lineGap;
+            x = y >= below ? 0 : beside;
+            if (x + item.w > width) { x = 0; y = Math.max(y, below); }
+            if (x === 0) box.slots = null;
+          }
+          startLine = false;
+          place(item.id, x, y, item.w, item.h);
+          rowRight = Math.max(rowRight, x + item.w);
+          x += item.w + CARD_GAP;
+          last = { id: item.id, right: x, nextY: y };
+          bottom = Math.max(bottom, y + item.h);
+          box.bottom = Math.max(box.bottom, bottom);
+        }
+      }
+      placeRemainingAttachments(stage);
+      box.bottom = Math.max(box.bottom, allBottom());
+      return box;
+    }
     const target = Math.min(columnHeight, Math.max(MIN_COLUMN_HEIGHT, referenceHeight));
 
     // 3. Explanation: one column group per step.
     colTop = top; colWidth = 0; colY = top; colCount = 0; colIds = []; side = null;
     let first = true;
-    for (const section of stage.sections) {
+    for (const { section, joining, cards } of groups) {
       // Joining visuals open this step's group on the row's top line.
-      const joining = own.filter(item => item.section === section && joiners.has(item.id));
       if (joining.length) {
         if (!first) openColumn(STEP_GAP);
         first = false;
@@ -539,7 +657,6 @@ function computeTeachingRegion(state: SemanticBoardState, ids: string[], sizes: 
         }
         x += WORKBENCH_GAP - CARD_GAP;
       }
-      const cards = own.filter(item => item.section === section && !item.visual && !leadIn.includes(item) && !slotted.has(item.id));
       const flow: Item[] = [];
       for (const item of cards) {
         const targets = targetsOf(item.id);
@@ -549,6 +666,14 @@ function computeTeachingRegion(state: SemanticBoardState, ids: string[], sizes: 
       }
       if (!flow.length) continue;
       plan = null;
+      // Derivations share the available height beside a widget. Admit one card at
+      // a time, so a future subcolumn cannot send the entire Step below the row.
+      if (widgetStage) {
+        if (!first && !joining.length && colCount) colY += STEP_GAP - CARD_GAP;
+        first = false;
+        for (const item of flow) if (!tryBeside(item)) addPrimary(item);
+        continue;
+      }
       const counts = planned[section];
       // A short step continues under the previous step's column when its
       // planned cards fit there, instead of opening a column at the row's end.
@@ -597,7 +722,7 @@ function computeTeachingRegion(state: SemanticBoardState, ids: string[], sizes: 
     }
     closeColumn();
     // Neat columns: text cards take their column's width; visuals keep theirs.
-    for (const column of columns) {
+    if (!widgetStage) for (const column of columns) {
       const spanTo = column.side ? column.side.x + column.side.width - column.x : column.width;
       for (const id of column.ids) nodes[id]!.width = column.side?.spans.includes(id) ? spanTo : column.width;
       if (column.side) for (const id of column.side.ids) nodes[id]!.width = column.side.width;
@@ -610,15 +735,18 @@ function computeTeachingRegion(state: SemanticBoardState, ids: string[], sizes: 
   // Narrow windows: one readable stream. Comparison visuals stay side by side
   // only when they fit; controls follow the first visual they control; text
   // cards take the stream width. Opening practice pushes the rest down once.
-  const narrowStage = (stage: { open: string; sections: string[] }, top: number): StageBox => {
-    const own = items.filter(item => stage.sections.includes(item.section));
-    const width = Math.min(readingWidth, Math.max(0, ...own.map(item => item.w)));
+  const narrowStage = (stage: Stage, top: number): StageBox => {
+    const own = items.filter(item => stageOf.get(item.id) === stage && !slotted.has(item.id));
+    // The stream width applies to text only. Visuals and continuation blocks
+    // keep their intrinsic dimensions and the camera fits the whole card.
+    const width = Math.min(readingWidth, Math.max(0, ...own.filter(item => !joiners.has(item.id)).map(item => item.w)));
     let y = top;
     const opening = own.filter(item => item.section === stage.open);
     const firstVisual = opening.findIndex(item => item.visual);
     const leadIn = firstVisual > 0 ? opening.slice(0, firstVisual) : [];
     for (const item of leadIn) { place(item.id, 0, y, width, item.h); y += item.h + CARD_GAP; }
-    const visuals = opening.filter(item => item.visual);
+    const visuals = opening.filter(item => item.visual && !joiners.has(item.id));
+    const groups = explanationGroups(stage.sections, own, leadIn);
     const done = new Set<Cluster>();
     for (let i = 0; i < visuals.length; i++) {
       const visual = visuals[i]!, next = visuals[i + 1];
@@ -635,13 +763,13 @@ function computeTeachingRegion(state: SemanticBoardState, ids: string[], sizes: 
       }
       y += CARD_GAP;
     }
-    if (visuals.length) y += STEP_GAP - CARD_GAP;
+    // On a phone the widget and its proof form a single reading stream.
+    // Keep the regular inter-card gap across Steps so more of it fits.
+    const stepGap = visuals.some(item => item.kind === SANDBOX_WIDGET_KIND) ? CARD_GAP : STEP_GAP;
+    if (visuals.length) y += stepGap - CARD_GAP;
     let first = true;
-    for (const section of stage.sections) {
-      const joining = own.filter(item => item.section === section && joiners.has(item.id));
-      const cards = own.filter(item => item.section === section && !item.visual && !leadIn.includes(item));
-      if (!cards.length && !joining.length) continue;
-      if (!first) y += STEP_GAP - CARD_GAP;
+    for (const { joining, cards } of groups) {
+      if (!first) y += stepGap - CARD_GAP;
       first = false;
       for (const visual of joining) { place(visual.id, 0, y, visual.w, visual.h); y += visual.h + CARD_GAP; }
       for (const item of cards) { place(item.id, 0, y, width, item.h); y += item.h + CARD_GAP; }
@@ -652,10 +780,41 @@ function computeTeachingRegion(state: SemanticBoardState, ids: string[], sizes: 
 
   let previous: StageBox | null = null;
   for (const stage of stages) {
+    // Lead-ins may extend the preceding row. Once a card stays in this row,
+    // backfill only unused height so the row's top remains fixed.
+    if (previous?.slots) {
+      let rowStarted = false;
+      for (const item of items) {
+        if (stageOf.get(item.id) !== stage) continue;
+        const targets = targetsOf(item.id);
+        const target = !item.visual && targets.length === 1 ? targets[0] : undefined;
+        const slot = target && previous.slots[target];
+        if (target && slot && placeInSlot(slot, item, previous, rowStarted)) {
+          stageOf.set(item.id, stageOf.get(target)!);
+        } else rowStarted = true;
+      }
+    }
     const top = previous ? previous.bottom + STAGE_GAP : 0;
-    const box: StageBox = wide ? wideStage(stage, top, previous) : narrowStage(stage, top);
+    // Only the opening workbench decides the row layout. Neither a later
+    // stage nor a comparison joining this one can change that decision.
+    const openingWidths = items.filter(item => item.section === stage.open && item.visual && !joiners.has(item.id)).map(item => item.w);
+    const wide = readingWidth >= Math.max(DEFAULT_VISUAL_WIDTH, ...openingWidths) + WORKBENCH_GAP + MIN_WIDE_COLUMN;
+    const box: StageBox = wide ? wideStage(stage, top) : narrowStage(stage, top);
     previous = box;
   }
+
+  // Cross-row slots have now resolved. Use a placed member as the key so
+  // regions reusing section names still have distinct stage identities.
+  const stageOfNode: Record<string, string> = {};
+  const stageVisuals: Record<string, string[]> = {};
+  for (const stage of stages) {
+    const members = items.filter(item => nodes[item.id] && stageOf.get(item.id) === stage);
+    if (!members.length) continue;
+    const key = members[0]!.id;
+    for (const item of members) stageOfNode[item.id] = key;
+    stageVisuals[key] = members.filter(item => item.visual).map(item => item.id);
+  }
+  const teachingStages = { stageOfNode, stageVisuals };
 
   // A thinking-question card opens after the lesson directly under the card
   // that poses it, at that card's width but never narrower than the host
@@ -702,7 +861,7 @@ function computeTeachingRegion(state: SemanticBoardState, ids: string[], sizes: 
   }
 
   const placed = [...Object.values(nodes), ...Object.values(attachments)];
-  if (!placed.length) return { nodes: {}, attachments: {} };
+  if (!placed.length) return { nodes: {}, attachments: {}, teachingStages };
   // Translate the complete composition around free-board ink and other regions.
   // Internal relationships stay intact; coordinates never depend on camera zoom.
   let box = { ...bounds(placed), x: region.x, y: region.y };
@@ -713,7 +872,7 @@ function computeTeachingRegion(state: SemanticBoardState, ids: string[], sizes: 
     box.y = Math.max(...hits.map(r => r.y + r.height)) + gap;
   }
   for (const rect of placed) { rect.x += box.x; rect.y += box.y; }
-  const result = { nodes, attachments };
+  const result = { nodes, attachments, teachingStages };
   const pinnedNodes = Object.fromEntries(Object.entries(region.pinned?.nodes ?? {}).filter(([id]) => ids.includes(id)));
   if (Object.keys(pinnedNodes).length) {
     const pinnedAttachments = Object.fromEntries(Object.entries(region.pinned?.attachments ?? {}).filter(([id]) => result.attachments[id]));

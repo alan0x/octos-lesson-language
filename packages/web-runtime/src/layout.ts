@@ -14,6 +14,8 @@ import { measureWithTable } from "./component-table.js";
 
 export interface Rect { x: number; y: number; width: number; height: number }
 export interface BoardLayout {
+  /** Teaching row ownership, keyed by opaque stage ids unique on this board. */
+  teachingStages?: { stageOfNode: Record<string, string>; stageVisuals: Record<string, string[]> };
   nodes: Record<string, Rect>;
   groups: Record<string, Rect>;
   /** Host-rendered course UI that participates in board collision layout. */
@@ -383,7 +385,11 @@ export function computeBoardLayout(
     layout.blocks![root] = box;
     const origin = { x: box.x - block.minX, y: box.y - block.minY };
     layout.nodes[root] = { x: origin.x, y: origin.y, ...block.rootSize };
-    for (const [id, rect] of block.members) layout.nodes[id] = { x: origin.x + rect.x, y: origin.y + rect.y, width: rect.width, height: rect.height };
+    for (const [id, rect] of block.members) {
+      layout.nodes[id] = { x: origin.x + rect.x, y: origin.y + rect.y, width: rect.width, height: rect.height };
+      const stage = layout.teachingStages?.stageOfNode[root];
+      if (stage && layout.teachingStages) layout.teachingStages.stageOfNode[id] = stage;
+    }
   }
   for (const node of annotations) {
     const anchor = layout.nodes[String(node.placement?.anchor)];
@@ -718,6 +724,7 @@ function computeFlowLayout(
     return created;
   };
 
+  let teachingStages: BoardLayout["teachingStages"];
   const teachingIds = new Set<string>();
   for (const [regionId, constraint] of Object.entries(options.regions ?? {})) {
     if (constraint.flow !== "teaching") continue;
@@ -728,6 +735,11 @@ function computeFlowLayout(
     if (!ids.length) continue;
     const sizes = Object.fromEntries(ids.map(id => [id, measuredNodeSizes[id] ?? measureSemanticNode(state.nodes[id]!, options)]));
     const result = layoutTeachingRegion(state, ids, sizes, constraint, [...Object.values(nodes), ...Object.values(attachments)]);
+    if (result.teachingStages) {
+      teachingStages ??= { stageOfNode: {}, stageVisuals: {} };
+      Object.assign(teachingStages.stageOfNode, result.teachingStages.stageOfNode);
+      Object.assign(teachingStages.stageVisuals, result.teachingStages.stageVisuals);
+    }
     Object.assign(nodes, result.nodes); Object.assign(attachments, result.attachments);
     ids.forEach(id => teachingIds.add(id));
     Object.keys(result.attachments).forEach(id => attachmentRegions[id] = regionId);
@@ -1014,7 +1026,7 @@ function computeFlowLayout(
     }),
   );
   const bounds = union([...Object.values(nodes), ...Object.values(groups), ...Object.values(attachments)], 100) ?? rawBounds;
-  return { nodes, groups, attachments, regions: regionBounds, bounds };
+  return { nodes, groups, attachments, regions: regionBounds, bounds, ...(teachingStages && { teachingStages }) };
 }
 
 export function targetRect(state: SemanticBoardState, layout: BoardLayout, target: Record<string, any> | string | undefined): Rect | undefined {

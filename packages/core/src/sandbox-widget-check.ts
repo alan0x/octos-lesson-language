@@ -921,7 +921,7 @@ class ScriptCheck {
       data[key] = field.value.value;
     }
     const posted = readSandboxWidgetMessage(data);
-    if (!posted || node.arguments.length !== 2 || literalText(node.arguments[1]) !== "*") this.report("message", "Expected oll:ready or oll:error with version 1", node);
+    if (!posted || node.arguments.length !== 2 || literalText(node.arguments[1]) !== "*") this.report("message", "Expected oll:ready, oll:play or oll:error with version 1", node);
     if (posted?.type === "oll:ready") this.ready = true;
   }
 }

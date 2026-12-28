@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { InfiniteBoardView } from "../src/board-view.js";
 import type { CameraState } from "../src/camera.js";
-import type { BoardLayout, Rect } from "../src/layout.js";
+import { computeBoardLayout, type BoardLayout, type Rect } from "../src/layout.js";
 import type { PlaybackOperation } from "../../player-core/src/index.js";
 import type { SemanticBoardState } from "../../core/src/index.js";
 
@@ -361,4 +361,304 @@ test("a new window size after the animation re-plans the frame, centred as on ma
     assert.deepEqual([Math.round(left), Math.round(right)], [281, 1639], `${screen.join(" x ")}: the content centred at x 281 to 1639`);
     assert.ok(h.whole("card", grown) && h.whole("note", grown));
   }
+});
+
+// Exercise the real supporting-visual resolver as well as the Step fallback.
+function widgetCameraHarness(pair = false, floor = .9, width = 1280, height = 800) {
+  const rects: Record<string, Rect> = {
+    first: { x: 20, y: 20, width: pair ? 250 : 520, height: 430 },
+    ...(pair ? { peer: { x: 290, y: 20, width: 250, height: 430 } } : {}),
+    proof: { x: 568, y: 210, width: 570, height: 80 },
+    formula: { x: 568, y: 648, width: 586, height: 72 },
+    conclusion: { x: 20, y: 665, width: 440, height: 135 },
+    overflow: { x: 20, y: 780, width: 440, height: 72 },
+    history: { x: 1200, y: 210, width: 150, height: 80 },
+    second: { x: 20, y: 1100, width: 520, height: 430 },
+    next: { x: 568, y: 1250, width: 570, height: 80 },
+    far: { x: 568, y: 2400, width: 400, height: 80 },
+  };
+  const stageVisuals = { a: pair ? ["first", "peer"] : ["first"], b: ["second"] };
+  const stageOfNode = { first: "a", peer: "a", proof: "a", formula: "a", conclusion: "a", overflow: "a", second: "b", next: "b", far: "b" };
+  const widgets = Object.values(stageVisuals).flat();
+  const nodes = Object.fromEntries(Object.keys(rects).map(id => [id, {
+    id, region_id: "r", kind: widgets.includes(id) ? "sandbox_widget" : id === "conclusion" ? "note" : "math",
+  }]));
+  const board = { board_id: "lesson", nodes, groups: {}, connections: {}, focus: [] } as unknown as SemanticBoardState;
+  let gesturing = false;
+  const view = Object.assign(Object.create(InfiniteBoardView.prototype), {
+    board, layout: { nodes: rects, teachingStages: { stageVisuals, stageOfNode }, groups: {}, attachments: {} },
+    regionLayouts: {}, activeRegionId: "r", viewportInsets: insets, automaticCameraMinimumScale: floor,
+    cameraAuthority: { learnerHeld: false }, gesture: { isActive: () => gesturing }, resumeAutomaticCamera: () => true,
+    beatTargets: [], lastAttentionTargets: [], beginManualNavigation() {},
+    automaticCameraMaximumScale: 1.1, scale: 1, panX: 0, panY: 0, stepContextTargets: [],
+    readViewport: () => ({ width, height }), transform() {},
+  });
+  const framed = () => ({ scale: view.scale, widgets: view.getFramedStageVisuals() });
+  const focusOperation = (...targets: string[]) => {
+    const id = targets.join("-");
+    view.operation = op(id, "action.apply", { op: "board.focus", focus: { targets } }, id);
+    view.frameTeachingOperation(board, view.layout, view.operation);
+    return framed();
+  };
+  return {
+    board, rects, focusOperation, framed,
+    occlude(box: Rect) { view.viewportInsets = { ...insets, occlusions: [box] }; },
+    screenTop(id: string) { return view.panY + view.layout.nodes[id].y * view.scale; },
+    translateLayout(dx: number, dy: number) {
+      const nodes = Object.fromEntries(Object.entries(rects).map(([id, r]) =>
+        [id, { ...r, x: r.x + dx, y: r.y + dy }]));
+      view.layout = { ...view.layout, nodes };
+      view.panX -= dx * view.scale;
+      view.panY -= dy * view.scale;
+      return nodes;
+    },
+    whole(id: string) {
+      const r = view.layout.nodes[id] as Rect;
+      const left = view.panX + r.x * view.scale, top = view.panY + r.y * view.scale;
+      return left >= insets.left && top >= insets.top && left + r.width * view.scale <= width - insets.right
+        && top + r.height * view.scale <= height - insets.bottom;
+    },
+    useLayout(layout: BoardLayout) { view.layout = layout; },
+    addReflection(anchorNodeId: string) {
+      const anchor = rects[anchorNodeId]!;
+      const reflection = { id: "question", kind: "reflection", anchorNodeId, width: anchor.width, height: 180 };
+      view.regionLayouts.r = { x: 0, y: 0, attachments: [reflection] };
+      view.layout.attachments.question = { ...anchor, y: anchor.y + anchor.height + 16, height: reflection.height };
+    },
+    gesture(active: boolean) {
+      gesturing = active;
+      if (!active) view.replayPendingCameraFocus();
+      return framed();
+    },
+    boardFocus(...targets: string[]) {
+      view.setBeatTargets(targets);
+      return focusOperation(...targets);
+    },
+    writeWithComparison(id: string, earlier: string) {
+      view.operation = write(id);
+      view.beatTargets = [id, earlier];
+      view.focusTargets(view.beatTargets);
+      return view.getFramedStageVisuals();
+    },
+    focus(id: string, raw = false) {
+      view.beatTargets = [id];
+      const request = raw ? [rects[id]] : view.resolveFocusRects([id], board, view.layout);
+      view.focusRects([id], request, board);
+      return { scale: view.scale, widgets: view.getFramedStageVisuals(), count: request.length };
+    },
+  };
+}
+
+test("a later Step frames its widget at .90 even when a solo equation reads at 1.10 and history gets cut", () => {
+  const h = widgetCameraHarness();
+  assert.deepEqual(h.focus("proof"), { scale: .9, widgets: ["first"], count: 2 });
+  assert.deepEqual(h.focus("next"), { scale: .9, widgets: ["second"], count: 2 });
+  assert.deepEqual(h.focus("far"), { scale: 1.1, widgets: [], count: 1 });
+});
+
+test("a 360px viewport fits a whole natural-size widget even at the desktop host setting", () => {
+  for (const floor of [.18, .55, .9]) {
+    const h = widgetCameraHarness(false, floor, 360);
+    const framed = h.boardFocus("first");
+    assert.deepEqual(framed.widgets, ["first"]);
+    assert.ok(framed.scale >= .55);
+    assert.ok(h.whole("first"));
+  }
+});
+
+test("portrait board.focus keeps the widget ahead of its reflection without Beat targets", () => {
+  const h = widgetCameraHarness(false, .9, 360);
+  h.addReflection("first");
+  const framed = h.focusOperation("first");
+  assert.ok(framed.scale >= .55 && framed.scale < .72);
+  assert.ok(h.whole("first"));
+  assert.deepEqual(framed.widgets, ["first"]);
+});
+
+test("portrait board.focus keeps the safe widget frame if panning toward a reflection would cover the replay corner", () => {
+  const overlay = { x: 245, y: 200, width: 80, height: 45 };
+  const h = widgetCameraHarness(false, .9, 360);
+  h.occlude(overlay);
+  h.addReflection("first");
+  const framed = h.focusOperation("first");
+  assert.ok(h.whole("first"));
+  assert.ok(h.screenTop("first") >= overlay.y + overlay.height);
+  assert.deepEqual(framed.widgets, ["first"]);
+});
+
+test("spotlight checks the current proof and widget after a compensated passive relayout", () => {
+  const h = widgetCameraHarness();
+  assert.deepEqual(h.boardFocus("proof").widgets, ["first"]);
+  const moved = h.translateLayout(1500, 900);
+  assert.ok(h.whole("first") && h.whole("proof"));
+  assert.deepEqual(h.framed().widgets, ["first"]);
+  moved.proof = { ...moved.proof!, x: 4000 };
+  assert.ok(h.whole("first") && !h.whole("proof"));
+  assert.deepEqual(h.framed().widgets, []);
+});
+
+test("deferred widget focus follows the new layout after a gesture", () => {
+  const h = widgetCameraHarness(false, .9, 360);
+  h.gesture(true);
+  assert.equal(h.boardFocus("first").scale, 1);
+  h.rects.first = { ...h.rects.first!, x: 900, y: 1300 };
+  const framed = h.gesture(false);
+  assert.ok(framed.scale >= .55 && framed.scale < .72);
+  assert.ok(h.whole("first"));
+  assert.deepEqual(framed.widgets, ["first"]);
+});
+
+test("a 320px viewport keeps the device floor even when the widget exceeds the safe width", () => {
+  for (const floor of [.18, .55, .9]) {
+    const h = widgetCameraHarness(false, floor, 320);
+    const framed = h.boardFocus("first");
+    assert.ok(framed.scale >= .55);
+    assert.ok(!h.whole("first"));
+    assert.deepEqual(framed.widgets, []);
+  }
+});
+
+function stackedVisuals(firstKind: string, peerKind: string) {
+  const h = widgetCameraHarness(true, .9, 960, 900);
+  h.board.nodes.first!.kind = firstKind;
+  h.board.nodes.peer!.kind = peerKind;
+  h.rects.first = { x: 20, y: 20, width: 520, height: 430 };
+  h.rects.peer = { x: 20, y: 466, width: 520, height: 430 };
+  return h;
+}
+
+test("board.focus fits two stacked widgets in the 688px teaching area at the stage floor", () => {
+  const h = stackedVisuals("sandbox_widget", "sandbox_widget");
+  const framed = h.boardFocus("first", "peer");
+  assert.ok(framed.scale >= .72 && framed.scale < .9);
+  assert.ok(h.whole("first") && h.whole("peer"));
+  assert.deepEqual(framed.widgets, ["first", "peer"]);
+});
+
+test("board.focus can fit a widget with a different visual at the stage floor", () => {
+  const h = stackedVisuals("plot", "sandbox_widget");
+  const framed = h.boardFocus("first", "peer");
+  assert.ok(framed.scale >= .72 && framed.scale < .9);
+  assert.ok(h.whole("first") && h.whole("peer"));
+});
+
+test("board.focus still fits both stacked widgets after dropping a distant earlier target", () => {
+  const h = stackedVisuals("sandbox_widget", "sandbox_widget");
+  const framed = h.boardFocus("history", "first", "peer");
+  assert.ok(framed.scale >= .72 && framed.scale < .9);
+  assert.ok(!h.whole("history") && h.whole("first") && h.whole("peer"));
+  assert.deepEqual(framed.widgets, ["first", "peer"]);
+});
+
+test("board.focus on two stacked ordinary visuals retains the .90 host floor", () => {
+  const h = stackedVisuals("plot", "diagram");
+  assert.ok(h.boardFocus("first", "peer").scale >= .9);
+});
+
+test("board.focus keeps the latest full-size widget with its equation when both widgets cannot fit", () => {
+  for (const raw of [false, true]) {
+    const h = widgetCameraHarness(true);
+    h.rects.first = { x: 20, y: 20, width: 520, height: 430 };
+    h.rects.peer = { x: 20, y: 466, width: 520, height: 430 };
+    h.rects.proof = { x: 568, y: 650, width: 570, height: 80 };
+    const framed = raw ? h.focus("proof", true) : h.boardFocus("proof");
+    assert.deepEqual(framed.widgets, ["peer"]);
+    assert.ok(framed.scale >= .72);
+    assert.ok(h.whole("peer") && h.whole("proof") && !h.whole("first"));
+  }
+});
+
+test("board.focus tries an earlier widget at the stage floor if the latest is out of reach", () => {
+  const h = widgetCameraHarness(true);
+  h.rects.first = { x: 20, y: 20, width: 520, height: 430 };
+  h.rects.peer = { x: 20, y: 1600, width: 520, height: 430 };
+  const framed = h.boardFocus("formula");
+  assert.deepEqual(framed.widgets, ["first"]);
+  assert.ok(framed.scale >= .72 && framed.scale < .9);
+  assert.ok(h.whole("first") && h.whole("formula"));
+});
+
+test("board.focus follows a lead-in equation placed under the preceding stage's widget", () => {
+  const h = widgetCameraHarness();
+  const { first, proof, second } = h.board.nodes;
+  h.board.nodes = { first: first!, proof: proof!, second: second! };
+  const layout = computeBoardLayout(h.board, { proof: { width: 300, height: 72 } }, { regions: { r: {
+    x: 20, y: 20, flow: "teaching", composition: { width: 1280, height: 800, mode: "progressive" },
+    nodeSections: { first: "one", proof: "two", second: "two" }, relations: { proof: ["first"] },
+  } } });
+  assert.equal(layout.nodes.proof!.x, layout.nodes.first!.x);
+  assert.ok(layout.nodes.proof!.y < layout.nodes.second!.y);
+  const { stageOfNode, stageVisuals } = layout.teachingStages!;
+  assert.deepEqual(stageVisuals[stageOfNode.proof!], ["first"]);
+  assert.deepEqual(stageVisuals[stageOfNode.second!], ["second"]);
+  h.useLayout(layout);
+  assert.deepEqual(h.boardFocus("proof").widgets, ["first"]);
+});
+
+test("a closer picture from the next stage cannot crowd the widget out of a formula focus", () => {
+  for (const kind of ["geometry", "plot", "image"]) {
+    const h = widgetCameraHarness();
+    h.board.nodes.second!.kind = kind;
+    h.rects.second = { x: 568, y: 792, width: 340, height: 230 };
+    assert.deepEqual(h.boardFocus("formula").widgets, ["first"], kind);
+  }
+});
+
+test("an ordinary picture inside an elastic widget frame restores the host scale floor", () => {
+  const h = widgetCameraHarness();
+  const elastic = h.boardFocus("formula");
+  assert.ok(elastic.scale > .8 && elastic.scale < .81);
+  // A replacement picture centred in the old scene is already whole at
+  // that scale and within the usual 18% camera-hold tolerance.
+  h.board.nodes.second!.kind = "plot";
+  h.rects.second = { x: 87, y: 170, width: 1000, height: 400 };
+  assert.deepEqual(h.boardFocus("second"), { scale: .9, widgets: [] });
+});
+
+test("the stage fallback keeps both comparison widgets when the Step itself names neither", () => {
+  const h = widgetCameraHarness(true);
+  const pair = h.focus("proof", true);
+  assert.ok(pair.scale >= .9);
+  assert.deepEqual(pair.widgets, ["first", "peer"]);
+  assert.deepEqual(h.focus("next", true), { scale: .9, widgets: ["second"], count: 1 });
+});
+
+test("a Beat linking back to a previous row still frames the new equation with its own widget on write", () => {
+  assert.deepEqual(widgetCameraHarness().writeWithComparison("next", "proof"), ["second"]);
+});
+
+test("a 700px widget and formula scene fits the 588px desktop teaching area below .90", () => {
+  for (const raw of [false, true]) {
+    const framed = widgetCameraHarness().focus("formula", raw);
+    assert.equal(framed.count, raw ? 1 : 2, "the support resolver and Step fallback both admit the widget");
+    assert.deepEqual(framed.widgets, ["first"]);
+    assert.ok(framed.scale >= .75 && framed.scale <= .85, String(framed.scale));
+  }
+});
+
+test("board.focus on a formula and a closing note reports the whole owning widget for the spotlight", () => {
+  const h = widgetCameraHarness();
+  h.focus("next");
+  for (const id of ["formula", "conclusion"]) {
+    const result = h.boardFocus(id);
+    assert.deepEqual(result.widgets, ["first"]);
+    assert.ok(result.scale >= .72 && result.scale < .9);
+  }
+});
+
+test("a join below .72 is refused on desktop but can still use the .55 device floor", () => {
+  assert.deepEqual(widgetCameraHarness().focus("overflow"), { count: 1, widgets: [], scale: 1.1 });
+  const small = widgetCameraHarness(false, .55).focus("overflow");
+  assert.deepEqual(small.widgets, ["first"]);
+  assert.ok(small.scale >= .55 && small.scale < .72);
+});
+
+test("an ordinary Step card and formula spanning the same 700px retain the .90 desktop floor", () => {
+  const rects = {
+    card: { x: 20, y: 20, width: 520, height: 430 },
+    math: { x: 568, y: 648, width: 586, height: 72 },
+  };
+  const h = harness({ rects, screen: [1280, 800], ...learnDesktop, beat: ["math"], step: ["card"] });
+  const camera = h.play(write("math"));
+  assert.ok(camera.scale >= .9 && h.whole("math") && !h.whole("card"));
 });
