@@ -989,6 +989,14 @@
 /* sandbox_widget start */
 /* The ready frame owns its stage in navigation. The cover receives ink in drawing modes. */
 .board-node.kind-sandbox_widget { display: flex; flex-direction: column; }
+.board-node.kind-sandbox_widget[data-widget-status="ready"]::before { content: none; }
+.sandbox-widget-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 28px; margin: 0 0 8px; }
+.sandbox-widget-header .node-title { margin: 0; max-width: calc(100% - 90px); overflow-wrap: anywhere; }
+.sandbox-widget-replay { flex: none; min-width: 76px; min-height: 28px; padding: 4px 10px; border: 1px solid #cec8bd; border-radius: 999px; background: #fffdf7; color: #214c48; cursor: pointer; font: 600 12px/1.3 system-ui; }
+.sandbox-widget-replay::before { content: ""; display: inline-block; margin-right: 6px; border: 5px solid transparent; border-right: 0; border-left: 8px solid currentColor; }
+.sandbox-widget-replay:enabled:hover, .sandbox-widget-replay[data-playing="true"] { background: #d6eee7; border-color: #87bcb4; }
+.sandbox-widget-replay[data-playing="true"]::before { border: 4px solid currentColor; }
+.sandbox-widget-replay:disabled { opacity: .55; cursor: default; }
 .sandbox-widget-stage { position: relative; flex: 1 1 auto; min-height: 0; border: 1px solid #d9dedb; border-radius: 8px; background: #fff; overflow: hidden; }
 .sandbox-widget-frame { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #fff; visibility: hidden; }
 .board-node[data-widget-status="ready"] .sandbox-widget-frame { visibility: visible; }

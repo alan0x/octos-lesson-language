@@ -2,6 +2,7 @@ export type UiLocale = "zh-CN" | "en-US";
 
 const EN: Readonly<Record<string, string>> = {
   "探索": "Explore", "恢复": "Restore", "大图": "Expand", "关闭大图": "Close expanded view",
+  "演示": "Replay", "停止": "Stop",
   "函数图": "Function graph", "几何图": "Geometry", "等轴": "Isometric", "正视": "Front", "俯视": "Top", "复位": "Reset",
   "切换图内平移和缩放": "Toggle graph panning and zooming",
   "恢复课程视图和图层，保留参数": "Restore the lesson view and layers, keeping parameters",
@@ -248,11 +249,17 @@ export function disposeBoardUiLocale(root: Element): void { scopes.get(root)?.bi
 export function ui(parent: Element, source: string, values: Readonly<Record<string, string | number>> = {}): string {
   return uiText(scope(parent).locale, source, values);
 }
-export function bindUi(parent: Element, element: Element, property: string, update: () => void): void {
+export function bindUi(parent: Element, element: Element, property: string, update: () => void): () => void {
   const localization = scope(parent);
   let updates = localization.bindings.get(element);
   if (!updates) { updates = new Map(); localization.bindings.set(element, updates); }
   updates.set(property, update);
   update();
   localization.pruneAfterRender();
+  return () => {
+    const current = localization.bindings.get(element);
+    if (current?.get(property) !== update) return;
+    current.delete(property);
+    if (!current.size) localization.bindings.delete(element);
+  };
 }

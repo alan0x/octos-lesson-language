@@ -113,7 +113,7 @@ test("the player's policy, style and prelude come before anything of the page", 
   assert.equal(document.match(/<\/script>/gu)!.length, 1, "nothing in the prelude closes its script early");
 });
 
-test("a message from the page is one of two, exactly", () => {
+test("ready and error messages from the page match exactly", () => {
   assert.deepEqual(readSandboxWidgetMessage({ type: "oll:ready", v: 1 }), { type: "oll:ready", v: 1 });
   assert.deepEqual(readSandboxWidgetMessage({ type: "oll:error", v: 1, message: "x".repeat(900) }), undefined);
   assert.deepEqual(readSandboxWidgetMessage({ type: "oll:error", v: 1, message: "x".repeat(300) }), { type: "oll:error", v: 1, message: "x".repeat(300) });
@@ -122,6 +122,25 @@ test("a message from the page is one of two, exactly", () => {
     assert.equal(readSandboxWidgetMessage(bad), undefined, JSON.stringify(bad));
   }
   assert.deepEqual(sandboxWidgetStateMessage(4, { state: "open", progress: 0.5 }), { type: "oll:state", v: 1, seq: 4, state: "open", progress: 0.5 });
+});
+
+test("play takes only a version and an optional named duration, all own fields", () => {
+  const play = { type: "oll:play", v: 1 };
+  assert.deepEqual(readSandboxWidgetMessage(play), play);
+  for (const duration of ["brief", "normal", "extended"]) {
+    assert.deepEqual(readSandboxWidgetMessage({ ...play, duration }), { ...play, duration });
+  }
+  for (const duration of [null, undefined, false, 1800, "", "long", "normal ", ["brief"], { name: "brief" }]) {
+    assert.equal(readSandboxWidgetMessage({ ...play, duration }), undefined);
+  }
+  for (const invalid of [
+    { type: play.type }, { ...play, v: "1" }, { ...play, v: 2 }, { ...play, state: "open" },
+    { ...play, duration: "brief", repeat: true }, { ...play, [Symbol()]: true },
+    Object.defineProperty({ ...play }, "progress", { value: 0 }),
+    Object.assign(Object.create({ v: 1 }), { type: play.type, duration: "brief" }),
+    Object.assign(Object.create({ type: play.type }), { v: 1, duration: "brief" }),
+    Object.assign(Object.create({ duration: "brief" }), play, { other: 1 }),
+  ]) assert.equal(readSandboxWidgetMessage(invalid), undefined);
 });
 
 /* The static check. */
@@ -138,6 +157,19 @@ const finds = (rule: SandboxWidgetRule, script: string, markup?: string): void =
 
 test("the three hand-written widgets pass the check", () => {
   for (const [name, content] of Object.entries(sandboxWidgetSamples) as [string, SandboxWidgetContent][]) assert.deepEqual(checkSandboxWidget(content), [], name);
+});
+
+test("a toolbar can request a host sweep without gaining a clock or replacing ready", () => {
+  const request = (fields: string) => `parent.postMessage({type:'oll:play',v:1${fields}},'*');`;
+  for (const fields of ["", ",duration:'brief'", ",duration:'normal'", ",duration:'extended'"]) {
+    accepts(`document.getElementById("view").addEventListener("click", () => { ${request(fields)} });`, '<button id="view">▶ 放球</button>');
+  }
+  for (const fields of [",duration:300", ",duration:'loop'", ",duration:'brief',repeat:true"]) finds("message", request(fields));
+  assert.ok(check(page("").replace('type: "oll:ready"', 'type: "oll:play"')).some(problem => problem.rule === "message"));
+  for (const call of ["setInterval(draw, 10)", "setTimeout(draw, 10)", "requestAnimationFrame(draw)"]) {
+    finds("clock", request("") + call);
+  }
+  finds("clock", request(""), '<style>button{animation:spin 1s infinite}</style><button id="view"></button>');
 });
 
 test("widgets can toggle SVG visibility and remove presentation attributes by literal name", () => {

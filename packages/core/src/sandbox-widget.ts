@@ -115,19 +115,31 @@ export function setSandboxWidgetState(content: JsonObject, path: string, value: 
 /** Board to widget. `seq` rises with each message, so a page can tell a repeat; only the latest matters. */
 export interface SandboxWidgetStateMessage { type: "oll:state"; v: 1; seq: number; state: string; progress: number }
 /** Widget to board. */
-export type SandboxWidgetMessage = { type: "oll:ready"; v: 1 } | { type: "oll:error"; v: 1; message: string };
+export type SandboxWidgetMessage =
+  | { type: "oll:ready"; v: 1 }
+  | { type: "oll:error"; v: 1; message: string }
+  | { type: "oll:play"; v: 1; duration?: "brief" | "normal" | "extended" };
 
 export function sandboxWidgetStateMessage(seq: number, content: Pick<SandboxWidgetContent, "state" | "progress">): SandboxWidgetStateMessage {
   return { type: "oll:state", v: 1, seq, state: content.state, progress: content.progress ?? 1 };
 }
 
-/** A message from the widget's frame, if it is exactly one of the two; the caller has checked who sent it. */
+/** An exact widget message. The caller has checked who sent it. */
 export function readSandboxWidgetMessage(data: unknown): SandboxWidgetMessage | undefined {
   if (!data || typeof data !== "object" || Array.isArray(data)) return undefined;
   const message = data as Record<string, unknown>;
   if (message.v !== 1 || !Object.hasOwn(message, "type") || !Object.hasOwn(message, "v")) return undefined;
-  const count = Object.keys(message).length;
+  const count = Reflect.ownKeys(message).length;
   if (message.type === "oll:ready" && count === 2) return { type: "oll:ready", v: 1 };
+  if (message.type === "oll:play") {
+    if (count === 2) return { type: "oll:play", v: 1 };
+    if (count === 3 && Object.hasOwn(message, "duration")) {
+      const { duration } = message;
+      if (duration === "brief" || duration === "normal" || duration === "extended") {
+        return { type: "oll:play", v: 1, duration };
+      }
+    }
+  }
   if (message.type === "oll:error" && count === 3 && Object.hasOwn(message, "message")
     && typeof message.message === "string" && message.message.length <= SANDBOX_WIDGET_LIMITS.errorMessage) {
     return { type: "oll:error", v: 1, message: message.message };

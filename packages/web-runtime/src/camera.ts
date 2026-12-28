@@ -433,7 +433,7 @@ export function planFocusCamera(
   const scale = Math.min(fitScale, Math.max(scaleFloor, readableScale, compositionScale));
 
   if (
-    Math.abs(scale - current.scale) < .000_001
+    current.scale >= scaleFloor && Math.abs(scale - current.scale) < .000_001
     && visibleAt(scene, current, viewport, margin, insets, parts)
     && composedAt(scene, current, viewport, insets, parts)
   ) return current;
@@ -480,8 +480,11 @@ export function holdsTeachingFrame(
   insets: ViewportInsets = {},
   centerShare = HOLD_CENTER_SHARE_FRAMED,
   readableScale = Number.POSITIVE_INFINITY,
+  minimumScale = 0,
 ): boolean {
   if (!targets.length || !(current.scale > 0) || !(planned.scale > 0)) return false;
+  // The hold tolerance and same-Beat exemption never lower the new frame's floor.
+  if (current.scale < minimumScale) return false;
   const ratio = current.scale / planned.scale;
   if (ratio > HOLD_SCALE_RATIO) return false;
   // Zooming in is not required while the current view is already readable:

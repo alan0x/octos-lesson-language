@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { reduceCanonicalEvents, type SemanticBoardState } from "../../core/src/index.js";
-import { computeBoardLayout, measureSemanticNode, targetRect, type MeasuredNodeSizes } from "../src/layout.js";
+import { computeBoardLayout, measureSemanticNode, targetRect, type BoardLayout, type MeasuredNodeSizes } from "../src/layout.js";
 import { planPlaceValueTrade } from "../../plugin-math/src/place-value-trade.js";
 import { planPlaceValueTimesTen } from "../../plugin-math/src/place-value-times-ten.js";
 import { planPlaceValueCompare } from "../../plugin-math/src/place-value-compare.js";
@@ -1058,6 +1058,21 @@ test("a later comparison visual declared right_of an earlier visual joins that r
   assert.ok(plain.nodes.other!.y > plain.nodes.circle!.y + plain.nodes.circle!.height, "an undeclared new visual still opens a new row");
 });
 
+test("a right_of comparison diagram stays beside the original when its Step starts with math", () => {
+  const board = emptyBoard({
+    first: card("first", "diagram"), eq: card("eq", "math"),
+    second: card("second", "diagram", { role: "comparison_visual", placement: { relation: "right_of", anchor: "first" } }),
+  });
+  const diagram = { width: 480, height: 320 };
+  const { nodes } = computeBoardLayout(board, { first: diagram, second: diagram, eq: { width: 300, height: 72 } }, {
+    regions: { r: { x: 20, y: 20, flow: "teaching", composition: { ...wideComposition, width: 1100 },
+      nodeSections: { first: "one", eq: "two", second: "two" } } },
+  });
+  assert.equal(nodes.second!.y, nodes.first!.y);
+  assert.equal(nodes.second!.x, nodes.first!.x + diagram.width + 28);
+  assert.ok(nodes.eq!.y >= nodes.second!.y + diagram.height);
+});
+
 test("a supporting visual declared right_of a formula in the current row joins that row beside it", () => {
   const board = emptyBoard({ grid: card("grid", "geometry"), slope: card("slope", "math"),
     graph: card("graph", "plot", { role: "supporting_visual", placement: { relation: "right_of", anchor: "slope" } }) });
@@ -1555,4 +1570,356 @@ test("a place-value compare card is sized from its plan: the chart and its sente
   assert.deepEqual(measureSemanticNode(node, { cardFitWidth: 375 - 2 * 24 - 2 * 19 }), size);
   // 1,000,000 and 999,999: seven columns too.
   assert.ok(measureSemanticNode({ id: "c", kind: "place_value_compare", content: { a: 1_000_000_000, b: 999_999_000, compared: 0, marked: 0, signed: 0 } }).width <= 1024);
+});
+
+test("widget derivations fill the right column across Steps and a new visual starts a stable row", () => {
+  const kinds = ["sandbox_widget", "math", "note", "math", "math", "note", "math", "math", "sandbox_widget", "math"];
+  const sections = ["a", "a", "b", "b", "b", "b", "b", "b", "c", "d"];
+  const layout = (length: number) => {
+    const entries = kinds.slice(0, length).map((kind, i) => [String(i), card(String(i), kind)] as const);
+    const sizes = Object.fromEntries(entries.map(([id, node]) => [id, node.kind === "sandbox_widget"
+      ? { width: 520, height: 430 } : { width: node.kind === "math" ? 380.8 : 350, height: node.kind === "math" ? 90 : 130 }]));
+    return computeBoardLayout(emptyBoard(Object.fromEntries(entries)), sizes, { regions: { r: {
+      x: 20, y: 20, flow: "teaching", composition: { width: 1384, height: 680, mode: "progressive" },
+      plannedSteps: { a: { visual: 1, math: 1 }, b: { math: 4, text: 2 }, c: { visual: 1 }, d: { math: 1 } },
+      nodeSections: Object.fromEntries(sections.map((section, i) => [String(i), section])),
+    } } });
+  };
+  const { nodes, teachingStages } = layout(kinds.length);
+  for (let i = 1; i < kinds.length; i++) {
+    for (const [id, rect] of Object.entries(layout(i).nodes)) assert.deepEqual(rect, nodes[id]);
+  }
+  assert.equal(nodes[1]!.x, nodes[0]!.x + 520 + 28);
+  assert.equal(nodes[2]!.x, nodes[1]!.x);
+  assert.ok(nodes[2]!.y > nodes[1]!.y && nodes[2]!.y < nodes[0]!.y + 430);
+  assert.ok(nodes[7]!.x > nodes[2]!.x);
+  assert.ok(nodes[8]!.y > nodes[0]!.y + 430 && nodes[8]!.x === nodes[0]!.x);
+  assert.equal(nodes[9]!.y, nodes[8]!.y);
+  assert.deepEqual(teachingStages!.stageVisuals[teachingStages!.stageOfNode[3]!]!, ["0"]);
+  assert.deepEqual(teachingStages!.stageVisuals[teachingStages!.stageOfNode[9]!]!, ["8"]);
+});
+
+test("appending explanations to a widget proof leaves both equations and earlier notes in place", () => {
+  const board = emptyBoard({ widget: card("widget", "sandbox_widget") });
+  const eq = { width: 300, height: 72 }, note = { width: 300, height: 120 };
+  const relations: Record<string, string[]> = {};
+  const layout = () => computeBoardLayout(board, { eqA: eq, eqB: eq, note, more: note }, { regions: { r: {
+    x: 20, y: 20, flow: "teaching", composition: wideComposition, relations,
+    nodeSections: { widget: "one", eqA: "one", eqB: "one", note: "one", more: "two" },
+  } } }).nodes;
+  let before = layout();
+  for (const [id, kind] of [["eqA", "math"], ["eqB", "math"], ["note", "note"], ["more", "note"]] as const) {
+    board.nodes[id] = card(id, kind);
+    if (kind === "note") relations[id] = ["eqB"];
+    const after = layout(), added = after[id]!;
+    for (const [prior, rect] of Object.entries(before)) {
+      assert.deepEqual(after[prior], rect, `${id} moved ${prior}`);
+      assert.ok(added.x >= rect.x + rect.width || added.y >= rect.y + rect.height, `${id} overlaps ${prior}`);
+    }
+    before = after;
+  }
+  assert.equal(before.eqA!.y, before.eqB!.y);
+});
+
+test("an explanation in a reopened leading column clears the widget at 1000px", () => {
+  const board = emptyBoard({ leadingEq: card("leadingEq", "math"), widget: card("widget", "sandbox_widget"),
+    eq2: card("eq2", "math"), note: card("note", "note") });
+  const eq = { width: 300, height: 72 };
+  const { nodes } = computeBoardLayout(board, { leadingEq: eq, eq2: eq, note: { width: 300, height: 120 } }, { regions: { r: {
+    x: 0, y: 0, flow: "teaching", composition: { width: 1000, height: 800, mode: "progressive" },
+    nodeSections: { leadingEq: "one", widget: "one", eq2: "one", note: "one" }, relations: { note: ["eq2"] },
+  } } });
+  assert.equal(nodes.widget!.width, 520);
+  assert.equal(nodes.eq2!.x, nodes.leadingEq!.x);
+  assert.ok(nodes.eq2!.y < nodes.widget!.y + nodes.widget!.height);
+  const entries = Object.entries(nodes);
+  assert.equal(entries.length, 4);
+  for (const [i, [id, a]] of entries.entries()) for (const [other, b] of entries.slice(i + 1)) {
+    assert.ok(a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y,
+      `${id} overlaps ${other}`);
+  }
+});
+
+test("notes in successive Steps explaining the same widget equation stack without overlap", () => {
+  const board = emptyBoard({ widget: card("widget", "sandbox_widget"), eq: card("eq", "math"), a: card("a", "note") });
+  const size = { width: 300, height: 120 };
+  const layout = () => computeBoardLayout(board, { eq: size, a: size, b: size }, { regions: { r: {
+    x: 20, y: 20, flow: "teaching", composition: wideComposition,
+    nodeSections: { widget: "one", eq: "one", a: "two", b: "three" }, relations: { a: ["eq"], b: ["eq"] },
+  } } }).nodes;
+  const before = layout();
+  board.nodes.b = card("b", "note");
+  const { eq, a, b } = layout();
+  assert.deepEqual(a, before.a);
+  assert.ok(a!.x >= eq!.x + eq!.width && a!.y === eq!.y);
+  assert.equal(b!.x, a!.x);
+  assert.ok(b!.y >= a!.y + a!.height);
+});
+
+for (const planned of [true, false]) {
+  for (const firstKind of ["plot", "sandbox_widget"]) {
+    test(`a ${planned ? "planned" : "dynamic"} widget after a ${firstKind} and math leaves the equation in place`, () => {
+      for (const width of [360, 1000, 1920]) {
+        const board = emptyBoard({ first: card("first", firstKind) });
+        const layout = () => computeBoardLayout(board, { eq: { width: 300, height: 72 } }, { regions: { r: {
+          x: 20, y: 20, flow: "teaching", composition: { width, height: 800, mode: "progressive" },
+          nodeSections: { first: "one", eq: "one", second: "one" },
+          plannedSteps: planned ? { one: { visual: 2, math: 1 } } : undefined,
+        } } });
+        const first = layout().nodes.first!;
+        board.nodes.eq = card("eq", "math");
+        const eq = layout().nodes.eq!;
+        board.nodes.second = card("second", "sandbox_widget");
+        const { nodes, teachingStages } = layout();
+        assert.deepEqual(nodes.first, first);
+        assert.deepEqual(nodes.eq, eq);
+        assert.deepEqual(teachingStages!.stageVisuals[teachingStages!.stageOfNode.eq!], ["first", "second"]);
+        const second = nodes.second!;
+        for (const prior of [first, eq]) {
+          assert.ok(second.x >= prior.x + prior.width || second.y >= prior.y + prior.height, String(width));
+        }
+      }
+    });
+  }
+}
+
+test("a relation in a later widget stage leaves the earlier equations in place", () => {
+  const board = emptyBoard({ first: card("first", "sandbox_widget"), a: card("a", "math"), b: card("b", "math") });
+  const size = { width: 300, height: 72 };
+  const layout = (relations?: Record<string, string[]>) => computeBoardLayout(board, { a: size, b: size, c: size }, { regions: { r: {
+    x: 20, y: 20, flow: "teaching", composition: wideComposition, relations,
+    nodeSections: { first: "one", a: "one", b: "one", second: "two", c: "two", note: "two" },
+  } } }).nodes;
+  const before = layout();
+  assert.equal(before.a!.y, before.b!.y);
+  board.nodes.second = card("second", "sandbox_widget");
+  board.nodes.c = card("c", "math");
+  board.nodes.note = card("note", "note", { placement: { relation: "right_of", anchor: "c" } });
+  const after = layout({ note: ["c"] });
+  assert.equal(after.note!.y, after.c!.y);
+  assert.ok(after.note!.x >= after.c!.x + after.c!.width);
+  for (const [id, rect] of Object.entries(before)) assert.deepEqual(after[id], rect);
+});
+
+test("paired widgets own one stage and keep their intrinsic iframe layout on a 360px board", () => {
+  const state = emptyBoard({ left: card("left", "sandbox_widget"), right: card("right", "sandbox_widget"),
+    proof: card("proof", "math") });
+  const layout = (width: number) => computeBoardLayout(state, {}, { regions: { r: {
+    x: 20, y: 20, flow: "teaching", composition: { width, height: 844, mode: "progressive" },
+    nodeSections: { left: "pair", right: "pair", proof: "later" },
+  } } });
+  const wide = layout(1920);
+  assert.equal(wide.nodes.left!.y, wide.nodes.right!.y);
+  assert.ok(wide.nodes.proof!.x > wide.nodes.right!.x);
+  const phone = layout(360);
+  for (const board of [wide, phone]) {
+    const stages = board.teachingStages!;
+    assert.deepEqual(stages.stageVisuals[stages.stageOfNode.proof!], ["left", "right"]);
+  }
+  for (const id of ["left", "right"]) {
+    assert.equal(phone.nodes[id]!.width, 520);
+    assert.equal(phone.nodes[id]!.height, 430);
+  }
+  assert.ok(phone.nodes.right!.y >= phone.nodes.left!.y + 430);
+  assert.ok(phone.nodes.proof!.y >= phone.nodes.right!.y + 430);
+});
+
+test("portrait flow reserves the full expanded widget continuation block before the next card", () => {
+  const state = emptyBoard({ widget: card("widget", "sandbox_widget"),
+    line: card("line", "math", { placement: { relation: "continues", anchor: "widget", offset: { x: 0, y: 450 } } }),
+    next: card("next", "note") });
+  const { nodes, blocks, teachingStages } = computeBoardLayout(state, { line: { width: 300, height: 72 } }, {
+    regions: { r: { x: 20, y: 20, flow: "teaching", composition: { width: 360, height: 800, mode: "progressive" },
+      nodeSections: { widget: "a", line: "b", next: "c" } } },
+  });
+  assert.deepEqual(blocks!.widget, { x: 20, y: 20, width: 520, height: 522 });
+  assert.equal(nodes.line!.y, nodes.widget!.y + 450);
+  assert.ok(nodes.next!.y >= nodes.line!.y + nodes.line!.height);
+  assert.deepEqual(teachingStages!.stageVisuals[teachingStages!.stageOfNode.line!], ["widget"]);
+});
+
+test("a new widget at 820px leaves the previous visual and its proof side by side", () => {
+  const state = emptyBoard({ plot: card("plot", "plot"), line: card("line", "math") });
+  const layout = () => computeBoardLayout(state, { line: { width: 300, height: 72 } }, { regions: { r: {
+    x: 20, y: 20, flow: "teaching", composition: { width: 820, height: 800, mode: "progressive" },
+    nodeSections: { plot: "a", line: "b", widget: "c" },
+  } } }).nodes;
+  const before = layout();
+  assert.ok(before.line!.x > before.plot!.x);
+  state.nodes.widget = card("widget", "sandbox_widget");
+  const after = layout();
+  assert.deepEqual(after.plot, before.plot);
+  assert.deepEqual(after.line, before.line);
+  assert.ok(after.widget!.y >= before.plot!.y + before.plot!.height);
+});
+
+test("practice under a plot clears the wrapped widget in the same step at 900px", () => {
+  const state = emptyBoard({ plot: card("plot", "plot"), widget: card("widget", "sandbox_widget") });
+  const { nodes, attachments } = computeBoardLayout(state, {
+    plot: { width: 440, height: 390 }, widget: { width: 520, height: 430 },
+  }, { regions: { r: {
+    x: 0, y: 0, flow: "teaching", composition: { width: 900, height: 800, mode: "progressive" },
+    nodeSections: { plot: "one", widget: "one" },
+    attachments: [{ id: "practice", kind: "task", anchorNodeId: "plot", width: 330, height: 191 }],
+  } } });
+  const plot = nodes.plot!, widget = nodes.widget!, practice = attachments.practice!;
+  assert.equal(widget.x, plot.x);
+  assert.ok(widget.y >= plot.y + plot.height);
+  assert.ok(practice.y >= plot.y + plot.height);
+  assert.ok(practice.y >= widget.y + widget.height);
+});
+
+test("a plot explanation at 820px preserves the positions of all earlier cards in either arrival order", () => {
+  const state = emptyBoard({ plot: card("plot", "plot"), eq: card("eq", "math") });
+  const layout = (nodeSections: Record<string, string>) => computeBoardLayout(state, { eq: { width: 300, height: 72 } },
+    { regions: { r: { x: 0, y: 0, flow: "teaching", composition: { width: 820, height: 800, mode: "progressive" },
+      nodeSections, relations: { eq: ["plot"] } } } });
+  const before = layout({ plot: "one", eq: "two" });
+  assert.equal(before.nodes.eq!.y, 406);
+  state.nodes.widget = card("widget", "sandbox_widget");
+  const leadIn = layout({ plot: "one", eq: "two", widget: "two" });
+  assert.deepEqual(leadIn.nodes.plot, before.nodes.plot);
+  assert.deepEqual(leadIn.nodes.eq, before.nodes.eq);
+  const stages = leadIn.teachingStages!.stageOfNode;
+  assert.equal(stages.eq, stages.plot);
+  assert.notEqual(stages.widget, stages.eq);
+  assert.ok(leadIn.nodes.widget!.y >= leadIn.nodes.eq!.y + leadIn.nodes.eq!.height);
+
+  delete state.nodes.eq;
+  const order = { plot: "one", widget: "two", eq: "two" };
+  const placed = layout(order).nodes;
+  assert.equal(placed.widget!.y, 462);
+  state.nodes.eq = card("eq", "math");
+  const { nodes, teachingStages } = layout(order);
+  assert.deepEqual(nodes.plot, placed.plot);
+  assert.deepEqual(nodes.widget, placed.widget);
+  assert.equal(teachingStages!.stageOfNode.eq, teachingStages!.stageOfNode.widget);
+  assert.ok(nodes.widget!.y >= nodes.plot!.y + nodes.plot!.height);
+  assert.ok(nodes.eq!.y >= nodes.plot!.y + nodes.plot!.height);
+  assert.ok(nodes.eq!.y >= nodes.widget!.y + nodes.widget!.height);
+});
+
+function assertNoTeachingOverlap({ nodes, attachments }: BoardLayout) {
+  const entries = [...Object.entries(nodes), ...Object.entries(attachments)];
+  for (const [i, [id, a]] of entries.entries()) {
+    for (const [other, b] of entries.slice(i + 1)) {
+      assert.ok(a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y,
+        `${id} overlaps ${other}`);
+    }
+  }
+}
+
+for (const { width, insets, y } of [
+  { width: 460, insets: undefined, y: 426 },
+  { width: 300, insets: { left: 28, right: 28 }, y: 430 },
+]) {
+  test(`a late widget at 820px leaves the ${width}px equation in the preceding stage`, () => {
+    const state = emptyBoard({ plot: card("plot", "plot") });
+    const layout = () => computeBoardLayout(state, { eq: { width, height: 72 } }, { regions: { r: {
+      x: 0, y: 0, flow: "teaching", composition: { width: 820, height: 800, mode: "progressive", insets },
+      nodeSections: { plot: "one", eq: "two", widget: "two" }, relations: { eq: ["plot"] },
+    } } });
+    const plot = layout().nodes.plot!;
+    state.nodes.eq = card("eq", "math");
+    const before = layout();
+    assert.deepEqual(before.nodes.plot, plot);
+    assert.equal(before.nodes.eq!.y, y);
+    state.nodes.widget = card("widget", "sandbox_widget");
+    const after = layout();
+    assert.deepEqual(after.nodes.plot, plot);
+    assert.deepEqual(after.nodes.eq, before.nodes.eq);
+    const stages = after.teachingStages!.stageOfNode;
+    assert.equal(stages.eq, stages.plot);
+    assert.notEqual(stages.widget, stages.eq);
+    assert.ok(after.nodes.widget!.y >= y + before.nodes.eq!.height);
+    assertNoTeachingOverlap(after);
+  });
+}
+
+for (const kind of ["sandbox_widget", "plot"]) {
+  test(`a late equation after a ${kind} cannot backfill over the previous plots' controls or practice`, () => {
+    const state = emptyBoard({ plot1: card("plot1", "plot"), plot2: card("plot2", "plot"), next: card("next", kind) });
+    const layout = () => computeBoardLayout(state, { eq: { width: 300, height: 72 } }, { regions: { r: {
+      x: 0, y: 0, flow: "teaching", composition: { width: 1000, height: 800, mode: "progressive" },
+      nodeSections: { plot1: "one", plot2: "one", next: "two", eq: "two" }, relations: { eq: ["plot2"] },
+      attachments: [
+        { id: "control1", kind: "control", anchorNodeId: "plot1", width: 330, height: 80 },
+        { id: "control2", kind: "control", anchorNodeId: "plot2", width: 330, height: 80 },
+        { id: "practice", kind: "task", anchorNodeId: "plot2", width: 330, height: 191 },
+      ],
+    } } });
+    const before = layout();
+    assert.deepEqual(before.attachments.practice, { x: 456, y: 510, width: 330, height: 191 });
+    assert.ok(before.attachments.control1 && before.attachments.control2);
+    state.nodes.eq = card("eq", "math");
+    const after = layout();
+    for (const [id, rect] of Object.entries(before.nodes)) assert.deepEqual(after.nodes[id], rect);
+    assert.deepEqual(after.attachments, before.attachments);
+    assertNoTeachingOverlap(after);
+    assert.equal(after.teachingStages!.stageOfNode.eq, after.teachingStages!.stageOfNode.next);
+  });
+}
+
+test("a later right_of comparison joins a packed widget proof without reflowing the equations", () => {
+  for (const width of [1100, 1600]) {
+    const state = emptyBoard({ widget: card("widget", "sandbox_widget"), a: card("a", "math"), b: card("b", "math") });
+    const size = { width: 300, height: 72 };
+    const layout = () => computeBoardLayout(state, { a: size, b: size }, { regions: { r: {
+      x: 20, y: 20, flow: "teaching", composition: { width, height: 800, mode: "progressive" },
+      nodeSections: { widget: "one", a: "two", b: "two", compare: "three" },
+    } } });
+    const before = layout().nodes;
+    assert.equal(before.a!.y, before.b!.y);
+    state.nodes.compare = card("compare", "plot", { role: "comparison_visual", placement: { relation: "right_of", anchor: "widget" } });
+    const { nodes, teachingStages } = layout();
+    for (const [id, rect] of Object.entries(before)) assert.deepEqual(nodes[id], rect);
+    assert.deepEqual(teachingStages!.stageVisuals[teachingStages!.stageOfNode.a!], ["widget", "compare"]);
+    if (width === 1600) assert.ok(nodes.compare!.x > nodes.b!.x + nodes.b!.width && nodes.compare!.y === nodes.widget!.y);
+    else assert.ok(nodes.compare!.y > nodes.widget!.y + nodes.widget!.height);
+  }
+});
+
+test("regions reusing section names have independent teaching stage ownership", () => {
+  const state = emptyBoard({
+    a: card("a", "sandbox_widget"), proofA: card("proofA", "math"),
+    b: card("b", "sandbox_widget", { region_id: "other" }), proofB: card("proofB", "math", { region_id: "other" }),
+  });
+  const region = { x: 20, y: 20, flow: "teaching" as const, composition: wideComposition };
+  const { teachingStages } = computeBoardLayout(state, {}, { regions: {
+    r: { ...region, nodeSections: { a: "start", proofA: "proof" } },
+    other: { ...region, nodeSections: { b: "start", proofB: "proof" } },
+  } });
+  const { stageOfNode, stageVisuals } = teachingStages!;
+  assert.deepEqual(stageVisuals[stageOfNode.proofA!], ["a"]);
+  assert.deepEqual(stageVisuals[stageOfNode.proofB!], ["b"]);
+});
+
+test("wide widget proof rows wrap in creation order and leave the second derivation beside the widget", () => {
+  const sizes = [
+    [520, 430], [243, 76], [405, 135], [579, 72], [243, 76], [389, 135], [355, 72], [586, 72],
+    [440, 135], [355, 72], [586, 72], [243, 76], [378, 135],
+  ] as const;
+  const layout = (count: number) => {
+    const cards = sizes.slice(0, count);
+    const board = emptyBoard(Object.fromEntries(cards.map(([, h], i) =>
+      [i, card(String(i), i === 0 ? "sandbox_widget" : h === 135 ? "note" : "math")])));
+    return computeBoardLayout(board, Object.fromEntries(cards.map(([width, height], i) => [i, { width, height }])), {
+      regions: { r: { x: 20, y: 20, flow: "teaching",
+        nodeSections: Object.fromEntries(cards.map((_, i) => [i, i < 2 ? "a" : i < 8 ? "b" : "c"])),
+        composition: { width: 1280, height: 800, mode: "progressive", insets: { left: 28, right: 28, top: 92, bottom: 120 } },
+      } },
+    }).nodes;
+  };
+  const nodes = layout(sizes.length);
+  assert.equal(nodes[7]!.x, nodes[1]!.x);
+  assert.ok(nodes[7]!.y < nodes[0]!.y + nodes[0]!.height);
+  for (let i = 0; i < sizes.length; i++) {
+    const r = nodes[i]!;
+    assert.deepEqual(layout(i + 1)[i], r, "appending cards never moves a previous card");
+    assert.ok((r.y + r.height - 20) * .72 <= 588 && (r.x + r.width - 20) * .72 <= 1224);
+    for (let j = 0; j < i; j++) {
+      const prior = nodes[j]!;
+      assert.ok(r.y >= prior.y + prior.height || r.x >= prior.x + prior.width, `cards ${j} and ${i}`);
+    }
+  }
 });

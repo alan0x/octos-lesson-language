@@ -66,7 +66,7 @@ import { limitInkStrokes, prepareStrokeReplay, sanitizeInkSvg } from "./ink-snap
 import { variableAnimationFocusTargets } from "./variable-targets.js";
 export { variableAnimationFocusTargets };
 import { inlineMathSegments, referencedMathVariables, type CanonicalAction, type CanonicalTarget, type SemanticBoardState } from "../../core/src/index.js";
-import { PLUGIN_PICTURE_KINDS } from "./teaching-layout.js";
+import { PLUGIN_PICTURE_KINDS, STAGE_WIDGET_MIN_SCALE } from "./teaching-layout.js";
 // The inline-math rule lives in core so the player shortens titles by it too; re-exported for hosts.
 export { inlineMathSegments, type InlineTextSegment } from "../../core/src/index.js";
 import type { PlaybackOperation } from "../../player-core/src/index.js";
@@ -373,8 +373,14 @@ export function supportingVisualFocusTargets(
 
     const targetRect = layout.nodes[targetId];
     if (!targetRect) continue;
+    const stages = layout.teachingStages;
+    const stage = stages?.stageOfNode[targetId];
+    // A proof can be closer to the next row's picture than to its own
+    // widget. Keep that picture out of the required teaching frame.
+    const hasWidget = stage && stages?.stageVisuals[stage]?.some(id => board.nodes[id]?.kind === SANDBOX_WIDGET_KIND);
     const candidates = Object.values(board.nodes).filter((candidate) =>
-      candidate.id !== targetId
+      (!stage || (!hasWidget && candidate.kind !== SANDBOX_WIDGET_KIND) || stages?.stageOfNode[candidate.id] === stage)
+      && candidate.id !== targetId
       && candidate.region_id === node.region_id
       && PRIMARY_TEACHING_VISUAL_KINDS.has(String(candidate.kind ?? ""))
       && Boolean(layout.nodes[candidate.id]));
@@ -2594,6 +2600,8 @@ export class InfiniteBoardView {
   private board?: SemanticBoardState;
   private operation?: PlaybackOperation;
   private lastAttentionTargets: string[] = [];
+  /** IDs kept in the destination frame. Passive relayout can replace their rects. */
+  private framedFocus?: string[];
   /** How cards are drawn (`setPresentation`): framed cards, or the open stage of a played lesson. */
   private presentation: BoardPresentation = "card";
   /** The cards the host spotlights (`setSpotlight`); empty spotlights nothing. */
@@ -2615,7 +2623,7 @@ export class InfiniteBoardView {
   private activeRegionId?: string;
   private readonly gesture = new BoardGestureRecognizer();
   /** Latest teaching-camera request deferred while a touch gesture owns the camera. */
-  private pendingCameraFocus?: { targetIds: string[]; rects: Rect[]; board: SemanticBoardState; own?: string[] };
+  private pendingCameraFocus?: { targetIds: string[]; own?: string[] };
   /** Space-pan override: space+left drag pans in any tool mode. */
   private spacePanHeld = false;
   private spacePanPointerId?: number;
@@ -3002,6 +3010,8 @@ export class InfiniteBoardView {
       : [];
     if (this.board?.board_id !== board?.board_id) {
       this.lastAttentionTargets = []; this.lastFramedScene = undefined; this.numberLineWindows.clear();
+      this.framedFocus = undefined;
+      this.pendingCameraFocus = undefined;
       // Another board: what the hold kept of the last one does not apply to it (a release frames the host's targets).
       this.heldBaseCamera = undefined; this.heldTeachingFrame = undefined;
     }
@@ -3233,6 +3243,7 @@ export class InfiniteBoardView {
    */
   private holdTeachingFocus(targetIds: string[], rects: Rect[], own?: string[]): boolean {
     if (!this.cameraAuthority.learnerHeld || !rects.length) return false;
+    this.framedFocus = undefined;
     if (targetIds.length) this.lastAttentionTargets = [...targetIds];
     this.heldTeachingFrame = {
       // Asked by an animation's own operation: planned as that operation plans it (`planTeachingFrame`).
@@ -3816,6 +3827,8 @@ export class InfiniteBoardView {
     if (regionId === this.activeRegionId) return;
     this.activeRegionId = regionId;
     this.lastAttentionTargets = [];
+    this.framedFocus = undefined;
+    this.pendingCameraFocus = undefined;
     this.afterAnimation = undefined;
     this.lastFramedScene = undefined;
     // Another lesson plays: what the hold kept of the last one does not apply (a release frames this one).
@@ -4002,8 +4015,19 @@ export class InfiniteBoardView {
 
   focusTargets(targetIds: string[]): void {
     if (!this.layout || !this.board || targetIds.length === 0) return;
-    const activeTargets = focusTargetsInRegion(this.board, targetIds, this.activeRegionId);
+    let activeTargets = focusTargetsInRegion(this.board, targetIds, this.activeRegionId);
     if (activeTargets.length === 0) return;
+    // A host can request the entire Beat on a write, including an earlier
+    // row's equation that a later math link will compare. Until that link,
+    // treat the earlier row as Beat context, keeping the new write primary.
+    const action = this.operation?.action;
+    const written = action?.op === "board.create" ? action.node?.id : undefined;
+    const stages = this.layout.teachingStages;
+    if (written && stages && activeTargets.length > 1 && activeTargets.includes(written)
+      && activeTargets.every(id => this.beatTargets.includes(id) && !PRIMARY_TEACHING_VISUAL_KINDS.has(this.board!.nodes[id]?.kind))
+      && this.stageWidgets([written], this.board, this.layout).length) {
+      activeTargets = activeTargets.filter(id => stages.stageOfNode[id] === stages.stageOfNode[written]);
+    }
     const rects = this.resolveFocusRects(activeTargets, this.board, this.layout);
     if (rects.length === 0) return;
     if (!this.resumeAutomaticCamera()) {
@@ -4356,8 +4380,7 @@ export class InfiniteBoardView {
     this.heldTeachingFrame = follow?.frame;
     // A teaching focus waiting for the gesture is kept as the framing the hold held back, the latest one. What waits
     // for an animation's end stays: the hold keeps that frame too when the animation ends.
-    const pending = this.pendingCameraFocus;
-    this.pendingCameraFocus = undefined;
+    const pending = this.takePendingCameraFocus();
     if (pending) this.holdTeachingFocus(pending.targetIds, pending.rects, pending.own);
     this.learnerHoldChanged(true);
   }
@@ -4483,7 +4506,8 @@ export class InfiniteBoardView {
       if (kind === SANDBOX_WIDGET_KIND) {
         const atCapacity = this.sandboxWidgetsEnabled && ++widgetCount > SANDBOX_WIDGET_LIMITS.liveFrames;
         syncSandboxWidget(element, node.content as unknown as SandboxWidgetContent, {
-          enabled: this.sandboxWidgetsEnabled && !atCapacity, atCapacity, navigating: this.widgetsInteractive(),
+          boardId: board.board_id, enabled: this.sandboxWidgetsEnabled && !atCapacity, atCapacity,
+          navigating: this.widgetsNavigating(), gestureActive: this.gesture.isActive(),
         });
       }
       const signature = kind === SANDBOX_WIDGET_KIND ? SANDBOX_WIDGET_KIND : nodeContentSignature(node)
@@ -5004,11 +5028,96 @@ export class InfiniteBoardView {
     });
   }
 
+  private stageWidgets(ids: string[], board: SemanticBoardState, layout: BoardLayout): string[] {
+    const stages = layout.teachingStages;
+    const stage = ids.length ? stages?.stageOfNode[ids[0]!] : undefined;
+    if (!stages || !stage || !ids.every(id => stages.stageOfNode[id] === stage)) return [];
+    return focusTargetsInRegion(board, stages.stageVisuals[stage] ?? [], this.activeRegionId)
+      .filter(id => board.nodes[id]?.kind === SANDBOX_WIDGET_KIND && layout.nodes[id]);
+  }
+
+  /**
+   * Widgets sharing the current teaching request's destination frame.
+   * Spotlight follows the camera target immediately, even during a CSS
+   * transition. This does not measure visibility at an intermediate frame.
+   */
+  getFramedStageVisuals(): string[] {
+    const { board, layout, framedFocus } = this;
+    if (!board || !layout || !framedFocus) return [];
+    const widgets = this.stageWidgets(framedFocus, board, layout);
+    if (!widgets.length) return [];
+    const camera = { panX: this.panX, panY: this.panY, scale: this.scale };
+    const rects = framedFocus.map(id => layout.nodes[id]);
+    if (!rects.every((rect): rect is Rect => Boolean(rect)) || !this.wholeWidgetFrame(rects, camera)) return [];
+    return widgets.filter(id => this.wholeWidgetFrame([layout.nodes[id]!], camera));
+  }
+
+  private wholeWidgetFrame(rects: Rect[], camera: CameraState, viewport = this.readViewport()): boolean {
+    if (!insideViewport(rects, camera, viewport, this.viewportInsets)) return false;
+    return !this.viewportInsets.occlusions?.some(box => rects.some(rect => {
+      const x = camera.panX + rect.x * camera.scale, y = camera.panY + rect.y * camera.scale;
+      return x < box.x + box.width && x + rect.width * camera.scale > box.x
+        && y < box.y + box.height && y + rect.height * camera.scale > box.y;
+    }));
+  }
+
+  // Only add implicit stage context to a derivation. Explicitly targeted
+  // visuals are already part of the composition in planComposedFrame.
+  private derivationWidgets(ids: string[], board: SemanticBoardState, layout: BoardLayout): string[] {
+    const widgets = this.stageWidgets(ids, board, layout);
+    if (!widgets.length || ids.every(id => widgets.includes(id))) return [];
+    return ids.every(id => widgets.includes(id) || ["math", "note", "text"].includes(board.nodes[id]?.kind))
+      ? widgets : [];
+  }
+
+  // Stage visuals are in creation order. Prefer the full comparison, then
+  // try each widget newest first without dropping any explicit focus target.
+  private widgetFocusGroups(widgets: string[]): string[][] {
+    return widgets.length > 1 ? [widgets, ...[...widgets].reverse().map(id => [id])] : [widgets];
+  }
+
+  private stageWidgetFloor(): number {
+    return Math.max(CONTEXT_READABLE_SCALE, Math.min(this.automaticCameraMinimumScale, STAGE_WIDGET_MIN_SCALE));
+  }
+
+  private widgetCamera(rects: Rect[]): CameraState | undefined {
+    const viewport = this.readViewport();
+    const current = { panX: this.panX, panY: this.panY, scale: this.scale };
+    const floor = this.stageWidgetFloor();
+    const preferred = Math.max(this.automaticCameraMinimumScale, CONTEXT_READABLE_SCALE);
+    const ceiling = this.automaticCameraMaximumScale;
+    if (ceiling < floor) return undefined;
+    const planned = planFocusCamera(rects, current, viewport, "relationship", this.viewportInsets,
+      preferred, ceiling, rects);
+    if (planned.scale >= preferred && this.wholeWidgetFrame(rects, planned)) return planned;
+    // Preserve the host scale whenever both cards already fit. Otherwise
+    // spend the optional focus margin before giving up the teaching visual.
+    if (preferred <= ceiling) {
+      const atHost = planFocusCamera(rects, current, viewport, "detail", this.viewportInsets, preferred, preferred, rects);
+      if (this.wholeWidgetFrame(rects, atHost)) return atHost;
+    }
+    if (preferred <= floor) return undefined;
+    const fit = planFocusCamera(rects, current, viewport, "course",
+      { ...this.viewportInsets, focusMargin: 12 }, floor, Math.min(preferred, ceiling), rects);
+    if (fit.scale >= floor && this.wholeWidgetFrame(rects, fit)) return fit;
+    const atFloor = planFocusCamera(rects, current, viewport, "detail",
+      { ...this.viewportInsets, focusMargin: 0 }, floor, floor, rects);
+    return this.wholeWidgetFrame(rects, atFloor) ? atFloor : undefined;
+  }
+
   private resolveFocusRects(targetIds: string[], board: SemanticBoardState, layout: BoardLayout): Rect[] {
     const own = this.collectFocusRects(targetIds, board, layout);
     const supporting = supportingVisualFocusTargets(targetIds, board, layout)
       .filter((id) => !targetIds.includes(id));
     if (!own.length || !supporting.length) return own;
+    const widgets = this.derivationWidgets(targetIds, board, layout);
+    if (supporting.some(id => widgets.includes(id))) {
+      for (const group of this.widgetFocusGroups(widgets)) {
+        const joined = this.collectFocusRects([...targetIds, ...group], board, layout);
+        if (this.widgetCamera(joined)) return joined;
+      }
+      return own;
+    }
     const withSupport = this.collectFocusRects([...targetIds, ...supporting], board, layout);
     // The visual a note explains joins the frame only while both stay
     // readable together; otherwise a note far below its diagram would shrink
@@ -5087,20 +5196,29 @@ export class InfiniteBoardView {
 
   private requestTeachingFocus(targetIds: string[], rects: Rect[], board: SemanticBoardState, own?: string[]): void {
     if (this.gesture.isActive()) {
-      this.pendingCameraFocus = { targetIds, rects, board, ...(own ? { own } : {}) };
+      this.pendingCameraFocus = { targetIds, own };
       this.beginManualNavigation();
       return;
     }
     this.pendingCameraFocus = undefined;
     this.focusRects(targetIds, rects, board, own);
   }
+  // A relayout during the gesture may have replaced or moved every card.
+  // Resolve the request against the same layout the camera will plan with.
+  private takePendingCameraFocus() {
+    const pending = this.pendingCameraFocus;
+    this.pendingCameraFocus = undefined;
+    if (!pending || !this.board || !this.layout) return;
+    const targetIds = focusTargetsInRegion(this.board, pending.targetIds, this.activeRegionId);
+    const rects = this.resolveFocusRects(targetIds, this.board, this.layout);
+    if (rects.length) return { targetIds, rects, board: this.board, own: pending.own };
+  }
   private replayPendingCameraFocus(): void {
     // "Back to the lesson" pressed during the gesture comes first, unless the learner took the camera again since.
     const follow = this.pendingLearnerFollow;
     this.pendingLearnerFollow = undefined;
     if (follow && !this.cameraAuthority.learnerHeld) this.followLesson(follow);
-    const pending = this.pendingCameraFocus;
-    this.pendingCameraFocus = undefined;
+    const pending = this.takePendingCameraFocus();
     if (!pending) return;
     if (this.resumeAutomaticCamera()) this.focusRects(pending.targetIds, pending.rects, pending.board, pending.own);
     else this.holdTeachingFocus(pending.targetIds, pending.rects, pending.own);
@@ -5158,43 +5276,46 @@ export class InfiniteBoardView {
     return focusTargetsInRegion(board, animation.targets, this.activeRegionId)
       .filter((id) => PRIMARY_TEACHING_VISUAL_KINDS.has(String(board.nodes[id]?.kind ?? "")));
   }
-  private stepCardFor(targetIds: string[], composed: Rect[], board: SemanticBoardState, usual: CameraState): string | undefined {
+  private stepCardFor(targetIds: string[], composed: Rect[], board: SemanticBoardState, usual: CameraState): string[] {
     const layout = this.layout;
-    if (!layout || !targetIds.length) return undefined;
+    if (!layout || !targetIds.length) return [];
     const visual = (id: string) => PRIMARY_TEACHING_VISUAL_KINDS.has(String(board.nodes[id]?.kind ?? ""));
     // Cards only (not groups or connections); a named visual is in the frame, so the check below covers it.
-    if (!targetIds.every((id) => board.nodes[id])) return undefined;
+    if (!targetIds.every((id) => board.nodes[id])) return [];
     const same = (a: Rect, b: Rect | undefined) => Boolean(b && a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height);
-    if (Object.keys(board.nodes).some((id) => visual(id) && composed.some((rect) => same(rect, layout.nodes[id])))) return undefined;
+    const widgets = this.derivationWidgets(targetIds, board, layout);
     const cards = (ids: string[]) => focusTargetsInRegion(board, ids, this.activeRegionId).filter((id) => board.nodes[id] && visual(id));
     const animated = this.animatedCards(board), written = cards(this.beatTargets), earlier = cards(this.stepContextTargets);
+    const preferred = animated[0] ?? written.at(-1) ?? earlier.at(-1);
+    if (widgets.length && (!preferred || widgets.includes(preferred))) return widgets;
+    if (Object.keys(board.nodes).some((id) => visual(id) && composed.some((rect) => same(rect, layout.nodes[id])))) return [];
     const viewport = this.readViewport();
     const shown = (id: string) => insideViewport(this.resolveFocusRects([id], board, layout), usual, viewport, this.viewportInsets);
     // A card of the Step the usual frame shows whole is never cut to show another.
-    if ([...animated, ...written, ...earlier].some(shown)) return undefined;
-    return animated[0] ?? written.at(-1) ?? earlier.at(-1);
+    if ([...animated, ...written, ...earlier].some(shown)) return [];
+    return preferred ? [preferred] : [];
   }
-  /**
-   * Keeps an automatic teaching frame at or above the host's readability
-   * floor. When related cards cannot all fit at that floor, the earliest are
-   * left beside the frame so the newest stay readable. Without a host floor
-   * the minimum is the runtime default and every card is kept.
-   */
   /**
    * The rects that can share the screen at the host's readable floor. What
    * the current Beat is about (`own`) is kept longest: context and attached
    * controls are dropped first, oldest first, so a long demonstration on an
    * earlier card never leaves only its slider in the frame.
    */
-  private readableRects(rects: Rect[], current: CameraState, viewport: CameraSnapshot["viewport"], own: Rect[] = []): Rect[] {
+  private readableRects(rects: Rect[], current: CameraState, viewport: CameraSnapshot["viewport"], own: Rect[] = [],
+    widgets: Set<Rect> = new Set(), joined: Set<Rect> = widgets): Rect[] {
     const floor = this.automaticCameraMinimumScale;
-    const fits = (candidate: Rect[]) => planFocusCamera(
-      candidate, current, viewport, "relationship", this.viewportInsets, floor, this.automaticCameraMaximumScale,
-    ).scale >= floor - .000_001;
     const isOwn = (rect: Rect) => own.some((mine) => mine.x === rect.x && mine.y === rect.y && mine.width === rect.width && mine.height === rect.height);
     let kept = rects;
-    while (kept.length > 1 && !fits(kept)) {
-      const context = kept.findIndex((rect) => !isOwn(rect));
+    while (kept.length > 1) {
+      // Recheck the remaining composition after dropping context. Only
+      // frames that still contain a widget can use the elastic floor.
+      if (kept.some(rect => widgets.has(rect))) {
+        if (this.widgetCamera(kept)) break;
+      } else if (planFocusCamera(kept, current, viewport, "relationship", this.viewportInsets,
+        floor, this.automaticCameraMaximumScale).scale >= floor - .000_001) break;
+      // Drop unrelated history before separating the widget from its proof.
+      let context = kept.findIndex(rect => !isOwn(rect) && !joined.has(rect));
+      if (context < 0 && joined.size) context = kept.findIndex(rect => !isOwn(rect));
       kept = context >= 0 && kept.some(isOwn) ? kept.filter((_, index) => index !== context) : kept.slice(1);
     }
     return kept;
@@ -5214,11 +5335,12 @@ export class InfiniteBoardView {
       const min = low - keptStart * camera.scale; const max = high - keptEnd * camera.scale;
       return min <= max ? Math.min(max, Math.max(min, centred)) : pan;
     };
-    return {
+    const panned = {
       scale: camera.scale,
       panX: toward(camera.panX, left, right, allRect.x, allRect.x + allRect.width, keptRect.x, keptRect.x + keptRect.width),
       panY: toward(camera.panY, top, bottom, allRect.y, allRect.y + allRect.height, keptRect.y, keptRect.y + keptRect.height),
     };
+    return this.wholeWidgetFrame(kept, panned, viewport) ? panned : camera;
   }
   /**
    * `ownTargets` (default: the Beat's targets) are what the frame is about: they
@@ -5228,7 +5350,9 @@ export class InfiniteBoardView {
     if (targetIds.length) this.lastAttentionTargets = [...targetIds];
     // A press may have stopped an older move (`interruptGlide`): this request replaces it, also when it moves nothing.
     this.interruptedGlide = undefined;
-    const { camera, scene, held, withinFrame } = this.planTeachingFrame(targetIds, requestedRects, board, ownTargets);
+    const { camera, scene, held, withinFrame, rects } = this.planTeachingFrame(targetIds, requestedRects, board, ownTargets);
+    // History and attachments trimmed by the planner cannot veto the spotlight.
+    this.framedFocus = targetIds.filter(id => this.layout && rects.includes(this.layout.nodes[id]!));
     const beat = this.operation?.beat_id;
     if (held) {
       if (!withinFrame) this.lastFramedScene = scene;
@@ -5250,7 +5374,7 @@ export class InfiniteBoardView {
    * Otherwise the frame is unchanged. The frame planned here is the one applied.
    */
   private planTeachingFrame(targetIds: string[], requestedRects: Rect[], board: SemanticBoardState, ownTargets = this.beatTargets, withStepCard = true): {
-    camera: CameraState; scene: Rect; held: boolean; withinFrame: boolean;
+    camera: CameraState; scene: Rect; rects: Rect[]; held: boolean; withinFrame: boolean;
   } {
     // After the animation's own operation, a frame that shows the card animated in this Beat whole and everything
     // asked for is kept (as when Learn asks for the Beat's targets at the animation's end), unless the usual frame
@@ -5261,13 +5385,32 @@ export class InfiniteBoardView {
     const composed = this.withTeachingContext(targetIds, requestedRects, board, ownTargets);
     const usual = this.planComposedFrame(targetIds, composed, board, ownTargets);
     const animated = this.framingAnimation || this.reframingForLayout || !withStepCard || !layout ? [] : this.animatedCards(board);
-    if (animated.length && insideViewport([...this.resolveFocusRects(animated, board, layout!), ...requestedRects], current, viewport, this.viewportInsets)) {
+    if (animated.length && current.scale >= usual.minimumScale
+      && insideViewport([...this.resolveFocusRects(animated, board, layout!), ...requestedRects], current, viewport, this.viewportInsets)) {
       const whole = (id: string, camera: CameraState) => insideViewport(this.resolveFocusRects([id], board, layout!), camera, viewport, this.viewportInsets);
       const gains = focusTargetsInRegion(board, ownTargets, this.activeRegionId).some((id) => whole(id, usual.camera) && !whole(id, current));
-      if (!gains) return { camera: current, scene: unionRects(requestedRects), held: true, withinFrame: true };
+      if (!gains) return { camera: current, scene: unionRects(requestedRects), rects: requestedRects, held: true, withinFrame: true };
     }
-    const cardId = withStepCard ? this.stepCardFor(targetIds, composed, board, usual.camera) : undefined;
-    const card = cardId && this.layout ? this.resolveFocusRects([cardId], board, this.layout) : [];
+    const cards = withStepCard ? this.stepCardFor(targetIds, composed, board, usual.camera) : [];
+    const cardId = cards[0];
+    if (layout && cardId && board.nodes[cardId]?.kind === SANDBOX_WIDGET_KIND
+      && this.derivationWidgets(targetIds, board, layout).includes(cardId)) {
+      // Keep the requested cards and their row together before admitting earlier
+      // work. Unrelated history must not veto this frame via cutsShownCard.
+      const beat = focusTargetsInRegion(board, ownTargets, this.activeRegionId);
+      const beatRects = this.collectFocusRects(beat, board, layout);
+      for (const group of this.widgetFocusGroups(cards)) {
+        const required = [...new Set([...requestedRects, ...group.map(id => layout.nodes[id]!)])];
+        const together = [...new Set([...required, ...beatRects])];
+        for (const rects of together.length > required.length ? [together, required] : [required]) {
+          if (usual.camera.scale >= this.stageWidgetFloor() && this.wholeWidgetFrame(rects, usual.camera)) return usual;
+          const camera = this.widgetCamera(rects);
+          if (camera) return { camera, scene: unionRects(rects), rects, held: false, withinFrame: false };
+        }
+      }
+      return usual;
+    }
+    const card = cardId && layout ? this.resolveFocusRects([cardId], board, layout) : [];
     if (!card.length) return usual;
     // The frame with the card is used only when it shows the card and the items whole at a readable scale. The
     // card is context there: when not everything fits at the floor, the items are kept and the frame moves
@@ -5290,15 +5433,32 @@ export class InfiniteBoardView {
       });
   }
   private planComposedFrame(targetIds: string[], composed: Rect[], board: SemanticBoardState, ownTargets: string[]): {
-    camera: CameraState; scene: Rect; held: boolean; withinFrame: boolean;
+    camera: CameraState; scene: Rect; rects: Rect[]; held: boolean; withinFrame: boolean; minimumScale: number;
   } {
     const viewport = this.readViewport();
     const current = { panX: this.panX, panY: this.panY, scale: this.scale };
-    // The Beat's own cards, without the controls attached under them: a shared slider is context.
+    // Keep explicitly requested cards ahead of their attachments even when
+    // the host supplies no Beat targets.
     const layout = this.layout;
-    const own = layout ? focusTargetsInRegion(board, ownTargets, this.activeRegionId)
+    const primary = this.operation?.action?.op === "board.focus" || !ownTargets.length ? targetIds : ownTargets;
+    const own = layout ? focusTargetsInRegion(board, primary, this.activeRegionId)
       .flatMap((id) => { const rect = targetRect(board, layout, id); return rect ? [rect] : []; }) : [];
-    const rects = this.readableRects(composed, current, viewport, own);
+    // The elastic floor follows the actual composition, including explicit
+    // comparisons that have no derivation or shared stage metadata.
+    const widgets = new Set<Rect>();
+    if (layout && composed.length > 1) {
+      for (const id of Object.keys(board.nodes)) {
+        const rect = layout.nodes[id];
+        if (board.nodes[id]?.kind === SANDBOX_WIDGET_KIND && rect && composed.includes(rect)) widgets.add(rect);
+      }
+    }
+    const joined = new Set(widgets);
+    if (layout && widgets.size) for (const id of targetIds) {
+      const rect = targetRect(board, layout, id);
+      if (rect) joined.add(rect);
+    }
+    const rects = this.readableRects(composed, current, viewport, own, widgets, joined);
+    const widgetFrame = rects.length > 1 && rects.some(rect => widgets.has(rect)) ? this.widgetCamera(rects) : undefined;
     const narrowed = rects.length < composed.length;
     const mode: AttentionMode = narrowed
       ? (rects.length > 1 ? "relationship" : "detail")
@@ -5309,7 +5469,7 @@ export class InfiniteBoardView {
           : "detail";
     // A narrowed frame stays at the floor so the cards left beside it remain
     // as visible as possible, instead of zooming in on what was kept.
-    const planned = planFocusCamera(
+    let planned = widgetFrame ?? planFocusCamera(
       rects,
       current,
       viewport,
@@ -5318,7 +5478,24 @@ export class InfiniteBoardView {
       this.automaticCameraMinimumScale,
       narrowed ? this.automaticCameraMinimumScale : this.automaticCameraMaximumScale,
     );
-    const camera = narrowed ? this.towardLeftContext(planned, rects, composed, viewport) : planned;
+    // A portrait board can be narrower than one widget at the host floor.
+    // Fit its controls by scaling the camera, keeping the iframe layout intact.
+    let minimumScale = widgetFrame ? this.stageWidgetFloor() : this.automaticCameraMinimumScale;
+    if (rects.length === 1 && targetIds.some(id => board.nodes[id]?.kind === SANDBOX_WIDGET_KIND && layout?.nodes[id] === rects[0])) {
+      if (planned.scale < CONTEXT_READABLE_SCALE || !this.wholeWidgetFrame(rects, planned)) {
+        // Spend the decorative margin, but keep the device floor even when
+        // the natural-size widget then extends into the viewport insets.
+        const ceiling = Math.max(CONTEXT_READABLE_SCALE, this.automaticCameraMaximumScale);
+        planned = planFocusCamera(rects, current, viewport, "detail", { ...this.viewportInsets, focusMargin: 12 },
+          CONTEXT_READABLE_SCALE, ceiling);
+        if (!this.wholeWidgetFrame(rects, planned)) {
+          planned = planFocusCamera(rects, current, viewport, "detail", { ...this.viewportInsets, focusMargin: 0 },
+            CONTEXT_READABLE_SCALE, ceiling);
+        }
+      }
+      minimumScale = Math.min(Math.max(minimumScale, CONTEXT_READABLE_SCALE), planned.scale);
+    }
+    const camera = narrowed && !widgetFrame ? this.towardLeftContext(planned, rects, composed, viewport) : planned;
     // Every automatic teaching request passes through here. When the scene
     // is already fully visible, close to the planned scale and near the
     // centre, keep the camera still instead of re-centring on each pointer,
@@ -5338,8 +5515,8 @@ export class InfiniteBoardView {
     const beat = this.operation?.beat_id;
     const sameBeat = beat !== undefined && beat === this.lastFramedBeat;
     const readable = withinFrame && sameBeat ? 0 : Number.POSITIVE_INFINITY;
-    const held = holdsTeachingFrame(rects, current, camera, viewport, this.viewportInsets, centerShare, readable);
-    return { camera: held ? current : camera, scene, held, withinFrame };
+    const held = holdsTeachingFrame(rects, current, camera, viewport, this.viewportInsets, centerShare, readable, minimumScale);
+    return { camera: held ? current : camera, scene, rects, held, withinFrame, minimumScale };
   }
   private onWheel(event: WheelEvent): void {
     if (this.inputOwner === "course-object") return;
@@ -5533,13 +5710,13 @@ export class InfiniteBoardView {
       this.world.style.transition = "none";
     }
   }
-  private widgetsInteractive(): boolean {
-    return this.inputOwner === "runtime" && !this.gesture.isActive() && !this.variableDragging;
+  private widgetsNavigating(): boolean {
+    return this.inputOwner === "runtime" && !this.variableDragging;
   }
   private syncWidgetInput(): void {
     if (!this.sandboxWidgetsEnabled || this.disposed) return;
-    const direct = this.widgetsInteractive();
-    for (const card of this.nodeElements.values()) setSandboxWidgetNavigating(card, direct);
+    const navigating = this.widgetsNavigating(), gestureActive = this.gesture.isActive();
+    for (const card of this.nodeElements.values()) setSandboxWidgetNavigating(card, navigating, gestureActive);
   }
   private captureBoardPointer(event: PointerEvent): void {
     // Keep even a newly ready frame covered if the browser cannot capture.

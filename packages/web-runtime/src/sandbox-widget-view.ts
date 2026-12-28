@@ -9,15 +9,22 @@
 import {
   SANDBOX_WIDGET_LIMITS, readSandboxWidgetMessage, sandboxWidgetStateMessage, type SandboxWidgetContent,
 } from "../../core/src/sandbox-widget.js";
+import { bindUi, ui } from "./ui-localization.js";
 
 export interface SandboxWidgetViewContext {
+  /** A node id can be reused on a different board. */
+  boardId?: string;
   /** Whether this host runs widgets at all. Without it the card is its words. */
   enabled: boolean;
   atCapacity?: boolean;
   navigating?: boolean;
+  /** Temporarily cover the frame without ending an ongoing replay. */
+  gestureActive?: boolean;
 }
 
 type Status = "checking" | "starting" | "ready" | "text";
+const replayMs = { brief: 1_800, normal: 3_200, extended: 5_400 };
+const requestCooldownMs = 300;
 
 /** Share checks by immutable page and state names. Timeouts and load errors can be retried. */
 type Preparation = Promise<{ reason: string } | { srcdoc: string }>;
@@ -75,6 +82,8 @@ export function sandboxWidgetFrame(document: Document, srcdoc: string): HTMLIFra
 }
 
 class SandboxWidgetView {
+  private readonly replayButton: HTMLButtonElement;
+  private readonly unbindReplay: () => void;
   private readonly stage: HTMLElement;
   private readonly cover: HTMLElement;
   private readonly host: Window;
@@ -82,24 +91,44 @@ class SandboxWidgetView {
   private status: Status = "checking";
   private readyTimer?: number;
   private sendFrame?: number;
+  private replay?: { start?: number; duration: number };
+  private lastStart = -Infinity;
   private loads = 0;
   private seq = 0;
   /** The state and progress last sent, so a redraw that changes neither (a pause, a pan) sends nothing. */
   private sent?: string;
   private disposed = false;
 
-  constructor(private readonly card: HTMLElement, private readonly content: SandboxWidgetContent, private navigating: boolean) {
+  constructor(private readonly card: HTMLElement, private readonly content: SandboxWidgetContent, private direct: boolean,
+    private readonly boardId?: string) {
     const document = card.ownerDocument;
     this.host = document.defaultView!;
+    const header = document.createElement("div");
+    header.className = "sandbox-widget-header";
     const title = document.createElement("div");
     title.className = "node-title";
     title.textContent = content.title;
+    const button = document.createElement("button");
+    this.replayButton = button;
+    button.type = "button";
+    button.className = "sandbox-widget-replay";
+    button.hidden = true;
+    button.dataset.ollBoardInput = "ignore";
+    button.dataset.ollInkInput = "ignore";
+    button.addEventListener("pointerdown", event => event.stopPropagation());
+    button.addEventListener("click", event => {
+      event.stopPropagation();
+      if (this.replay) this.stopReplay();
+      else this.startReplay();
+    });
+    this.unbindReplay = bindUi(card, button, "text", this.labelReplay);
+    header.append(title, button);
     this.stage = document.createElement("div");
     this.stage.className = "sandbox-widget-stage";
     this.cover = document.createElement("div");
     this.cover.className = "sandbox-widget-cover";
     this.stage.append(this.cover);
-    card.replaceChildren(title, this.stage);
+    card.replaceChildren(header, this.stage);
     this.setStatus("checking");
     void this.initialize();
   }
@@ -115,9 +144,9 @@ class SandboxWidgetView {
     }
   }
 
-  /** Whether this card can go on showing the content: the same page with the same states. */
-  shows(content: SandboxWidgetContent): boolean {
-    return samePage(content, this.content);
+  /** Only redraws of the same board may keep a live frame and its replay. */
+  shows(content: SandboxWidgetContent, boardId?: string): boolean {
+    return boardId === this.boardId && samePage(content, this.content);
   }
 
   update(content: SandboxWidgetContent): void {
@@ -127,6 +156,10 @@ class SandboxWidgetView {
     this.content.progress = content.progress;
     if (this.status === "text") { if (stateChanged) this.markCurrent(); return; }
     if (!changed) return;
+    // The pending frame, if any, will send the new lesson sample instead.
+    this.clearReplay();
+    const disabled = !this.lessonSettled;
+    if (this.replayButton.disabled !== disabled) this.replayButton.disabled = disabled;
     if (stateChanged) this.describe();
     this.scheduleSend();
   }
@@ -166,35 +199,97 @@ class SandboxWidgetView {
     const message = readSandboxWidgetMessage(event.data);
     if (!message) return;
     if (message.type === "oll:error") { this.fail(`error: ${message.message}`); return; }
+    if (message.type === "oll:play") {
+      // Focus alone can last forever. Require a recent browser gesture too, so replies
+      // to oll:state cannot keep restarting the clock after the learner walks away.
+      if (this.card.ownerDocument.activeElement !== this.frame || !this.host.navigator.userActivation?.isActive
+        || this.host.performance.now() - this.lastStart < requestCooldownMs) return;
+      this.startReplay(message.duration);
+      return;
+    }
     // Answered once: a page that asked again and again would have made itself a clock.
     if (this.status !== "starting") return;
     this.host.clearTimeout(this.readyTimer);
     this.setStatus("ready");
+    this.card.ownerDocument.addEventListener("visibilitychange", this.visibilityChanged);
+    this.replayButton.disabled = !this.lessonSettled;
     // Post the initial state before the learner can reach the controls.
     this.send();
-    this.setNavigating(this.navigating);
+    this.syncInput();
   };
 
-  /** One message a frame at most, with the latest state. */
-  private scheduleSend(): void {
-    if (this.status !== "ready" || this.sendFrame !== undefined) return;
-    this.sendFrame = this.host.requestAnimationFrame(() => { this.sendFrame = undefined; this.send(); });
+  private readonly labelReplay = (): void => {
+    this.replayButton.textContent = ui(this.card, this.replay ? "停止" : "演示");
+    this.replayButton.dataset.playing = String(!!this.replay);
+  };
+
+  private get lessonSettled(): boolean { return (this.content.progress ?? 1) >= 1; }
+
+  private startReplay(duration: keyof typeof replayMs = "normal"): void {
+    if (this.status !== "ready" || !this.direct || this.card.ownerDocument.hidden || !this.lessonSettled) return;
+    this.lastStart = this.host.performance.now();
+    this.replay = { duration: replayMs[duration] };
+    this.labelReplay();
+    this.scheduleSend();
   }
 
-  private send(): void {
+  private clearReplay(): void {
+    if (!this.replay) return;
+    this.replay = undefined;
+    this.labelReplay();
+  }
+
+  private stopReplay(): void {
+    if (!this.replay) return;
+    this.clearReplay();
+    this.scheduleSend();
+  }
+
+  private readonly visibilityChanged = (): void => {
+    if (this.card.ownerDocument.hidden) this.stopReplay();
+  };
+
+  /** Lesson updates and local replay share a single pending frame. Restarting replaces only the sweep. */
+  private scheduleSend(): void {
+    if (this.status !== "ready" || this.sendFrame !== undefined) return;
+    this.sendFrame = this.host.requestAnimationFrame(now => {
+      this.sendFrame = undefined;
+      if (!this.replay) return this.send();
+      this.replay.start ??= now;
+      const progress = Math.min(1, (now - this.replay.start) / this.replay.duration);
+      this.send(progress);
+      if (progress === 1) this.clearReplay();
+      else this.scheduleSend();
+    });
+  }
+
+  private cancelSend(): void {
+    if (this.sendFrame !== undefined) this.host.cancelAnimationFrame(this.sendFrame);
+    this.sendFrame = undefined;
+  }
+
+  private send(progress = this.content.progress ?? 1): void {
     if (this.status !== "ready") return;
-    const key = JSON.stringify([this.content.state, this.content.progress]);
+    const state = this.content.state;
+    const key = JSON.stringify([state, progress]);
     if (key === this.sent) return;
     this.sent = key;
     this.seq += 1;
     // The page has no origin to name; the message holds nothing but the state's name and its progress.
-    this.frame!.contentWindow?.postMessage(sandboxWidgetStateMessage(this.seq, this.content), "*");
+    this.frame!.contentWindow?.postMessage(sandboxWidgetStateMessage(this.seq, { state, progress }), "*");
   }
 
-  setNavigating(navigating: boolean): void {
-    this.navigating = navigating;
+  setNavigating(navigating: boolean, gestureActive = false): void {
+    this.direct = navigating && !gestureActive;
+    if (!navigating) this.stopReplay();
+    this.syncInput();
+  }
+
+  private syncInput(): void {
     if (this.frame && this.status === "ready") {
-      setWidgetStageInput(this.stage, this.cover, this.frame, navigating);
+      const hidden = !this.direct;
+      if (this.replayButton.hidden !== hidden) this.replayButton.hidden = hidden;
+      setWidgetStageInput(this.stage, this.cover, this.frame, this.direct);
     }
   }
 
@@ -208,11 +303,14 @@ class SandboxWidgetView {
   }
 
   private stop(): void {
+    this.clearReplay();
+    this.cancelSend();
     this.setNavigating(false);
+    this.card.ownerDocument.removeEventListener("visibilitychange", this.visibilityChanged);
+    this.unbindReplay();
+    this.replayButton.remove();
     this.host.removeEventListener("message", this.hear);
     this.host.clearTimeout(this.readyTimer);
-    if (this.sendFrame !== undefined) this.host.cancelAnimationFrame(this.sendFrame);
-    this.sendFrame = undefined;
     // Out of the document, the page stops.
     this.frame?.removeEventListener("load", this.loaded);
     this.frame?.remove();
@@ -255,7 +353,7 @@ function markCurrentState(card: HTMLElement, state: string): void {
 const words = new WeakMap<HTMLElement, SandboxWidgetContent>();
 const views = new WeakMap<HTMLElement, SandboxWidgetView>();
 
-/** Only the stage opts out. The title and card padding remain board pan targets. */
+/** The stage and replay control opt out. The title and card padding remain board pan targets. */
 export function setWidgetStageInput(stage: HTMLElement, cover: HTMLElement, frame: HTMLIFrameElement, direct: boolean): void {
   if (cover.hidden === direct) return;
   cover.hidden = direct;
@@ -272,8 +370,8 @@ export function setWidgetStageInput(stage: HTMLElement, cover: HTMLElement, fram
 }
 
 /** Ownership can change without a redraw, including while the page is loading. */
-export function setSandboxWidgetNavigating(card: HTMLElement, navigating: boolean): void {
-  views.get(card)?.setNavigating(navigating);
+export function setSandboxWidgetNavigating(card: HTMLElement, navigating: boolean, gestureActive = false): void {
+  views.get(card)?.setNavigating(navigating, gestureActive);
 }
 
 /** Draws the card or brings it to the content's state, its frame kept. */
@@ -311,13 +409,13 @@ export function syncSandboxWidget(card: HTMLElement, content: SandboxWidgetConte
   }
   const view = views.get(card);
   const navigating = context.navigating ?? true;
-  if (view?.shows(content)) {
-    view.setNavigating(navigating);
+  if (view?.shows(content, context.boardId)) {
     view.update(content);
+    view.setNavigating(navigating, context.gestureActive);
     return;
   }
   disposeSandboxWidget(card);
-  views.set(card, new SandboxWidgetView(card, snapshotContent(content), navigating));
+  views.set(card, new SandboxWidgetView(card, snapshotContent(content), navigating && !context.gestureActive, context.boardId));
 }
 
 export function disposeSandboxWidget(card: HTMLElement): void {
