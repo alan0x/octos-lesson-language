@@ -477,19 +477,31 @@
 :where(:scope.presentation-stage) .board-node:is(*, [data-tag])::before { content: none; }
 :where(:scope.presentation-stage) .board-node:is(.active, .focused):not([class*="emphasis-"]) { border-color: transparent; box-shadow: none; }
 :where(:scope.presentation-stage) .board-node.focus-arrive { animation: none; }
-/* A note is a marginal note: no paper, no tilt, a rule on its left. */
-:where(:scope.presentation-stage) .board-node.kind-note:not([class*="emphasis-"]) { background: transparent; transform: none; box-shadow: inset 3px 0 0 #e2c15a; color: #5b4720; }
 :where(:scope.presentation-stage) .board-continued { border-color: transparent; background: transparent; box-shadow: none; }
 :where(:scope.presentation-stage) .lesson-ink-frame { background: none; }
 /* The spotlight: what the lesson is not about now dims; other lessons recede further. */
 :where(:scope.presentation-stage) :is(.board-group, .connection-line, .connection-label-badge, .math-annotation-layer [data-nodes]) { transition: opacity .35s ease; }
 :where(:scope.presentation-stage) .spot-dimmed { opacity: .38; }
 :where(:scope.presentation-stage) .spot-receded { opacity: .2; }
-/* B1 (owner 2026-12-17): the card the spotlight is on carries a teal rule just outside its left edge (the sliders' teal);
-   a marginal note keeps its gold rule beside it. A card with an emphasis mark keeps that mark instead. Paint only: no
-   box moves. */
-:where(:scope.presentation-stage) .board-node.spot-lit:not([class*="emphasis-"]) { box-shadow: -9px 0 0 -6px #168398; }
-:where(:scope.presentation-stage) .board-node.kind-note.spot-lit:not([class*="emphasis-"]) { box-shadow: inset 3px 0 0 #e2c15a, -9px 0 0 -6px #168398; }
+/* Only the outside spotlight bar needs to escape the card's overflow clip. */
+:where(:scope.presentation-stage) .board-node.spot-lit:not(.kind-note):not([class*="emphasis-"]) { overflow: visible; box-shadow: none; }
+:where(:scope.presentation-stage) .board-node.spot-lit:not(.kind-note):not([class*="emphasis-"])::before,
+:where(:scope.presentation-stage) .board-node.kind-note:not([class*="emphasis-"])::before {
+  content: ""; position: absolute; pointer-events: none;
+  right: auto; width: 3px; border-radius: 999px;
+}
+:where(:scope.presentation-stage) .board-node.spot-lit:not(.kind-note):not([class*="emphasis-"])::before {
+  left: -8px; top: 12px; bottom: 12px; background: #168398;
+}
+/* A note's single bar turns teal in the spotlight. Tint only the paper so the takeaway underline stays visible. */
+:where(:scope.presentation-stage) .board-node.kind-note:not([class*="emphasis-"]) {
+  background-color: rgba(252, 245, 224, 0.5); border-radius: 12px; color: #5b4720; transform: none; box-shadow: none;
+}
+:where(:scope.presentation-stage) .board-node.kind-note:not([class*="emphasis-"])::before {
+  left: 0; top: 10px; bottom: 10px; background: #dfb952;
+}
+:where(:scope.presentation-stage) .board-node.kind-note.spot-lit:not([class*="emphasis-"]) { background-color: rgba(254, 248, 228, 0.88); box-shadow: none; }
+:where(:scope.presentation-stage) .board-node.kind-note.spot-lit:not([class*="emphasis-"])::before { width: 3.5px; background: #168398; }
 /* A lesson's takeaway (setTakeaways: the math, text and note cards its close names): a gold double underline in the
    card's bottom padding, #916700 (4.65:1 on the board). */
 :where(:scope.presentation-stage) .board-node.takeaway:not([class*="emphasis-"]) {

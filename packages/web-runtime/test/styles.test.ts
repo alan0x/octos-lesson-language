@@ -96,19 +96,58 @@ test("a number line keeps a row for its zoom buttons only when it can zoom (owne
   assert.doesNotMatch(styles, /:has\(> \.number-line-view\) > \.node-title/);
 });
 
+const styles = readFileSync(resolve("packages/web-runtime/styles.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+const stageRules = [...styles.matchAll(/([^{}]*presentation-stage[^{}]*)\{([^}]*)\}/g)].map(([, selector, body]) => ({
+  selectors: selector.trim().split(/,\s*(?=:where\()/),
+  declarations: body.split(";").map((part) => part.trim()).filter(Boolean).map((part) => part.split(/:\s*/)),
+}));
+const stageCard = ":where(:scope.presentation-stage) .board-node";
+const unmarked = ':not([class*="emphasis-"])';
+const litCard = stageCard + ".spot-lit:not(.kind-note)" + unmarked;
+const note = stageCard + ".kind-note" + unmarked;
+const litNote = stageCard + ".kind-note.spot-lit" + unmarked;
+
 test("the stage presentation changes only paint, so every card keeps its box (North Star M1a)", () => {
-  const styles = readFileSync(resolve("packages/web-runtime/styles.css"), "utf8");
-  const rules = [...styles.matchAll(/([^{}]*presentation-stage[^{}]*)\{([^}]*)\}/g)];
-  assert.ok(rules.length >= 8, `found ${rules.length} stage rules`);
+  assert.ok(stageRules.length >= 8, `found ${stageRules.length} stage rules`);
   // Paint only: no border width or style, padding, margin, size, font, display or position.
   // B1: the takeaway's double underline is a background image (paint), placed in the card's own padding.
-  const paint = new Set(["border-color", "background", "background-image", "background-size", "background-position", "background-repeat", "box-shadow", "transition", "content", "opacity", "transform", "color", "animation"]);
-  for (const [, selector, body] of rules) {
-    for (const declaration of body.split(";").map((part) => part.trim()).filter(Boolean)) {
-      const property = declaration.split(":")[0]!.trim();
-      assert.ok(paint.has(property), `${selector.trim()} sets ${property}`);
+  const paint = new Set(["border-color", "border-radius", "background", "background-color", "background-image", "background-size", "background-position", "background-repeat", "box-shadow", "transition", "content", "opacity", "transform", "color", "animation"]);
+  const barOnly = new Set(["position", "left", "right", "top", "bottom", "width", "pointer-events"]);
+  for (const { selectors, declarations } of stageRules) {
+    const onlyBars = selectors.every((selector) => selector.endsWith("::before"));
+    for (const [property, value] of declarations) {
+      if (onlyBars && barOnly.has(property)) continue;
+      if (property === "overflow" && selectors.length === 1 && selectors[0] === litCard && value === "visible") continue;
+      if (property === "box-shadow") assert.equal(value, "none");
+      assert.ok(paint.has(property), `${selectors.join(", ")} sets ${property}`);
     }
   }
   // A mark keeps its outline: the frame rules are as weak as the base card rule.
   assert.match(styles, /:where\(:scope\.presentation-stage\) \.board-node \{/);
+});
+
+test("stage cards use a straight outside spotlight bar and notes recolor their one inside bar", () => {
+  const rule = (selector: string) => Object.fromEntries(stageRules
+    .filter(({ selectors }) => selectors.includes(selector))
+    .flatMap(({ declarations }) => declarations));
+
+  assert.equal(rule(litCard).overflow, "visible");
+  assert.equal(rule(note)["background-color"], "rgba(252, 245, 224, 0.5)");
+  assert.equal(rule(litNote)["background-color"], "rgba(254, 248, 228, 0.88)");
+  assert.equal(rule(litNote).background, undefined, "a shorthand would erase the takeaway underline");
+  for (const card of [litCard, note, litNote]) assert.equal(rule(card)["box-shadow"], "none");
+
+  for (const [card, left, inset, color] of [[litCard, "-8px", "12px", "#168398"], [note, "0", "10px", "#dfb952"]]) {
+    const bar = rule(card + "::before");
+    assert.equal(bar.content, '""');
+    assert.equal(bar.position, "absolute");
+    assert.equal(bar["pointer-events"], "none");
+    assert.equal(bar.width, "3px");
+    assert.equal(bar["border-radius"], "999px");
+    assert.equal(bar.left, left);
+    assert.equal(bar.top, inset);
+    assert.equal(bar.bottom, inset);
+    assert.equal(bar.background, color);
+  }
+  assert.deepEqual(rule(litNote + "::before"), { width: "3.5px", background: "#168398" });
 });
