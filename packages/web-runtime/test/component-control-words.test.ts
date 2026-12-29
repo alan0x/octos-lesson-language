@@ -18,7 +18,8 @@ function signatureWords(definition: ComponentDefinition): { source: string; row:
   for (const parameter of definition.signature) {
     if (parameter.type === "rows") {
       if (!parameter.rows?.fields.some((field) => field.access === "adjustable")) continue;
-      words.push({ source: labels[parameter.name] ?? "每一行的数", row: false });
+      // A component worked with on its picture (decision 0049) names the one section all its other controls wait in.
+      words.push({ source: definition.secondary ? labels.more! : labels[parameter.name] ?? "每一行的数", row: false });
       // A row with a label of its own is named by the lesson's text; one without, by its place; a row whose every
       // adjustable field has words of its own (a fraction strip's numerator and denominator, decision 0037 §9), by those.
       const byField = parameter.rows.fields.filter((field) => field.access === "adjustable").every((field) => labels[`${parameter.name}.*@${field.name}`]);
@@ -29,6 +30,7 @@ function signatureWords(definition: ComponentDefinition): { source: string; row:
       for (const [key, source] of Object.entries(labels)) if (key.startsWith(`${parameter.name}.*@`)) words.push({ source, row: true });
     } else if (parameter.access === "adjustable") {
       words.push({ source: labels[parameter.name] ?? parameter.name, row: false });
+      if (definition.secondary) words.push({ source: labels.more!, row: false });
       // Words that follow a choice's value (`count?by=group_size`).
       for (const [key, source] of Object.entries(labels)) if (key.startsWith(`${parameter.name}?`)) words.push({ source, row: false });
       // A choice of solution forms joins two parts with "or".

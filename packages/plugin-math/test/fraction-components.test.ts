@@ -9,7 +9,7 @@ import {
   parameterLimits, planLessonSet, type AuthoringLesson, type ComponentCardState, type ComponentDefinition, type JsonObject,
 } from "../../core/src/index.js";
 import {
-  FRACTION_PARTS_COMPONENT, FRACTION_STRIPS_COMPONENT, HUNDRED_GRID_COMPONENT, FRACTION_WIDTH, compareStrips, decimalText, fractionOrderText,
+  FRACTION_PARTS_COMPONENT, FRACTION_STRIPS_COMPONENT, HUNDRED_GRID_COMPONENT, FRACTION_WIDTH, INSTRUMENT_WIDTH, compareStrips, decimalText, fractionOrderText,
   fractionPartsTerms, fractionTermWidth, hundredGridTerms, layoutFractionTerms, mixedForm, formText, planCounters, rectangleGrid, stripTerms,
   stripsComparisonTerms, stripNameOf, wholeColumns, type CountersPicture, type FractionPartsPicture, type FractionPartsPlan, type FractionStripsPicture,
   type FractionStripsPlan, type FractionTerm, type HundredGridPicture, type HundredGridPlan,
@@ -46,7 +46,8 @@ function learnerReach(definition: ComponentDefinition, start: ComponentCardState
     for (const address of adjustableAddresses(definition, card.args)) {
       const limits = parameterLimits(definition, card, address.path);
       // A hundred grid's `unit` is the lesson's to switch, never the learner's (amendment 1): it has no control.
-      if (definition === HUNDRED_GRID_COMPONENT && address.path === "unit") { assert.equal(limits, undefined, "unit has no control"); continue; }
+      // So are `reveal`, and `area` on a card that is no area card (decision 0049).
+      if (definition === HUNDRED_GRID_COMPONENT && ["unit", "reveal", "area"].includes(address.path)) { assert.equal(limits, undefined, `${address.path} has no control`); continue; }
       assert.ok(limits, `${address.path} has a control`);
       const values = limits!.type === "integer" ? [limits!.max, limits!.min, Math.round((limits!.min + limits!.max) / 2)] : limits!.type === "boolean" ? [true, false] : [];
       for (const value of values) {
@@ -474,8 +475,11 @@ test("the fraction models are features of math 0.21.0: a lesson that writes one 
   }
 });
 
-test("every fraction card is as wide as the counters cards", () => {
-  for (const card of [call("math/fraction_parts@1", { numerator: 3, denominator: 4 }), call("math/fraction_strips@1", stripArgs([[1, 2], [1, 3]])), call("math/hundred_grid@1", { shaded: 35 })]) {
-    assert.equal(planOf(card).width, FRACTION_WIDTH);
+test("fraction_parts is as wide as the counters cards; the strips and the hundred grid as the teaching instruments they are (decision 0049)", () => {
+  assert.equal(planOf(call("math/fraction_parts@1", { numerator: 3, denominator: 4 })).width, FRACTION_WIDTH);
+  for (const card of [call("math/fraction_strips@1", stripArgs([[1, 2], [1, 3]])), call("math/hundred_grid@1", { shaded: 135 }), call("math/hundred_grid@1", { shaded: 135, area: "square_decimeter" })]) {
+    assert.equal(planOf(card).width, INSTRUMENT_WIDTH);
   }
+  // One square is a narrower card, never a wider one.
+  for (const args of [{ shaded: 35 }, { shaded: 0, area: "square_decimeter" }]) assert.ok(planOf(call("math/hundred_grid@1", args)).width < INSTRUMENT_WIDTH);
 });

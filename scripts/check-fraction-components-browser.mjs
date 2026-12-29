@@ -61,6 +61,24 @@ const calls = {
   // Amendment 1: strip labels that are only a fraction are not drawn; the lesson switches a grid from tenths to hundredths.
   fractionNames: strips([[3, 4, "3/4"], [5, 6, " 5 / 6 "]], { common_unit: true }),
   gridSwitch: grid({ shaded: 6, unit: "tenths" }),
+  // Decision 0049: the two teaching instruments. An area card empty, by columns, with a column begun, full, in the larger
+  // units and with its answer held back; decimals held back; strips compared either way, equal, together and three.
+  areaEmpty: grid({ shaded: 0, area: "square_decimeter" }),
+  area70: grid({ shaded: 70, area: "square_decimeter" }),
+  area35: grid({ shaded: 35, area: "square_decimeter" }),
+  areaFull: grid({ shaded: 100, area: "square_decimeter" }),
+  areaMeter: grid({ shaded: 100, area: "square_meter" }),
+  areaTwo: grid({ shaded: 135, area: "square_decimeter" }),
+  areaTwoFull: grid({ shaded: 200, area: "square_meter" }),
+  areaHidden: grid({ shaded: 70, area: "square_decimeter", reveal: false }),
+  gridHidden: grid({ shaded: 35, show_percent: true, reveal: false }),
+  halfQuarter: strips([[1, 2, "上面纸条"], [1, 4, "下面纸条"]], { aligned: true }),
+  halfSixth: strips([[1, 2], [1, 6]]),
+  halfHalf: strips([[1, 2], [1, 2]], { aligned: true }),
+  fifthThird: strips([[1, 5], [1, 3]], { aligned: true }),
+  three: strips([[3, 4], [5, 8], [2, 3]], { aligned: true }),
+  fourTogether: strips([[1, 2], [2, 4], [3, 6], [5, 12]], { aligned: true, common_unit: true }),
+  togetherHidden: strips([[1, 2], [1, 4]], { aligned: true, reveal: false }),
 };
 const sets = { gridSwitch: [["unit", "hundredths"], ["shaded", 60]] };
 const events = Object.fromEntries(Object.entries(calls).map(([name, call]) => [name, normalizeAuthoringLesson(sets[name] ? lessonWith(call, sets[name]) : lesson(call), host(name))]));
@@ -158,6 +176,7 @@ try {
             return b.left < own.left - 0.5 || b.top < own.top - 0.5 || b.right > own.right + 0.5 || b.bottom > own.bottom + 0.5;
           }).map((element) => `${element.tagName}.${element.getAttribute("class") ?? ""} ${element.textContent ?? ""}`.trim()) : [],
           args: window.session.projection.board.nodes[window.id].content.args,
+          ends: svg?.querySelectorAll(".strip-end").length ?? 0,
           derived: window.session.projection.board.nodes[window.id].content.derived,
           // The picture's scale on screen: its drawn width over its own.
           scale: svg ? own.width / svg.viewBox.baseVal.width : 1,
@@ -187,7 +206,7 @@ try {
         check(state.kind === "counters", `${width} ${tag} ${name}: drawn as counters: ${state.kind}`);
         check(state.outside.length === 0, `${width} ${tag} ${name}: drawn inside the picture: ${state.outside}`);
         check(state.overlaps.length === 0, `${width} ${tag} ${name}: no two texts on top of each other: ${state.overlaps}`);
-        check(state.texts.every((text) => tag === "zh" || !/[⺀-鿿]/u.test(text) || text === "小明的彩带"), `${width} en ${name}: no Chinese words: ${state.texts}`);
+        check(state.texts.every((text) => tag === "zh" || !/[⺀-鿿]/u.test(text) || ["小明的彩带", "上面纸条", "下面纸条"].includes(text)), `${width} en ${name}: no Chinese words: ${state.texts}`);
         // Every line reads apart: the narrowest piece on screen.
         const piece = narrowest(state.derived) * state.scale;
         check(piece >= 8, `${width} ${tag} ${name}: the narrowest piece is ${piece.toFixed(1)} px on screen`);
@@ -208,6 +227,22 @@ try {
         if (name === "tenths") check(joined === "7 10 = 0.7 = 70%", `${tag} tenths: ${joined}`);
         if (name === "fractionNames") check(joined === "3 4 = 9 12 5 6 = 10 12 3 4 < 5 6", `${tag} fractionNames: no name repeats its fraction: ${joined}`);
         if (name === "gridSwitch") check(joined === "60 100 = 3 5 = 0.6", `${tag} gridSwitch: switched to hundredths, 60 shaded once: ${joined}`);
+        const said = {
+          areaEmpty: ["10 × 0 = 0", "1 dm = 10 cm"], area70: ["10 × 7 = 70", "Each small square: 1 cm²"], area35: ["10 × 3 + 5 = 35", "Whole square: 1 dm²"], areaFull: ["10 × 10 = 100", "1 dm² = 100 cm²", "Side × 10", "Area × 100"],
+          areaMeter: ["1 m² = 100 dm²", "1 m = 10 dm"], areaTwo: ["10 × 13 + 5 = 135"], areaTwoFull: ["2 m² = 200 dm²"], areaHidden: ["10 × 7 = ?"],
+        }[name];
+        // Signs and values are read without the names over them.
+        if (said && tag === "en") {
+          const line = state.texts.filter((text) => !["In a column", "Columns", "More", "Squares"].includes(text)).join(" ");
+          for (const each of said) check(line.includes(each), `${width} ${name}: ${each}: ${line}`);
+        }
+        if (name === "areaHidden") check(!joined.includes("70") && !joined.includes("100"), `${tag} areaHidden: the answer is nowhere: ${joined}`);
+        if (name === "gridHidden") check(joined === "?", `${tag} gridHidden: ${joined}`);
+        const verdict = { halfQuarter: "1 2 > 1 4", halfSixth: "1 2 > 1 6", fifthThird: "1 5 < 1 3", three: "5 8 < 2 3 < 3 4", togetherHidden: "1 2 ? 1 4" }[name];
+        if (verdict) check(joined.endsWith(verdict), `${tag} ${name}: ${joined}`);
+        if (name === "halfHalf") check(joined.includes("1 2 = 1 2") && state.texts.includes(tag === "en" ? "Equal" : "一样长"), `${tag} halfHalf: ${joined}`);
+        const ends = { halfQuarter: 2, halfSixth: 0, halfHalf: 1, fifthThird: 2, three: 3, fourTogether: 2, togetherHidden: 0 }[name];
+        if (ends !== undefined) check(state.ends === ends, `${width} ${tag} ${name}: ${ends} lines where the shaded parts end: ${state.ends}`);
         const corner = { partsBar: "fractions", sixCircle: "fractions", wall: "fraction strips", grid35: "hundred grid" }[name];
         if (corner) check(state.tag === corner, `${width} ${tag} ${name}: corner tag ${state.tag}`);
         const aria = { partsBar: ["Fractions", "分数"], wall: ["Fraction strips", "分数条"], grid35: ["Hundred grid", "百格图"] }[name];
@@ -217,11 +252,11 @@ try {
     }
 
     // 2. The controls panel from the signature, in English and Chinese, and every control to its ends.
-    for (const name of ["partsMixed", "sixCircle", "partsRect", "equal", "named", "grid35", "grid135", "tenths", "fractionNames", "gridSwitch"]) {
+    for (const name of ["partsMixed", "sixCircle", "partsRect", "equal", "named", "grid35", "grid135", "tenths", "fractionNames", "gridSwitch", "area35", "three"]) {
       for (const locale of ["en-US", "zh-CN"]) {
         await open(name, locale);
         const controls = await page.evaluate((locale) => window.controlsFor(locale), locale);
-        check(controls.length > 0 && controls.every((control) => (control.type === "boolean" ? control.input === "checkbox" : control.input === "range")), `${width} ${locale} ${name}: sliders and checkboxes: ${JSON.stringify(controls)}`);
+        check(controls.length > 0 && controls.every((control) => (control.type === "boolean" ? control.input === "checkbox" : control.type === "choice" ? control.input === "select" : control.input === "range")), `${width} ${locale} ${name}: sliders and checkboxes: ${JSON.stringify(controls)}`);
         check(controls.every((control) => locale === "zh-CN" || !/[{}]/u.test(control.label)), `${width} en ${name}: control words filled: ${controls.map((control) => control.label)}`);
         check(!controls.some((control) => ["shape", "unit", "label"].includes(control.path)), `${width} ${name}: no control for a hidden parameter: ${controls.map((control) => control.path)}`);
         const labels = controls.map((control) => control.label);
@@ -230,6 +265,11 @@ try {
         if (name === "equal" && locale === "en-US") check(labels.includes("Strip 1 numerator") && labels.includes("Strip 2 denominator"), `${width} equal: strip sliders by place: ${labels}`);
         if (name === "fractionNames") check(locale === "en-US" ? labels.includes("Strip 1 numerator") && labels.includes("Strip 2 denominator") : labels.includes("第 1 条的分子") && labels.includes("第 2 条的分母"), `${width} ${locale} fractionNames: sliders by place, not by a fraction: ${labels}`);
         if (name === "gridSwitch") check(locale === "en-US" ? labels.includes("Squares shaded") : labels.includes("涂色格数"), `${width} ${locale} gridSwitch: the slider counts squares after the switch: ${labels}`);
+        if (locale === "en-US" && name !== "partsMixed" && name !== "sixCircle" && name !== "partsRect") {
+          // Decision 0049: these controls wait in one closed section; the amount on a card without area units does not.
+          const open = await page.evaluate(() => [...document.querySelectorAll("#controls .oll-component-control")].filter((control) => !control.closest("details")).map((control) => control.dataset.key.split("|")[1]));
+          check(JSON.stringify(open) === JSON.stringify(name.startsWith("grid") || name === "tenths" ? ["shaded"] : []), `${width} ${name}: controls in sight: ${open}`);
+        }
         if (locale === "en-US" || name === "named") {
           await page.evaluate(() => { document.querySelector("#controls").querySelectorAll("details").forEach((details) => details.setAttribute("open", "")); });
           await page.waitForTimeout(100);
@@ -244,6 +284,7 @@ try {
       const count = (derived) => derived.wholes ?? derived.grids ?? derived.strips?.length;
       for (const slider of await page.evaluate(() => window.sliders())) {
         // Each control to its ends as they are now, both ways, so a later control is tried from a moved card.
+        if (slider.type === "choice") continue;
         for (const end of slider.type === "boolean" ? [true, false] : ["max", "min", "max"]) {
           const now = typeof end === "boolean" ? end : (await page.evaluate((path) => window.sliders().find((model) => model.path === path), slider.path))[end];
           await page.evaluate(({ path, value }) => window.learner(path, value), { path: slider.path, value: now });

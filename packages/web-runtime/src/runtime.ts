@@ -717,8 +717,11 @@ export class BrowserLessonSession {
   /** Frames for hosts while a mark, a link or a highlight is drawn (decision 0046); never the clock. */
   private mathAnnotationFrameTimer?: ReturnType<typeof setTimeout>;
   private parameterAnimationStartProgress = 0;
-  /** A learner's gesture on a component control, from its start: the value before it and how it is made. */
-  private readonly pendingParameterOperations = new Map<string, { nodeId: string; path: string; before: number | boolean | string; input: StudentInputMethod }>();
+  /** Keep the learner's last accepted value separate from any intervening lesson set. */
+  private readonly pendingParameterOperations = new Map<string, {
+    nodeId: string; path: string; before: ParameterInput["value"]; after: ParameterInput["value"]; input: StudentInputMethod;
+    picture?: { preview?: ParameterInput["value"] };
+  }>();
   /** The steps of the card demonstration the current animation plays (`cardDemonstrationValues`), by its action. */
   private demonstrationValues?: { action_id: string; from: number; values: number[] | undefined };
   private dragPersistTimer?: ReturnType<typeof setTimeout>;
@@ -965,11 +968,20 @@ export class BrowserLessonSession {
     const snapshot = this.withMathAnnotationProgress(this.player.snapshot);
     const animation = this.parameterAnimation;
     const node = animation ? snapshot.board?.nodes?.[animation.nodeId] : undefined;
-    if (!animation || !node || !snapshot.board) return snapshot;
-    const shown = animation.widget
-      ? { ...node.content, progress: easedProgress(animation) }
-      : componentCardAt(node.content as unknown as ComponentCardState, this.parameterAnimationArgs(animation));
-    return { ...snapshot, board: { ...snapshot.board, nodes: { ...snapshot.board.nodes, [animation.nodeId]: { ...node, content: shown as never } } } };
+    if (animation && node) {
+      node.content = animation.widget
+        ? { ...node.content, progress: easedProgress(animation) }
+        : componentCardAt(node.content as unknown as ComponentCardState, this.parameterAnimationArgs(animation));
+    }
+    // A picture drag changes only this copy, never the checkpoint or the state used for grading.
+    for (const { nodeId, path, picture } of this.pendingParameterOperations.values()) {
+      const target = snapshot.board?.nodes[nodeId];
+      if (!target || picture?.preview === undefined) continue;
+      const card = target.content as unknown as ComponentCardState;
+      const address = parameterAddress(componentDefinition(card.component).signature, card.args, path);
+      target.content = componentCardAt(card, withParameter(card.args, address, picture.preview));
+    }
+    return snapshot;
   }
 
   /**
@@ -1038,7 +1050,22 @@ export class BrowserLessonSession {
     this.mathAnnotationFrameTimer = undefined;
   }
   /** Component cards the lesson is changing now: their controls are locked until the change ends (decision 0032 §4). */
-  get lockedComponentCards(): string[] { return this.parameterAnimation && this.playing ? [this.parameterAnimation.nodeId] : []; }
+  /** The component cards the learner cannot change now: the lesson is playing its change of one, or waits for a prediction on it. */
+  get lockedComponentCards(): string[] {
+    const animated = this.parameterAnimation && this.playing ? this.parameterAnimation.nodeId : undefined;
+    return Object.keys(this.player.snapshot.board?.nodes ?? {}).filter((nodeId) => nodeId === animated || this.predictionOpen(nodeId));
+  }
+  /**
+   * The lesson holds this card's answer back (decision 0049). As the lesson last set it: an answer the learner hid by
+   * hand is theirs to show again. A lesson that has ended asks nothing more: its practice, and the learner, have the card.
+   */
+  private predictionOpen(nodeId: string): boolean {
+    if (this.baseStudentTaskWindowOpen) return false;
+    const node = this.player.snapshot.board?.nodes?.[nodeId];
+    if (node?.kind !== "component") return false;
+    const card = node.content as unknown as ComponentCardState;
+    try { return componentDefinition(card.component).withholds?.(card.lesson_args) !== undefined; } catch { return false; }
+  }
   get outline(): PlaybackOutlineStep[] { return this.player.outline; }
   get currentOperation(): PlaybackOperation | undefined { return this.currentFrame?.operation; }
   get attentionTargets(): string[] { return [...this.seekAttentionTargets]; }
@@ -2575,7 +2602,7 @@ export class BrowserLessonSession {
     // A held-back answer open on it (decision 0044) fixes the card: no tap changes the picture under the typed answer.
     if (this.tappableComponent(nodeId)) {
       const answering = (this.player.snapshot.board!.nodes[nodeId]!.content as unknown as ComponentCardState).answering !== undefined;
-      return !answering && !this.failureState && !this.phaseState.transition && !(this.parameterAnimation?.nodeId === nodeId && this.playing);
+      return !answering && !this.predictionOpen(nodeId) && !this.failureState && !this.phaseState.transition && !(this.parameterAnimation?.nodeId === nodeId && this.playing);
     }
     if (this.failureState || !this.studentTaskWindowOpen) return false;
     return this.openStudentTasks().some((definition) => definition.completion.kind === "card_fact"
@@ -2598,14 +2625,36 @@ export class BrowserLessonSession {
     tap: CardTap,
     input: StudentInputMethod = "unknown",
   ): { operation: StudentCardTapOperation | StudentParameterOperation } | { refused: string; message: string } {
-    if (!this.studentCardLive(nodeId)) return { refused: "inert", message: "" };
+    const refuse = () => {
+      for (const [key, pending] of this.pendingParameterOperations) {
+        if (pending.nodeId === nodeId && pending.picture) {
+          this.pendingParameterOperations.delete(key);
+          this.emit();
+        }
+      }
+      return { refused: "inert", message: "" };
+    };
+    if (tap.phase === "cancel" || !this.studentCardLive(nodeId)) return refuse();
     // A tap on a component's picture (decision 0035 §5) is the change its control makes, through the same entry
     // (`handleStudentParameterInput`), within the same limits; a change past them is left alone, as a control's is.
     const component = this.tappableComponent(nodeId);
     if (component) {
       const card = this.player.snapshot.board!.nodes[nodeId]!.content as unknown as ComponentCardState;
       const change = component.tap!(card.args, card.frame, tap);
-      if (!change || !learnerCanSet(component, card, change.path, change.value)) return { refused: "inert", message: "" };
+      if (!change || !learnerCanSet(component, card, change.path, change.value)) return refuse();
+      // A drag across the picture (decision 0049) is one change, as a slider's drag is: logged, and judged by a practice
+      // task, where it ends, never at a value it passes.
+      if (tap.phase === "move") {
+        const key = `${nodeId}|${change.path}`;
+        const before = this.pendingParameterOperations.get(key)?.before ?? componentParameterValue(card, change.path) as ParameterInput["value"];
+        this.pendingParameterOperations.set(key, { nodeId, path: change.path, before, after: before, input, picture: { preview: change.value } });
+        this.emit();
+        return { refused: "inert", message: "" };
+      }
+      if (tap.phase === "end") {
+        const ended = this.handleStudentParameterInput(nodeId, change.path, change.value, { phase: "commit", input });
+        return ended ? { operation: ended } : { refused: "inert", message: "" };
+      }
       const operation = this.changeStudentParameter(nodeId, change.path, change.value, input);
       return operation ? { operation } : { refused: "inert", message: "" };
     }
@@ -2712,7 +2761,8 @@ export class BrowserLessonSession {
     const card = this.player.snapshot.board?.nodes?.[node]?.content as unknown as ComponentCardState | undefined;
     if (!card?.moved?.includes(parameter) || !componentTargetMet(card, parameter, value)) return;
     const before = componentParameterValue(componentPracticeStart(card, task.opens_with?.length ? [...this.earlierComponentTargets(task), { opens_with: task.opens_with }] : this.earlierComponentTargets(task)), parameter) as number | boolean | string;
-    this.pendingParameterOperations.set(`${node}|${parameter}`, { nodeId: node, path: parameter, before, input: "unknown" });
+    const after = componentParameterValue(card, parameter) as number | boolean | string;
+    this.pendingParameterOperations.set(`${node}|${parameter}`, { nodeId: node, path: parameter, before, after, input: "unknown" });
     this.logParameterOperation(`${node}|${parameter}`);
   }
 
@@ -3354,30 +3404,41 @@ export class BrowserLessonSession {
     event: { phase: "start" | "update" | "commit"; input: StudentInputMethod },
   ): StudentParameterOperation | undefined {
     if (this.failureState || this.phaseState.transition) return undefined;
+    const key = `${nodeId}|${path}`;
+    // A prediction locks the card even while paused. A refused touch must leave the animation where it is.
+    if (this.predictionOpen(nodeId)) {
+      this.pendingParameterOperations.delete(key);
+      this.emit();
+      return undefined;
+    }
     // While the lesson plays its change of this card the controls are locked; paused, a touch shows the change done.
     if (this.parameterAnimation?.nodeId === nodeId) {
-      if (this.playing) { this.emit(); return undefined; }
+      if (this.playing) {
+        if (event.phase === "commit") return this.logParameterOperation(key);
+        this.emit();
+        return undefined;
+      }
       this.discardParameterAnimation();
     }
-    const key = `${nodeId}|${path}`;
     const card = this.player.snapshot.board?.nodes?.[nodeId]?.content as unknown as ComponentCardState | undefined;
     if (!card) return undefined;
     // As the card shows it: an unset parameter is its default, else the body's rule (review of #158).
-    const current = (): number | boolean | string =>
-      componentParameterValue(this.player.snapshot.board!.nodes[nodeId]!.content as unknown as ComponentCardState, path) as number | boolean | string;
-    if (event.phase === "start" || !this.pendingParameterOperations.has(key)) {
-      this.pendingParameterOperations.set(key, { nodeId, path, before: current(), input: event.input });
+    const current = componentParameterValue(card, path) as number | boolean | string;
+    let pending = this.pendingParameterOperations.get(key);
+    if (event.phase === "start" || !pending) {
+      pending = { nodeId, path, before: current, after: current, input: event.input };
+      this.pendingParameterOperations.set(key, pending);
     }
-    if (event.phase !== "start" && current() !== value) {
+    if (event.phase !== "start" && current !== value) {
       // A value the control's limits do not allow now is left alone: the control is drawn again at the card's value.
-      const latest = this.player.snapshot.board!.nodes[nodeId]!.content as unknown as ComponentCardState;
-      if (!learnerCanSet(componentDefinition(latest.component), latest, path, value)) {
+      if (!learnerCanSet(componentDefinition(card.component), card, path, value)) {
         if (event.phase === "commit") return this.logParameterOperation(key);
         this.emit();
         return undefined;
       }
       try {
         this.player.setParameter(nodeId, path, value);
+        pending.after = value;
         this.recordLearnerOverride({ kind: "parameter", nodeId, path, value });
       } catch (error) {
         this.reportFailure("input", error);
@@ -3402,9 +3463,7 @@ export class BrowserLessonSession {
     const pending = this.pendingParameterOperations.get(key);
     this.pendingParameterOperations.delete(key);
     if (!pending) return undefined;
-    const latest = this.player.snapshot.board?.nodes?.[pending.nodeId]?.content as unknown as ComponentCardState | undefined;
-    if (!latest) return undefined;
-    const after = componentParameterValue(latest, pending.path) as number | boolean | string;
+    const { after } = pending;
     if (after === pending.before) { this.persist(); this.emit(); return undefined; }
     const operation = createStudentParameterOperation({
       lessonId: this.player.snapshot.lesson_id, sequence: this.nextStudentOperationSequence,
@@ -3435,12 +3494,16 @@ export class BrowserLessonSession {
 
   /**
    * The lesson's set has been applied (the board holds where it ends). A number is shown moving there, an integer
-   * step by step; a switch or a choice changes at once. A learner's gesture on that card ends first, as it stood.
+   * step by step; a switch or a choice changes at once. A drag of the same parameter keeps its original starting value.
    * Where the set starts (the learner's values, or the lesson's own after P7's reset) is the core's to say.
    */
   private beginParameterAnimation(action: NonNullable<PlaybackOperation["action"]>, before: ComponentCardState): void {
     const nodeId = action.target!.node_id!;
-    for (const key of [...this.pendingParameterOperations.keys()]) if (key.startsWith(`${nodeId}|`)) this.logParameterOperation(key);
+    for (const [key, pending] of this.pendingParameterOperations) {
+      if (pending.nodeId !== nodeId) continue;
+      if (pending.picture) delete pending.picture.preview;
+      else if (pending.path !== action.parameter?.path) this.logParameterOperation(key);
+    }
     const widget = this.player.snapshot.board?.nodes?.[nodeId]?.kind === SANDBOX_WIDGET_KIND;
     if (!action.parameter || this.setAtOnce(widget)) return;
     if (widget) {

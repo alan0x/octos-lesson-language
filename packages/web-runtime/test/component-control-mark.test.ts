@@ -160,6 +160,26 @@ test("a target in the rows section: marked inside it once reveal opens it, and t
   });
 });
 
+test("shaded follows an area change out of the closed section and back, keeping its practice mark", () => {
+  withDom(() => {
+    const { controls, row, container } = view();
+    const draw = (area: string) => controls.render(componentControlModels(boardOf(callComponent({ component: "math/hundred_grid@1", args: { shaded: 30, area } }))));
+    draw("square_meter");
+    const section = container.all().find((element) => element.tagName === "details")!;
+    const shaded = row("c|shaded");
+    controls.mark({ nodeId: "c", path: "shaded" });
+    assert.equal(section.dataset.target, "true");
+    draw("none");
+    assert.equal(controls.reveal("c", "shaded"), shaded as unknown as HTMLElement);
+    assert.equal(shaded.parentElement!.className, "oll-component-controls-main");
+    assert.deepEqual([section.open, section.dataset.target, shaded.dataset.target], [false, undefined, "true"]);
+    draw("square_meter");
+    controls.reveal("c", "shaded");
+    assert.equal(shaded.parentElement!.className, "oll-component-controls-row-list");
+    assert.equal(section.open, true);
+  });
+});
+
 test("two cards: only the target card's control is marked", () => {
   withDom(() => {
     const { controls, marked } = view();
@@ -220,7 +240,8 @@ const STATES: Record<string, Array<{ condition: string; args: JsonObject }>> = {
     { condition: "strips by place", args: { strips: rows(3, (index) => ({ numerator: 1, denominator: index + 2 })), common_unit: true } },
     { condition: "strips by name", args: { strips: rows(2, (index) => ({ numerator: index + 1, denominator: 4, label: `s${index}` })) } },
   ],
-  "math/hundred_grid": choices("math/hundred_grid", "unit").map((unit) => ({ condition: `unit ${unit}`, args: { shaded: unit === "tenths" ? 13 : 135, unit } })),
+  "math/hundred_grid": choices("math/hundred_grid", "unit").map((unit) => ({ condition: `unit ${unit}`, args: { shaded: unit === "tenths" ? 13 : 135, unit } }))
+    .concat([{ condition: "an area card", args: { shaded: 30, area: "square_decimeter" } as never }]),
   // The number line family (decision 0039): once per unknown, `show` and with or without lines.
   "math/number_line_steps": [
     { condition: "unknown end", args: { unknown: "end", start: 38, moves: [{ by: 5 }, { by: -3 }], via: "next_ten" } },
@@ -426,6 +447,6 @@ test("coverage: every address a card task can target has a control in sight that
   assert.deepEqual(table.filter((cell) => !cell.found).map((cell) => `${cell.component} ${cell.address}: ${cell.misses.slice(0, 3).join("; ")}`), []);
   // Every adjustable parameter is a target somewhere: the sweep reaches them all. A hundred grid's `unit` is the lesson's
   // to switch and has no control (decision 0037 amendment 1), so no card task can target it; so is the points line's
-  // `show` (owner 2026-12-10, decision 0039 §6).
-  assert.deepEqual(table.filter((cell) => cell.checked === 0).map((cell) => `${cell.component} ${cell.address}`), ["math/hundred_grid unit", "math/number_line_points show"]);
+  // `show` (owner 2026-12-10, decision 0039 §6), and a hundred grid's `reveal`, which only the lesson turns (decision 0049).
+  assert.deepEqual(table.filter((cell) => cell.checked === 0).map((cell) => `${cell.component} ${cell.address}`), ["math/hundred_grid unit", "math/hundred_grid reveal", "math/number_line_points show"]);
 });

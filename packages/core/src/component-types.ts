@@ -286,6 +286,18 @@ export interface ComponentDefinition {
    */
   tap?(args: JsonObject, frame: JsonObject, tap: { kind: string; place: number }): { path: string; value: number | boolean | string } | undefined;
   /**
+   * Whether an adjustable parameter's control waits in the section the learner opens (decision 0049), named by the
+   * component's `more` words, because the picture itself is worked with. Presentation only: the control, its limits and
+   * its practice target are as they were. Undefined (every other component): a row's controls wait there, no other.
+   */
+  secondary?(args: JsonObject, path: string): boolean;
+  /**
+   * Whether these arguments hold the card's answer back for the learner to predict (decision 0049): the parameters whose
+   * control would write the answer, perhaps none; undefined when nothing is held back. Until the lesson shows the answer
+   * or ends, the player fixes the card: its controls are greyed, these read "?", and no learner's change is taken.
+   */
+  withholds?(args: JsonObject): readonly string[] | undefined;
+  /**
    * The values that depend on another, settled into their range in the same change (review of #164): after `changed`
    * (a path) is set by the lesson, the learner or a tap, a value past a bound that change lowered is brought to the bound
    * (a ten frame's `crossed` to the total); at a call `changed` is undefined. Returns the arguments and a record per value

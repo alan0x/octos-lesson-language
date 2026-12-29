@@ -55,8 +55,12 @@ import type { JsonObject } from "./types.js";
 
 type Fail = (path: string, message: string) => never;
 
-/** One tap on a card: what kind of tap, at which place (an index into the card's places). */
-export interface CardTap { kind: string; place: number }
+/**
+ * One tap on a card: what kind of tap, at which place (an index into the card's places).
+ * `phase` (decision 0049): a drag across a component's picture, one learner change however many places it crosses:
+ * `move` previews, `end` commits the release position, `cancel` drops the preview. Left out: a tap, a change of its own.
+ */
+export interface CardTap { kind: string; place: number; phase?: "move" | "end" | "cancel" }
 
 /** One field a tap changed, as content values. */
 export interface CardFieldChange { place: number; field: string; before: number; after: number }
