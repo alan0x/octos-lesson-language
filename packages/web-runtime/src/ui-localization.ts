@@ -77,6 +77,15 @@ const EN: Readonly<Record<string, string>> = {
   "分子": "Numerator", "分母": "Denominator", "每份再分": "Split each part", "写成带分数": "Mixed number", "通分": "Common unit",
   "第 {n} 条的分子": "Strip {n} numerator", "第 {n} 条的分母": "Strip {n} denominator", "{label}：分子": "{label}: numerator", "{label}：分母": "{label}: denominator",
   "涂色格数": "Squares shaded", "涂色列数": "Columns shaded", "格子": "Grid", "写出分数": "Show fraction", "写出小数": "Show decimal", "写出百分数": "Show percent",
+  // The hundred grid and the strips as teaching instruments (decision 0049): what an area card writes, the buttons on the
+  // picture, and the section the other controls wait in.
+  "分米": "dm", "米": "m", "平方厘米": "cm²", "平方分米": "dm²", "平方米": "m²", "1 {whole} = {n} {cell}": "1 {whole} = {n} {cell}", "{n} {cell}": "{n} {cell}",
+  "整个正方形：1 {unit}": "Whole square: 1 {unit}", "每个小格：1 {unit}": "Each small square: 1 {unit}", "{a} {whole} = {b} {cell}": "{a} {whole} = {b} {cell}",
+  "每列格数": "In a column", "已铺列数": "Columns", "另外几格": "More", "已铺格数": "Squares", "边长 {n} 倍": "Side × {n}", "面积 {n} 倍": "Area × {n}",
+  "铺一列": "Add column", "铺满": "Fill all", "清空": "Clear", "{columns} 列，{squares} 格": "{columns} columns, {squares} squares",
+  "整个正方形": "Whole square", "1 平方分米": "1 dm²", "1 平方米": "1 m²", "更多调整": "More controls",
+  "{n} 份": "{n} parts", "第 {n} 条多分一份": "Strip {n}: one part more", "第 {n} 条少分一份": "Strip {n}: one part fewer",
+  "贴在一起比": "Line up", "分开看": "Separate", "一样长": "Equal",
   // The number line family (decision 0039 §14): the controls, and the word before what is left in a division.
   "起点": "Start", "终点": "End", "每一步": "Steps", "第 {n} 步": "Step {n}", "每次跳多少": "Jump size", "跳几次": "Jumps",
   "这些数": "Numbers", "这几条线": "Lines", "第 {n} 条线：分几份": "Line {n}: parts", "余": "r",

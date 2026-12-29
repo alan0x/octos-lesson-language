@@ -6,7 +6,7 @@
  */
 import type { FractionForm } from "./fraction-common.js";
 import type { FractionPartsPicture } from "./fraction-parts-component.js";
-import type { FractionStripsPicture } from "./fraction-strips-component.js";
+import { compareStrips, type FractionStripsPicture } from "./fraction-strips-component.js";
 import type { HundredGridPicture } from "./hundred-grid-component.js";
 import { labelColumn, tapeTextWidth, type TapeLabels } from "./tape-plan.js";
 
@@ -21,14 +21,14 @@ type Point = { x: number; y: number };
 // --- Fractions written stacked ---
 
 /** One term of a written line: a fraction (or mixed or whole number), a sign, "?", or plain text (0.35, 35%). */
-export type FractionTerm = FractionForm | { text: string } | "=" | "<" | "?";
+export type FractionTerm = FractionForm | { text: string } | "=" | "<" | ">" | "?";
 
 const digitsWidth = (value: number, size: number) => tapeTextWidth(String(value), size);
 
 /** A term's width at `size`: a stacked fraction as wide as its longer number, a whole number in front of it larger. */
 export function fractionTermWidth(term: FractionTerm, size: number): number {
   // A sign, or ? between two strips until revealed, with room either side.
-  if (term === "=" || term === "<" || term === "?") return size * 1.6;
+  if (term === "=" || term === "<" || term === ">" || term === "?") return size * 1.6;
   if ("text" in term) return tapeTextWidth(term.text, size * 1.1) + 4;
   const whole = term.whole !== undefined ? digitsWidth(term.whole, size * 1.3) + (term.numerator !== undefined ? 4 : 0) : 0;
   const fraction = term.numerator !== undefined && term.denominator !== undefined ? Math.max(digitsWidth(term.numerator, size), digitsWidth(term.denominator, size)) + 8 : 0;
@@ -128,26 +128,48 @@ export function planFractionParts(picture: FractionPartsPicture): FractionPartsP
 
 // --- Strips ---
 
+/** A button on a card (decision 0049), in the picture's units. */
+export interface PlanButton { x: number; y: number; width: number; height: number }
+
+/** The teaching instruments' width (decision 0049): strips and squares large enough to work with on a desktop and a TV. */
+export const INSTRUMENT_WIDTH = 760;
+
 export interface FractionStripsPlan {
   picture: "fraction_strips";
   width: number;
   height: number;
   labels: TapeLabels;
   labelsRight: number;
-  /** Each strip's box, its parts, the common unit's cuts (when on), and where its fraction is written. */
-  strips: Array<{ box: Box; parts: Box[]; cuts: Array<[Point, Point]>; fraction: Box }>;
+  /**
+   * Each strip's box, its parts, the common unit's cuts (when on), and where its fraction is written. `name` is its
+   * label's middle; `fewer`, `count` and `more` its cutting; `shift` how far down it moves when the strips are aligned.
+   */
+  strips: Array<{ box: Box; parts: Box[]; cuts: Array<[Point, Point]>; fraction: Box; name: number; fewer: PlanButton; count: Point; more: PlanButton; shift: number }>;
+  /** The size a strip's fraction is written at, at most. */
+  fractionSize: number;
+  /** Where the shaded parts end, one per length, from top to bottom of the strips drawn together. */
+  ends: { x: number[]; top: number; bottom: number };
   text: Box;
+  align: PlanButton;
 }
 
-const STRIP = { height: 44, gap: 18 };
+/** Fewer strips are drawn taller: two fill the card a wall of four does not. */
+const STRIP_ROWS: Readonly<Record<number, { height: number; gap: number; size: number }>> = {
+  2: { height: 76, gap: 24, size: 30 }, 3: { height: 68, gap: 18, size: 27 }, 4: { height: 60, gap: 16, size: 24 },
+};
+const STRIP_NAME_COLUMN = 128;
+const STEP_BUTTON = 32;
 /** The fraction column at the right: room for "12/12 = 24/24" stacked. */
-export const STRIP_FRACTION_COLUMN = 124;
+export const STRIP_FRACTION_COLUMN = 108;
 
 export function planFractionStrips(picture: FractionStripsPicture): FractionStripsPlan {
-  const labels = labelColumn(picture.strips.map((strip) => strip.label), 100);
-  const left = 16 + labels.column, width = FRACTION_WIDTH - 16 - STRIP_FRACTION_COLUMN - left;
+  const row = STRIP_ROWS[Math.min(4, Math.max(2, picture.strips.length))]!;
+  const named = labelColumn(picture.strips.map((strip) => strip.label), STRIP_NAME_COLUMN + 16);
+  const labels = { ...named, room: named.column ? STRIP_NAME_COLUMN : 0 };
+  const nameLeft = 14, top = 20, left = nameLeft + STRIP_NAME_COLUMN + 16, width = INSTRUMENT_WIDTH - 10 - STRIP_FRACTION_COLUMN - left;
+  const count = picture.strips.length, slack = (count - 1) * row.gap;
   const strips = picture.strips.map((strip, index) => {
-    const box = { x: left, y: 16 + index * (STRIP.height + STRIP.gap), width, height: STRIP.height };
+    const box = { x: left, y: top + index * (row.height + row.gap), width, height: row.height };
     const part = width / strip.denominator;
     const parts = Array.from({ length: strip.denominator }, (_, at) => ({ x: left + at * part, y: box.y, width: part, height: box.height }));
     const cuts: Array<[Point, Point]> = [];
@@ -155,11 +177,26 @@ export function planFractionStrips(picture: FractionStripsPicture): FractionStri
       const pieces = picture.common / strip.denominator;
       for (const each of parts) for (let piece = 1; piece < pieces; piece += 1) { const x = each.x + (piece * part) / pieces; cuts.push([{ x, y: box.y }, { x, y: box.y + box.height }]); }
     }
-    return { box, parts, cuts, fraction: { x: left + width + 8, y: box.y - 6, width: STRIP_FRACTION_COLUMN - 8, height: box.height + 12 } };
+    // The name over the cutting; a strip with no name has the cutting at its middle.
+    const steps = strip.label ? box.y + box.height - STEP_BUTTON : box.y + (box.height - STEP_BUTTON) / 2;
+    return {
+      box, parts, cuts, fraction: { x: left + width + 12, y: box.y, width: STRIP_FRACTION_COLUMN - 12, height: box.height },
+      name: strip.label ? box.y + (box.height - STEP_BUTTON) / 2 - 1 : box.y + box.height / 2,
+      fewer: { x: nameLeft, y: steps, width: STEP_BUTTON, height: STEP_BUTTON },
+      count: { x: nameLeft + STRIP_NAME_COLUMN / 2, y: steps + STEP_BUTTON / 2 },
+      more: { x: nameLeft + STRIP_NAME_COLUMN - STEP_BUTTON, y: steps, width: STEP_BUTTON, height: STEP_BUTTON },
+      shift: slack / 2 - index * row.gap,
+    };
   });
-  const last = strips[strips.length - 1]!.box;
-  const text = { x: 0, y: last.y + last.height + 12, width: FRACTION_WIDTH, height: FRACTION_TEXT_ROW };
-  return { picture: "fraction_strips", width: FRACTION_WIDTH, height: text.y + text.height + 4, labels, labelsRight: left - 10, strips, text };
+  const last = strips[count - 1]!.box, bottom = last.y + last.height;
+  // One line per length: equal fractions end on the same one, compared as fractions, never as decimals.
+  const lengths = picture.strips.filter((strip, index) => strip.numerator > 0 && picture.strips.findIndex((other) => compareStrips(other, strip) === 0) === index);
+  const text = { x: 0, y: bottom + 16, width: INSTRUMENT_WIDTH, height: 84 };
+  return {
+    picture: "fraction_strips", width: INSTRUMENT_WIDTH, height: text.y + text.height + 4, labels, labelsRight: nameLeft + STRIP_NAME_COLUMN, strips, fractionSize: row.size,
+    ends: { x: lengths.map((strip) => left + (width * strip.numerator) / strip.denominator), top: top + slack / 2 - 12, bottom: bottom - slack / 2 + 12 },
+    text, align: { x: INSTRUMENT_WIDTH - 10 - 152, y: text.y + (text.height - 44) / 2, width: 152, height: 44 },
+  };
 }
 
 // --- Hundred grid ---
@@ -170,23 +207,55 @@ export interface HundredGridPlan {
   height: number;
   /** Each square, and its pieces in shading order: column by column, top to bottom. */
   grids: Array<{ box: Box; pieces: Box[] }>;
+  /** The middle of the grip under the squares, moved across them. */
+  grip: number;
+  /** Where the written forms (or, on an area card, the count by columns) go. */
   text: Box;
+  /** On an area card: what the squares are (one square's card only), and the relation once a whole is filled. */
+  legend?: Box;
+  relation?: Box;
+  buttons: { clear: PlanButton; add: PlanButton; all: PlanButton };
 }
 
-const SQUARE = 220;
-const SQUARE_GAP = 36;
+// A square this large is easy to point at, and on a 960×540 page still clears the caption under the board.
+const GRID = { one: 270, two: 230, gap: 40, beside: 44, side: 304 };
+/** Room round the squares for their sides' lengths, on an area card. */
+const GRID_SIDES = { left: 72, top: 48 };
+const GRIP_ROOM = 48;
 
 export function planHundredGrid(picture: HundredGridPicture): HundredGridPlan {
-  const left = (FRACTION_WIDTH - (picture.grids * SQUARE + (picture.grids - 1) * SQUARE_GAP)) / 2;
+  const room = picture.area_room === true, one = picture.grids === 1, square = one ? GRID.one : GRID.two;
+  const top = room ? GRID_SIDES.top : 20;
+  const across = picture.grids * square + (picture.grids - 1) * GRID.gap;
+  const left = room ? GRID_SIDES.left : one ? 28 : (INSTRUMENT_WIDTH - across) / 2;
   const grids = Array.from({ length: picture.grids }, (_, at) => {
-    const box = { x: left + at * (SQUARE + SQUARE_GAP), y: 16, width: SQUARE, height: SQUARE };
+    const box = { x: left + at * (square + GRID.gap), y: top, width: square, height: square };
     const pieces = picture.per_whole === 10
-      ? Array.from({ length: 10 }, (_, column) => ({ x: box.x + (column * SQUARE) / 10, y: box.y, width: SQUARE / 10, height: SQUARE }))
-      : Array.from({ length: 100 }, (_, cell) => ({ x: box.x + (Math.floor(cell / 10) * SQUARE) / 10, y: box.y + ((cell % 10) * SQUARE) / 10, width: SQUARE / 10, height: SQUARE / 10 }));
+      ? Array.from({ length: 10 }, (_, column) => ({ x: box.x + (column * square) / 10, y: box.y, width: square / 10, height: square }))
+      : Array.from({ length: 100 }, (_, cell) => ({ x: box.x + (Math.floor(cell / 10) * square) / 10, y: box.y + ((cell % 10) * square) / 10, width: square / 10, height: square / 10 }));
     return { box, pieces };
   });
-  const text = { x: 0, y: 16 + SQUARE + 12, width: FRACTION_WIDTH, height: FRACTION_TEXT_ROW };
-  return { picture: "hundred_grid", width: FRACTION_WIDTH, height: text.y + text.height + 4, grids, text };
+  const bottom = top + square, grip = bottom + 24;
+  const buttonsAt = (x: number, y: number) => ({ clear: { x, y, width: 46, height: 46 }, add: { x: x + 54, y, width: 132, height: 46 }, all: { x: x + 194, y, width: 110, height: 46 } });
+  if (one) {
+    // Beside the square: the written forms, the buttons at its foot; on an area card what it is, the count, the relation
+    // and the buttons, from the card's top, so a caption over the card's foot covers none of them.
+    const x = left + square + GRID.beside, width = x + GRID.side + 20;
+    return {
+      picture: "hundred_grid", width, height: bottom + GRIP_ROOM, grids, grip,
+      ...(room ? { legend: { x, y: 20, width: GRID.side, height: 58 }, relation: { x, y: 178, width: GRID.side, height: 64 } } : {}),
+      text: room ? { x, y: 84, width: GRID.side, height: 90 } : { x, y: top, width: GRID.side, height: square - 62 },
+      buttons: buttonsAt(x, room ? 248 : bottom - 46),
+    };
+  }
+  // Two squares: the count and the buttons under them.
+  const y = bottom + GRIP_ROOM, x = room ? left : 28;
+  return {
+    picture: "hundred_grid", width: INSTRUMENT_WIDTH, height: y + (room ? 122 : 88), grids, grip,
+    ...(room ? { relation: { x, y: y + 90, width: 340, height: 26 } } : {}),
+    text: { x, y, width: 370, height: 84 },
+    buttons: buttonsAt(INSTRUMENT_WIDTH - 20 - GRID.side, y + 20),
+  };
 }
 
 // --- What each card writes ---
@@ -204,15 +273,29 @@ export function stripTerms(picture: FractionStripsPicture, index: number): Fract
   return [own, "=", { numerator: strip.numerator * times, denominator: picture.common }];
 }
 
-/** The strips' comparison: least to greatest with < and =, or in the lesson's order with ? between until revealed. */
+/**
+ * The strips' comparison. Two strips: in the lesson's order, as they stand one above the other, the sign turning between
+ * them (1/2 > 1/4; decision 0049). More: least to greatest with < and =. Until revealed: the lesson's order, ? between.
+ */
 export function stripsComparisonTerms(picture: FractionStripsPicture): FractionTerm[] {
   const form = (index: number): FractionForm => ({ numerator: picture.strips[index]!.numerator, denominator: picture.strips[index]!.denominator });
   if (!picture.reveal) return picture.strips.flatMap((_, index): FractionTerm[] => (index ? ["?", form(index)] : [form(index)]));
+  if (picture.strips.length === 2) {
+    const sign = compareStrips(picture.strips[0]!, picture.strips[1]!);
+    return [form(0), sign > 0 ? ">" : sign < 0 ? "<" : "=", form(1)];
+  }
   return picture.order.flatMap(({ strip, equal }, place): FractionTerm[] => (place ? [equal ? "=" : "<", form(strip)] : [form(strip)]));
 }
 
-/** The hundred grid's line: each form switched on, joined by =: 35/100 = 7/20 = 0.35 = 35%. */
-export function hundredGridTerms(picture: HundredGridPicture): FractionTerm[] {
+/** Which strip each term of the comparison is, for its colour; none for a sign. */
+export function stripsComparisonStrips(picture: FractionStripsPicture): Array<number | undefined> {
+  const strips = picture.reveal && picture.strips.length > 2 ? picture.order.map(({ strip }) => strip) : picture.strips.map((_, index) => index);
+  return strips.flatMap((strip, place): Array<number | undefined> => (place ? [undefined, strip] : [strip]));
+}
+
+/** The hundred grid's written forms, each switched on: the fraction (and its lowest terms), the decimal, the percent. */
+export function hundredGridForms(picture: HundredGridPicture): FractionTerm[][] {
+  if (picture.area) return [];
   const forms: FractionTerm[][] = [];
   if (picture.show.fraction) {
     const { fraction, lowest } = picture;
@@ -220,5 +303,9 @@ export function hundredGridTerms(picture: HundredGridPicture): FractionTerm[] {
   }
   if (picture.show.decimal) forms.push([{ text: picture.decimal }]);
   if (picture.show.percent) forms.push([{ text: picture.percent }]);
-  return forms.flatMap((terms, at) => (at ? ["=" as const, ...terms] : terms));
+  return picture.hidden && forms.length ? [["?"]] : forms;
 }
+
+/** The hundred grid's line: each form switched on, joined by =: 35/100 = 7/20 = 0.35 = 35%. */
+export const hundredGridTerms = (picture: HundredGridPicture): FractionTerm[] =>
+  hundredGridForms(picture).flatMap((terms, at) => (at ? ["=" as const, ...terms] : terms));

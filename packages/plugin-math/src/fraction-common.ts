@@ -6,6 +6,8 @@ import type { JsonObject } from "../../core/src/types.js";
 
 /** The math plugin version that introduced `fraction_parts`, `fraction_strips` and `hundred_grid`. */
 export const FRACTION_COMPONENTS_PLUGIN_VERSION = "0.21.0";
+/** The version that made the hundred grid and the strips teaching instruments: `area`, `reveal` and `aligned` (decision 0049). */
+export const TEACHING_INSTRUMENTS_PLUGIN_VERSION = "0.28.0";
 /** The largest denominator a lesson writes (decision 0037 §2, §3). */
 export const FRACTION_MAX_DENOMINATOR = 12;
 /** The most wholes `fraction_parts` draws (decision 0037 §2, design decision 4). */

@@ -691,6 +691,76 @@
 .fraction-bar { stroke: #1d2433; stroke-width: 2; }
 .fraction-text, .fraction-sign, .fraction-caption { fill: #1d2433; font-variant-numeric: tabular-nums; font-weight: 600; }
 .fraction-sign { font-weight: 500; }
+/* The hundred grid and the fraction strips as teaching instruments (decision 0049). Teal: done; gold: being worked on, or
+   the second strip. Each strip's colour is its parts', its fraction's and its place's in the comparison. */
+.tone-0 { --tone: #00786c; } .tone-1 { --tone: #a9510d; } .tone-2 { --tone: #2f5cae; } .tone-3 { --tone: #86408c; }
+.raised-teal { --edge: #8be5d6; --top: #3fc7b0; --face: #14a795; --foot: #058073; }
+.raised-gold { --edge: #ffeab4; --top: #ffd45f; --face: #ffb23b; --foot: #dd861c; }
+.raised-blue { --edge: #bcd4ff; --top: #7fa9f2; --face: #4e80dc; --foot: #345fb3; }
+.raised-plum { --edge: #edc9f0; --top: #cd93d2; --face: #ab62b2; --foot: #84458b; }
+.raised-edge { stop-color: var(--edge); } .raised-top { stop-color: var(--top); } .raised-face { stop-color: var(--face); } .raised-foot { stop-color: var(--foot); }
+.counters-hundred_grid, .counters-fraction_strips { user-select: none; -webkit-user-select: none; }
+.counters-hundred_grid .fraction-cell { fill: #f3f3ec; stroke: #d5dad4; stroke-width: 1; }
+.counters-hundred_grid .hundred-done { stroke: #05897b; }
+.counters-hundred_grid .hundred-active { stroke: #d98a1e; }
+.hundred-board { fill: #fffdf6; stroke: #7fa3a0; stroke-width: 2; }
+.hundred-arrive { animation: hundred-arrive .2s ease-out backwards; transform-box: fill-box; transform-origin: center; }
+@keyframes hundred-arrive { from { opacity: .3; transform: translateY(-6px) scale(.72); } to { opacity: 1; transform: none; } }
+.counters-live .hundred-squares { cursor: ew-resize; }
+.hundred-side { stroke: #55797a; stroke-width: 2; }
+.hundred-length, .hundred-legend-words { fill: #35525a; font-weight: 650; }
+.hundred-legend-whole { fill: #dff2ec; stroke: #148f80; stroke-width: 2; }
+.hundred-legend-cell { fill: #ffc557; stroke: #d98a1e; stroke-width: 1.5; }
+.hundred-name { font-weight: 650; }
+.hundred-number, .hundred-sign, .hundred-relation, .hundred-scale { font-variant-numeric: tabular-nums; }
+.hundred-number { font-weight: 750; }
+.hundred-sign { fill: #6b7b80; }
+.hundred-each { fill: #00786c; } .hundred-columns { fill: #a9510d; } .hundred-total, .hundred-relation { fill: #19313c; }
+.hundred-relation { font-weight: 700; }
+.hundred-underline { fill: none; stroke: #ffc94f; stroke-width: 6; stroke-linecap: round; }
+.hundred-scale { font-weight: 700; } .hundred-scale-side-words { fill: #a9510d; } .hundred-scale-area-words { fill: #00786c; }
+.hundred-scale-side { stroke: #d98a1e; stroke-width: 6; stroke-linecap: round; }
+.hundred-scale-area { fill: #2bb8a4; stroke: #05897b; stroke-width: 1.5; }
+.hundred-grip { cursor: grab; transition: transform .16s ease-out; outline: none; }
+.hundred-grip-line { stroke: #17454b; stroke-width: 4; stroke-linecap: round; pointer-events: none; }
+.hundred-grip-face { fill: #17454b; stroke: #fff; stroke-width: 3; }
+.hundred-grip .instrument-icon { stroke: #fff; }
+.counters:not(.counters-live) .hundred-grip { opacity: .45; cursor: default; }
+.strip-whole { fill: #fffdf6; stroke: #7fa3a0; stroke-width: 2; }
+.counters-fraction_strips .fraction-part { fill: #f1f2ea; stroke: #cfd6d0; stroke-width: 1; transition: x .24s ease-out, width .24s ease-out; }
+.counters-fraction_strips .fraction-shaded { stroke: var(--tone); stroke-opacity: .7; }
+.counters-fraction_strips .fraction-part[data-oll-tap] { cursor: pointer; }
+.counters-fraction_strips .fraction-cut { stroke: #4d6266; stroke-width: 1.2; stroke-dasharray: 4 3; pointer-events: none; }
+.strip-leaving { pointer-events: none; }
+.fraction-strip { transition: transform .34s ease-in-out; }
+.strip-name { fill: var(--tone); font-weight: 700; }
+.strip-count { fill: var(--tone); font-weight: 700; font-variant-numeric: tabular-nums; }
+[class^="tone-"] .fraction-text, .fraction-strip .fraction-text { fill: var(--tone); font-weight: 750; }
+[class^="tone-"] .fraction-bar, .fraction-strip .fraction-bar { stroke: var(--tone); stroke-width: 2.6; }
+.strip-end { stroke: #17454b; stroke-width: 2.4; stroke-dasharray: 7 5; pointer-events: none; animation: strip-end .3s .2s ease-out backwards; }
+@keyframes strip-end { from { opacity: 0; } }
+.strip-verdict .fraction-sign { font-weight: 750; transform-box: fill-box; transform-origin: center; }
+.strip-equal .fraction-sign { fill: #00786c; }
+.strip-equal-mark { fill: #d8f1e8; stroke: #4fb8a4; stroke-width: 1.5; }
+.strip-equal-words { fill: #006a5f; font-weight: 750; }
+.strip-turned .fraction-sign { animation: strip-turned .42s ease-out; }
+@keyframes strip-turned { 35% { transform: scale(1.7); } }
+.instrument-button { cursor: pointer; outline: none; }
+.instrument-press { fill: transparent; }
+.instrument-face { fill: #fffefa; stroke: #bccdc7; stroke-width: 1.5; }
+.instrument-label { fill: #19313c; font-weight: 700; }
+.instrument-icon { fill: none; stroke: #19313c; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+.instrument-main .instrument-face { fill: #10685f; stroke: #0a4f48; }
+.instrument-main .instrument-label { fill: #fff; } .instrument-main .instrument-icon { stroke: #fff; } .instrument-main .instrument-icon-all { fill: #fff; }
+.instrument-quiet .instrument-icon { stroke: var(--tone); stroke-width: 3; }
+.instrument-button:hover .instrument-face { fill: #e2f1ec; } .instrument-main:hover .instrument-face { fill: #148074; }
+.instrument-off { opacity: .35; cursor: default; pointer-events: none; }
+.instrument-waiting { cursor: default; }
+.instrument-button:focus-visible .instrument-face, .hundred-grip:focus-visible .hundred-grip-face { stroke: #2f6fd6; stroke-width: 4; }
+@media (prefers-reduced-motion: reduce) {
+  .hundred-arrive, .strip-end, .strip-turned .fraction-sign { animation: none; }
+  .hundred-grip, .fraction-strip, .counters-fraction_strips .fraction-part { transition: none; }
+}
 /* Clocks and coins (decision 0040): the face, its marks and numerals, the hands (the right ones dashed), the coins and notes. */
 .clock-face { fill: #fffdf7; stroke: #1d2433; stroke-width: 4; }
 .clock-half-past { fill: #e6f0fb; }

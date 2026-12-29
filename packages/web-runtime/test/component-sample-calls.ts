@@ -42,7 +42,7 @@ export const CALLS: Record<string, JsonObject[]> = {
     { strips: rows(4, (index) => ({ numerator: 1, denominator: index + 2 })) },
     { strips: rows(2, (index) => ({ numerator: 1, denominator: index + 2, label: `s${index + 1}` })) },
   ],
-  "math/hundred_grid": [{ shaded: 35 }, { shaded: 7, unit: "tenths" }],
+  "math/hundred_grid": [{ shaded: 35 }, { shaded: 7, unit: "tenths" }, { shaded: 30, area: "square_decimeter" }],
   // The number line family (decision 0039): every unknown; rows by their place, and by their name when they have one.
   "math/number_line_steps": [
     { unknown: "end", start: 38, moves: [{ by: 5 }, { by: -3 }, { by: 10, label: "tens" }], via: "next_ten" },

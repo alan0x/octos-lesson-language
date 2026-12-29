@@ -9,6 +9,10 @@ export interface CountersViewContext {
   localize?(element: Element, apply: (text: Text) => void): void;
   /** The learner can tap the ten frame now (not while the lesson changes this card). */
   live?: boolean;
+  /** Taps can reach this card at all: the host handles them. A card that is only shown draws no buttons (decision 0049). */
+  tappable?: boolean;
+  /** The kind of the learner's tap this redraw answers, if it answers one: a filling they asked for is played. */
+  tapped?: string;
 }
 
 export const SVG = "http://www.w3.org/2000/svg";

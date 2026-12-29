@@ -481,7 +481,13 @@ export function deriveExecutionRequirements(events: readonly CanonicalEvent[], o
       if (task.completion.kind === "card_fact" && task.completion.fact !== "no_trade_left") add(`student-tasks:card_fact:${String(task.completion.fact)}`, `${path}/lesson/tasks/${task.as}/completion/fact`);
       // A target or an allowed change on a component's parameter uses that parameter, as a set does.
       if (task.completion.kind === "component_target" && !(task.hints ?? []).length) add("student-tasks:component_target:no_hints", `${path}/lesson/tasks/${task.as}/hints`);
-      if ((task as { opens_with?: unknown[] }).opens_with?.length) add("student-tasks:opens_with", `${path}/lesson/tasks/${task.as}/opens_with`);
+      if ("opens_with" in task && task.opens_with?.length) {
+        const opening = `${path}/lesson/tasks/${task.as}/opens_with`;
+        add("student-tasks:opens_with", opening);
+        for (const [index, { parameter }] of task.opens_with.entries()) {
+          taskParameters.push({ node: task.completion.node, parameter, path: `${opening}/${index}/parameter` });
+        }
+      }
       if (task.completion.kind === "component_target") taskParameters.push({ node: String(task.completion.node), parameter: String(task.completion.parameter), path: `${path}/lesson/tasks/${task.as}/completion/parameter` });
       for (const [index, operation] of (task.allowed_operations as ReadonlyArray<{ kind: string; node?: unknown; parameter?: unknown }>).entries()) {
         if (operation.kind === "parameter_change") taskParameters.push({ node: String(operation.node), parameter: String(operation.parameter), path: `${path}/lesson/tasks/${task.as}/allowed_operations/${index}/parameter` });

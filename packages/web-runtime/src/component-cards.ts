@@ -339,7 +339,7 @@ export interface ComponentControlModel {
   choiceLabels?: Readonly<Record<string, string>>;
   /** Each option's words taken from the lesson (a bag colour's label), shown as written, never localized; ahead of `choiceLabels`. */
   choiceTexts?: Readonly<Record<string, string>>;
-  /** Under the picture, or in the section the learner opens (a bar chart's row values). */
+  /** Under the picture, or in the section the learner opens (a bar chart's row values; a control its component calls `secondary`, decision 0049). */
   section: "main" | "rows";
   /** The rows section's name, from the component's words (a bar chart's "Bar values"); on its row controls. */
   sectionLabel?: ComponentControlLabel;
@@ -415,6 +415,7 @@ export function componentControlModels(board: SemanticBoardState | null, options
     const card = node.content as unknown as ComponentCardState;
     const definition = options.components ? componentDefinition(card.component, "component", undefined, options.components) : componentDefinition(card.component);
     const locked = options.locked?.(node.id) ?? false;
+    const secondary = (path: string) => definition.secondary?.(card.args, path);
     return adjustableAddresses(definition, card.args).map((address): ComponentControlModel => {
       const limits = definition.limits(card.args, card.frame, address);
       // A number written as text (`exact`, decision 0039 §2) is held as a number: its control is a slider.
@@ -425,7 +426,9 @@ export function componentControlModels(board: SemanticBoardState | null, options
       const fallback = type === "boolean" ? false : type === "choice" ? "" : 0;
       // The component's own writing of the value (decision 0040 §13: a clock's 3:45, ? for a hidden answer); "?" while a
       // held-back answer is open and this readout would give it away (decision 0044).
-      const masked = card.answering?.masks.includes(address.path) === true || card.answering?.masks.includes(address.parameter.name) === true;
+      // So does a prediction the lesson has not shown the answer to (decision 0049), while the player fixes the card.
+      const masked = card.answering?.masks.includes(address.path) === true || card.answering?.masks.includes(address.parameter.name) === true
+        || (locked && definition.withholds?.(card.lesson_args)?.includes(address.path) === true);
       const valueText = masked ? "?" : definition.valueText?.(card.args, card.frame, address, value ?? fallback);
       return {
         key: `${node.id}|${address.path}`, nodeId: node.id, path: address.path, component: card.component, type,
@@ -434,8 +437,9 @@ export function componentControlModels(board: SemanticBoardState | null, options
         ...(limits?.type === "number" ? { min: limits.min, max: limits.max, step: limits.step } : {}),
         ...(limits?.type === "integer" ? { min: limits.min, max: limits.max, step: 1 } : {}),
         ...(limits?.type === "choice" ? { choices: limits.choices, ...choiceLabelsOf(definition, address.parameter.name, limits.choices), ...(limits.texts ? { choiceTexts: { ...limits.texts } } : {}) } : {}),
-        section: address.row ? "rows" : "main",
-        ...(address.row ? { sectionLabel: componentRowsSectionLabel(definition, address.parameter.name) } : {}),
+        section: secondary(address.path) ?? (address.row !== undefined) ? "rows" : "main",
+        ...(secondary(address.path) ? { sectionLabel: { source: definition.labels?.more ?? ROWS_SECTION_FALLBACK } }
+          : address.row ? { sectionLabel: componentRowsSectionLabel(definition, address.parameter.name) } : {}),
         // A held-back answer is open (decision 0044): the card is fixed, every control greyed, never hidden.
         // A switch a later answer on the card holds off (待定 5) is greyed too, while the target before it is open.
         disabled: locked || limits?.disabled === true || card.answering !== undefined || card.holding?.includes(address.path) === true,
@@ -517,8 +521,9 @@ export class ComponentControlsView {
       if (!control) {
         control = this.create(model);
         this.controls.set(model.key, control);
-        (model.section === "rows" ? card.rowList : card.main).append(control.element);
       }
+      const parent = model.section === "rows" ? card.rowList : card.main;
+      if (control.element.parentElement !== parent) parent.append(control.element);
       this.update(control, model);
     }
     for (const [nodeId, card] of this.cards) {

@@ -14,7 +14,9 @@ import {
 import type { CompareBarsPlan, PartWholeBarPlan, RatioLinePlan, RatioTablePlan, UnitBarsPlan } from "./tape-plan.js";
 import { drawCompareBars, drawRatioLine, drawRatioTable, drawUnitBars, TAPE_WORDS } from "./tape-view.js";
 import type { FractionPartsPlan, FractionStripsPlan, HundredGridPlan } from "./fraction-plan.js";
-import { drawFractionParts, drawFractionStrips, drawHundredGrid, FRACTION_WORDS } from "./fraction-view.js";
+import { drawFractionParts, FRACTION_WORDS } from "./fraction-view.js";
+import { drawFractionStrips, updateFractionStrips } from "./fraction-strips-view.js";
+import { drawHundredGrid, hundredGridDrag, hundredGridKey, updateHundredGrid } from "./hundred-grid-view.js";
 import type { ClockPlan, CoinsPlan } from "./time-coins-plan.js";
 import { drawClock, drawCoins, TIME_COINS_WORDS } from "./time-coins-view.js";
 import { drawRuler, RULER_WORDS } from "./ruler-view.js";
@@ -275,8 +277,8 @@ export function renderCounters(parent: HTMLElement, content: Record<string, unkn
   else if (picture.picture === "compare_bars") drawCompareBars(svg, picture, plan as CompareBarsPlan);
   else if (picture.picture === "unit_bars") drawUnitBars(svg, picture, plan as UnitBarsPlan, context);
   else if (picture.picture === "fraction_parts") drawFractionParts(svg, picture, plan as FractionPartsPlan);
-  else if (picture.picture === "fraction_strips") drawFractionStrips(svg, picture, plan as FractionStripsPlan);
-  else if (picture.picture === "hundred_grid") drawHundredGrid(svg, picture, plan as HundredGridPlan);
+  else if (picture.picture === "fraction_strips") drawFractionStrips(svg, picture, plan as FractionStripsPlan, context);
+  else if (picture.picture === "hundred_grid") drawHundredGrid(svg, picture, plan as HundredGridPlan, context);
   else if (picture.picture === "clock") drawClock(svg, picture, plan as ClockPlan, context);
   else if (picture.picture === "coins") drawCoins(svg, picture, plan as CoinsPlan, context);
   else if (picture.picture === "ruler") drawRuler(svg, picture, plan as RulerPlan, context);
@@ -293,4 +295,33 @@ export function renderCounters(parent: HTMLElement, content: Record<string, unkn
   else if (picture.layout === "double_number_line") drawRatioLine(svg, picture, plan as RatioLinePlan);
   else drawRatioTable(svg, picture, plan as RatioTablePlan);
   parent.append(svg);
+}
+
+/**
+ * Brings a card's picture to its new values in place, so its pieces move and its buttons keep the focus (decision
+ * 0049: the hundred grid and the fraction strips). False when it has to be drawn anew, as every other picture is.
+ */
+export function updateCounters(parent: Element, content: Record<string, unknown>, context: CountersViewContext = {}): boolean {
+  const picture = content as unknown as CountersPicture;
+  const svg = parent.querySelector<SVGSVGElement>("svg.counters");
+  if (!svg || svg.dataset.picture !== picture.picture) return false;
+  const updated = picture.picture === "hundred_grid" ? updateHundredGrid(svg, picture, context)
+    : picture.picture === "fraction_strips" ? updateFractionStrips(svg, picture, context) : false;
+  if (updated) svg.classList.toggle("counters-live", context.live === true);
+  return updated;
+}
+
+/**
+ * A drag on a picture's `data-oll-drag` part, from where it was pressed: each place of the pointer as the tap that
+ * brings the card there. Undefined when that part takes no drag now.
+ */
+export function countersDrag(target: Element, clientX: number): ((clientX: number) => { kind: string; place: number }) | undefined {
+  const part = target.closest<SVGElement>("[data-oll-drag]"), svg = target.closest<SVGSVGElement>("svg.counters");
+  return part && svg ? hundredGridDrag(svg, part.dataset.ollDrag === "grip" ? "grip" : "columns", clientX) : undefined;
+}
+
+/** A key on a picture's grip, as the tap it stands for; undefined for any other key or place. */
+export function countersKey(target: Element, key: string): { kind: string; place: number } | undefined {
+  const svg = target.closest('[data-oll-drag="grip"]')?.closest<SVGSVGElement>("svg.counters");
+  return svg ? hundredGridKey(svg, key) : undefined;
 }

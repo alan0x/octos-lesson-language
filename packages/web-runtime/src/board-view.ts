@@ -18,7 +18,7 @@ import { renderPlaceValueChart, updatePlaceValueChart, type PlaceValueChartViewC
 import { planPlaceValueChart } from "../../plugin-math/src/place-value-chart.js";
 import { renderPlaceValueTrade, updatePlaceValueTrade, type PlaceValueTradeViewContext } from "../../plugin-math/src/place-value-trade-view.js";
 import { renderMakeTen, updateMakeTen, type MakeTenViewContext } from "../../plugin-math/src/make-ten-view.js";
-import { renderCounters } from "../../plugin-math/src/counters-view.js";
+import { countersDrag, countersKey, renderCounters, updateCounters, type CountersViewContext } from "../../plugin-math/src/counters-view.js";
 
 /** A tape or fraction picture's corner tag (decisions 0036, 0037): bars, a ratio table or a double number line; none for the counters pictures of 0035. */
 export function tapeCardTag(content: unknown): string | undefined {
@@ -2146,6 +2146,12 @@ export interface CardTapHandler {
   takeSteps?(nodeId: string): BaseTenStep[];
 }
 
+/** What a counters picture is drawn with: the learner's hand on it, and its words in the board's language. */
+const countersContext = (parent: Element, state: Pick<CountersViewContext, "live" | "tappable" | "tapped"> = {}): CountersViewContext => ({
+  live: false, ...state,
+  localize: (element, apply) => bindUi(parent, element, "counters", () => apply((source, values) => ui(parent, source, values))),
+});
+
 const matKey = (mat: BaseTenMat): string => `${mat.columns}:${mat.counts.join(",")}/${mat.trays.join(",")}`;
 
 /**
@@ -2387,8 +2393,8 @@ function renderContent(
   placeValueTimesTen?: PlaceValueTimesTenViewContext,
   /** A place-value compare card's state of play on the board: live, and a refused tap with its notice (decision 0029). */
   placeValueCompare?: PlaceValueCompareViewContext,
-  /** A counters component's picture takes the learner's taps now (decision 0035 §5: a ten frame, unless the lesson is changing it). */
-  countersLive?: boolean,
+  /** Whether a counters component's picture takes the learner's taps now (decision 0035 §5), and whether the host takes any. */
+  counters?: Pick<CountersViewContext, "live" | "tappable">,
 ): void {
   const content = node.content ?? {};
   const title = cardHeading(node);
@@ -2447,10 +2453,7 @@ function renderContent(
   }
   // A counters-and-groups component's picture (decision 0035); its words follow the board's language.
   if (node.kind === "counters") {
-    renderCounters(parent, content, {
-      live: countersLive === true,
-      localize: (element, apply) => bindUi(parent, element, "counters", () => apply((source, values) => ui(parent, source, values))),
-    });
+    renderCounters(parent, content, countersContext(parent, counters));
     return;
   }
   if (node.kind === "plot") { renderPlotExplorer(parent, node, variables, drawPlot, plotAnimation); return; }
@@ -2653,6 +2656,10 @@ export class InfiniteBoardView {
   private readonly cardNotices = new Map<string, string>();
   /** The tap a card's notice answers (a trade card says it at that column, decision 0026). */
   private readonly cardRefusals = new Map<string, CardTap>();
+  /** The kind of tap a counters picture is being changed by, while its change is drawn (decision 0049). */
+  private readonly countersTaps = new Map<string, string>();
+  /** A drag across a counters picture (decision 0049): one learner change, however many places it crosses. */
+  private countersDragging?: { pointerId: number; nodeId: string; input: ReturnType<typeof studentInputMethod>; at: NonNullable<ReturnType<typeof countersDrag>>; last: { kind: string; place: number } };
   /** The tap that made a card's next state, so the card animates it; used once. */
   private readonly cardSteps = new Map<string, NonNullable<BaseTenTradeViewContext["step"]>>();
   /**
@@ -3654,6 +3661,15 @@ export class InfiniteBoardView {
     // Enter or Space on a focused card element taps it (decision 0023).
     const tapTarget = (event.key === "Enter" || event.key === " ") && event.target instanceof Element ? event.target.closest("[data-oll-tap]") : null;
     if (tapTarget && this.tapCard(tapTarget, "keyboard")) { event.preventDefault(); return; }
+    // The arrow keys move a picture's grip a place at a time (decision 0049).
+    const moved = event.target instanceof Element ? countersKey(event.target, event.key) : undefined;
+    const movedCard = moved && (event.target as Element).closest<HTMLElement>(".board-node")?.dataset.id;
+    if (moved && movedCard && this.cardTapHandler?.live(movedCard)) {
+      event.preventDefault();
+      event.stopPropagation();
+      this.cardTapHandler.tap(movedCard, moved, "keyboard");
+      return;
+    }
     if (event.code !== "Space" || boardKeyboardTargetsTextInput(event.target)) return;
     // Keep space from re-triggering a toolbar control that still has focus.
     event.preventDefault();
@@ -3767,7 +3783,9 @@ export class InfiniteBoardView {
     if (this.board?.nodes[nodeId]?.kind === "counters") {
       const at = Number(placeText);
       if (!kind || !Number.isInteger(at) || at < 0) return false;
+      this.countersTaps.set(nodeId, kind);
       handler.tap(nodeId, { kind, place: at }, input);
+      this.countersTaps.delete(nodeId);
       return true;
     }
     const card = tapCardKind(this.board?.nodes[nodeId]?.kind);
@@ -4520,7 +4538,7 @@ export class InfiniteBoardView {
         + (kind === "make_ten" ? JSON.stringify([this.cardTapHandler?.live(node.id) ?? false, this.cardNotices.get(node.id) ?? "", this.cardRefusals.get(node.id) ?? null]) : "")
         + (kind === "place_value_times_ten" ? JSON.stringify([this.cardTapHandler?.live(node.id) ?? false, this.cardNotices.get(node.id) ?? "", this.cardRefusals.get(node.id) ?? null]) : "")
         + (kind === "place_value_compare" ? JSON.stringify([this.cardTapHandler?.live(node.id) ?? false, this.cardNotices.get(node.id) ?? "", this.cardRefusals.get(node.id) ?? null]) : "")
-        + (kind === "counters" ? JSON.stringify([this.cardTapHandler?.live(node.id) ?? false]) : "");
+        + (kind === "counters" ? JSON.stringify([this.cardTapHandler?.live(node.id) ?? false, this.cardTapHandler !== undefined]) : "");
       if (this.nodeContentSignatures.get(node.id) !== signature) {
         if (kind === "math" || this.mathStyles.has(element)) this.invalidateMath(element);
         let updated = kind === SANDBOX_WIDGET_KIND;
@@ -4533,6 +4551,12 @@ export class InfiniteBoardView {
             updated = updateScene3d(element, node, this.scene3dViews[node.id],
               variableValues, this.handleScene3dInput);
           } catch { /* Recreate through the existing static fallback on failure. */ }
+        }
+        // The teaching instruments (decision 0049) update in place, so their pieces move and a button keeps its focus.
+        const countersState = kind === "counters" ? { live: this.cardTapHandler?.live(node.id) ?? false, tappable: this.cardTapHandler !== undefined } : undefined;
+        if (countersState) {
+          const tapped = this.countersTaps.get(node.id);
+          try { updated = updateCounters(element, node.content ?? {}, countersContext(element, { ...countersState, ...(tapped ? { tapped } : {}) })); } catch { updated = false; }
         }
         // The trading mat updates in place, so every unit keeps its identity and a tap animates.
         const cardContext = kind === "base_ten_trade" ? {
@@ -4652,7 +4676,7 @@ export class InfiniteBoardView {
             makeTenContext,
             timesTenContext,
             compareContext,
-            kind === "counters" ? this.cardTapHandler?.live(node.id) ?? false : undefined,
+            countersState,
           );
           if (kind === "ink") this.inkShownStrokes.set(node.id, shownStrokeCount(node));
           if (cardContext) { updateBaseTenTrade(element, node.content ?? {}, cardContext); this.cardFrames.set(node.id, cardFrame); this.cardSteps.delete(node.id); }
@@ -5576,6 +5600,26 @@ export class InfiniteBoardView {
     this.numberLineWindows.clear();
   }
   private zoomAt(factor: number, x: number, y: number): void { const next = Math.min(BOARD_SCALE_MAX, Math.max(BOARD_SCALE_MIN, this.scale * factor)); const worldX = (x - this.panX) / this.scale; const worldY = (y - this.panY) / this.scale; this.scale = next; this.panX = x - worldX * next; this.panY = y - worldY * next; this.transform(); }
+  private startCountersDrag(event: PointerEvent): boolean {
+    const part = (event.target as Element).closest?.("[data-oll-drag]"), nodeId = part?.closest<HTMLElement>(".board-node")?.dataset.id;
+    if (!part || !nodeId || this.variableDragging || !this.cardTapHandler?.live(nodeId)) return false;
+    // A second finger while one drags is the card's too, and does nothing.
+    const at = this.countersDragging ? undefined : countersDrag(part, event.clientX);
+    if (!at && !this.countersDragging) return false;
+    event.preventDefault();
+    event.stopPropagation();
+    if (!at) return true;
+    this.countersDragging = { pointerId: event.pointerId, nodeId, input: studentInputMethod(event.pointerType), at, last: { kind: "", place: -1 } };
+    this.captureBoardPointer(event);
+    this.moveCountersDrag(at(event.clientX));
+    return true;
+  }
+  private moveCountersDrag(to: { kind: string; place: number }): void {
+    const drag = this.countersDragging;
+    if (!drag || (to.kind === drag.last.kind && to.place === drag.last.place)) return;
+    drag.last = to;
+    this.cardTapHandler?.tap(drag.nodeId, { ...to, phase: "move" }, drag.input);
+  }
   private updateVariableDrag(event: PointerEvent): void {
     const drag = this.variableDragging;
     const variable = drag && this.board?.variables?.[drag.alias];
@@ -5622,6 +5666,8 @@ export class InfiniteBoardView {
       (this.inputOwner !== "runtime" && !auxiliaryPan && !spacePan && !inkReleasedTouchPan)
       || boardInputTargetsInteractiveUi(event.composedPath())
     ) return;
+    // A drag across a picture's squares, or of its grip (decision 0049), is the card's; so is the press that begins it.
+    if (!released && !auxiliaryPan && !spacePan && event.button === 0 && this.startCountersDrag(event)) return;
     // A tap on a card the learner works on (decision 0023) is the card's, not a pan. A press the ink layer left to the
     // board (`takePointer`) is the board's wherever it lands: it may be the second finger of a pinch.
     const tapTarget = released ? null : settledTapTarget((event.target as Element).closest?.("[data-oll-tap]") ?? null, event.clientX, event.clientY);
@@ -5711,7 +5757,7 @@ export class InfiniteBoardView {
     }
   }
   private widgetsNavigating(): boolean {
-    return this.inputOwner === "runtime" && !this.variableDragging;
+    return this.inputOwner === "runtime" && !this.variableDragging && !this.countersDragging;
   }
   private syncWidgetInput(): void {
     if (!this.sandboxWidgetsEnabled || this.disposed) return;
@@ -5753,6 +5799,11 @@ export class InfiniteBoardView {
       this.onPointerEnd(event, "cancel");
       return;
     }
+    if (this.countersDragging && this.countersDragging.pointerId === event.pointerId) {
+      event.preventDefault();
+      this.moveCountersDrag(this.countersDragging.at(event.clientX));
+      return;
+    }
     if (this.variableDragging && this.variableDragging.pointerId === event.pointerId) {
       event.preventDefault();
       this.updateVariableDrag(event);
@@ -5762,6 +5813,14 @@ export class InfiniteBoardView {
     this.feedGesture(event, "move");
   }
   private onPointerEnd(event: PointerEvent, type: "up" | "cancel"): void {
+    if (this.countersDragging && this.countersDragging.pointerId === event.pointerId) {
+      const { nodeId, at, last, input } = this.countersDragging;
+      this.countersDragging = undefined;
+      this.releaseBoardPointer(event.pointerId);
+      this.syncWidgetInput();
+      this.cardTapHandler?.tap(nodeId, type === "up" ? { ...at(event.clientX), phase: "end" } : { ...last, phase: "cancel" }, input);
+      return;
+    }
     if (this.variableDragging && this.variableDragging.pointerId === event.pointerId) this.finishVariableDrag();
     if (!this.lineGesturePointers.has(event.pointerId)) return;
     if (event.pointerId === this.spacePanPointerId) this.spacePanPointerId = undefined;

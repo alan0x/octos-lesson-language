@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **The hundred grid and the fraction strips are teaching instruments** (decision 0049, draft; math plugin 0.28.0, player version unchanged).
+  - **New optional parameters:** `math/hundred_grid@1` takes `area` (`square_decimeter` or `square_meter`: what the whole square is) and `reveal` (false writes `?`); `math/fraction_strips@1` takes `aligned` (the strips pushed together). A lesson may set each; none is a practice target. A lesson that writes none has the requirements and the derived pictures it had.
+  - **Worked with on the picture:** columns are filled by a drag, a grip, the arrow keys or buttons; strips are cut with steppers, shaded by a tap and lined up. The other controls wait in "More controls".
+  - **A prediction stays one:** while a lesson holds the answer back (`reveal: false`), the card is in `lockedComponentCards`: its controls are greyed, the hundred grid's count reads "?", and no learner's change is taken, until the lesson shows the answer or ends.
+  - **Changed for existing lessons:** both cards are larger, and two strips are compared in the lesson's order (`1/2 > 1/4`), no longer from least to greatest. The `order` fact is as before.
+  - **For hosts:** a drag reaches `CardTapHandler.tap` with `phase: "move"`, then once with `phase: "end"`; pass the tap on unchanged, and it is one logged operation. A card without a tap handler draws no buttons.
+  - `npm run preview:teaching-instruments` plays deterministic lessons on both (port 4187).
+
 - **Sandbox widgets for interactive demonstrations** (decision 0048, draft, player 0.33.0). Hosts opt in with `view.setSandboxWidgetsEnabled(true)`. The default is text.
   - A `sandbox_widget` node carries a title, up to 32,768 UTF-8 bytes of HTML and two to five named states with descriptions. The lesson sets `<alias>.state`. Canonical playback rejects practice references and allows ungraded reflections. The capability is `node:sandbox_widget`.
   - The lazy checker uses parse5 and acorn, bounds analysis and estimates work across loops, callbacks and listeners. The frame uses an opaque origin and a CSP with two script hashes. Hosts need Web Crypto, a compatible parent policy including `frame-src 'none'`, and no privileged native bridge accessible to frames. The package now requires Node 20.19 or later for `entities`.

@@ -39,7 +39,9 @@ export const MATH_PLUGIN_MANIFEST = {
   // 0.26.0: probability and sets, the components `math/chance@1`, `math/sample_space@1`, `math/venn@1` and
   // `math/two_way@1` (decision 0043); their lessons require player 0.26.0. 0.27.0: a product's stated factors on
   // `math/area_model@1`, `first_whole` and `second_whole` (decision 0045 §2); a lesson that writes them requires it.
-  version: "0.27.0",
+  // 0.28.0: the hundred grid and the fraction strips as teaching instruments (decision 0049), with `hundred_grid`'s
+  // `area` and `reveal` and `fraction_strips`' `aligned`; a lesson that writes one requires it, any other does not.
+  version: "0.28.0",
   // Every subject plugin depends on the shared tools (decision 0012).
   depends: { shared: "0.4.0" },
   ollCore: ">=0.10.0",
