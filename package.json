@@ -46,6 +46,7 @@
     "data-chart:test-page": "npm run build && node scripts/data-chart-test-page.mjs",
     "check:data-chart-browser": "npm run build && node scripts/check-data-chart-browser.mjs",
     "check:sandbox-widget-browser": "npm run build && node scripts/check-sandbox-widget-browser.mjs",
+    "check:step-planning-browser": "npm run build && node scripts/check-step-planning-browser.mjs",
     "check:component-browser": "npm run build && node scripts/check-component-browser.mjs",
     "check:component-plot-browser": "npm run build && node scripts/check-component-plot-browser.mjs",
     "check:data-chart-components-browser": "npm run build && node scripts/check-data-chart-components-browser.mjs",

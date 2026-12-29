@@ -1,6 +1,8 @@
+import { COMPONENT_KIND } from '../../core/src/components.js';
 import { SANDBOX_WIDGET_KIND } from '../../core/src/sandbox-widget.js';
 import { OLL_PLUGIN_NODE_KINDS, type SemanticBoardState } from '../../core/src/index.js';
 import { COUNTERS_PICTURE_KIND } from '../../plugin-math/src/counters-common.js';
+import { placeBeside, pushBelow, type PlannedStep } from './step-planner.js';
 import type { Rect, MeasuredNodeSizes, RegionLayoutConstraint } from './layout.js';
 
 /**
@@ -16,6 +18,8 @@ export const PLUGIN_PICTURE_KINDS: readonly string[] = [...OLL_PLUGIN_NODE_KINDS
 // practice dock beside them. As text, a number line's panels were never placed and covered the cards
 // below it (Learn, 2026-11-12).
 const visualKinds = new Set<string>([SANDBOX_WIDGET_KIND, 'geometry', 'scene3d', 'plot', 'image', 'diagram', ...PLUGIN_PICTURE_KINDS]);
+/** Whether a card is a picture the lesson teaches with. A component call counts before it is drawn as its picture. */
+export const isTeachingVisualKind = (kind: string): boolean => visualKinds.has(kind) || kind === COMPONENT_KIND;
 const gap = 28;
 const bounds = (rects: Rect[]): Rect => {
   const x = Math.min(...rects.map(r => r.x)), y = Math.min(...rects.map(r => r.y));
@@ -908,6 +912,102 @@ function balancedCounts(heights: number[], k: number): number[] {
   let j = n;
   for (let g = k; g >= 1; g--) { const i = cut[g]![j]!; counts.unshift(j - i); j = i; }
   return counts.filter(count => count > 0);
+}
+
+/**
+ * Draws the revealed cards of planned Steps (decision 0050) in the room their plan reserved. Nothing a card does moves
+ * another, except that one that outgrows its room (a table opened in it) pushes down what is under it. Practice and
+ * questions open in free space by their card.
+ */
+export function layoutPlannedRegion(state: SemanticBoardState, ids: string[], sizes: MeasuredNodeSizes,
+  region: RegionLayoutConstraint, steps: PlannedStep[], external: Rect[]) {
+  const reserved: Record<string, Rect> = {};
+  const rowOf: Record<string, string> = {};
+  for (const step of steps) for (const [id, rect] of Object.entries(step.rects)) { reserved[id] = { ...rect }; rowOf[id] = step.row; }
+  const shown = new Set(ids);
+  // A card shown in place of another takes that card's room.
+  const roomOf = (id: string) => {
+    const place = state.nodes[id]?.in_place_of;
+    return typeof place === 'string' && reserved[place] ? place : reserved[id] ? id : undefined;
+  };
+  const controls = (region.attachments ?? []).filter(spec => spec.kind !== 'task' && spec.kind !== 'reflection').flatMap(spec => {
+    const owner = spec.ownerNodeId ?? spec.anchorNodeIds?.find(id => shown.has(id)) ?? spec.anchorNodeId;
+    return shown.has(owner) && roomOf(owner) ? [{ spec, owner }] : [];
+  });
+  const nodes: Record<string, Rect> = {}, attachments: Record<string, Rect> = {};
+  const fixed = new Map<string, Rect>();
+  for (const id of ids) {
+    const room = roomOf(id);
+    const pin = region.pinned?.nodes[id] ?? (room && region.pinned?.nodes[room]);
+    if (pin) nodes[id] = { ...pin };
+    if (!room) continue;
+    const below = controls.filter(control => control.owner === id).reduce((sum, { spec }) => sum + DOCK_GAP + spec.height, 0);
+    if (pin) fixed.set(room, { ...pin, height: pin.height + below });
+    else if (sizes[id]!.height + below > reserved[room]!.height + 1) pushBelow(reserved, room, sizes[id]!.height + below);
+  }
+  // Resolve external collisions in Step order. Enlarging the region must never translate its earlier Steps.
+  const blocked = [...external, ...region.obstacles ?? [], ...fixed.values(), ...Object.values(nodes)];
+  for (const spec of region.attachments ?? []) {
+    const pin = region.pinned?.attachments[spec.id];
+    if (pin) blocked.push(pin);
+  }
+  for (const [id, rect] of Object.entries(reserved)) {
+    const pin = fixed.get(id);
+    if (pin) { reserved[id] = pin; continue; }
+    rect.x += region.x;
+    rect.y += region.y;
+    for (;;) {
+      const hits = blocked.filter(other => overlaps(rect, other));
+      if (!hits.length) break;
+      rect.y = Math.max(...hits.map(other => other.y + other.height)) + gap;
+    }
+    blocked.push(rect);
+  }
+  const taken = () => [...blocked, ...Object.entries(nodes).filter(([id]) => !roomOf(id)).map(([, rect]) => rect), ...Object.values(attachments)];
+  for (const id of ids) {
+    const room = roomOf(id);
+    if (!room) continue;
+    nodes[id] ??= { ...reserved[room]!, height: sizes[id]!.height };
+    if (room !== id) reserved[id] = reserved[room]!;
+  }
+  // Cards no Step wrote (a learner's), in free space by what they are anchored to.
+  for (const id of ids) {
+    if (nodes[id]) continue;
+    const { relation, anchor } = state.nodes[id]!.placement ?? {};
+    const by = nodes[anchor ?? ''] ?? Object.values(nodes).at(-1) ?? { x: region.x, y: region.y, width: 0, height: 0 };
+    const own = { width: sizes[id]!.width, height: sizes[id]!.height };
+    nodes[id] = relation === 'inside' || relation === 'overlay' ? { x: by.x + 24, y: by.y + 24, ...own } : placeBeside(own, by, taken());
+  }
+  const docked: Record<string, number> = {};
+  for (const { spec, owner } of controls) {
+    const card = nodes[owner]!;
+    const y = (docked[owner] ?? card.y + card.height) + DOCK_GAP;
+    const placed = region.pinned?.attachments[spec.id] ?? { x: card.x, y, width: card.width, height: spec.height };
+    attachments[spec.id] = { ...placed };
+    docked[owner] = placed.y + placed.height;
+  }
+  // Several on one card stack under it in their order while that room is free, as on an unplanned board.
+  const stacked = new Map<Rect, Rect>();
+  for (const spec of region.attachments ?? []) {
+    if (spec.kind !== 'task' && spec.kind !== 'reflection') continue;
+    const anchor = nodes[spec.anchorNodeId] ?? nodes[spec.ownerNodeId ?? ''] ?? spec.anchorNodeIds?.map(id => nodes[id]).find(Boolean);
+    if (!anchor) continue;
+    const own = { width: spec.kind === 'reflection' ? Math.max(anchor.width, spec.width) : spec.width, height: spec.height };
+    const room = Object.values(reserved).find(rect => rect.x === anchor.x && rect.y === anchor.y);
+    const last = stacked.get(anchor) ?? room ?? anchor;
+    const under = { x: last.x, y: last.y + last.height + CARD_GAP, ...own };
+    const placed = taken();
+    const pin = region.pinned?.attachments[spec.id];
+    attachments[spec.id] = pin ? { ...pin } : placed.some(rect => overlaps(under, rect)) ? placeBeside(own, anchor, placed) : under;
+    stacked.set(anchor, attachments[spec.id]!);
+  }
+  const stageOfNode: Record<string, string> = {}, stageVisuals: Record<string, string[]> = {};
+  for (const id of ids) {
+    const row = rowOf[roomOf(id) ?? ''] ?? id;
+    stageOfNode[id] = row;
+    (stageVisuals[row] ??= []).push(...isTeachingVisualKind(String(state.nodes[id]!.kind)) ? [id] : []);
+  }
+  return { nodes, attachments, reserved, teachingStages: { stageOfNode, stageVisuals } };
 }
 
 const compositionCache = new Map<string, ReturnType<typeof computeTeachingRegion>>();
