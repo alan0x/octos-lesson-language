@@ -193,3 +193,5 @@ export {
   type ComponentParameterInputHandler,
   type ComponentParameterInputPhase,
 } from "./component-cards.js";
+export type { TeachingBeat, TeachingStep, TeachingProjection } from "./step-projection.js";
+export type { PlanningFallback, StepPlanReport, StepPlanningDiagnostics } from "./step-planning.js";

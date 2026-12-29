@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Whole-Step layout planning** (decision 0050, draft; web runtime; off unless a host asks for it; no schema, lesson, Canonical, player version or checkpoint change). A Step is laid out before it plays, from its own cards, the Steps before it and the screen, never a later Step. A lesson that arrives Step by Step, a packaged one, a replay and a jump therefore give the same layout.
+  - **Hosts:** give the board `session.teachingSteps` with `view.setTeachingSteps(steps)` and set `planning: { minimumScale, controls?, screen? }` on a teaching region. `view.stepPlanningDiagnostics` lists the planned Steps, their arrangement, scale, time and overflow, the regions that fell back to card-by-card layout and why, cards taller than measured, and frames without a required visual. It holds ids and numbers only.
+  - **Frames:** each Beat keeps the visual it is about, also one inherited from an earlier Step. A Step that fits one frame plays without a camera move. What does not fit at the host's readable scale is reported as overflow and never counts as planned.
+  - **Measuring** uses the board's own drawing code in a hidden, inert copy that is gone in the same task. No widget page is made and no image is loaded for a card that is not on the board yet.
+  - `HeadlessLessonPlayer.walk(visit)` visits the board before every operation without moving the player.
+
 - **The hundred grid and the fraction strips are teaching instruments** (decision 0049, draft; math plugin 0.28.0, player version unchanged).
   - **New optional parameters:** `math/hundred_grid@1` takes `area` (`square_decimeter` or `square_meter`: what the whole square is) and `reveal` (false writes `?`); `math/fraction_strips@1` takes `aligned` (the strips pushed together). A lesson may set each; none is a practice target. A lesson that writes none has the requirements and the derived pictures it had.
   - **Worked with on the picture:** columns are filled by a drag, a grip, the arrow keys or buttons; strips are cut with steppers, shaded by a tap and lined up. The other controls wait in "More controls".

@@ -413,6 +413,27 @@ export class HeadlessLessonPlayer {
     return this.projectTo(this.operations.length, structuredClone(this.projection)).board!;
   }
 
+  /**
+   * Walks the accepted program from lesson.open without moving this player: `visit` gets the board as it is before each
+   * operation, then once more, without an operation, at the end. The board is reused between calls: clone what is kept.
+   */
+  walk(visit: (operation: PlaybackOperation | undefined, board: SemanticBoardState | null) => void): void {
+    const previous = this.projection;
+    this.projection = {
+      status: "ready", cursor: 0, total_operations: this.operations.length,
+      lesson_id: this.events[0]!.lesson_id, board: null,
+    };
+    try {
+      for (const operation of this.operations) {
+        visit(operation, this.projection.board);
+        this.applyOperation(operation);
+      }
+      visit(undefined, this.projection.board);
+    } finally {
+      this.projection = previous;
+    }
+  }
+
   seek(cursor: number): PlaybackProjection {
     if (!Number.isInteger(cursor) || cursor < 0 || cursor > this.operations.length) {
       playbackFail(

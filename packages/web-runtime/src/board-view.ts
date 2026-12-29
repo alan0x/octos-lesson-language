@@ -1,4 +1,4 @@
-import { bindUi, ui, setBoardUiLocale, disposeBoardUiLocale } from "./ui-localization.js";
+import { bindUi, boardUiLocale, ui, setBoardUiLocale, disposeBoardUiLocale } from "./ui-localization.js";
 import { COMPONENT_PLOT_WORDS, presentComponentCards } from "./component-cards.js";
 import { COMPONENT_KIND } from "../../core/src/components.js";
 import { SANDBOX_WIDGET_KIND, SANDBOX_WIDGET_LIMITS, type SandboxWidgetContent } from "../../core/src/sandbox-widget.js";
@@ -67,6 +67,9 @@ import { variableAnimationFocusTargets } from "./variable-targets.js";
 export { variableAnimationFocusTargets };
 import { inlineMathSegments, referencedMathVariables, type CanonicalAction, type CanonicalTarget, type SemanticBoardState } from "../../core/src/index.js";
 import { PLUGIN_PICTURE_KINDS, STAGE_WIDGET_MIN_SCALE } from "./teaching-layout.js";
+import { StepPlanning, type CameraLimits, type PlannedCamera, type StepPlanningDiagnostics } from "./step-planning.js";
+import { LAST_RESORT_SCALE, readableMinimum, showsWhole, type PlannerScreen } from "./step-planner.js";
+import type { TeachingProjection } from "./step-projection.js";
 // The inline-math rule lives in core so the player shortens titles by it too; re-exported for hosts.
 export { inlineMathSegments, type InlineTextSegment } from "../../core/src/index.js";
 import type { PlaybackOperation } from "../../player-core/src/index.js";
@@ -2697,6 +2700,12 @@ export class InfiniteBoardView {
    */
   private readonly lineGesturePointers = new Map<number, { card: Element; onLine: boolean } | undefined>();
   private regionLayouts: Record<string, RegionLayoutConstraint> = {};
+  /** Whole-Step planning (decision 0050): idle until the host gives Steps and asks a region to be planned. */
+  private readonly stepPlanning = new StepPlanning((states, widths) => this.measureOffBoard(states, widths));
+  private stepPreparation?: ReturnType<Window["setTimeout"]>;
+  private plannedCameras?: { layout: BoardLayout; key: string; frames: PlannedCamera[] };
+  /** The planned frame last given to the camera. */
+  private plannedFrameKey?: string;
   private readonly cameraAuthority = new TeachingCameraAuthority();
   private cameraFrame?: number;
   private cameraPending?: symbol;
@@ -2802,6 +2811,7 @@ export class InfiniteBoardView {
     if (this.disposed || this.fontReflowFrame !== undefined) return;
     this.fontReflowFrame = this.hostWindow.requestAnimationFrame(() => {
       this.fontReflowFrame = undefined;
+      this.stepPlanning.invalidate();
       this.nodeMeasurements.clear();
       this.staticProjectionKey = undefined;
       for (const element of this.nodeElements.values()) this.invalidateMath(element);
@@ -2922,12 +2932,7 @@ export class InfiniteBoardView {
     this.renderedOperation = operation;
     // Hidden and replaced cards leave the board the learner sees; a component card is drawn as its picture's kind
     // (decision 0032).
-    const board = semanticBoard
-      ? presentComponentCards(visibleBoard(semanticBoard), {
-        noSolution: ui(this.viewport, "无解"),
-        ...Object.fromEntries(Object.entries(COMPONENT_PLOT_WORDS).map(([key, source]) => [key, ui(this.viewport, source)])),
-      })
-      : semanticBoard;
+    const board = semanticBoard ? this.drawnBoard(semanticBoard) : semanticBoard;
     const teachingCameraChanged = this.cameraAuthority.observeRender(
       board?.board_id,
       operation?.operation_id,
@@ -2937,11 +2942,13 @@ export class InfiniteBoardView {
     // changed. Avoid alternating intrinsic/final-width DOM measurements on
     // every slider frame, which also forced layout for unrelated math cards.
     const fit = board ? { cardFitWidth: this.cardFitWidth(), cardFitHeight: this.cardFitHeight() } : {};
+    const regions = board && this.stepPlanning.active
+      ? this.stepPlanning.regions(this.regionLayouts, board, operation?.step_id, this.planningStyle(), this.planningLimits()) : this.regionLayouts;
     // Text and formula cards depend only on the projection and layout inputs.
     // Interactive cards also depend on live host state (including widget permissions).
     const staticKey = board && Object.values(board.nodes).every(node =>
       node.kind === "math" || node.kind === "text" || node.kind === "note")
-      ? JSON.stringify([board, operation, fit, this.regionLayouts, this.activeRegionId]) : undefined;
+      ? JSON.stringify([board, operation, fit, regions, this.activeRegionId]) : undefined;
     // Batch style reads before any card writes. A host stylesheet can change
     // padding or line metrics independently of the semantic board.
     this.measurable = true;
@@ -2972,7 +2979,7 @@ export class InfiniteBoardView {
       return;
     }
     this.staticProjectionKey = undefined;
-    const layoutOptions = { regions: this.regionLayouts, equalsX: this.equalsX, ...fit };
+    const layoutOptions = { regions, equalsX: this.equalsX, ...fit };
     const semanticSizes = board ? JSON.stringify(Object.values(board.nodes).map(node =>
       [node.id, node.kind, measureSemanticNode(node, fit)])) : undefined;
     if (!teachingCameraChanged && board && this.board?.board_id === board.board_id
@@ -3061,6 +3068,8 @@ export class InfiniteBoardView {
     }
     this.layout = layout;
     this.layoutMeasuredSizes = measuredNodeSizes;
+    if (layout.reserved) this.stepPlanning.noteDrift(layout, measuredNodeSizes);
+    this.scheduleStepPreparation();
     this.layoutSemanticSizes = semanticSizes;
     this.world.style.width = `${Math.max(1800, layout.bounds.x + layout.bounds.width + 300)}px`;
     this.world.style.height = `${Math.max(1200, layout.bounds.y + layout.bounds.height + 300)}px`;
@@ -3112,6 +3121,177 @@ export class InfiniteBoardView {
     else if (tableToggled.length) this.revealGrownCards(tableToggled.map((id) => layout.nodes[id]).filter((rect): rect is Rect => Boolean(rect)));
   }
 
+  /** The board as cards are drawn: hidden and replaced cards left out, component cards as their pictures. */
+  private drawnBoard(semanticBoard: SemanticBoardState): SemanticBoardState {
+    return presentComponentCards(visibleBoard(semanticBoard), {
+      noSolution: ui(this.viewport, "无解"),
+      ...Object.fromEntries(Object.entries(COMPONENT_PLOT_WORDS).map(([key, source]) => [key, ui(this.viewport, source)])),
+    });
+  }
+
+  /**
+   * The Steps of the lessons on the board, as far as they are delivered (`BrowserLessonSession.teachingSteps`), for
+   * regions that ask for planning (`RegionLayoutConstraint.planning`, decision 0050). Give them before the render that
+   * needs them. Nothing of them is shown: they only tell the layout how much room a Step will need.
+   */
+  setTeachingSteps(steps: TeachingProjection): void {
+    if (!this.stepPlanning.setSteps(steps)) return;
+    this.staticProjectionKey = undefined;
+    // KaTeX's fonts load when a formula first needs them, and a formula measured before that is too narrow.
+    for (const face of this.viewport.ownerDocument.fonts ?? []) {
+      if (/^"?KaTeX_(Main|Math|Size[12]|AMS)/.test(face.family) && face.status === "unloaded") face.load().catch(() => undefined);
+    }
+    this.scheduleStepPreparation();
+  }
+
+  /** What planning did on this board, for local diagnosis: ids and numbers, no lesson content. */
+  get stepPlanningDiagnostics(): StepPlanningDiagnostics { return this.stepPlanning.diagnostics; }
+
+  private planningLimits(): CameraLimits {
+    return { maximumScale: this.automaticCameraMaximumScale, lastResortScale: LAST_RESORT_SCALE };
+  }
+
+  /** What changes a card's size without changing its content. */
+  private planningStyle(): string { return `${this.presentation}|${boardUiLocale(this.viewport)}|${this.cardFitWidth()}|${this.cardFitHeight()}`; }
+
+  /** Plans the Steps that wait, one at a time between frames, so that a Step is ready before it plays. */
+  private scheduleStepPreparation(): void {
+    if (this.disposed || this.stepPreparation !== undefined || !this.stepPlanning.active) return;
+    this.stepPreparation = this.hostWindow.setTimeout(() => {
+      this.stepPreparation = undefined;
+      if (!this.disposed && this.board && this.stepPlanning.prepareNext(this.regionLayouts, this.planningStyle(), this.planningLimits())) this.scheduleStepPreparation();
+    }, 60);
+  }
+
+  /**
+   * Sizes cards that are not on the board with the board's own drawing and measuring code, in a hidden, inert copy of
+   * its viewport that is gone again before this returns: nothing is painted, and assistive technology and the host's
+   * observers of the board never see it. Widgets have a fixed size, so no page of theirs is made, and images are sized
+   * without loading them. Undefined when nothing can be measured (a hidden board).
+   */
+  private measureOffBoard(states: SemanticBoardState[], widths?: Record<string, number>): MeasuredNodeSizes | undefined {
+    const parent = this.viewport.parentElement;
+    if (!parent || !this.viewport.clientWidth) return undefined;
+    const host = this.viewport.cloneNode(false) as HTMLElement;
+    host.removeAttribute("id");
+    host.setAttribute("aria-hidden", "true");
+    host.inert = true;
+    Object.assign(host.style, { position: "absolute", left: "0", top: "0", width: `${this.viewport.clientWidth}px`, height: `${this.viewport.clientHeight}px`,
+      visibility: "hidden", pointerEvents: "none", contain: "strict", transition: "none" });
+    parent.append(host);
+    let mounted: MountedInfiniteBoard | undefined;
+    try {
+      mounted = mountInfiniteBoard(host, (id) => { const asset = this.resolveAsset(id); return asset && { ...asset, src: "data:," }; });
+      setBoardUiLocale(host, boardUiLocale(this.viewport));
+      const fit = { cardFitWidth: this.cardFitWidth(), cardFitHeight: this.cardFitHeight() };
+      const largest: MeasuredNodeSizes = {};
+      for (const state of states) {
+        const sizes = mounted.view.sizeCards(state, fit, widths);
+        if (!sizes) return undefined;
+        for (const [id, size] of Object.entries(sizes)) {
+          const known = largest[id];
+          largest[id] = known ? { width: Math.max(known.width, size.width), height: Math.max(known.height, size.height) } : size;
+        }
+      }
+      return largest;
+    } finally {
+      try { mounted?.destroy(); } finally { host.remove(); }
+    }
+  }
+
+  /** `measureOffBoard`'s own board: the sizes of a state's cards, at `widths` or at each card's own width. */
+  private sizeCards(state: SemanticBoardState, fit: { cardFitWidth?: number; cardFitHeight?: number }, widths?: Record<string, number>): MeasuredNodeSizes | undefined {
+    const board = this.drawnBoard(state);
+    const sizes: MeasuredNodeSizes = {};
+    const drawn: SemanticBoardState = { ...board, nodes: {} };
+    const rects: Record<string, Rect> = {};
+    for (const node of Object.values(board.nodes)) {
+      // A card that continues another, or is drawn on one, takes no room of its own.
+      if (["annotates", "continues"].includes(node.placement?.relation ?? "") || (widths && widths[node.id] === undefined)) continue;
+      const own = measureSemanticNode(node, fit);
+      if (node.kind === SANDBOX_WIDGET_KIND) { sizes[node.id] = own; continue; }
+      drawn.nodes[node.id] = node;
+      rects[node.id] = { x: 0, y: 0, width: widths?.[node.id] ?? own.width, height: own.height };
+    }
+    this.measurable = true;
+    Object.assign(sizes, this.syncNodes(drawn, { nodes: rects, groups: {}, attachments: {}, bounds: { x: 0, y: 0, width: 0, height: 0 } }, fit.cardFitWidth, undefined, Boolean(widths)));
+    return this.measurable ? sizes : undefined;
+  }
+
+  /** A host may spotlight a card without explicitly activating its region. */
+  private plannedRegion(targetIds: string[], board: SemanticBoardState): string | undefined {
+    if (this.activeRegionId !== undefined) return this.activeRegionId;
+    const action = this.operation?.action;
+    for (const id of [...targetIds, action?.node?.id, action?.target?.node_id, ...this.spotlight, ...this.beatTargets, ...board.focus]) {
+      if (id && board.nodes[id]) return board.nodes[id]!.region_id ?? "__legacy__";
+    }
+    return this.stepPlanning.regionForStep(this.operation?.step_id);
+  }
+
+  /** Select by playback position, including a commit with a Step id but no Beat id. */
+  private plannedFrameFor(targetIds: string[]): PlannedCamera | undefined {
+    const { layout, board, operation } = this;
+    if (!layout?.reserved || !board) return undefined;
+    const regionId = this.plannedRegion(targetIds, board);
+    const region = regionId && this.regionLayouts[regionId];
+    if (!regionId || !region || !region.planning) return undefined;
+    const { width, height } = this.readViewport();
+    const readingScale = Math.min(region.composition?.readingScale ?? .9, this.automaticCameraMaximumScale);
+    const screen: PlannerScreen = { width, height, insets: this.viewportInsets, readingScale,
+      minimumScale: readableMinimum(region.planning.minimumScale, readingScale), ...this.planningLimits() };
+    const key = JSON.stringify([regionId, screen]);
+    if (this.plannedCameras?.layout !== layout || this.plannedCameras.key !== key) {
+      this.plannedCameras = { layout, key, frames: this.stepPlanning.frames(regionId, layout, screen) };
+    }
+    const { frames } = this.plannedCameras;
+    const now = operation?.type === "step.commit"
+      ? frames.map((frame) => frame.step).lastIndexOf(operation.step_id!)
+      : frames.findIndex((frame) => frame.beats.includes(operation?.beat_id ?? ""));
+    const current = frames[now];
+    const holds = (frame: PlannedCamera) => frame.cards.some((id) => layout.nodes[id])
+      && targetIds.every((id) => frame.cards.includes(id) || (!board.nodes[id] && Boolean(targetRect(board, layout, id))));
+    if (current) {
+      // An overflow frame may keep only an after-speech summary. Until it appears, frame the
+      // revealed picture even on a phase boundary with no action or host focus request.
+      const visible = current.visuals.filter((id) => layout.nodes[id]);
+      const active = operation?.action?.target?.node_id;
+      const speaking = operation?.phase === "during_speech";
+      const missingVisual = visible.length && !visible.some((id) => current.cards.includes(id));
+      const needsPicture = missingVisual && (speaking || !current.cards.some((id) => layout.nodes[id]));
+      const modified = speaking && active && visible.includes(active) && current.missing.includes(active);
+      if (!needsPicture && !modified && holds(current)) return current;
+      const targets = modified ? [active] : needsPicture && !targetIds.length ? visible.slice(0, 1) : targetIds;
+      if (targets.length && targets.every((id) => layout.nodes[id] && (current.cards.includes(id) || current.missing.includes(id)))) {
+        const parts = targets.map((id) => layout.reserved?.[id] ?? layout.nodes[id]!);
+        const detail = this.stepPlanning.detail(current, parts, layout, screen);
+        if (detail) return { ...detail, cards: targets };
+      }
+    }
+    // A jump may explicitly ask for the next frame before the playback operation changes.
+    return targetIds.length ? frames.slice(now + 1).find(holds) : undefined;
+  }
+
+  private frameKey(frame: PlannedCamera): string {
+    return JSON.stringify([frame.step, frame.beats, frame.cards, frame.camera]);
+  }
+
+  /** Moves the camera to a planned frame, and checks that it shows what the Beat needs. */
+  private showPlannedFrame(frame: PlannedCamera, targetIds: string[]): void {
+    const layout = this.layout!;
+    this.plannedFrameKey = this.frameKey(frame);
+    this.framedFocus = targetIds.filter((id) => layout.nodes[id]);
+    this.lastFramedScene = unionRects(frame.parts);
+    this.lastFramedBeat = this.operation?.beat_id;
+    const { width, height } = this.readViewport();
+    const revealed = frame.visuals.filter((id) => layout.nodes[id]);
+    this.stepPlanning.noteFrame(this.operation?.beat_id ?? frame.beats[0]!, revealed.filter((id) =>
+      !showsWhole([layout.nodes[id]!], frame.camera, { width, height, insets: this.viewportInsets })));
+    const { panX, panY, scale } = frame.camera;
+    if (panX === this.panX && panY === this.panY && scale === this.scale) return;
+    this.panX = panX; this.panY = panY; this.scale = scale;
+    this.transform();
+  }
+
   /**
    * Keeps cards the learner just resized by an explicit switch (a component's table, decision 0034 修订 2) whole on
    * screen: the camera stays when they are; otherwise it moves, and zooms out only as far as needed, never in.
@@ -3147,6 +3327,14 @@ export class InfiniteBoardView {
     }
   }
   private frameOperation(board: SemanticBoardState, layout: BoardLayout, operation: PlaybackOperation | undefined): void {
+    // A planned Beat has its frame before it writes or points at anything, as soon as a card of the frame is shown.
+    const planned = operation?.beat_id || operation?.type === "step.commit" ? this.plannedFrameFor([]) : undefined;
+    if (planned && this.frameKey(planned) !== this.plannedFrameKey) {
+      const shown = planned.cards.filter((id) => layout.nodes[id]);
+      const rects = shown.map((id) => layout.nodes[id]!);
+      if (this.resumeAutomaticCamera()) this.requestTeachingFocus(shown, rects, board);
+      else this.holdTeachingFocus(shown, rects);
+    }
     // The player gives the operation after an animation (whichever it is: the
     // phase's end, or the narration's end under external narration) only once
     // the animation has ended, so the Beat's targets it left out are framed
@@ -3155,6 +3343,8 @@ export class InfiniteBoardView {
     const afterAnimation = pending && pending.beatId === operation?.beat_id && pending.boardId === board.board_id ? pending.targets : [];
     this.afterAnimation = undefined;
     this.animationFrameOwn = undefined;
+    // End markers carry no new action. Last attention can belong to a different Step after a seek.
+    if (planned && (operation?.type === "beat.end" || operation?.type === "step.commit")) return;
     const animatedTargets = operation?.action?.animation
       ? variableAnimationFocusTargets(board, operation.action.animation.variable)
       : [];
@@ -4413,6 +4603,7 @@ export class InfiniteBoardView {
     this.viewport.ownerDocument.fonts?.removeEventListener("loadingdone", this.handleFontsLoaded);
     if (this.fontReflowFrame !== undefined) this.hostWindow.cancelAnimationFrame(this.fontReflowFrame);
     if (this.plotRemeasureTimer !== undefined) this.hostWindow.clearTimeout(this.plotRemeasureTimer);
+    if (this.stepPreparation !== undefined) this.hostWindow.clearTimeout(this.stepPreparation);
     for (const element of this.nodeElements.values()) disposeNodeView(element);
     this.viewport.removeEventListener("wheel", this.handleWheel);
     this.viewport.removeEventListener("pointerdown", this.handlePointerDown);
@@ -5374,6 +5565,9 @@ export class InfiniteBoardView {
     if (targetIds.length) this.lastAttentionTargets = [...targetIds];
     // A press may have stopped an older move (`interruptGlide`): this request replaces it, also when it moves nothing.
     this.interruptedGlide = undefined;
+    const planned = this.plannedFrameFor(targetIds);
+    if (planned) { this.showPlannedFrame(planned, targetIds); return; }
+    this.plannedFrameKey = undefined;
     const { camera, scene, held, withinFrame, rects } = this.planTeachingFrame(targetIds, requestedRects, board, ownTargets);
     // History and attachments trimmed by the planner cannot veto the spotlight.
     this.framedFocus = targetIds.filter(id => this.layout && rects.includes(this.layout.nodes[id]!));

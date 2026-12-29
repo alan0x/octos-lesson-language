@@ -9,6 +9,7 @@ import {
   parameterAddress, parameterValue, planLessonSet, withParameter,
   type ComponentCardState, type ComponentDefinition,
 } from "../../core/src/components.js";
+import { projectTeachingSteps, type TeachingProjection } from "./step-projection.js";
 import { spotlightTargets } from "./spotlight.js";
 import { SANDBOX_WIDGET_KIND } from "../../core/src/sandbox-widget.js";
 import { createStudentParameterOperation, type StudentParameterOperation } from "./student-operations.js";
@@ -1067,6 +1068,30 @@ export class BrowserLessonSession {
     try { return componentDefinition(card.component).withholds?.(card.lesson_args) !== undefined; } catch { return false; }
   }
   get outline(): PlaybackOutlineStep[] { return this.player.outline; }
+  private teachingStepCache?: { count: number; steps: TeachingProjection };
+  /**
+   * Every delivered Step projected ahead of playback, for a host that lets the board plan whole Steps
+   * (`InfiniteBoardView.setTeachingSteps`, decision 0050). The same array until another Step arrives. It is layout
+   * input, not lesson state: nothing in it has played, and a host must not show or announce any of it.
+   */
+  get teachingSteps(): TeachingProjection {
+    const cached = this.teachingStepCache;
+    if (cached?.count === this.events.length) return cached.steps;
+    // Bound the extra walk and snapshot copies before allocating a second player. Never
+    // interrupt a live player or retry a failed projection on every frame.
+    let steps: TeachingProjection;
+    try {
+      const previous = cached && Array.isArray(cached.steps) ? cached.steps : [];
+      const known = new Map(previous.map((step) => [step.id, step]));
+      const operations = this.player.operations;
+      steps = operations.length > 4096 || operations.filter((op) => op.action?.op === "board.create").length > 128
+        ? "work-limit" : projectTeachingSteps(this.events, {}, known);
+    } catch {
+      steps = "projection-error";
+    }
+    this.teachingStepCache = { count: this.events.length, steps };
+    return steps;
+  }
   get currentOperation(): PlaybackOperation | undefined { return this.currentFrame?.operation; }
   get attentionTargets(): string[] { return [...this.seekAttentionTargets]; }
   /**

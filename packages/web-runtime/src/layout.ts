@@ -1,4 +1,5 @@
-import { PLUGIN_PICTURE_KINDS, layoutTeachingRegion } from "./teaching-layout.js";
+import type { PlannedStep } from "./step-planner.js";
+import { PLUGIN_PICTURE_KINDS, layoutPlannedRegion, layoutTeachingRegion } from "./teaching-layout.js";
 import { type SemanticBoardState } from "../../core/src/index.js";
 import { planFractionModel } from "../../plugin-math/src/fraction-model.js";
 import { planDataChart } from "../../plugin-shared/src/data-chart.js";
@@ -22,6 +23,8 @@ export interface BoardLayout {
   attachments: Record<string, Rect>;
   /** Actual rendered bounds for each logical course region. */
   regions?: Record<string, Rect>;
+  /** Room kept for every card of the planned Steps, revealed or not, on the board (decision 0050). Never shown. */
+  reserved?: Record<string, Rect>;
   /** A card and the cards that continue it (player 0.9.0), framed as one block, by the first card's id. */
   blocks?: Record<string, Rect>;
   bounds: Rect;
@@ -64,6 +67,20 @@ export interface RegionLayoutConstraint {
      */
     readingScale?: number;
   };
+  /**
+   * Whole-Step planning (decision 0050): the host asks for it here and gives the board the Steps with
+   * `InfiniteBoardView.setTeachingSteps`. Without it the region is laid out card by card, as before.
+   */
+  planning?: {
+    /** The smallest camera scale that still reads well on this device. */
+    minimumScale: number;
+    /** Heights of the controls the host will dock under cards, by card, known before the card shows. */
+    controls?: Record<string, number>;
+    /** The screen cards are placed for, when it is not the current one: the one a learner's handwriting was made on. */
+    screen?: Pick<NonNullable<RegionLayoutConstraint["composition"]>, "width" | "height" | "insets" | "readingScale">;
+  };
+  /** The board view's own: the Steps it planned for this region. */
+  planned?: PlannedStep[];
   /** Host-rendered controls or tasks anchored to a lesson node. */
   attachments?: Array<{
     id: string;
@@ -725,16 +742,20 @@ function computeFlowLayout(
   };
 
   let teachingStages: BoardLayout["teachingStages"];
+  let reserved: BoardLayout["reserved"];
   const teachingIds = new Set<string>();
   for (const [regionId, constraint] of Object.entries(options.regions ?? {})) {
     if (constraint.flow !== "teaching") continue;
     const ids = Object.values(state.nodes).filter(n => (n.region_id ?? "__legacy__") === regionId).map(n => n.id);
     // Nested/overlay layouts retain their authored geometry until grouped layout
     // supports their internal coordinate systems.
-    if (ids.some(id => ["inside", "overlay"].includes(state.nodes[id]!.placement?.relation ?? ""))) continue;
+    if (!constraint.planned && ids.some(id => ["inside", "overlay"].includes(state.nodes[id]!.placement?.relation ?? ""))) continue;
     if (!ids.length) continue;
     const sizes = Object.fromEntries(ids.map(id => [id, measuredNodeSizes[id] ?? measureSemanticNode(state.nodes[id]!, options)]));
-    const result = layoutTeachingRegion(state, ids, sizes, constraint, [...Object.values(nodes), ...Object.values(attachments)]);
+    const external = [...Object.values(nodes), ...Object.values(attachments)];
+    const planned = constraint.planned && layoutPlannedRegion(state, ids, sizes, constraint, constraint.planned, external);
+    if (planned) reserved = { ...reserved, ...planned.reserved };
+    const result = planned ?? layoutTeachingRegion(state, ids, sizes, constraint, external);
     if (result.teachingStages) {
       teachingStages ??= { stageOfNode: {}, stageVisuals: {} };
       Object.assign(teachingStages.stageOfNode, result.teachingStages.stageOfNode);
@@ -1026,7 +1047,7 @@ function computeFlowLayout(
     }),
   );
   const bounds = union([...Object.values(nodes), ...Object.values(groups), ...Object.values(attachments)], 100) ?? rawBounds;
-  return { nodes, groups, attachments, regions: regionBounds, bounds, ...(teachingStages && { teachingStages }) };
+  return { nodes, groups, attachments, regions: regionBounds, bounds, ...(teachingStages && { teachingStages }), ...(reserved && { reserved }) };
 }
 
 export function targetRect(state: SemanticBoardState, layout: BoardLayout, target: Record<string, any> | string | undefined): Rect | undefined {

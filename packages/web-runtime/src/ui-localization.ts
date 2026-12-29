@@ -254,6 +254,7 @@ export function setBoardUiLocale(root: Element, locale: string): void {
   if (!value) { value = new UiLocalization(); scopes.set(root, value); }
   value.setLocale(locale);
 }
+export function boardUiLocale(root: Element): string { return scope(root).locale; }
 export function disposeBoardUiLocale(root: Element): void { scopes.get(root)?.bindings.clear(); scopes.delete(root); }
 export function ui(parent: Element, source: string, values: Readonly<Record<string, string | number>> = {}): string {
   return uiText(scope(parent).locale, source, values);
