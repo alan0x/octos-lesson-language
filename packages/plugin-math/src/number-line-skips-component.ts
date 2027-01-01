@@ -246,4 +246,6 @@ export const NUMBER_LINE_SKIPS_COMPONENT: ComponentDefinition = {
     text: addressText,
   },
   facts,
+  // The unknown has no slider; the jumps stay drawn, to count.
+  withholds: (args) => (args.reveal === false ? [] : undefined),
 };

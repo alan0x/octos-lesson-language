@@ -500,25 +500,27 @@ export interface ParameterChange {
  * The lesson sets a parameter (P7, owner 2026-12-06). It starts from the current values, the learner's included,
  * when the result is valid; otherwise every parameter the learner moved on this card first returns to the lesson's
  * last value, and the change starts there. The lesson's own sequence is checked when it is written, so that result
- * is valid. Learner values the change leaves valid are kept.
+ * is valid. A prediction (decision 0049) also starts from the lesson's own values: even a valid learner change
+ * can give away the answer or change the question.
  */
 export function planLessonSet(definition: ComponentDefinition, card: ComponentCardState, path: string, value: unknown, fail: Fail = throwing): ParameterChange {
   const address = parameterAddress(definition.signature, card.args, path, "target", fail);
   if (!parameterApplies(definition, card.args, address.parameter)) fail("target", writtenOnlyWhenText(address.parameter));
   checkValue(address.row?.field ?? address.parameter, value, "value", fail);
+  const apply = (args: JsonObject) => dependentsOf(definition, withWritten(definition, args, address, value, fail), path, args);
+  // The lesson's own values follow the same bound, so a later reset (P7) never brings back a value the set settled.
+  const lessonArgs = apply(card.lesson_args).args;
   let start = card.args;
-  let followed = dependentsOf(definition, withWritten(definition, start, address, value, fail), path, start);
+  let followed = apply(start);
   let reset: string[] = [];
-  if (card.moved.length && definition.valid(followed.args) !== true) {
+  if (card.moved.length && (definition.withholds?.(lessonArgs) !== undefined || definition.valid(followed.args) !== true)) {
     reset = [...card.moved];
     start = card.lesson_args;
-    followed = dependentsOf(definition, withWritten(definition, start, address, value, fail), path, start);
+    followed = apply(start);
   }
   const end = followed.args;
   const verdict = definition.valid(end);
   if (verdict !== true) fail("value", verdict.reason);
-  // The lesson's own values follow the same bound, so a later reset (P7) never brings back a value the set settled.
-  const lessonArgs = dependentsOf(definition, withWritten(definition, card.lesson_args, address, value, fail), path, card.lesson_args).args;
   const settled = definition.settle(end, card.frame, lessonArgs);
   const frame = settled.frame, records = [...followed.records, ...settled.records];
   return {

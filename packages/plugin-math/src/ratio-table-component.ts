@@ -258,4 +258,6 @@ export const RATIO_TABLE_COMPONENT: ComponentDefinition = {
   limits,
   derive: (args, frame) => deriveRatioTable(args, frame) as unknown as JsonObject,
   facts,
+  // The worked-out cells; the factors beside them give them away too, by a switch, which has no readout.
+  withholds: (args) => (args.reveal === false ? [] : undefined),
 };

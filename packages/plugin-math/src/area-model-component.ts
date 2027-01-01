@@ -681,5 +681,7 @@ export const AREA_MODEL_COMPONENT: ComponentDefinition = {
   written: { read, text: writtenAt },
   facts,
   valueText,
+  // A quotient's strips and remainder are the answer, so how many cells there are ("0 / 2") is held back with them.
+  withholds: (args) => (args.reveal === false ? (args.question === "side" ? ["cells"] : []) : undefined),
 };
 

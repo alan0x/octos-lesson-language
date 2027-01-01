@@ -221,4 +221,6 @@ export const NUMBER_LINE_POINTS_COMPONENT: ComponentDefinition = {
     text: addressText,
   },
   facts,
+  // Points alone (`show` none) hold nothing back: `reveal` writes nothing there, and the learner may move them.
+  withholds: (args) => (args.reveal === false && ["order", "gaps", "from_zero"].includes(String(args.show)) ? [] : undefined),
 };

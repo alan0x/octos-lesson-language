@@ -332,4 +332,6 @@ export const NUMBER_LINE_STEPS_COMPONENT: ComponentDefinition = {
     text: addressText,
   },
   facts,
+  // The unknown has no slider; `shown` would write the sum up to each landing.
+  withholds: (args) => (args.reveal === false ? [] : undefined),
 };
