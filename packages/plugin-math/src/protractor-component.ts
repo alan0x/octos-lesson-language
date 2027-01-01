@@ -257,4 +257,6 @@ export const PROTRACTOR_COMPONENT: ComponentDefinition = {
   },
   facts,
   valueText,
+  // Reading the protractor is `measure`'s question, and the slider stands at the answer; turning the arm is `draw`'s.
+  withholds: (args) => (args.reveal === false && questionOf(args) === "measure" ? ["angle"] : undefined),
 };

@@ -179,4 +179,6 @@ export const UNIT_BARS_COMPONENT: ComponentDefinition = {
   limits,
   derive: (args, frame) => deriveUnitBars(args, frame) as unknown as JsonObject,
   facts,
+  // Only a `reveal` the lesson wrote: left out (its default is off), the card asks nothing and stays the learner's.
+  withholds: (args) => (args.reveal === false ? [] : undefined),
 };

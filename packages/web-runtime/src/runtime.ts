@@ -103,6 +103,8 @@ interface ParameterAnimation {
   action_id: string; nodeId: string; path: string; start: Record<string, unknown>;
   from: number; to: number; integer: boolean; progress: number;
   easing: "linear" | "ease_in_out"; duration_intent: "brief" | "normal" | "extended";
+  /** The lesson was asking for a prediction when the change began. Keep it locked until the change finishes. */
+  prediction?: true;
   /** A sandbox widget's state on its way (decision 0048): the card holds the state, and its progress goes from 0 to 1. */
   widget?: true;
 }
@@ -1050,7 +1052,6 @@ export class BrowserLessonSession {
     if (this.mathAnnotationFrameTimer !== undefined) clearTimeout(this.mathAnnotationFrameTimer);
     this.mathAnnotationFrameTimer = undefined;
   }
-  /** Component cards the lesson is changing now: their controls are locked until the change ends (decision 0032 §4). */
   /** The component cards the learner cannot change now: the lesson is playing its change of one, or waits for a prediction on it. */
   get lockedComponentCards(): string[] {
     const animated = this.parameterAnimation && this.playing ? this.parameterAnimation.nodeId : undefined;
@@ -1062,6 +1063,8 @@ export class BrowserLessonSession {
    */
   private predictionOpen(nodeId: string): boolean {
     if (this.baseStudentTaskWindowOpen) return false;
+    // The board already holds the end of a set, even when paused before the last balance step is drawn.
+    if (this.parameterAnimation?.nodeId === nodeId && this.parameterAnimation.prediction) return true;
     const node = this.player.snapshot.board?.nodes?.[nodeId];
     if (node?.kind !== "component") return false;
     const card = node.content as unknown as ComponentCardState;
@@ -3562,6 +3565,7 @@ export class BrowserLessonSession {
     this.parameterAnimation = {
       action_id: action.action_id, nodeId, path: action.parameter.path, start: change.start,
       from: start, to: to as number, integer: type === "integer", progress: 0,
+      ...(definition.withholds?.(before.lesson_args) !== undefined ? { prediction: true } : {}),
       easing: action.parameter.easing, duration_intent: action.parameter.duration_intent,
     };
   }

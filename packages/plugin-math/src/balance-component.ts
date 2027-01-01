@@ -1029,4 +1029,9 @@ export const BALANCE_COMPONENT: ComponentDefinition = {
   facts,
   tap,
   valueText,
+  // Only solve has steps that write the solution. The runtime keeps the previous step's lock during the animation.
+  withholds(args) {
+    if (args.reveal !== false || questionOf(args) !== "solve") return undefined;
+    return int(args.step) < balanceStepList(args).length - 1 ? [] : undefined;
+  },
 };
